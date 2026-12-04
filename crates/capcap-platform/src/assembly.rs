@@ -19,8 +19,9 @@ use capcap_core::Rect;
 use image::RgbaImage;
 
 use crate::api::{
-    monitor_at, window_at, AutoStartBackend, Capability, ClipboardBackend, HotkeyBackend,
-    MonitorInfo, PathsBackend, PlatformError, ScreenBackend, Snapshot, WindowBackend, WindowInfo,
+    monitor_at, window_at, AutoStartBackend, Capability, ClipboardBackend, FontsBackend,
+    HotkeyBackend, MonitorInfo, PathsBackend, PlatformError, ScreenBackend, Snapshot,
+    WindowBackend, WindowInfo,
 };
 use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
 
@@ -34,6 +35,7 @@ struct Backend {
     hotkey: Box<dyn HotkeyBackend>,
     autostart: Box<dyn AutoStartBackend>,
     paths: Box<dyn PathsBackend>,
+    fonts: Box<dyn FontsBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -47,24 +49,27 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths) = (
+    let (hotkey, autostart, paths, fonts) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
+        Box::new(crate::win::WinFonts) as Box<dyn FontsBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths) = (
+    let (hotkey, autostart, paths, fonts) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
+        Box::new(crate::macos::MacFonts) as Box<dyn FontsBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths) = (
+    let (hotkey, autostart, paths, fonts) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
+        Box::new(crate::stub::StubFonts) as Box<dyn FontsBackend>,
     );
 
     Backend {
@@ -74,6 +79,7 @@ fn assemble() -> Backend {
         hotkey,
         autostart,
         paths,
+        fonts,
     }
 }
 
@@ -160,4 +166,26 @@ pub fn virtual_bounds(monitors: &[MonitorInfo]) -> Option<Rect> {
     let mut it = monitors.iter();
     let first = it.next()?.bounds;
     Some(it.fold(first, |acc, m| acc.union(m.bounds)))
+}
+
+// ===================== 字体 =====================
+
+/// 中文字体原始字节。
+///
+/// 「逐个尝试候选路径、读取、缓存」是通用逻辑，只在这里写一次；
+/// 各平台只提供自己的路径列表。
+/// 全部失败时返回 `None`，界面会退回 egui 内置字体（英文正常、中文显示方块），
+/// 属于能力降级，不 panic。
+pub fn cjk_font_bytes() -> Option<&'static [u8]> {
+    static BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    BYTES
+        .get_or_init(|| {
+            backend()
+                .fonts
+                .cjk_font_candidates()
+                .iter()
+                .find_map(|path| std::fs::read(path).ok())
+        })
+        .as_ref()
+        .map(|v| v.as_slice())
 }

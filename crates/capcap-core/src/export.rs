@@ -14,39 +14,24 @@ use tiny_skia::{
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::document::Doc;
 
-/// 文本渲染用的字体集合（懒加载、进程内单例）。
+/// 文本渲染用的字体集合（进程内单例）。
+///
+/// 字体字节由上层注入（见 [`init_fonts`]）：core 层不碰文件系统、不认识任何平台路径。
 pub struct FontSet {
     pub font: Option<Font>,
-    pub bytes: Option<Vec<u8>>,
+    pub bytes: Option<&'static [u8]>,
 }
 
 static FONTS: OnceLock<FontSet> = OnceLock::new();
 
-const FONT_CANDIDATES: &[&str] = &[
-    r"C:\Windows\Fonts\msyh.ttc",
-    r"C:\Windows\Fonts\msyh.ttf",
-    r"C:\Windows\Fonts\simhei.ttf",
-    r"C:\Windows\Fonts\Deng.ttf",
-    r"C:\Windows\Fonts\simsun.ttc",
-];
-
-/// 初始化字体（应用启动时调用一次，失败不阻塞流程）。
-pub fn init_fonts() {
+/// 初始化字体（应用启动时调用一次）。
+///
+/// `bytes` 由调用方从平台层取来（`capcap_platform::cjk_font_bytes()`）。
+/// 传 `None` 或解析失败时不阻塞流程，界面退回 egui 内置字体。
+pub fn init_fonts(bytes: Option<&'static [u8]>) {
     FONTS.get_or_init(|| {
-        for path in FONT_CANDIDATES {
-            if let Ok(bytes) = std::fs::read(path) {
-                if let Ok(font) = Font::from_bytes(bytes.as_slice(), FontSettings::default()) {
-                    return FontSet {
-                        font: Some(font),
-                        bytes: Some(bytes),
-                    };
-                }
-            }
-        }
-        FontSet {
-            font: None,
-            bytes: None,
-        }
+        let font = bytes.and_then(|b| Font::from_bytes(b, FontSettings::default()).ok());
+        FontSet { font, bytes }
     });
 }
 

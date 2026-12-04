@@ -8,6 +8,17 @@
 //!
 //! 之所以不真的 `Visible(false)`：Windows 下隐藏窗口会停止重绘回调，
 //! 双击 Ctrl 的轮询与剪贴板事件就会「睡死」，这在实践中是常见坑。
+//!
+//! # 调试入口（仅开发期使用，正常启动不带参数）
+//!
+//! ```text
+//! ccwin --settings   直接打开设置窗口
+//! ccwin --capture    直接进入框选态
+//! ```
+//!
+//! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
+//! 没有这两个开关就无法对界面做验收。它只决定「启动后进入哪个模式」，
+//! 不改变任何业务行为。
 
 use capcap_core::export;
 use capcap_platform::hotkey;
@@ -15,9 +26,22 @@ use egui::ViewportBuilder;
 
 mod app;
 
+/// 解析调试入口参数。无参数即正常隐藏态启动。
+fn initial_mode() -> Option<app::Mode> {
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--settings" | "-s" => return Some(app::Mode::Settings),
+            "--capture" | "-c" => return Some(app::Mode::Capture),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn main() -> eframe::Result<()> {
-    // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」
-    export::init_fonts();
+    // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」。
+    // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
+    export::init_fonts(capcap_platform::cjk_font_bytes());
 
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -31,9 +55,16 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
+    let initial = initial_mode();
     eframe::run_native(
         "ccWin",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, hotkey::spawn_double_ctrl())))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                hotkey::spawn_double_ctrl(),
+                initial,
+            )))
+        }),
     )
 }

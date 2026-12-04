@@ -11,9 +11,11 @@
 //! - 开机自启：占位（待接 LaunchAgent）
 
 mod autostart;
+mod fonts;
 mod hotkey;
 mod paths;
 
 pub use autostart::MacAutoStart;
+pub use fonts::MacFonts;
 pub use hotkey::MacHotkey;
 pub use paths::MacPaths;

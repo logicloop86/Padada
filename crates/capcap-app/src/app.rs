@@ -77,10 +77,17 @@ pub struct App {
 
     // 数据目录缓存（避免每帧重新拼路径）
     pub(crate) data_dir: PathBuf,
+
+    /// 启动时指定的初始模式（调试入口 `--settings` / `--capture`），只消费一次。
+    pub(crate) pending_initial: Option<Mode>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, trigger: Receiver<()>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        trigger: Receiver<()>,
+        initial: Option<Mode>,
+    ) -> Self {
         theme::install_fonts(&cc.egui_ctx);
         theme::apply_style(&cc.egui_ctx);
 
@@ -115,6 +122,7 @@ impl App {
             pins: Vec::new(),
             pin_counter: 0,
             data_dir: storage::data_dir(),
+            pending_initial: initial,
         }
     }
 }
@@ -125,6 +133,15 @@ impl eframe::App for App {
     /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // 调试入口：首帧消费一次，之后完全走正常流程。
+        if let Some(initial) = self.pending_initial.take() {
+            match initial {
+                Mode::Settings => self.show_settings_window(&ctx),
+                Mode::Capture => self.begin_capture(&ctx),
+                Mode::Hidden => self.go_hidden(&ctx),
+                Mode::Edit => {}
+            }
+        }
         if self.trigger.try_recv().is_ok() && self.mode == Mode::Hidden {
             self.begin_capture(&ctx);
         }

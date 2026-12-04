@@ -69,6 +69,15 @@ pub trait PathsBackend: Send + Sync {
     fn save_dir(&self) -> PathBuf;
 }
 
+/// 字体位置。中文字体在三个系统上路径完全不同，且 macOS 没有 `msyh`，
+/// 这是最常见的「Windows 上好看、Mac 上全是方块」的根因。
+///
+/// 只暴露路径列表；「逐个尝试、读取、缓存」的循环是通用逻辑，写在装配点里。
+pub trait FontsBackend: Send + Sync {
+    /// 候选 CJK 字体路径，按优先级从高到低。
+    fn cjk_font_candidates(&self) -> &'static [&'static str];
+}
+
 /// 构造一个「永不触发」的按键通道，供不支持的平台复用。
 ///
 /// 放在接口层是为了让 macOS 与 stub 共用同一份实现，避免各写一遍。
