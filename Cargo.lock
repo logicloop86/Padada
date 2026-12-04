@@ -311,6 +311,8 @@ dependencies = [
  "capcap-core",
  "egui",
  "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

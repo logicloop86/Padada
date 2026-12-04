@@ -11,17 +11,13 @@ use egui::{
 
 use crate::theme::{self, cr};
 
-/// 普通行高（只有主文字）。
-pub const ROW_H: f32 = 44.0;
-/// 带副标题的行高。
-pub const ROW_H_SUB: f32 = 48.0;
-/// 胶囊开关宽高。
-pub const TOGGLE_W: f32 = 34.0;
-pub const TOGGLE_H: f32 = 20.0;
-/// 行内左右内边距。
-pub const ROW_PAD: f32 = 14.0;
-/// 开关关闭态轨道色。
-pub const TOGGLE_OFF: Color32 = Color32::from_rgb(0x48, 0x48, 0x4A);
+// 尺寸不在本文件定义：全部来自 `layout`（唯一真源）。
+pub use crate::layout::control::H as CONTROL_H;
+pub use crate::layout::control::TOGGLE_H;
+pub use crate::layout::control::TOGGLE_W;
+pub use crate::layout::row::H as ROW_H;
+pub use crate::layout::row::H_SUB as ROW_H_SUB;
+pub use crate::layout::row::PAD as ROW_PAD;
 
 /// 页面标题（20pt 加粗纯白）。
 pub fn page_title(ui: &mut Ui, text: &str) {
@@ -30,15 +26,15 @@ pub fn page_title(ui: &mut Ui, text: &str) {
         rect.left_center(),
         Align2::LEFT_CENTER,
         text,
-        theme::title_font(22.0),
-        theme::TEXT,
+        theme::text_title(),
+        theme::text(),
     );
 }
 
 /// 圆角卡片容器，内部行自行管理左右内边距与分隔线。
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(theme::CARD_BG)
+        .fill(theme::card_bg())
         .corner_radius(cr(10))
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
@@ -56,13 +52,13 @@ pub fn sep(ui: &mut Ui) {
             pos2(rect.min.x + ROW_PAD, rect.center().y),
             pos2(rect.max.x - ROW_PAD, rect.center().y),
         ],
-        Stroke::new(1.0, theme::ROW_SEP),
+        Stroke::new(1.0, theme::row_sep()),
     );
 }
 
 /// 只画开关本体，不处理交互（供行容器复用，保证全应用只有一份开关外观）。
 fn paint_toggle(p: &Painter, rect: Rect, on: bool, t: f32) {
-    let track = lerp_color(TOGGLE_OFF, theme::SWITCH_ON, t);
+    let track = lerp_color(theme::toggle_off(), theme::switch_on(), t);
     p.rect_filled(rect, cr((TOGGLE_H / 2.0) as u8), track);
     let r = (TOGGLE_H - 4.0) / 2.0;
     let travel = rect.width() - 2.0 * r - 4.0;
@@ -106,23 +102,23 @@ pub fn row_toggle(ui: &mut Ui, title: &str, subtitle: Option<&str>, on: &mut boo
             pos2(rect.min.x + ROW_PAD, rect.min.y + 15.0),
             Align2::LEFT_CENTER,
             title,
-            theme::font(14.0),
-            theme::TEXT,
+            theme::text_body(),
+            theme::text(),
         );
         p.text(
             pos2(rect.min.x + ROW_PAD, rect.min.y + 33.0),
             Align2::LEFT_CENTER,
             sub,
-            theme::font(11.0),
-            theme::TEXT_DIM,
+            theme::text_sub(),
+            theme::text_dim(),
         );
     } else {
         p.text(
             pos2(rect.min.x + ROW_PAD, rect.center().y),
             Align2::LEFT_CENTER,
             title,
-            theme::font(14.0),
-            theme::TEXT,
+            theme::text_body(),
+            theme::text(),
         );
     }
 
@@ -148,8 +144,8 @@ pub fn row_widget<R>(
         pos2(rect.min.x + ROW_PAD, rect.center().y),
         Align2::LEFT_CENTER,
         title,
-        theme::font(14.0),
-        theme::TEXT,
+        theme::text_body(),
+        theme::text(),
     );
     let pad_v = (h - 26.0) / 2.0;
     let right = Rect::from_min_max(
@@ -169,9 +165,6 @@ pub fn row_widget<R>(
 }
 
 // ---- 弹出式选择 ----
-
-/// 控件统一高度（弹出式选择 / 次级按钮 / 快捷键胶囊）。
-pub const CONTROL_H: f32 = 26.0;
 
 /// 上下两个 chevron，capcap 的弹出按钮用它表示「可展开」。
 fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
@@ -205,9 +198,9 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     );
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let bg = if resp.hovered() {
-        theme::CONTROL_BG_HOVER
+        theme::control_bg_hover()
     } else {
-        theme::CONTROL_BG
+        theme::control_bg()
     };
     let painter = ui.painter();
     painter.rect_filled(rect, cr(6), bg);
@@ -215,10 +208,10 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
         pos2(rect.min.x + 9.0, rect.center().y),
         Align2::LEFT_CENTER,
         label(current),
-        theme::font(13.0),
-        theme::TEXT,
+        theme::text_label(),
+        theme::text(),
     );
-    paint_chevrons(painter, pos2(rect.max.x - 11.0, rect.center().y), theme::TEXT_DIM);
+    paint_chevrons(painter, pos2(rect.max.x - 11.0, rect.center().y), theme::text_dim());
 
     let mut out = None;
     egui::Popup::menu(&resp)
@@ -241,17 +234,17 @@ pub fn wide_button(ui: &mut Ui, text: &str, width: f32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let painter = ui.painter();
     let bg = if resp.hovered() {
-        Color32::from_rgb(0x4A, 0x4A, 0x4E)
+        theme::control_disabled()
     } else {
-        theme::CONTROL_BG
+        theme::control_bg()
     };
     painter.rect_filled(rect, cr(7), bg);
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
         text,
-        theme::font(13.0),
-        theme::TEXT,
+        theme::text_label(),
+        theme::text(),
     );
     resp.clicked()
 }
@@ -265,8 +258,8 @@ pub fn pending_hint(ui: &mut Ui, text: &str) {
             pos2(rect.min.x + ROW_PAD, rect.center().y),
             Align2::LEFT_CENTER,
             text,
-            theme::font(12.0),
-            theme::TEXT_DIM,
+            theme::text_small(),
+            theme::text_dim(),
         );
     });
 }
@@ -281,19 +274,19 @@ pub fn key_capsule(ui: &mut Ui, text: &str, width: f32, dim: bool) -> Response {
 
 /// 胶囊外观的唯一实现（页面需要自己排矩形时调用它，别重画一遍）。
 pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
-    p.rect_filled(rect, cr(6), Color32::from_rgb(0x1F, 0x1F, 0x21));
+    p.rect_filled(rect, cr(6), theme::capsule_bg());
     p.rect_stroke(
         rect,
         cr(6),
-        Stroke::new(1.0, theme::ROW_SEP),
+        Stroke::new(1.0, theme::row_sep()),
         egui::StrokeKind::Inside,
     );
     p.text(
         rect.center(),
         Align2::CENTER_CENTER,
         text,
-        theme::font(13.0),
-        if dim { theme::TEXT_DIM } else { theme::TEXT },
+        theme::text_label(),
+        if dim { theme::text_dim() } else { theme::text() },
     );
 }
 
@@ -307,16 +300,16 @@ pub fn chip_button(ui: &mut Ui, text: &str, width: f32) -> bool {
 /// 次级按钮外观的唯一实现。
 pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
     let bg = if hovered {
-        Color32::from_rgb(0x4A, 0x4A, 0x4E)
+        theme::control_disabled()
     } else {
-        theme::CONTROL_BG
+        theme::control_bg()
     };
     p.rect_filled(rect, cr(6), bg);
     p.text(
         rect.center(),
         Align2::CENTER_CENTER,
         text,
-        theme::font(13.0),
-        theme::TEXT,
+        theme::text_label(),
+        theme::text(),
     );
 }

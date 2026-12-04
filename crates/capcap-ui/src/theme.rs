@@ -5,45 +5,151 @@
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 
-pub const ACCENT: Color32 = Color32::from_rgb(0x32, 0xD7, 0x4B);
-pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(0x1B, 0x6B, 0x26, 0xFF);
-pub const DANGER: Color32 = Color32::from_rgb(0xFF, 0x45, 0x3A);
-
-pub const TOOLBAR_BG: Color32 = Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA);
-pub const TOOLBAR_BG_SOLID: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1E);
-pub const TOOLBAR_BORDER: Color32 = Color32::from_rgba_premultiplied(0x3A, 0x3A, 0x3C, 0xCC);
-pub const TILE_HOVER: Color32 = Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E);
-pub const TILE_ACTIVE: Color32 = Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x2E);
-
-pub const TEXT: Color32 = Color32::from_rgb(0xEC, 0xED, 0xF1);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9A, 0xA0, 0xAB);
-pub const PANEL: Color32 = Color32::from_rgb(0x1F, 0x22, 0x29);
-pub const PANEL_ALT: Color32 = Color32::from_rgb(0x28, 0x2C, 0x34);
-pub const STROKE_SUBTLE: Color32 = Color32::from_rgb(0x36, 0x3A, 0x43);
-
-// ---- 设置窗口配色 ----
+// ===================== 调色板（换肤的唯一入口）=====================
 //
-// 取值依据：capcap 真机 `screencapture -l` 抓窗口后按区域取均值。
-// 注意真机窗口是 vibrancy 材质，桌面壁纸会透上来（侧栏实测偏蓝 rgb(32,45,64)），
-// 所以这里**不复刻它的绝对值**，只复刻同一色系（冷灰）与亮度层级关系：
-//   窗口底 < 侧栏 < 卡片 < 控件，行分隔线比卡片更暗（在卡片内"刻"出分隔感）。
-// 这样即使换成任何壁纸，窗口内部各区块的相对关系都与 capcap 一致。
-/// 设置窗口底色（最暗的一层）
-pub const WINDOW_BG: Color32 = Color32::from_rgb(0x20, 0x23, 0x2A);
-/// 侧栏面板底色（比窗口底亮一档）
-pub const PANEL_SIDE: Color32 = Color32::from_rgb(0x28, 0x2C, 0x34);
-/// 设置页卡片底色（比侧栏再亮一档，是界面最亮的面）
-pub const CARD_BG: Color32 = Color32::from_rgb(0x2E, 0x32, 0x3B);
-/// 侧栏选中胶囊
-pub const SELECT_BLUE: Color32 = Color32::from_rgb(0x4A, 0x86, 0xF7);
-/// 开关开启态（系统蓝，与选中胶囊不同色）
-pub const SWITCH_ON: Color32 = Color32::from_rgb(0x0A, 0x84, 0xFF);
-/// 卡内行分隔线（比卡片暗，而不是亮——capcap 是暗刻线）
-pub const ROW_SEP: Color32 = Color32::from_rgb(0x25, 0x28, 0x30);
-/// 次级按钮 / 弹出式选择 / 快捷键胶囊底色（比卡片亮一档，浮在卡片上）
-pub const CONTROL_BG: Color32 = Color32::from_rgb(0x3C, 0x41, 0x4B);
-/// 控件悬停态（比常态再亮一档）
-pub const CONTROL_BG_HOVER: Color32 = Color32::from_rgb(0x45, 0x4B, 0x57);
+// 以前这些是 `pub const`，颜色散在常量里，换肤无从谈起，也容易在页面里
+// 直接写死一个 `Color32::from_rgb`。现在统一收进 `Palette`：
+//   页面 → `theme::card_bg()` 之类的取值函数 → 当前皮肤。
+// 换肤只允许换 `Palette`，不允许在页面里改颜色。
+
+/// 一套皮肤的全部颜色。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    pub accent: Color32,
+    pub accent_dim: Color32,
+    pub danger: Color32,
+
+    pub window_bg: Color32,
+    pub panel: Color32,
+    pub panel_side: Color32,
+    pub card_bg: Color32,
+    pub control_bg: Color32,
+    pub control_bg_hover: Color32,
+    pub control_disabled: Color32,
+    pub capsule_bg: Color32,
+    pub title_pill_bg: Color32,
+    pub row_sep: Color32,
+    pub stroke_subtle: Color32,
+
+    pub text: Color32,
+    pub text_dim: Color32,
+    pub select_blue: Color32,
+    pub switch_on: Color32,
+    pub toggle_off: Color32,
+
+    pub toolbar_bg: Color32,
+    pub toolbar_bg_solid: Color32,
+    pub toolbar_border: Color32,
+    pub tile_chip: Color32,
+    pub tile_hover: Color32,
+    pub tile_active: Color32,
+
+    /// 编辑器选区提示（半透明绿）
+    pub sel_hint: Color32,
+    /// 尺寸/标签底
+    pub badge_bg: Color32,
+}
+
+impl Palette {
+    /// 默认皮肤：近黑冷灰（对齐 capcap 观感）。
+    pub fn dark() -> Self {
+        Self {
+            accent: Color32::from_rgb(0x32, 0xD7, 0x4B),
+            accent_dim: Color32::from_rgba_premultiplied(0x1B, 0x6B, 0x26, 0xFF),
+            danger: Color32::from_rgb(0xFF, 0x45, 0x3A),
+
+            window_bg: Color32::from_rgb(0x20, 0x23, 0x2A),
+            panel: Color32::from_rgb(0x1F, 0x22, 0x29),
+            panel_side: Color32::from_rgb(0x28, 0x2C, 0x34),
+            card_bg: Color32::from_rgb(0x2E, 0x32, 0x3B),
+            control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
+            control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
+            control_disabled: Color32::from_rgb(0x4A, 0x4A, 0x4E),
+            capsule_bg: Color32::from_rgb(0x1F, 0x1F, 0x21),
+            title_pill_bg: Color32::from_rgb(0x2C, 0x2C, 0x30),
+            row_sep: Color32::from_rgb(0x25, 0x28, 0x30),
+            stroke_subtle: Color32::from_rgb(0x36, 0x3A, 0x43),
+
+            text: Color32::from_rgb(0xEC, 0xED, 0xF1),
+            text_dim: Color32::from_rgb(0x9A, 0xA0, 0xAB),
+            select_blue: Color32::from_rgb(0x4A, 0x86, 0xF7),
+            switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
+            toggle_off: Color32::from_rgb(0x48, 0x48, 0x4A),
+
+            toolbar_bg: Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA),
+            toolbar_bg_solid: Color32::from_rgb(0x1C, 0x1C, 0x1E),
+            toolbar_border: Color32::from_rgba_premultiplied(0x3A, 0x3A, 0x3C, 0xCC),
+            tile_chip: Color32::from_rgba_premultiplied(0x0A, 0x0A, 0x0A, 0x0A),
+            tile_hover: Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E),
+            tile_active: Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x2E),
+
+            sel_hint: Color32::from_rgba_unmultiplied(50, 215, 75, 26),
+            badge_bg: Color32::from_rgb(0x0B, 0x2E, 0x12),
+        }
+    }
+
+    /// 浅色皮肤：同一套层级关系反过来（窗口最浅、卡片更浅、控件最深）。
+    pub fn light() -> Self {
+        Self {
+            accent: Color32::from_rgb(0x1F, 0xA8, 0x4B),
+            accent_dim: Color32::from_rgba_premultiplied(0x14, 0x6B, 0x33, 0xFF),
+            danger: Color32::from_rgb(0xD7, 0x00, 0x15),
+
+            window_bg: Color32::from_rgb(0xEC, 0xED, 0xF0),
+            panel: Color32::from_rgb(0xE4, 0xE6, 0xEA),
+            panel_side: Color32::from_rgb(0xDE, 0xE1, 0xE7),
+            card_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            control_bg: Color32::from_rgb(0xF1, 0xF2, 0xF5),
+            control_bg_hover: Color32::from_rgb(0xE6, 0xE8, 0xED),
+            control_disabled: Color32::from_rgb(0xC7, 0xC9, 0xCE),
+            capsule_bg: Color32::from_rgb(0xF1, 0xF2, 0xF5),
+            title_pill_bg: Color32::from_rgb(0xDD, 0xDF, 0xE4),
+            row_sep: Color32::from_rgb(0xDE, 0xE0, 0xE6),
+            stroke_subtle: Color32::from_rgb(0xC9, 0xCC, 0xD2),
+
+            text: Color32::from_rgb(0x1B, 0x1D, 0x21),
+            text_dim: Color32::from_rgb(0x6A, 0x6E, 0x77),
+            select_blue: Color32::from_rgb(0x2F, 0x6F, 0xE8),
+            switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
+            toggle_off: Color32::from_rgb(0xC4, 0xC7, 0xCD),
+
+            toolbar_bg: Color32::from_rgba_premultiplied(0xF7, 0xF7, 0xF9, 0xFA),
+            toolbar_bg_solid: Color32::from_rgb(0xF7, 0xF7, 0xF9),
+            toolbar_border: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x33),
+            tile_chip: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x0A),
+            tile_hover: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x14),
+            tile_active: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x1E),
+
+            sel_hint: Color32::from_rgba_unmultiplied(31, 168, 75, 26),
+            badge_bg: Color32::from_rgb(0xE2, 0xF4, 0xE6),
+        }
+    }
+}
+
+static CURRENT: std::sync::OnceLock<std::sync::RwLock<Palette>> = std::sync::OnceLock::new();
+
+fn cell() -> &'static std::sync::RwLock<Palette> {
+    CURRENT.get_or_init(|| std::sync::RwLock::new(Palette::dark()))
+}
+
+/// 当前皮肤。整份 copy，页面可以随便用，不存在借用冲突。
+pub fn palette() -> Palette {
+    *cell().read().unwrap()
+}
+
+/// 切皮肤。所有页面下一次重绘就跟着变，不需要重启。
+pub fn set_palette(p: Palette) {
+    *cell().write().unwrap() = p;
+}
+
+/// 按名字取内置皮肤。未知名字返回 `None`（调用方据此给出友好提示）。
+pub fn builtin_palette(name: &str) -> Option<Palette> {
+    match name {
+        "dark" | "深色" => Some(Palette::dark()),
+        "light" | "浅色" => Some(Palette::light()),
+        _ => None,
+    }
+}
 
 /// 调色板（工具默认色，与 capcap 的红/黄/绿/蓝/黑/白一致）。
 pub const SWATCHES: [[u8; 4]; 8] = [
@@ -96,6 +202,51 @@ pub fn title_font(size: f32) -> FontId {
     } else {
         font(size)
     }
+}
+
+// ===================== 排版标度 =====================
+//
+// 字号不允许散落在页面里（之前 `font(14.0)` 出现 6 次、`font(13.0)` 7 次，
+// 换皮肤时改不动、也不一致）。这里定义唯一一套字号，页面只用函数。
+
+/// 字号标度
+pub mod size {
+    /// 页面标题
+    pub const TITLE: f32 = 22.0;
+    /// 区块标题 / 关于页版本号
+    pub const SECTION: f32 = 18.0;
+    /// 行主文字
+    pub const BODY: f32 = 14.0;
+    /// 控件文字（按钮、下拉、胶囊）
+    pub const LABEL: f32 = 13.0;
+    /// 次要说明
+    pub const SMALL: f32 = 12.0;
+    /// 行副标题
+    pub const SUB: f32 = 11.5;
+    /// 极小的角标
+    pub const TINY: f32 = 10.5;
+}
+
+pub fn text_title() -> FontId {
+    title_font(size::TITLE)
+}
+pub fn text_section() -> FontId {
+    title_font(size::SECTION)
+}
+pub fn text_body() -> FontId {
+    font(size::BODY)
+}
+pub fn text_label() -> FontId {
+    font(size::LABEL)
+}
+pub fn text_small() -> FontId {
+    font(size::SMALL)
+}
+pub fn text_sub() -> FontId {
+    font(size::SUB)
+}
+pub fn text_tiny() -> FontId {
+    font(size::TINY)
 }
 
 /// 安装字体：CJK（否则中文是豆腐块）+ 符号字体（否则 ⌘⇧⌥⌃ 是豆腐块）。
@@ -159,19 +310,19 @@ pub fn apply_style(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.all_styles_mut(|style| {
         style.visuals = egui::Visuals::dark();
-        style.visuals.panel_fill = PANEL;
-        style.visuals.window_fill = PANEL;
+        style.visuals.panel_fill = panel();
+        style.visuals.window_fill = panel();
         style.visuals.extreme_bg_color = Color32::from_rgb(0x14, 0x14, 0x16);
-        style.visuals.widgets.noninteractive.bg_stroke = stroke(STROKE_SUBTLE);
-        style.visuals.widgets.inactive.bg_fill = CONTROL_BG;
-        style.visuals.widgets.inactive.weak_bg_fill = CONTROL_BG;
+        style.visuals.widgets.noninteractive.bg_stroke = stroke(stroke_subtle());
+        style.visuals.widgets.inactive.bg_fill = control_bg();
+        style.visuals.widgets.inactive.weak_bg_fill = control_bg();
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x30, 0x30, 0x34);
         style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x30, 0x30, 0x34);
         style.visuals.widgets.active.bg_fill = Color32::from_rgb(0x3A, 0x3A, 0x3F);
-        style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.35);
-        style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+        style.visuals.selection.bg_fill = accent().gamma_multiply(0.35);
+        style.visuals.selection.stroke = Stroke::new(1.0, accent());
         style.visuals.window_corner_radius = cr(12);
-        style.visuals.window_stroke = stroke(STROKE_SUBTLE);
+        style.visuals.window_stroke = stroke(stroke_subtle());
         style.visuals.widgets.inactive.corner_radius = cr(6);
         style.visuals.widgets.hovered.corner_radius = cr(6);
         style.visuals.widgets.active.corner_radius = cr(8);
@@ -182,4 +333,155 @@ pub fn apply_style(ctx: &egui::Context) {
         style.text_styles.insert(TextStyle::Small, font(11.0));
         style.text_styles.insert(TextStyle::Heading, font(18.0));
     });
+}
+// ===================== 颜色取值（页面只用这些）=====================
+//
+// 页面里禁止出现 `Color32::from_rgb(...)`，一律走下面这些函数，
+// 这样换肤才能一处生效。
+
+macro_rules! color_getters {
+    ($($name:ident),* $(,)?) => {
+        $(
+            pub fn $name() -> Color32 { palette().$name }
+        )*
+    };
+}
+
+color_getters!(
+    accent, accent_dim, danger, window_bg, panel, panel_side, card_bg, control_bg,
+    control_bg_hover, control_disabled, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
+    text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
+    toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
+);
+
+// ===================== 换肤：从文件加载 =====================
+//
+// 皮肤文件是一个 JSON，`base` 选内置底子，`colors` 里逐项覆盖。
+// 键名与 `Palette` 字段同名，值写 `#RRGGBB` 或 `#RRGGBBAA`。
+//
+// ```json
+// { "base": "dark", "colors": { "card_bg": "#333843", "select_blue": "#3F7BF0" } }
+// ```
+//
+// 查找顺序（后者优先）：内置名 → `<data_dir>/theme.json` → 命令行 `--skin=`。
+
+/// 把 `#RGB` / `#RRGGBB` / `#RRGGBBAA` 解析成颜色。
+pub fn parse_hex(s: &str) -> Option<Color32> {
+    let h = s.trim().trim_start_matches('#');
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    match h.len() {
+        6 => Some(Color32::from_rgb(v(0)?, v(2)?, v(4)?)),
+        8 => Some(Color32::from_rgba_unmultiplied(v(0)?, v(2)?, v(4)?, v(6)?)),
+        3 => {
+            let d = |i: usize| u8::from_str_radix(&h[i..i + 1].repeat(2), 16).ok();
+            Some(Color32::from_rgb(d(0)?, d(1)?, d(2)?))
+        }
+        _ => None,
+    }
+}
+
+impl Palette {
+    /// 按字段名覆盖一个颜色。名字不认识就返回 `false`（调用方可以记日志）。
+    pub fn set(&mut self, key: &str, c: Color32) -> bool {
+        let slot = match key {
+            "accent" => &mut self.accent,
+            "accent_dim" => &mut self.accent_dim,
+            "danger" => &mut self.danger,
+            "window_bg" => &mut self.window_bg,
+            "panel" => &mut self.panel,
+            "panel_side" => &mut self.panel_side,
+            "card_bg" => &mut self.card_bg,
+            "control_bg" => &mut self.control_bg,
+            "control_bg_hover" => &mut self.control_bg_hover,
+            "control_disabled" => &mut self.control_disabled,
+            "capsule_bg" => &mut self.capsule_bg,
+            "title_pill_bg" => &mut self.title_pill_bg,
+            "row_sep" => &mut self.row_sep,
+            "stroke_subtle" => &mut self.stroke_subtle,
+            "text" => &mut self.text,
+            "text_dim" => &mut self.text_dim,
+            "select_blue" => &mut self.select_blue,
+            "switch_on" => &mut self.switch_on,
+            "toggle_off" => &mut self.toggle_off,
+            "toolbar_bg" => &mut self.toolbar_bg,
+            "toolbar_bg_solid" => &mut self.toolbar_bg_solid,
+            "toolbar_border" => &mut self.toolbar_border,
+            "tile_chip" => &mut self.tile_chip,
+            "tile_hover" => &mut self.tile_hover,
+            "tile_active" => &mut self.tile_active,
+            "sel_hint" => &mut self.sel_hint,
+            "badge_bg" => &mut self.badge_bg,
+            _ => return false,
+        };
+        *slot = c;
+        true
+    }
+}
+
+/// 从 JSON 文本解析皮肤。`base` 缺省为深色。
+pub fn palette_from_json(text: &str) -> Result<Palette, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut p = v
+        .get("base")
+        .and_then(|b| b.as_str())
+        .and_then(builtin_palette)
+        .unwrap_or_else(Palette::dark);
+    if let Some(map) = v.get("colors").and_then(|c| c.as_object()) {
+        for (k, val) in map {
+            let s = val.as_str().ok_or_else(|| format!("{k} 的值必须是字符串颜色"))?;
+            let c = parse_hex(s).ok_or_else(|| format!("{k} 的颜色无法解析：{s}"))?;
+            if !p.set(k, c) {
+                return Err(format!("未知颜色键：{k}"));
+            }
+        }
+    }
+    Ok(p)
+}
+
+/// 应用皮肤：先按内置名找，再按文件路径读。
+///
+/// 任何一步失败都不 panic、不改动当前皮肤，只返回错误字符串给调用方提示。
+pub fn apply_skin(spec: &str) -> Result<&'static str, String> {
+    if let Some(p) = builtin_palette(spec) {
+        set_palette(p);
+        return Ok("内置");
+    }
+    let text = std::fs::read_to_string(spec).map_err(|e| format!("读不到皮肤文件 {spec}：{e}"))?;
+    let p = palette_from_json(&text)?;
+    set_palette(p);
+    Ok("文件")
+}
+
+#[cfg(test)]
+mod skin_tests {
+    use super::*;
+
+    #[test]
+    fn hex_parsing() {
+        assert_eq!(parse_hex("#FF453A"), Some(Color32::from_rgb(0xFF, 0x45, 0x3A)));
+        assert_eq!(parse_hex("f00"), Some(Color32::from_rgb(0xFF, 0x00, 0x00)));
+        assert_eq!(parse_hex("#zzzzzz"), None);
+    }
+
+    #[test]
+    fn json_overrides_base() {
+        let p = palette_from_json(r##"{"base":"light","colors":{"card_bg":"#123456"}}"##).unwrap();
+        assert_eq!(p.card_bg, Color32::from_rgb(0x12, 0x34, 0x56));
+        // 未覆盖的字段保持 light 底子
+        assert_eq!(p.window_bg, Palette::light().window_bg);
+    }
+
+    #[test]
+    fn unknown_key_is_error() {
+        assert!(palette_from_json(r##"{"colors":{"nope":"#000000"}}"##).is_err());
+    }
+
+    #[test]
+    fn switching_palette_is_visible_everywhere() {
+        let before = text();
+        set_palette(Palette::light());
+        assert_eq!(text(), Palette::light().text);
+        set_palette(Palette::dark());
+        assert_eq!(text(), before);
+    }
 }

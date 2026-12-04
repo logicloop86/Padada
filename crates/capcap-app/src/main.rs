@@ -54,6 +54,22 @@ fn main() -> eframe::Result<()> {
     // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
     export::init_fonts(capcap_platform::cjk_font_bytes());
 
+    // 换肤：`--skin=light` / `--skin=/path/theme.json`，或环境变量 CCWIN_SKIN，
+    // 或 <数据目录>/theme.json（有就用）。失败只提示，不阻止启动。
+    let skin_spec = std::env::args()
+        .find_map(|a| a.strip_prefix("--skin=").map(str::to_owned))
+        .or_else(|| std::env::var("CCWIN_SKIN").ok())
+        .or_else(|| {
+            let p = capcap_platform::storage::data_dir().join("theme.json");
+            p.exists().then(|| p.display().to_string())
+        });
+    if let Some(spec) = skin_spec {
+        match capcap_ui::theme::apply_skin(&spec) {
+            Ok(how) => eprintln!("[ccwin] 皮肤已应用（{how}）：{spec}"),
+            Err(e) => eprintln!("[ccwin] 皮肤未应用：{e}（继续用默认深色）"),
+        }
+    }
+
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("ccWin")

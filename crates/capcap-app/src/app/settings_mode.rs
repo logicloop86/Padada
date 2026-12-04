@@ -19,7 +19,7 @@ impl App {
         let data_dir = self.data_dir.display().to_string();
 
         ui.painter()
-            .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, theme::PANEL);
+            .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, theme::panel());
 
         let actions = {
             let mut view = SettingsView {

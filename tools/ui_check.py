@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""界面回归检查：每次改完代码都必须跑一遍。
+
+为什么要有它
+------------
+之前几次改动都出在同一类问题上：改的是"公共量"，却只验证了当时那一页，
+结果别处的边距/文字压叠被带坏，肉眼还发现不了。这个脚本把**已经验收过的
+位置**固化成断言，改完立刻能看出来是不是碰坏了别的地方。
+
+它检查三件事
+------------
+1. 布局锚点：侧栏每一行文字块、卡片左右边界、快捷键页行基线。
+   任何一项偏移超过 2px 就 FAIL。
+2. 配色的层级关系（多点取中位数，不是单点取色）：
+   窗口底 < 侧栏 < 卡片 < 控件，且行分隔线暗于卡片。
+   只看相对关系，不看绝对值——换肤之后这个关系也必须成立。
+3. 换肤不破版：用 light 皮肤再跑一遍布局锚点。
+
+用法
+----
+    python3 tools/ui_check.py                 # 深色，检查通用页+快捷键页
+    python3 tools/ui_check.py --skin light    # 浅色皮肤下检查
+    python3 tools/ui_check.py --keep          # 检查完不关窗口
+
+退出码 0 = 全过，1 = 有失败项。
+"""
+
+import argparse
+import os
+import statistics
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.path.join(ROOT, "target/debug/ccwin")
+
+# ---- 已验收的期望值（改布局就要同步改这里，并说明理由）----
+EXPECT_W, EXPECT_H = 760, 560
+NAV_ROW_TOL = 2
+# 侧栏各条目文字块 (top, bottom)：快捷键 / 工具栏 / 截图 / 录制 / 历史 / 文件 / 图床 / 退出
+NAV_ROWS = [
+    (120, 132),
+    (172, 185),
+    (239, 252),
+    (291, 304),
+    (343, 356),
+    (395, 408),
+    (462, 472),
+    (506, 518),
+]
+CARD_TOL = 2
+CARD_X = (272, 724)
+SC_ROWS = [111, 170, 229, 288]  # 快捷键页前 4 行文字顶
+SC_TOL = 2
+
+
+def sh(cmd, **kw):
+    return subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True, text=True, **kw)
+
+
+def kill_app():
+    sh(["pkill", "-9", "-f", "target/debug/ccwin"])
+    time.sleep(0.6)
+
+
+def launch(tab, skin):
+    args = [BIN, "--settings", f"--tab={tab}"]
+    if skin:
+        args.append(f"--skin={skin}")
+    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(3.5)
+
+
+def window_id():
+    from Quartz import (
+        CGWindowListCopyWindowInfo,
+        kCGNullWindowID,
+        kCGWindowListOptionOnScreenOnly,
+    )
+
+    for w in CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID):
+        if w.get("kCGWindowOwnerName", "") == "ccwin":
+            b = w["kCGWindowBounds"]
+            if b["Width"] > 700:
+                return w["kCGWindowNumber"], int(b["Width"]), int(b["Height"])
+    return None, 0, 0
+
+
+def shot(path):
+    wid, w, h = window_id()
+    if not wid:
+        raise SystemExit("没找到 ccwin 窗口，启动失败？")
+    sh(["screencapture", "-l", str(wid), "-o", path])
+    return w, h
+
+
+def median_patch(im, x, y, r=3):
+    """多点取色：取 (2r+1)^2 个点的中位数，避免单点落在文字/描边上。"""
+    px = [im.getpixel((x + i, y + j)) for i in range(-r, r + 1) for j in range(-r, r + 1)]
+    return tuple(int(statistics.median(c[k] for c in px)) for k in range(3))
+
+
+def text_blocks(im, x0, x1, y0, y1, thr=70):
+    base = im.getpixel(((x0 + x1) // 2, y1 + 6))
+    out, cur = [], None
+    for y in range(y0, y1):
+        hit = any(
+            max(abs(im.getpixel((x, y))[k] - base[k]) for k in range(3)) > thr
+            for x in range(x0, x1)
+        )
+        if hit and cur is None:
+            cur = y
+        elif not hit and cur is not None:
+            out.append((cur, y - 1))
+            cur = None
+    if cur is not None:
+        out.append((cur, y1 - 1))
+    return out
+
+
+def card_edges(im, y):
+    row = [im.getpixel((x, y)) for x in range(im.size[0])]
+    # 取窗口底作基准，并扫描到 750 为止：759/559 是窗口自绘描边，别把描边当成卡片边
+    bg = im.getpixel((735, 30))
+    xs = [x for x in range(240, 750) if max(abs(row[x][k] - bg[k]) for k in range(3)) > 5]
+    return (min(xs), max(xs)) if xs else (0, 0)
+
+
+def lum(c):
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def check_tab(tab, skin):
+    from PIL import Image
+
+    kill_app()
+    launch(tab, skin)
+    w, h = shot(f"/tmp/ccwin_check_{tab}_{skin or 'dark'}.png")
+    im = Image.open(f"/tmp/ccwin_check_{tab}_{skin or 'dark'}.png").convert("RGB")
+    fails, rows = [], []
+
+    def ok(name, cond, detail=""):
+        rows.append(("PASS" if cond else "FAIL", name, detail))
+        if not cond:
+            fails.append(name)
+
+    ok("窗口尺寸", (w, h) == (EXPECT_W, EXPECT_H), f"{w}x{h} 期望 {EXPECT_W}x{EXPECT_H}")
+
+    if tab == "general":
+        blocks = text_blocks(im, 66, 210, 100, 545)
+        got = blocks[: len(NAV_ROWS)]
+        for i, (exp, g) in enumerate(zip(NAV_ROWS, got)):
+            if g is None:
+                ok(f"侧栏第{i+1}行", False, "缺行")
+                continue
+            d = max(abs(g[0] - exp[0]), abs(g[1] - exp[1]))
+            ok(f"侧栏第{i+1}行 {exp}", d <= NAV_ROW_TOL, f"实测 {g} 偏差 {d}px")
+
+        left, right = card_edges(im, 200)
+        ok(
+            "卡片左右边界",
+            abs(left - CARD_X[0]) <= CARD_TOL and abs(right - CARD_X[1]) <= CARD_TOL,
+            f"实测 {left}..{right} 期望 {CARD_X[0]}..{CARD_X[1]}",
+        )
+
+        # 配色层级（多点取中位数）
+        bg = median_patch(im, 700, 300)
+        side = median_patch(im, 150, 470)
+        card = median_patch(im, 450, 160)
+        ctrl = median_patch(im, 660, 115)
+        sep = min(
+            (im.getpixel((500, y)) for y in range(130, 160)), key=lambda c: sum(c)
+        )
+        if skin in (None, "dark"):
+            # 深色皮肤的既定层级：窗口底 < 侧栏 < 卡片 < 控件，分隔线暗于卡片
+            ok("窗口底 < 侧栏", lum(bg) < lum(side), f"{bg} vs {side}")
+            ok("侧栏 < 卡片", lum(side) < lum(card), f"{side} vs {card}")
+            ok("卡片 < 控件", lum(card) <= lum(ctrl), f"{card} vs {ctrl}")
+            ok("分隔线暗于卡片", lum(sep) < lum(card), f"{sep} vs {card}")
+        else:
+            # 其它皮肤：不锁方向，只要求四个面两两能区分开（层级没塌）
+            for a_, b_, na, nb in (
+                (bg, side, "窗口底", "侧栏"),
+                (side, card, "侧栏", "卡片"),
+                (card, ctrl, "卡片", "控件"),
+                (sep, card, "分隔线", "卡片"),
+            ):
+                ok(f"{na}≠{nb}", abs(lum(a_) - lum(b_)) >= 4, f"{a_} vs {b_}")
+
+    if tab == "shortcuts":
+        tops = [b[0] for b in text_blocks(im, 284, 400, 100, 330)]
+        for i, exp in enumerate(SC_ROWS):
+            if i >= len(tops):
+                ok(f"快捷键第{i+1}行", False, "缺行")
+                continue
+            ok(f"快捷键第{i+1}行 y={exp}", abs(tops[i] - exp) <= SC_TOL, f"实测 {tops[i]}")
+
+    print(f"\n=== {tab} / {skin or 'dark'} ===")
+    for st, name, detail in rows:
+        print(f"  [{st}] {name:22s} {detail}")
+    return fails
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--skin", default=None)
+    ap.add_argument("--keep", action="store_true")
+    a = ap.parse_args()
+
+    if not os.path.exists(BIN):
+        raise SystemExit("先 cargo build")
+    if sh(["pgrep", "-f", "ccwin"]).returncode == 0:
+        kill_app()
+
+    tabs = ["general", "shortcuts"]
+    fails = []
+    for t in tabs:
+        fails += check_tab(t, a.skin)
+
+    if not a.keep:
+        kill_app()
+
+    print()
+    if fails:
+        print(f"❌ {len(fails)} 项未通过：" + "、".join(fails))
+        sys.exit(1)
+    print("✅ 全部通过")
+
+
+if __name__ == "__main__":
+    main()

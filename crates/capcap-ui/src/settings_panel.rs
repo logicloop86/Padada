@@ -18,22 +18,13 @@ use crate::nav_icons::{self, NavIcon};
 use crate::theme::{self, cr};
 use crate::widgets;
 
-// ---- 窗口几何（实测 capcap 设置窗口 760×560）----
-/// 窗口外轮廓圆角
-const WINDOW_RADIUS: u8 = 10;
-const SIDE_PAD: f32 = 14.0;
-const SIDE_TOP: f32 = 38.0;
-/// 侧栏面板与窗口底的距离（实测侧栏底边 y=519，窗口高 560）
-const SIDE_BOTTOM: f32 = 41.0;
-const SIDE_W: f32 = 215.0;
-/// 条目高与条目间隙（46 + 6 = 52，与实测一致）
-const ITEM_H: f32 = 46.0;
-const ITEM_GAP: f32 = 6.0;
-/// 组内条目间隙（46 + 6 = 52，实测节奏）
-/// 分组之间额外留白：实测组间距 67（= 46 + 21），比组内多 15
-const GROUP_GAP: f32 = 21.0;
-/// 内容区相对侧栏右边界的偏移（实测标题 x=268，侧栏右边界 229）
-const CONTENT_X: f32 = 43.0;
+// 几何不在本文件定义：全部来自 `layout`（唯一真源）。
+use crate::layout::content::{BOTTOM as CONTENT_BOTTOM, RIGHT as CONTENT_RIGHT, X as CONTENT_X};
+use crate::layout::side::{
+    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ITEM_GAP, ITEM_H, PAD as SIDE_PAD, QUIT_CENTER_Y, TOP as SIDE_TOP,
+    W as SIDE_W,
+};
+use crate::layout::WINDOW_RADIUS;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsTab {
@@ -169,9 +160,9 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 窗口自绘圆角 + 1px 描边：去掉系统标题栏后仍要有 macOS 的圆角轮廓，
     // 圆角外的像素是透明的（窗口开启了 with_transparent）。
     let win = full.shrink(0.5);
-    ui.painter().rect_filled(win, cr(WINDOW_RADIUS), theme::WINDOW_BG);
+    ui.painter().rect_filled(win, cr(WINDOW_RADIUS), theme::window_bg());
     ui.painter()
-        .rect_stroke(win, cr(WINDOW_RADIUS), Stroke::new(1.0, theme::STROKE_SUBTLE), StrokeKind::Inside);
+        .rect_stroke(win, cr(WINDOW_RADIUS), Stroke::new(1.0, theme::stroke_subtle()), StrokeKind::Inside);
 
     // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
     // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
@@ -187,14 +178,14 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         full.min + vec2(SIDE_PAD, SIDE_TOP),
         vec2(SIDE_W, (full.height() - SIDE_TOP - SIDE_BOTTOM).max(240.0)),
     );
-    ui.painter().rect_filled(panel, cr(14), theme::PANEL_SIDE);
+    ui.painter().rect_filled(panel, cr(14), theme::panel_side());
 
     // 列表可滚动：12 项放不下一屏，与 capcap 行为一致。
-    // 列表一直延伸到面板底部，底部「退出应用」是**叠在上面的浮层**
-    // （原版就是这样：列表最后几项会被它压住）。
+    // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
+    // 文字互相压住（这是上次改坏的地方——看着像"文字只显示半截"）。
     let list_rect = Rect::from_min_max(
         panel.min + vec2(8.0, 16.0),
-        pos2(panel.max.x - 8.0, panel.max.y - 8.0),
+        pos2(panel.max.x - crate::layout::side::LIST_INSET, crate::layout::nav_list_bottom()),
     );
     ui.scope_builder(
         UiBuilder::new()
@@ -228,7 +219,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 底部固定的「退出应用」：钉在窗口底部（实测文字中线 y=512），
     // 而不是钉在侧栏面板内——原版这一行压在面板圆角下沿上。
     let exit_rect = Rect::from_min_size(
-        pos2(panel.min.x + 8.0, full.max.y - 67.0),
+        pos2(panel.min.x, QUIT_CENTER_Y - ITEM_H / 2.0),
         vec2(panel.width() - 16.0, ITEM_H),
     );
     let exit_resp = ui.interact(exit_rect, ui.scope_id().with("settings-exit"), Sense::click());
@@ -240,7 +231,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // ---- 内容区 ----
     let content = Rect::from_min_max(
         pos2(panel.max.x + CONTENT_X, full.min.y + 59.0),
-        pos2(full.max.x - 36.0, full.max.y - 26.0),
+        pos2(full.max.x - CONTENT_RIGHT, full.max.y - CONTENT_BOTTOM),
     );
     let mut child = ui.new_child(
         UiBuilder::new()
@@ -281,12 +272,12 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
 fn paint_title_pill(ui: &Ui, full: Rect) {
     let p = ui.painter();
     let pill = Rect::from_min_size(full.min + vec2(12.0, 8.0), vec2(46.0, 24.0));
-    p.rect_filled(pill, cr(7), Color32::from_rgb(0x2C, 0x2C, 0x30));
+    p.rect_filled(pill, cr(7), theme::title_pill_bg());
     let screen = Rect::from_center_size(pill.center() + vec2(0.0, -1.0), vec2(16.0, 10.0));
     p.rect_stroke(
         screen,
         cr(2),
-        egui::Stroke::new(1.3, theme::TEXT_DIM),
+        egui::Stroke::new(1.3, theme::text_dim()),
         egui::StrokeKind::Middle,
     );
     p.line_segment(
@@ -294,7 +285,7 @@ fn paint_title_pill(ui: &Ui, full: Rect) {
             pos2(screen.center().x, screen.max.y),
             pos2(screen.center().x, screen.max.y + 3.5),
         ],
-        egui::Stroke::new(1.3, theme::TEXT_DIM),
+        egui::Stroke::new(1.3, theme::text_dim()),
     );
 }
 
@@ -302,18 +293,34 @@ fn paint_title_pill(ui: &Ui, full: Rect) {
 fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: bool, hovered: bool) {
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, cr(10), theme::SELECT_BLUE);
+        p.rect_filled(rect, cr(10), theme::select_blue());
     } else if hovered {
-        p.rect_filled(rect, cr(10), theme::TILE_HOVER);
+        p.rect_filled(rect, cr(10), theme::tile_hover());
     }
-    let fg = if selected { Color32::WHITE } else { theme::TEXT };
-    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 20.0, rect.center().y), vec2(18.0, 18.0));
+    let fg = if selected { Color32::WHITE } else { theme::text() };
+    // 图标底衬：原版每项图标下都有一层极淡的白，去掉这层整条侧栏会发平，
+    // 和卡片区的亮暗关系对不上（这就是"菜单栏色调不一致"的直接原因）。
+    let icon_center = pos2(rect.min.x + 20.0, rect.center().y);
+    if !selected {
+        p.rect_filled(
+            Rect::from_center_size(
+                icon_center,
+                vec2(
+                    crate::layout::side::ICON_CHIP_W,
+                    crate::layout::side::ICON_CHIP_H,
+                ),
+            ),
+            cr(6),
+            theme::tile_chip(),
+        );
+    }
+    let icon_rect = Rect::from_center_size(icon_center, vec2(18.0, 18.0));
     nav_icons::paint(p, tab.icon(), icon_rect, fg);
     p.text(
         pos2(rect.min.x + 42.0, rect.center().y),
         Align2::LEFT_CENTER,
         tab.title(lang),
-        theme::font(14.0),
+        theme::text_body(),
         fg,
     );
 }
@@ -321,17 +328,24 @@ fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: b
 /// 底部「退出应用」：图标与文字都是危险色。
 fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
     let p = ui.painter();
-    if hovered {
-        p.rect_filled(rect, cr(10), theme::TILE_HOVER);
-    }
-    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 20.0, rect.center().y), vec2(18.0, 18.0));
-    nav_icons::paint(p, NavIcon::Quit, icon_rect, theme::DANGER);
+    // 图标下面那个 26×20 的浅色小方块是原版常驻的（不是 hover 才出现），
+    // 少了它这一行会显得"飘在面板外"，配色也和上下不一致。
+    let icon_center = pos2(rect.min.x + 43.0, rect.center().y);
+    p.rect_filled(
+        Rect::from_center_size(icon_center, vec2(26.0, 20.0)),
+        cr(6),
+        if hovered { theme::tile_hover() } else { theme::tile_chip() },
+    );
+    let icon_rect = Rect::from_center_size(icon_center, vec2(18.0, 18.0));
+    nav_icons::paint(p, NavIcon::Quit, icon_rect, theme::danger());
+    // egui 的 LEFT_CENTER 按行盒居中，中文字形视觉重心比行盒高约 3.5px；
+    // 按参考图要把文字压回到视觉中线（实测文字块 506..518）。
     p.text(
-        pos2(rect.min.x + 42.0, rect.center().y),
+        pos2(rect.min.x + 64.0, rect.center().y + 3.5),
         Align2::LEFT_CENTER,
         tr(lang, "退出应用", "Quit"),
-        theme::font(14.0),
-        theme::DANGER,
+        theme::text_body(),
+        theme::danger(),
     );
 }
 
@@ -419,8 +433,8 @@ fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>
                 pos2(rect.min.x + widgets::ROW_PAD, cy),
                 Align2::LEFT_CENTER,
                 action.name(lang),
-                theme::font(14.0),
-                theme::TEXT,
+                theme::text_body(),
+                theme::text(),
             );
 
             let btn = Rect::from_center_size(
@@ -525,8 +539,8 @@ fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     if view.history.is_empty() {
         ui.label(
             RichText::new(tr(lang, "还没有截图记录", "No captures yet"))
-                .color(theme::TEXT_DIM)
-                .size(12.0),
+                .color(theme::text_dim())
+                .size(theme::size::SMALL),
         );
         return;
     }
@@ -542,11 +556,11 @@ fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
             for entry in chunk {
                 let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
                 let painter = ui.painter();
-                painter.rect_filled(rect, cr(8), theme::CARD_BG);
+                painter.rect_filled(rect, cr(8), theme::card_bg());
                 painter.rect_stroke(
                     rect,
                     cr(8),
-                    egui::Stroke::new(1.0, theme::ROW_SEP),
+                    egui::Stroke::new(1.0, theme::row_sep()),
                     egui::StrokeKind::Inside,
                 );
                 let thumb_rect = Rect::from_min_max(
@@ -573,14 +587,14 @@ fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
                     Align2::LEFT_TOP,
                     entry.time_label(),
                     theme::font(10.5),
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
                 painter.text(
                     rect.min + vec2(8.0, 116.0),
                     Align2::LEFT_TOP,
                     format!("{}×{}", entry.width, entry.height),
                     theme::font(10.5),
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                 );
                 if resp.clicked() {
                     actions.push(SettingsAction::EditHistory(entry.id.clone()));
@@ -612,8 +626,8 @@ fn about(ui: &mut Ui, view: &SettingsView) {
             pos2(rect.min.x + widgets::ROW_PAD, rect.center().y),
             Align2::LEFT_CENTER,
             "ccWin",
-            theme::title_font(18.0),
-            theme::TEXT,
+            theme::text_section(),
+            theme::text(),
         );
         widgets::sep(ui);
         let (r2, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
@@ -621,8 +635,8 @@ fn about(ui: &mut Ui, view: &SettingsView) {
             pos2(r2.min.x + widgets::ROW_PAD, r2.center().y),
             Align2::LEFT_CENTER,
             format!("{} {}", tr(lang, "版本", "Version"), view.version),
-            theme::font(13.0),
-            theme::TEXT,
+            theme::text_label(),
+            theme::text(),
         );
         widgets::sep(ui);
         let (r3, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
@@ -630,8 +644,8 @@ fn about(ui: &mut Ui, view: &SettingsView) {
             pos2(r3.min.x + widgets::ROW_PAD, r3.center().y),
             Align2::LEFT_CENTER,
             format!("{} {}", tr(lang, "数据目录", "Data dir"), view.data_dir),
-            theme::font(12.0),
-            theme::TEXT_DIM,
+            theme::text_small(),
+            theme::text_dim(),
         );
     });
 }

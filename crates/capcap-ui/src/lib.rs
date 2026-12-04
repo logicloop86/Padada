@@ -6,6 +6,7 @@
 pub mod editor;
 pub mod icons;
 pub mod keymap;
+pub mod layout;
 pub mod map;
 pub mod nav_icons;
 pub mod overlay;

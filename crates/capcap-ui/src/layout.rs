@@ -1,0 +1,203 @@
+//! 界面几何的**唯一真源**。
+//!
+//! # 为什么要有这个文件
+//!
+//! 之前这些数字散落在 `widgets.rs` 和 `settings_panel.rs` 里，看着各管一块，
+//! 实际互相咬合：侧栏底边一变，列表可视区就跟着变；行内距一变，所有页的文字
+//! 基线都动；卡片左边界一变，标题、分割线、右侧控件全偏。结果是「改一处、
+//! 别处坏」，而且坏了不容易发现。
+//!
+//! 现在**所有尺寸只在这里定义一次**，页面只管用。要调就改这里，
+//! 然后跑 `tools/ui_check.py` 做回归（它会逐页截图量锚点）。
+//!
+//! # 约束
+//!
+//! - 只放数值，不放颜色（颜色在 `theme`，换肤要能改）。
+//! - 不允许在页面里写几何字面量；确需一次性的临时偏移，就地写注释说明原因。
+//! - 本文件末尾的测试是**不变量测试**：相互咬合的边必须保持顺序关系，
+//!   否则界面会出现「文字压住文字」「内容跑到面板外」这类问题。
+
+// ===================== 窗口 =====================
+
+/// 设置窗口逻辑尺寸（实测 capcap 760×560，不可缩放）
+pub const WINDOW_W: f32 = 760.0;
+pub const WINDOW_H: f32 = 560.0;
+/// 窗口外轮廓圆角
+pub const WINDOW_RADIUS: u8 = 10;
+
+// ===================== 侧栏 =====================
+
+pub mod side {
+    /// 侧栏与窗口左右边的距离
+    pub const PAD: f32 = 14.0;
+    /// 自绘顶栏高度（capcap 无系统标题栏，顶栏可拖拽）
+    pub const TOP: f32 = 38.0;
+    /// 面板底边与窗口底的距离（实测底边 y=536）
+    pub const BOTTOM: f32 = 24.0;
+    /// 面板宽度（x 14→229）
+    pub const W: f32 = 215.0;
+    /// 条目高
+    pub const ITEM_H: f32 = 46.0;
+    /// 组内条目间隙（46+6=52 的行节奏）
+    pub const ITEM_GAP: f32 = 6.0;
+    /// 组间间隙（实测组节奏 67 = 46+21）
+    pub const GROUP_GAP: f32 = 21.0;
+    /// 列表左右内缩
+    pub const LIST_INSET: f32 = 8.0;
+    /// 列表顶部内缩
+    pub const LIST_TOP: f32 = 16.0;
+    /// 条目左右内缩（胶囊宽度）
+    pub const ITEM_INSET: f32 = 8.0;
+    /// 「退出应用」文字中线（实测 y=512）
+    pub const QUIT_CENTER_Y: f32 = 512.0;
+    /// 列表底与「退出应用」之间的呼吸位
+    pub const NAV_LIST_GAP: f32 = 6.0;
+    /// 图标底衬尺寸
+    pub const ICON_CHIP_W: f32 = 26.0;
+    pub const ICON_CHIP_H: f32 = 20.0;
+}
+
+// ===================== 内容区 =====================
+
+pub mod content {
+    /// 内容区左边与侧栏右边界的偏移（实测卡片左边界 x=272，侧栏右 229）
+    pub const X: f32 = 43.0;
+    /// 内容区右边与窗口右边的距离（实测卡片右边界 x=724）
+    pub const RIGHT: f32 = 36.0;
+    /// 内容区顶（页面标题顶）
+    pub const TOP: f32 = 59.0;
+    /// 内容区底与窗口底的距离
+    pub const BOTTOM: f32 = 26.0;
+    /// 页面标题占位高度
+    pub const TITLE_H: f32 = 28.0;
+    /// 标题与卡片之间的空隙
+    pub const TITLE_GAP: f32 = 12.0;
+}
+
+// ===================== 卡内行 =====================
+
+pub mod row {
+    /// 单行高
+    pub const H: f32 = 44.0;
+    /// 带副标题的行高
+    pub const H_SUB: f32 = 48.0;
+    /// 行左右内边距（实测文字左边界 x=286 = 卡片 272 + 14）
+    pub const PAD: f32 = 14.0;
+}
+
+// ===================== 控件 =====================
+
+pub mod control {
+    /// 弹出式选择 / 次级按钮 / 快捷键胶囊的统一高度
+    pub const H: f32 = 26.0;
+    /// 胶囊开关
+    pub const TOGGLE_W: f32 = 34.0;
+    pub const TOGGLE_H: f32 = 20.0;
+    /// 弹出式选择的最小宽度
+    pub const POPUP_MIN_W: f32 = 120.0;
+    /// 控件圆角
+    pub const RADIUS: u8 = 6;
+    /// 卡片圆角
+    pub const CARD_RADIUS: u8 = 10;
+}
+
+// ===================== 快捷键页 =====================
+
+pub mod shortcuts {
+    /// 行节奏（内容 44 + 留白 14 + 1px 分隔线）
+    pub const ROW_H: f32 = 58.0;
+    /// 录制按钮宽
+    pub const BTN_W: f32 = 60.0;
+    /// 快捷键胶囊宽
+    pub const CAP_W: f32 = 108.0;
+    /// 胶囊与按钮的间隙
+    pub const GAP: f32 = 6.0;
+}
+
+// ===================== 由上面推导出来的量 =====================
+
+/// 侧栏面板矩形（相对窗口左上角）
+pub fn side_panel() -> (f32, f32, f32, f32) {
+    (
+        side::PAD,
+        side::TOP,
+        side::W,
+        WINDOW_H - side::TOP - side::BOTTOM,
+    )
+}
+
+/// 侧栏列表可视区底边 —— 必须停在「退出应用」上沿，
+/// 否则后面的条目会滚到退出按钮底下，文字互相压住。
+pub fn nav_list_bottom() -> f32 {
+    // 留 6px 呼吸位：列表最后一行贴着「退出应用」时，两行文字看上去像挤在一起
+    side::QUIT_CENTER_Y - side::ITEM_H / 2.0 - side::NAV_LIST_GAP
+}
+
+/// 「退出应用」行矩形
+pub fn quit_row() -> (f32, f32, f32, f32) {
+    (
+        side::PAD,
+        side::QUIT_CENTER_Y - side::ITEM_H / 2.0,
+        side::W,
+        side::ITEM_H,
+    )
+}
+
+/// 卡片（设置页内容卡）的水平范围
+pub fn card_x() -> (f32, f32) {
+    (side::PAD + side::W + content::X, WINDOW_W - content::RIGHT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 侧栏面板必须完整包住列表和退出项。
+    #[test]
+    fn panel_covers_list_and_quit() {
+        let (_, top, _, h) = side_panel();
+        let bottom = top + h;
+        assert!(bottom > nav_list_bottom(), "面板底边必须在列表底边之下");
+        assert!(
+            bottom >= side::QUIT_CENTER_Y + side::ITEM_H / 2.0,
+            "面板底边必须包住退出项（否则文字会掉到窗口底色上）"
+        );
+    }
+
+    /// 列表必须停在退出项上沿，不能与退出项重叠。
+    #[test]
+    fn list_stops_above_quit() {
+        let (_, qtop, _, _) = quit_row();
+        assert!(
+            nav_list_bottom() <= qtop + 0.5,
+            "列表底边不能压进退出项，否则两段文字会叠在一起"
+        );
+    }
+
+    /// 卡片必须落在侧栏右侧、窗口右侧留白之内。
+    #[test]
+    fn card_inside_window() {
+        let (left, right) = card_x();
+        let side_right = side::PAD + side::W;
+        assert!(left > side_right, "卡片不能压到侧栏");
+        assert!(right < WINDOW_W, "卡片不能超出窗口");
+        assert!(right - left > 300.0, "卡片过窄，说明常量被改坏了");
+    }
+
+    /// 内容区必须能放下标题 + 至少一行卡片。
+    #[test]
+    fn content_fits_title_and_row() {
+        let usable = WINDOW_H - content::TOP - content::BOTTOM;
+        assert!(
+            usable > content::TITLE_H + content::TITLE_GAP + row::H,
+            "内容区高度不够放下标题和一行"
+        );
+    }
+
+    /// 侧栏放得下至少 7 个条目（12 项要滚动，但不能一屏只显示两三个）。
+    #[test]
+    fn sidebar_shows_enough_items() {
+        let visible = (nav_list_bottom() - side::TOP - side::LIST_TOP) / (side::ITEM_H + side::ITEM_GAP);
+        assert!(visible >= 6.5, "一屏可见条目过少：{visible}");
+    }
+}
