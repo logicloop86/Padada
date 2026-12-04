@@ -265,7 +265,9 @@ D:\AiProjects\ccWin
 - 原有 4 个平台文件（`screen/windows/hotkey/clipboard.rs`）全部搬迁，**未新增一份重复实现**：
   屏幕/窗口/剪贴板进 `portable/` 由 Win 与 mac 共用；只有目录、全局按键、开机自启分平台。
 - `app` / `ui` 层代码**零改动**即完成迁移，证明接口兼容性守住了。
-- Windows：0 error / 0 warning；macOS：待验证（下一次在 Mac 环境跑 `cargo check --workspace`）。
+- Windows：0 error / 0 warning；`cargo build -p capcap-app` 成功，`ccwin.exe` 启动 6 秒未崩溃。
+- macOS：0 error / 0 warning（`cargo check --workspace` 实测通过），15 个单测全过。
+- Linux：未验证（环境不具备），接口已按 `stub/` 预留。
 
 **未实现（按单功能顺序推进）**：长截图（滚动拼接）、美化（圆角/阴影/渐变背景/内边距）、
 图片合并、OCR、翻译、图床上传、区域录屏、文本二维码、钉图缩放与跨应用拖拽、
