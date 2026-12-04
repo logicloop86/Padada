@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/capcap-core",
+    "crates/capcap-platform",
+    "crates/capcap-ui",
+    "crates/capcap-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+
+[workspace.dependencies]
+capcap-core = { path = "crates/capcap-core" }
+capcap-platform = { path = "crates/capcap-platform" }
+capcap-ui = { path = "crates/capcap-ui" }
+
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+tiny-skia = "0.11"
+fontdue = "0.9"
+arboard = "3.7"
+xcap = "0.9"
+rfd = "0.18"
+eframe = { version = "=0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+egui = "=0.37.0"
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 1

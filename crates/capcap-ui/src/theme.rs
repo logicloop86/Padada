@@ -1,0 +1,108 @@
+//! 视觉主题：颜色、圆角、字体、控件样式。
+//!
+//! 取色思路与 capcap 一致：近黑半透明工具栏 + 细描边 + 单色高亮（绿），
+//! 强调色只出现在「当前工具」和「确认」两个地方，其余保持中性。
+
+use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
+
+pub const ACCENT: Color32 = Color32::from_rgb(0x32, 0xD7, 0x4B);
+pub const ACCENT_DIM: Color32 = Color32::from_rgba_premultiplied(0x1B, 0x6B, 0x26, 0xFF);
+pub const DANGER: Color32 = Color32::from_rgb(0xFF, 0x45, 0x3A);
+
+pub const TOOLBAR_BG: Color32 = Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA);
+pub const TOOLBAR_BG_SOLID: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1E);
+pub const TOOLBAR_BORDER: Color32 = Color32::from_rgba_premultiplied(0x3A, 0x3A, 0x3C, 0xCC);
+pub const TILE_HOVER: Color32 = Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E);
+pub const TILE_ACTIVE: Color32 = Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x2E);
+
+pub const TEXT: Color32 = Color32::from_rgb(0xEB, 0xEB, 0xF5);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9A, 0x9A, 0xA2);
+pub const PANEL: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1E);
+pub const PANEL_ALT: Color32 = Color32::from_rgb(0x24, 0x24, 0x27);
+pub const STROKE_SUBTLE: Color32 = Color32::from_rgb(0x35, 0x35, 0x39);
+
+/// 调色板（工具默认色，与 capcap 的红/黄/绿/蓝/黑/白一致）。
+pub const SWATCHES: [[u8; 4]; 8] = [
+    [255, 59, 48, 255],
+    [255, 149, 0, 255],
+    [255, 214, 10, 255],
+    [50, 215, 75, 255],
+    [0, 122, 255, 255],
+    [175, 82, 222, 255],
+    [28, 28, 30, 255],
+    [255, 255, 255, 255],
+];
+
+pub fn cr(r: u8) -> CornerRadius {
+    CornerRadius::same(r)
+}
+
+/// `[r,g,b,a]` → 颜色。标注颜色数组与界面颜色之间只允许走这一对函数。
+pub fn to_color(c: [u8; 4]) -> Color32 {
+    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
+}
+
+/// 颜色 → `[r,g,b,a]`。
+pub fn to_rgba(c: Color32) -> [u8; 4] {
+    [c.r(), c.g(), c.b(), c.a()]
+}
+
+pub fn stroke(color: Color32) -> Stroke {
+    Stroke::new(1.0, color)
+}
+
+pub fn font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+
+/// 安装中文字体（否则所有中文都是豆腐块）。
+pub fn install_fonts(ctx: &egui::Context) {
+    let Some(bytes) = capcap_core::export::font_bytes() else {
+        return;
+    };
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "cjk".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+    );
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .insert(0, "cjk".to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
+/// 全局样式：暗色、紧凑间距、中性控件。
+pub fn apply_style(ctx: &egui::Context) {
+    // egui 0.32+ 起样式按主题分开存储，这里强制深色并同时改写两套样式，
+    // 避免系统切到浅色时界面突然变白。
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.all_styles_mut(|style| {
+        style.visuals = egui::Visuals::dark();
+        style.visuals.panel_fill = PANEL;
+        style.visuals.window_fill = PANEL;
+        style.visuals.extreme_bg_color = Color32::from_rgb(0x14, 0x14, 0x16);
+        style.visuals.widgets.noninteractive.bg_stroke = stroke(STROKE_SUBTLE);
+        style.visuals.widgets.inactive.bg_fill = PANEL_ALT;
+        style.visuals.widgets.inactive.weak_bg_fill = PANEL_ALT;
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x30, 0x30, 0x34);
+        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x30, 0x30, 0x34);
+        style.visuals.widgets.active.bg_fill = Color32::from_rgb(0x3A, 0x3A, 0x3F);
+        style.visuals.selection.bg_fill = ACCENT.gamma_multiply(0.35);
+        style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+        style.visuals.window_corner_radius = cr(12);
+        style.visuals.window_stroke = stroke(STROKE_SUBTLE);
+        style.visuals.widgets.inactive.corner_radius = cr(8);
+        style.visuals.widgets.hovered.corner_radius = cr(8);
+        style.visuals.widgets.active.corner_radius = cr(8);
+        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        style.text_styles.insert(TextStyle::Body, font(13.0));
+        style.text_styles.insert(TextStyle::Button, font(13.0));
+        style.text_styles.insert(TextStyle::Small, font(11.0));
+        style.text_styles.insert(TextStyle::Heading, font(18.0));
+    });
+}

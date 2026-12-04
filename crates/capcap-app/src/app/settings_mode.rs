@@ -1,0 +1,125 @@
+//! 设置用例：面板动作分发、设置持久化、历史加载与缩略图。
+
+use capcap_platform::{hotkey, storage};
+use capcap_ui::settings_panel::{self, SettingsAction, SettingsView};
+use capcap_ui::tex;
+use capcap_ui::theme;
+use egui::{Context, Key, Ui};
+
+use super::{App, APP_VERSION};
+
+impl App {
+    // ------------------------------------------------------------------
+    // 视图
+    // ------------------------------------------------------------------
+
+    pub(crate) fn view_settings(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let data_dir = self.data_dir.display().to_string();
+
+        ui.painter()
+            .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, theme::PANEL);
+
+        let actions = {
+            let mut view = SettingsView {
+                settings: &mut self.settings,
+                history: &self.history,
+                thumbs: &self.thumbs,
+                tab: &mut self.settings_tab,
+                version: APP_VERSION,
+                data_dir: &data_dir,
+            };
+            settings_panel::show(ui, &mut view)
+        };
+
+        for action in actions {
+            match action {
+                SettingsAction::Close => {
+                    self.persist_settings();
+                    self.go_hidden(&ctx);
+                }
+                SettingsAction::ClearHistory => {
+                    storage::clear_history();
+                    self.history.clear();
+                    self.thumbs.clear();
+                }
+                SettingsAction::CopyHistory(id) => {
+                    if let Some(e) = self.history.iter().find(|e| e.id == id) {
+                        if let Some(img) = storage::load_history_image(e) {
+                            let _ = capcap_platform::clipboard::copy_image(&img);
+                            self.toast("已复制历史截图");
+                        }
+                    }
+                }
+                SettingsAction::EditHistory(id) => {
+                    self.persist_settings();
+                    self.open_history_doc(&ctx, &id);
+                }
+                SettingsAction::ChooseSaveDir => {
+                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                        self.settings.save_dir = Some(dir.display().to_string());
+                        self.persist_settings();
+                    }
+                }
+                SettingsAction::ResetSaveDir => {
+                    self.settings.save_dir = None;
+                    self.persist_settings();
+                }
+                SettingsAction::OpenSaveDir => {
+                    let dir = self
+                        .settings
+                        .save_dir
+                        .clone()
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(storage::default_save_dir);
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                }
+                SettingsAction::Lang(l) => {
+                    self.settings.lang = l;
+                    self.persist_settings();
+                }
+                SettingsAction::AutoStart(enabled) => {
+                    self.settings.auto_start = enabled;
+                    let _ = hotkey::set_auto_start(enabled);
+                    self.persist_settings();
+                }
+            }
+        }
+
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.persist_settings();
+            self.go_hidden(&ctx);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 持久化与历史
+    // ------------------------------------------------------------------
+
+    /// 把当前编辑态默认值回写进设置并落盘。
+    pub(crate) fn persist_settings(&mut self) {
+        self.settings.default_width = self.width;
+        self.settings.default_font_size = self.font_size;
+        self.settings.default_color = theme::to_rgba(self.color);
+        self.settings.clamp();
+        let _ = storage::save_settings(&self.settings);
+    }
+
+    pub(crate) fn load_history(&mut self) {
+        self.history = storage::list_history();
+    }
+
+    pub(crate) fn load_thumbs(&mut self, ctx: &Context) {
+        for entry in &self.history {
+            if self.thumbs.contains_key(&entry.id) {
+                continue;
+            }
+            if let Ok(img) = image::open(storage::thumb_path(entry)) {
+                let rgba = img.to_rgba8();
+                let handle = tex::upload(ctx, format!("thumb-{}", entry.id), &rgba);
+                self.thumbs.insert(entry.id.clone(), handle);
+            }
+        }
+    }
+}

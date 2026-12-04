@@ -1,0 +1,16 @@
+[package]
+name = "capcap-core"
+description = "ccWin 核心层：文档模型、标注几何、导出渲染、配置。不依赖任何 GUI / 平台 API。"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+image = { workspace = true }
+tiny-skia = { workspace = true }
+fontdue = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

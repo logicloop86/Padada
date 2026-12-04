@@ -1,0 +1,145 @@
+//! 应用编排：只做「字段聚合 + 每帧调度」。
+//!
+//! 业务用例全部拆到同级模块里，本文件不允许出现抓屏、绘制、存盘等具体实现：
+//! - `window`        窗口形态（隐藏/全屏/设置窗口）
+//! - `capture`       框选用例
+//! - `edit`          标注编辑用例
+//! - `output`        复制/保存/预览重建/历史写入
+//! - `pin`           贴图窗口
+//! - `settings_mode` 设置用例与持久化
+//! - `toast`         轻提示
+//! - `mode`          状态类型
+
+mod capture;
+mod edit;
+mod mode;
+mod output;
+mod pin;
+mod settings_mode;
+mod toast;
+mod window;
+
+pub use mode::{Drag, Mode};
+use pin::PinWindow;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use capcap_core::{Doc, Rect, Settings, Tool};
+use capcap_platform::storage;
+use capcap_ui::settings_panel::SettingsTab;
+use capcap_ui::theme;
+use egui::{Color32, TextureHandle};
+
+pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct App {
+    pub(crate) trigger: Receiver<()>,
+    pub(crate) settings: Settings,
+    pub(crate) mode: Mode,
+
+    // 框选态
+    pub(crate) frozen: Option<image::RgbaImage>,
+    pub(crate) frozen_tex: Option<TextureHandle>,
+    pub(crate) screen_bounds: Rect,
+    pub(crate) selection: Option<Rect>,
+    pub(crate) drag: Drag,
+    pub(crate) hover_window: Option<(Rect, String)>,
+    pub(crate) window_list: Vec<capcap_platform::windows::WindowInfo>,
+
+    // 编辑态
+    pub(crate) doc: Option<Doc>,
+    pub(crate) preview_tex: Option<TextureHandle>,
+    pub(crate) preview_dirty: bool,
+    pub(crate) tool: Tool,
+    pub(crate) color: Color32,
+    pub(crate) width: f32,
+    pub(crate) font_size: f32,
+    pub(crate) active_id: Option<u64>,
+    pub(crate) selected: Option<u64>,
+    pub(crate) eyedropper: bool,
+    pub(crate) text_editor: Option<edit::TextEditor>,
+
+    // 反馈
+    pub(crate) toast: Option<(String, Instant)>,
+    pub(crate) hide_at: Option<Instant>,
+
+    // 设置 / 历史
+    pub(crate) history: Vec<capcap_core::history::HistoryEntry>,
+    pub(crate) thumbs: HashMap<String, TextureHandle>,
+    pub(crate) settings_tab: SettingsTab,
+
+    // 贴图
+    pub(crate) pins: Vec<PinWindow>,
+    pub(crate) pin_counter: u64,
+
+    // 数据目录缓存（避免每帧重新拼路径）
+    pub(crate) data_dir: PathBuf,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, trigger: Receiver<()>) -> Self {
+        theme::install_fonts(&cc.egui_ctx);
+        theme::apply_style(&cc.egui_ctx);
+
+        let settings = storage::load_settings();
+        Self {
+            trigger,
+            tool: Tool::Rect,
+            color: theme::to_color(settings.default_color),
+            width: settings.default_width,
+            font_size: settings.default_font_size,
+            settings,
+            mode: Mode::Hidden,
+            frozen: None,
+            frozen_tex: None,
+            screen_bounds: Rect::ZERO,
+            selection: None,
+            drag: Drag::None,
+            hover_window: None,
+            window_list: Vec::new(),
+            doc: None,
+            preview_tex: None,
+            preview_dirty: false,
+            active_id: None,
+            selected: None,
+            eyedropper: false,
+            text_editor: None,
+            toast: None,
+            hide_at: None,
+            history: Vec::new(),
+            thumbs: HashMap::new(),
+            settings_tab: SettingsTab::General,
+            pins: Vec::new(),
+            pin_counter: 0,
+            data_dir: storage::data_dir(),
+        }
+    }
+}
+
+impl eframe::App for App {
+    /// 根视口每帧入口。0.37 起 `App::update` 已被 `App::ui` 取代。
+    ///
+    /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        if self.trigger.try_recv().is_ok() && self.mode == Mode::Hidden {
+            self.begin_capture(&ctx);
+        }
+        self.expire_toast();
+
+        match self.mode {
+            Mode::Hidden => {
+                // 隐藏态在屏幕外保留 2×2 窗口，让事件循环与轮询保持活着。
+                ctx.request_repaint_after(Duration::from_millis(60));
+            }
+            Mode::Capture => self.view_capture(ui),
+            Mode::Edit => self.view_edit(ui),
+            Mode::Settings => self.view_settings(ui),
+        }
+
+        self.update_pins(&ctx);
+    }
+}

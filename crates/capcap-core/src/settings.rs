@@ -1,0 +1,109 @@
+//! 应用设置：纯数据 + 默认值，落盘由 platform 层负责。
+
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::Lang;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub lang: Lang,
+    /// 框选时显示放大镜镜片
+    pub magnifier: bool,
+    /// 放大镜倍率
+    pub magnifier_zoom: f32,
+    /// 选区左上角显示尺寸标签
+    pub show_size_label: bool,
+    /// 选区宽高比锁定（None = 自由框选）
+    pub aspect_lock: Option<f32>,
+    /// 复制成功后弹提示
+    pub copy_toast: bool,
+    /// 历史记录开关
+    pub history_enabled: bool,
+    /// 历史保留条数（5 - 100）
+    pub history_limit: usize,
+    /// 保存目录（None = 图片目录）
+    pub save_dir: Option<String>,
+    /// 保存前询问路径
+    pub ask_save_path: bool,
+    /// 开机自启
+    pub auto_start: bool,
+    /// 默认线宽
+    pub default_width: f32,
+    /// 默认颜色 RGBA
+    pub default_color: [u8; 4],
+    /// 默认字号
+    pub default_font_size: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            lang: Lang::Zh,
+            magnifier: true,
+            magnifier_zoom: 8.0,
+            show_size_label: true,
+            aspect_lock: None,
+            copy_toast: true,
+            history_enabled: true,
+            history_limit: 30,
+            save_dir: None,
+            ask_save_path: false,
+            auto_start: false,
+            default_width: 4.0,
+            default_color: [255, 59, 48, 255],
+            default_font_size: 20.0,
+        }
+    }
+}
+
+impl Settings {
+    /// 历史保留数量收敛到合法范围。
+    pub fn clamp(&mut self) {
+        self.history_limit = self.history_limit.clamp(5, 100);
+        self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
+        self.default_width = self.default_width.clamp(1.0, 16.0);
+        self.default_font_size = self.default_font_size.clamp(10.0, 100.0);
+        // 比例必须为正；非法值退回自由框选，避免除零
+        self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aspect_lock_rejects_invalid_values() {
+        let mut s = Settings {
+            aspect_lock: Some(0.0),
+            ..Default::default()
+        };
+        s.clamp();
+        assert!(s.aspect_lock.is_none());
+
+        s.aspect_lock = Some(16.0 / 9.0);
+        s.clamp();
+        assert!(s.aspect_lock.is_some());
+    }
+
+    #[test]
+    fn old_settings_without_aspect_field_still_loads() {
+        // 兼容升级：旧 settings.json 没有 aspect_lock 字段
+        let old = r#"{"lang":"Zh","magnifier":true}"#;
+        let s: Settings = serde_json::from_str(old).expect("旧配置应能解析");
+        assert!(s.aspect_lock.is_none());
+        assert!(s.history_enabled);
+    }
+
+    #[test]
+    fn aspect_lock_survives_round_trip() {
+        let s = Settings {
+            aspect_lock: Some(1.0),
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.aspect_lock, Some(1.0));
+    }
+}
