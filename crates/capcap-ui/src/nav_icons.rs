@@ -87,15 +87,12 @@ pub fn paint(p: &Painter, icon: NavIcon, rect: Rect, color: Color32) {
             }
             p.line_segment([pt(0.32, 0.74), pt(0.68, 0.74)], thin);
         }
-        // 工具栏：三条右对齐、长度递减的粗横线，且是红→橙→粉三段色（原版如此）
+        // 工具栏：三行滑杆，每行一个圆点滑块 —— **单色**，颜色只能来自调用方。
+        // 早期版本误抄成「红→橙→粉三段粗线」，真机截图证伪（2026-12-05 实测）。
         NavIcon::Sliders => {
-            let strokes = [
-                (0.18_f32, 0.04_f32, 0.96_f32, Color32::from_rgb(0xE8, 0x3B, 0x3B)),
-                (0.48, 0.30, 0.74, Color32::from_rgb(0xFF, 0x7A, 0x4A)),
-                (0.78, 0.10, 0.88, Color32::from_rgb(0xF0, 0x6C, 0x9C)),
-            ];
-            for (dy, x0, x1, c) in strokes {
-                p.line_segment([pt(x0, dy), pt(x1, dy)], Stroke::new(2.0, c));
+            for (dy, knob) in [(0.20_f32, 0.64_f32), (0.50, 0.40), (0.80, 0.68)] {
+                p.line_segment([pt(0.12, dy), pt(0.88, dy)], s);
+                p.circle_stroke(pt(knob, dy), u * 0.10, s);
             }
         }
         // 截图与贴图：一个大选框 + 右下角的选区角标（原版就是这个"框 + 角"构图）

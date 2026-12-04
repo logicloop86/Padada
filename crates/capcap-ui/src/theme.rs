@@ -67,6 +67,32 @@ pub struct Palette {
     pub sel_hint: Color32,
     /// 尺寸/标签底
     pub badge_bg: Color32,
+
+    // ---- 工具栏设置页（工具格 / 角标 / 预览图）----
+    /// 工具格底
+    pub tool_tile_bg: Color32,
+    /// 工具格悬停底
+    pub tool_tile_hover: Color32,
+    /// 工具格 1px 描边
+    pub tool_tile_stroke: Color32,
+    /// 格内图标
+    pub tool_icon: Color32,
+    /// 快捷键角标底（比格子暗很多，原版是黑 48%）
+    pub tool_badge_bg: Color32,
+    /// 快捷键角标文字
+    pub tool_badge_text: Color32,
+    /// 空槽位虚线
+    pub tool_slot_dash: Color32,
+    /// 工具栏页的卡片底（比通用页卡片略亮一档）
+    pub tool_card_bg: Color32,
+    /// 预览示意图背景渐变（上）
+    pub preview_top: Color32,
+    /// 预览示意图背景渐变（下）
+    pub preview_bottom: Color32,
+    /// 预览里的迷你工具条底
+    pub preview_bar: Color32,
+    /// 预览里的迷你工具条分隔线
+    pub preview_bar_sep: Color32,
 }
 
 impl Palette {
@@ -107,9 +133,10 @@ impl Palette {
             // 会被当成不透明白（rgb 已大于 alpha），底衬和分隔线会变成实心白块。
             icon_chip: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x0E),
             icon_chip_stroke: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x16),
-            icon_chip_on: Color32::from_rgb(0xEE, 0xF0, 0xF4),
+            // 选中项底衬 = 胶囊底上叠 22% 白（实测 122,153,226 在 84,124,218 上）
+            icon_chip_on: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x38),
             nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
-            nav_selected: Color32::from_rgb(0x5B, 0x82, 0xE8),
+            nav_selected: Color32::from_rgb(0x54, 0x7C, 0xDA),
             content_panel: Color32::from_rgb(0x26, 0x2A, 0x33),
             block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
@@ -117,6 +144,21 @@ impl Palette {
 
             sel_hint: Color32::from_rgba_unmultiplied(50, 215, 75, 26),
             badge_bg: Color32::from_rgb(0x0B, 0x2E, 0x12),
+
+            // 工具格：实测 7×7 中位数（格子 67,70,77 / 描边 77,80,86 / 角标 35,36,40）
+            tool_tile_bg: Color32::from_rgb(0x42, 0x43, 0x4B),
+            tool_tile_hover: Color32::from_rgb(0x4C, 0x50, 0x5A),
+            tool_tile_stroke: Color32::from_rgb(0x4B, 0x4D, 0x54),
+            tool_icon: Color32::from_rgb(0xE3, 0xE4, 0xE8),
+            tool_badge_bg: Color32::from_rgb(0x23, 0x24, 0x28),
+            tool_badge_text: Color32::from_rgb(0xF2, 0xF3, 0xF5),
+            tool_slot_dash: Color32::from_rgb(0x48, 0x4B, 0x50),
+            tool_card_bg: Color32::from_rgb(0x2F, 0x31, 0x37),
+            // 预览渐变实测：顶 (53,84,124) → 底 (55,105,113)
+            preview_top: Color32::from_rgb(0x35, 0x54, 0x7C),
+            preview_bottom: Color32::from_rgb(0x37, 0x69, 0x71),
+            preview_bar: Color32::from_rgb(0x20, 0x22, 0x23),
+            preview_bar_sep: Color32::from_rgb(0x71, 0x72, 0x73),
         }
     }
 
@@ -164,6 +206,21 @@ impl Palette {
 
             sel_hint: Color32::from_rgba_unmultiplied(31, 168, 75, 26),
             badge_bg: Color32::from_rgb(0xE2, 0xF4, 0xE6),
+
+            // 浅色皮肤：格子比卡片暗一档，角标仍保持深底白字（原版就是反色角标）
+            tool_tile_bg: Color32::from_rgb(0xEF, 0xF1, 0xF5),
+            tool_tile_hover: Color32::from_rgb(0xE4, 0xE7, 0xEE),
+            tool_tile_stroke: Color32::from_rgb(0xDB, 0xDE, 0xE5),
+            tool_icon: Color32::from_rgb(0x2A, 0x2C, 0x31),
+            tool_badge_bg: Color32::from_rgb(0x23, 0x24, 0x28),
+            tool_badge_text: Color32::from_rgb(0xF2, 0xF3, 0xF5),
+            tool_slot_dash: Color32::from_rgb(0xC2, 0xC5, 0xCC),
+            tool_card_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            // 预览图是"一张截图"的示意，深浅皮肤都保持同样的湖蓝渐变
+            preview_top: Color32::from_rgb(0x35, 0x54, 0x7C),
+            preview_bottom: Color32::from_rgb(0x37, 0x69, 0x71),
+            preview_bar: Color32::from_rgb(0x20, 0x22, 0x23),
+            preview_bar_sep: Color32::from_rgb(0x71, 0x72, 0x73),
         }
     }
 }
@@ -312,6 +369,14 @@ pub fn text_tiny() -> FontId {
     font(size::TINY)
 }
 
+/// 工具格角标：8pt 等宽（原版 monospacedSystemFont 8 semibold）。
+///
+/// 必须用 Monospace 族：等宽才能让 `⌘Z`、`N/A` 这类短标签的字符间距稳定；
+/// 中文（`双..`）靠 `install_fonts` 把苹方挂到 Monospace 族尾部兜底。
+pub fn text_badge() -> FontId {
+    FontId::new(8.0, FontFamily::Monospace)
+}
+
 /// 安装字体：CJK（否则中文是豆腐块）+ 符号字体（否则 ⌘⇧⌥⌃ 是豆腐块）。
 ///
 /// 两个字体字节都由平台层提供，本函数不碰文件系统，也不判断操作系统。
@@ -425,6 +490,8 @@ color_getters!(
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
     scroll_thumb, scroll_track,
+    tool_tile_bg, tool_tile_hover, tool_tile_stroke, tool_icon, tool_badge_bg, tool_badge_text,
+    tool_slot_dash, tool_card_bg, preview_top, preview_bottom, preview_bar, preview_bar_sep,
 );
 
 // ===================== 换肤：从文件加载 =====================

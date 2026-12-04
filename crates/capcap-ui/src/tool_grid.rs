@@ -1,0 +1,237 @@
+//! 工具格网格：设置页「主工具栏 / 侧工具栏 / 隐藏的工具」三处共用。
+//!
+//! # 为什么必须是公共组件
+//!
+//! 三段网格的形状完全一样（34×44 的格子、8px 间距、底部 12px 角标、虚线空位），
+//! 区别只有「放哪些工具」。如果每段各画一遍，改一个圆角就要改三处，迟早走形。
+//!
+//! # 度量来源
+//!
+//! 全部来自 `layout::tool_grid`（唯一定义），本文件不出现裸数字。
+//! 规范：CapCap 1.7.27 实测 —— 格 34×44、间距 8、9 列自适应、角标距格顶 28。
+
+use capcap_core::toolbar::ToolbarItem;
+use egui::{pos2, vec2, Align2, Rect, Sense, Stroke, Ui};
+
+use crate::layout::tool_grid::{
+    BADGE_H, BADGE_INSET, BADGE_RADIUS, GAP, TILE_H, TILE_RADIUS, TILE_W, TILE_INSET,
+    ICON_CENTER_DY, ICON_SIZE,
+};
+use crate::theme::{self, cr};
+use crate::{tool_icons, widgets};
+
+/// 一段网格里发生的事。
+#[derive(Clone, Debug)]
+pub struct GridResponse {
+    /// 网格整体占位（供上层做拖拽命中与插入指示）
+    pub rect: Rect,
+    /// 当前悬停的格子
+    pub hovered: Option<ToolbarItem>,
+    /// 本帧被点击（松手且没拖动）的格子
+    pub clicked: Option<ToolbarItem>,
+    pub secondary_clicked: Option<ToolbarItem>,
+    /// 列数（拖拽换算插入位要用）
+    pub columns: usize,
+}
+
+/// 给定可用宽度，能排几列。
+pub fn columns_for(width: f32) -> usize {
+    (((width + GAP) / (TILE_W + GAP)).floor() as usize).max(1)
+}
+
+/// 需要显示几行：至少 2 行（原版空网格也是两行虚线槽）。
+pub fn rows_for(count: usize, columns: usize) -> usize {
+    ((count + columns.max(1) - 1) / columns.max(1)).max(2)
+}
+
+/// 第 `index` 个格子的矩形（相对网格左上角）。
+pub fn slot_rect(index: usize, columns: usize) -> Rect {
+    let cols = columns.max(1);
+    let col = index % cols;
+    let row = index / cols;
+    Rect::from_min_size(
+        pos2(
+            col as f32 * (TILE_W + GAP),
+            row as f32 * (TILE_H + GAP),
+        ),
+        vec2(TILE_W, TILE_H),
+    )
+}
+
+/// 网格总高度
+pub fn grid_height(count: usize, columns: usize) -> f32 {
+    let rows = rows_for(count, columns);
+    rows as f32 * TILE_H + (rows.saturating_sub(1)) as f32 * GAP
+}
+
+/// 画一段网格并返回交互结果。
+///
+/// `shortcut_of` 给出角标文字（`N/A` 用于未绑定），由上层统一决定，
+/// 避免三个网格各写一套「没绑定显示什么」。
+pub fn show(
+    ui: &mut Ui,
+    salt: &str,
+    items: &[ToolbarItem],
+    shortcut_of: &dyn Fn(ToolbarItem) -> String,
+) -> GridResponse {
+    let width = ui.available_width();
+    let columns = columns_for(width);
+    let height = grid_height(items.len(), columns);
+
+    let (outer, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let painter = ui.painter();
+
+    // 先画虚线空位（在实心格下面，被实心格覆盖的部分自然看不见）
+    let total = rows_for(items.len(), columns) * columns;
+    for index in items.len()..total {
+        let slot = slot_rect(index, columns).translate(outer.min.to_vec2()).shrink(TILE_INSET);
+        paint_empty_slot(painter, slot);
+    }
+
+    let mut out = GridResponse {
+        rect: outer,
+        columns,
+        hovered: None,
+        clicked: None,
+        secondary_clicked: None,
+    };
+
+    for (index, item) in items.iter().enumerate() {
+        let slot = slot_rect(index, columns).translate(outer.min.to_vec2());
+        let resp = ui.interact(
+            slot,
+            ui.scope_id().with((salt, index, item.id())),
+            Sense::click(),
+        );
+        let hovered = resp.hovered();
+        if hovered {
+            out.hovered = Some(*item);
+        }
+        if resp.clicked() {
+            out.clicked = Some(*item);
+        }
+        if resp.secondary_clicked() {
+            out.secondary_clicked = Some(*item);
+        }
+        paint_tile(ui, slot, *item, hovered, shortcut_of(*item));
+    }
+
+    out
+}
+
+/// 一个实心工具格：圆角底 + 1px 描边 + 图标 + 角标。
+pub fn paint_tile(
+    ui: &Ui,
+    slot: Rect,
+    item: ToolbarItem,
+    hovered: bool,
+    shortcut: String,
+) {
+    let p = ui.painter();
+    let fill = if hovered { theme::tool_tile_hover() } else { theme::tool_tile_bg() };
+    widgets::paint_surface(p, slot, TILE_RADIUS, fill, Some(theme::tool_tile_stroke()));
+
+    // 图标：16×16，中心在「格顶 + 13.5」
+    let icon_rect = Rect::from_center_size(
+        pos2(slot.center().x, slot.min.y + ICON_CENTER_DY),
+        vec2(ICON_SIZE, ICON_SIZE),
+    );
+    let color = match item.tint_role() {
+        capcap_core::toolbar::IconRole::Danger => theme::danger(),
+        capcap_core::toolbar::IconRole::Accent => theme::accent(),
+        capcap_core::toolbar::IconRole::Normal => theme::tool_icon(),
+    };
+    tool_icons::paint(p, icon_rect, item, color);
+
+    // 角标：距格顶 28、高 13、左右各内缩 3、圆角 4.5
+    let badge = Rect::from_min_size(
+        pos2(slot.min.x + BADGE_INSET, slot.min.y + (TILE_H - BADGE_H - BADGE_BOTTOM)),
+        vec2(TILE_W - BADGE_INSET * 2.0, BADGE_H),
+    );
+    p.rect_filled(badge, cr(BADGE_RADIUS), theme::tool_badge_bg());
+    p.text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        fitted(&shortcut, badge.width() - 4.0),
+        theme::text_badge(),
+        theme::tool_badge_text(),
+    );
+}
+
+/// 角标距格底的距离（实测 4px：44 - 13 - 4 = 27 ≈ 距顶 28）。
+const BADGE_BOTTOM: f32 = 4.0;
+
+/// 空槽位：只有一圈虚线，不填充。
+fn paint_empty_slot(painter: &egui::Painter, slot: Rect) {
+    widgets::paint_dashed_surface(
+        painter,
+        slot,
+        TILE_RADIUS - 1,
+        Stroke::new(1.0, theme::tool_slot_dash()),
+        3.0,
+        3.0,
+    );
+}
+
+/// 角标文字放不下时按原版截断成 `..`（例如「双击 ⌘」→「双..」）。
+fn fitted(text: &str, max_width: f32) -> String {
+    // 8pt 等宽：每个半角字符约 4.8px，全角约 9.6px
+    let width_of = |s: &str| -> f32 {
+        s.chars()
+            .map(|c| if (c as u32) < 0x2E80 { 4.8 } else { 9.6 })
+            .sum()
+    };
+    if width_of(text) <= max_width {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        let candidate = format!("{out}{ch}..");
+        if width_of(&candidate) > max_width {
+            break;
+        }
+        out.push(ch);
+    }
+    format!("{out}..")
+}
+
+/// 未绑定快捷键时角标显示的文字（与原版一致）。
+pub fn unbound_label(lang: capcap_core::Lang) -> &'static str {
+    capcap_core::i18n::tr(lang, "N/A", "N/A")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 九列自适应与实测一致() {
+        // 实测：卡片内宽 434、内距 16 → 可用 402 → 9 列
+        assert_eq!(columns_for(402.0), 9);
+        assert_eq!(columns_for(370.0), 9);
+        assert_eq!(columns_for(300.0), 7);
+    }
+
+    #[test]
+    fn 空网格也显示两行() {
+        assert_eq!(rows_for(0, 9), 2);
+        assert_eq!(rows_for(7, 9), 2);
+        assert_eq!(rows_for(23, 9), 3);
+        assert_eq!(rows_for(18, 9), 2);
+    }
+
+    #[test]
+    fn 角标超宽按原版截断() {
+        assert_eq!(fitted("N/A", 28.0), "N/A");
+        assert_eq!(fitted("⌘Z", 28.0), "⌘Z");
+        assert_eq!(fitted("双击 ⌘", 28.0), "双..");
+    }
+
+    #[test]
+    fn 网格高度按行数累加() {
+        // 3 行：44*3 + 8*2 = 148
+        assert_eq!(grid_height(23, 9), 148.0);
+        // 2 行：44*2 + 8 = 96
+        assert_eq!(grid_height(0, 9), 96.0);
+    }
+}

@@ -18,7 +18,7 @@
 
 用法
 ----
-    python3 tools/ui_check.py                 # 深色，检查通用页+快捷键页
+    python3 tools/ui_check.py                 # 深色，检查通用页+快捷键页+工具栏页
     python3 tools/ui_check.py --skin light    # 浅色皮肤下检查
     python3 tools/ui_check.py --keep          # 检查完不关窗口
 
@@ -55,6 +55,14 @@ PANEL_X = (250, 746)
 PANEL_Y = (38, 545)
 SC_ROWS = [111, 170, 229, 288]  # 快捷键页前 4 行文字顶
 SC_TOL = 2
+
+# 工具栏页（真机 capcap 1.7.27 实测）
+TB_CARD_X = (272, 706)          # 这一页卡片比其它页窄 18
+TB_PREVIEW = (286, 692, 108, 307)  # 预览图 x0..x1, y0..y1
+TB_SEL = (330, 622, 130, 264)   # 预览里的选区
+TB_BAR_Y = (275, 302)           # 迷你主条上下边（厚度 27）
+TB_GRID_TOP = 393               # 主工具栏网格第 1 行顶
+TB_ROW_STEP = 52                # 网格行周期（44 + 8）
 
 
 def sh(cmd, **kw):
@@ -275,6 +283,100 @@ def check_tab(tab, skin):
             ):
                 ok(f"{na}≠{nb}", abs(lum(a_) - lum(b_)) >= 4, f"{a_} vs {b_}")
 
+    if tab == "toolbar":
+        # 卡片宽 434（其它页 452）：右侧多留 18 是这一页特有的。
+        # 这里不看"亮区连续段"（会把滚动条轨道算进来），而是逐点判定：
+        # 卡片内应是卡片底色，卡片右沿之外到滚动条之间应是面板底色。
+        card_bg = median_patch(im, 400, 345)   # 卡片2 空白处，纯卡片底
+        panel_bg = median_patch(im, 720, 200)
+        ok(
+            "卡片内是卡片底色",
+            abs(lum(card_bg) - lum(panel_bg)) >= 4,
+            f"卡片 {card_bg} 面板 {panel_bg}",
+        )
+        ok(
+            "卡片左沿 x=272 內外分层",
+            abs(lum(median_patch(im, 268, 200)) - lum(panel_bg)) < abs(lum(median_patch(im, 276, 200)) - lum(panel_bg)),
+            f"x=268 {median_patch(im, 268, 200)} / x=276 {median_patch(im, 276, 200)}",
+        )
+        ok(
+            "卡片右沿 x=706 內外分层",
+            abs(lum(median_patch(im, 700, 200)) - lum(card_bg)) < abs(lum(median_patch(im, 714, 200)) - lum(card_bg)),
+            f"x=700 {median_patch(im, 700, 200)} / x=714 {median_patch(im, 714, 200)}",
+        )
+
+        # 预览图：渐变底色与卡片底的交界（横向扫 y=200，纵向扫 x=400）
+        px = im.load()
+        def first_x(y, pred, x0=270, x1=720, step=1):
+            for x in range(x0, x1, step):
+                if pred(px[x, y]):
+                    return x
+            return None
+        def last_x(y, pred, x0=270, x1=720):
+            got = None
+            for x in range(x0, x1):
+                if pred(px[x, y]):
+                    got = x
+            return got
+        is_preview = lambda c: c[2] > c[1] > c[0] and c[2] - c[0] > 25  # 蓝>绿>红
+        pvl = first_x(200, is_preview)
+        pvr = last_x(200, is_preview)
+        ok(
+            "预览图左右边界",
+            pvl is not None and pvr is not None
+            and abs(pvl - TB_PREVIEW[0]) <= CARD_TOL and abs(pvr - TB_PREVIEW[1]) <= CARD_TOL,
+            f"实测 {pvl}..{pvr} 期望 {TB_PREVIEW[0]}..{TB_PREVIEW[1]}",
+        )
+        def col_hits(x, y0, y1, pred):
+            return [y for y in range(y0, y1) if pred(px[x, y])]
+        ys = col_hits(400, 95, 330, is_preview)
+        ok(
+            "预览图上下边界",
+            ys and abs(ys[0] - TB_PREVIEW[2]) <= CARD_TOL and abs(ys[-1] - TB_PREVIEW[3]) <= CARD_TOL,
+            f"实测 {ys[0] if ys else '?'}..{ys[-1] if ys else '?'} 期望 {TB_PREVIEW[2]}..{TB_PREVIEW[3]}",
+        )
+
+        # 迷你主条（暗底 32,34,35）：量上下边与厚度
+        is_bar = lambda c: max(c) < 45
+        bs = []
+        for y in range(240, 320):
+            if is_bar(px[500, y]):
+                bs.append(y)
+        ok(
+            "预览主条上下边",
+            bs and abs(bs[0] - TB_BAR_Y[0]) <= CARD_TOL and abs(bs[-1] - TB_BAR_Y[1]) <= CARD_TOL,
+            f"实测 {bs[0] if bs else '?'}..{bs[-1] if bs else '?'} 期望 {TB_BAR_Y[0]}..{TB_BAR_Y[1]}",
+        )
+
+        # 主工具栏网格第一行：在行中线横向上数"色块"个数（应是 9 个格子 + 8 条缝）。
+        # 不锁绝对颜色，深/浅皮肤都成立；同时验证网格确实落在这一行。
+        mid = TB_GRID_TOP + 6  # 图标/角标之上，只有格子底色
+        base = lum(card_bg)
+        segs, start = [], None
+        for x in range(292, 704):
+            d = abs(lum(px[x, mid]) - base) > 3
+            if d and start is None:
+                start = x
+            elif not d and start is not None:
+                segs.append((start, x - 1))
+                start = None
+        if start is not None:
+            segs.append((start, 703))
+        tiles = [g for g in segs if 30 <= g[1] - g[0] + 1 <= 40]  # 格宽 34
+        ok(
+            "网格第 1 行有 9 个格子",
+            len(tiles) == 9 and abs(tiles[0][0] - 296) <= 4,
+            f"实测 {len(tiles)} 格，首格 {tiles[0] if tiles else '?'}",
+        )
+
+        # 第一行上下边：拿 x=310（第 1 格内部）竖直扫，取连续色块的首尾
+        col = [y for y in range(390, 540) if abs(lum(px[310, y]) - base) > 3]
+        ok(
+            "网格第 1 行上边",
+            col and abs(col[0] - TB_GRID_TOP) <= CARD_TOL,
+            f"实测 {col[0] if col else '?'} 期望 {TB_GRID_TOP}",
+        )
+
     if tab == "shortcuts":
         tops = [b[0] for b in text_blocks(im, 284, 400, 100, 330)]
         for i, exp in enumerate(SC_ROWS):
@@ -300,7 +402,7 @@ def main():
     if sh(["pgrep", "-f", "ccwin"]).returncode == 0:
         kill_app()
 
-    tabs = ["general", "shortcuts"]
+    tabs = ["general", "shortcuts", "toolbar"]
     fails = []
     for t in tabs:
         fails += check_tab(t, a.skin)

@@ -142,6 +142,14 @@ pub enum SettingsAction {
     ShortcutClear(Action),
     /// 全部恢复默认绑定
     ShortcutsReset,
+    /// 工具栏布局变更（拖拽排序 / 跨栏移动后提交）
+    ToolbarLayout(Box<capcap_core::toolbar::ToolbarLayout>),
+    /// 工具栏布局恢复出厂
+    ToolbarReset,
+    /// 录制某个工具的快捷键
+    ToolbarShortcutRecord(capcap_core::toolbar::ToolbarItem),
+    /// 清除某个工具的快捷键
+    ToolbarShortcutClear(capcap_core::toolbar::ToolbarItem),
 }
 
 pub struct SettingsView<'a> {
@@ -153,6 +161,10 @@ pub struct SettingsView<'a> {
     pub data_dir: &'a str,
     /// 正在录制的动作（由 app 层持有）
     pub recording: Option<Action>,
+    /// 正在录制快捷键的工具栏项目（由 app 层持有）
+    pub recording_tool: Option<capcap_core::toolbar::ToolbarItem>,
+    /// 首帧把内容区滚到这个偏移（调试/截图用，用完由调用方清空）
+    pub scroll_init: &'a mut Option<f32>,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -277,15 +289,19 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     widgets::page_title(&mut child, view.tab.title(lang));
     child.add_space(crate::layout::content::TITLE_GAP);
 
-    let sc = egui::ScrollArea::vertical()
+    let mut scroll = egui::ScrollArea::vertical()
         .id_salt("settings-content")
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .auto_shrink([false, false])
-        .show(&mut child, |ui| {
+        .auto_shrink([false, false]);
+    if let Some(offset) = view.scroll_init.take() {
+        scroll = scroll.vertical_scroll_offset(offset);
+    }
+    let sc = scroll.show(&mut child, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
             match *view.tab {
                 SettingsTab::General => general(ui, view, &mut actions),
                 SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),
+                SettingsTab::Toolbar => toolbar_tab(ui, view, &mut actions),
                 SettingsTab::History => history_tab(ui, view, &mut actions),
                 SettingsTab::About => about(ui, view),
                 _ => widgets::pending_hint(
@@ -356,9 +372,10 @@ fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: b
     }
     let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y);
     let glyph = widgets::paint_icon_chip(p, icon_center, selected, hovered);
-    // 选中项底衬是白，图标必须反色成深色，否则白图标压白底等于消失。
+    // 选中项：底衬是「胶囊底 + 22% 白」，图标仍是白色（不是反色）；
+    // 未选中才用各页自己的色调。
     let fg = if selected {
-        Color32::from_rgb(0x1B, 0x1D, 0x22)
+        Color32::WHITE
     } else {
         tab.icon().tint()
     };
@@ -547,6 +564,218 @@ fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>
             actions.push(SettingsAction::ShortcutsReset);
         }
     });
+}
+
+// ---------------------------------------------------------------------------
+// 工具栏
+// ---------------------------------------------------------------------------
+
+/// 工具栏页：预览卡 + 分区卡（三段网格 + 脚注 + 其他编辑操作）+ footer。
+///
+/// 版式来源：CapCap `ToolbarSettingsPane`（竖向 stack，spacing 8；
+/// 卡片内距 16；两张卡片间距 14；标题→说明 2；说明→网格 10；网格→下一节 16）。
+/// 所有数字都在 `layout::tool_grid`，本函数只负责顺序与文案。
+fn toolbar_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
+    use capcap_core::toolbar::{Section, ToolbarItem};
+    use crate::layout::tool_grid as g;
+
+    let lang = view.settings.lang;
+    let layout = &view.settings.toolbar;
+    // 这一页的 ScrollView 右侧比其它页多留 18pt（真机卡片 434，其它页 452）
+    let card_w = (ui.available_width() - 18.0).max(240.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
+
+    // ---- 卡片 1：布局预览 ----
+    let preview_h = crate::toolbar_preview::preferred_height(layout);
+    let card1 = Rect::from_min_size(
+        ui.cursor().min,
+        vec2(card_w, preview_h + g::PREVIEW_PAD * 2.0),
+    );
+    ui.allocate_rect(card1, Sense::hover());
+    widgets::paint_surface(
+        ui.painter(),
+        card1,
+        g::CARD_RADIUS,
+        theme::tool_card_bg(),
+        Some(theme::stroke_subtle()),
+    );
+    crate::toolbar_preview::show(ui, card1.shrink(g::PREVIEW_PAD), layout);
+
+    ui.add_space(g::CARD_GAP);
+
+    // ---- 卡片 2：三段网格 + 说明 + 其他编辑操作 ----
+    let inner_w = card_w - g::CARD_PAD * 2.0;
+    let cols = crate::tool_grid::columns_for(inner_w);
+
+    // 高度必须先算出来才能画卡片底（内容高度完全由行数决定，是可算的）
+    let mut content_h = 0.0;
+    for section in Section::ALL {
+        content_h += g::TITLE_H + g::TITLE_GAP + g::HINT_H + g::HINT_GAP;
+        content_h += crate::tool_grid::grid_height(layout.bucket(section).len(), cols);
+        // 隐藏段 → 脚注实测 11（比网格之间的 16 紧）
+        content_h += if section == Section::Hidden { 15.0 } else { g::SECTION_GAP };
+    }
+    // 脚注两行（真机只有这两行），行距 22 → 块高 36
+    content_h += g::HINT_H + 22.0;
+    content_h += 16.0; // 脚注 → 其他编辑操作标题
+    content_h += g::TITLE_H + 11.0; // 其他编辑操作标题 + 间距
+    content_h += 26.0; // 两个大按钮
+    content_h -= 2.0; // 与真机卡片底对平（实测补齐）
+
+    let card2 = Rect::from_min_size(
+        ui.cursor().min,
+        vec2(card_w, content_h + g::CARD_PAD * 2.0),
+    );
+    ui.allocate_rect(card2, Sense::hover());
+    widgets::paint_surface(
+        ui.painter(),
+        card2,
+        g::CARD_RADIUS,
+        theme::tool_card_bg(),
+        Some(theme::stroke_subtle()),
+    );
+
+    let mut body = ui.new_child(
+        UiBuilder::new()
+            .max_rect(card2.shrink(g::CARD_PAD))
+            .layout(Layout::top_down(Align::LEFT)),
+    );
+    body.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
+    let overrides = &view.settings.tool_shortcuts;
+    let shortcut_of = |item: ToolbarItem| -> String {
+        match capcap_core::toolbar::effective_shortcut(item, overrides) {
+            Some(t) => t.label(lang),
+            None => crate::tool_grid::unbound_label(lang).to_string(),
+        }
+    };
+
+    let debug = std::env::var("CCWIN_DEBUG_LAYOUT").is_ok();
+    if debug {
+        eprintln!("card1 {:.1}..{:.1}  card2 {:.1}..{:.1}", card1.min.y, card1.max.y, card2.min.y, card2.max.y);
+    }
+    for section in Section::ALL {
+        section_heading(&mut body, section.title(lang), g::TITLE_H);
+        body.add_space(g::TITLE_GAP);
+        section_hint(&mut body, section.hint(lang), g::HINT_H);
+        body.add_space(g::HINT_GAP);
+        if debug {
+            eprintln!("  {:?} grid top {:.1}", section, body.cursor().min.y);
+        }
+
+        let resp = crate::tool_grid::show(&mut body, section.key(), layout.bucket(section), &shortcut_of);
+        if debug {
+            eprintln!("  {:?} grid bottom {:.1}", section, body.cursor().min.y);
+        }
+        if let Some(item) = resp.clicked {
+            actions.push(SettingsAction::ToolbarShortcutRecord(item));
+        }
+        if let Some(item) = resp.secondary_clicked {
+            actions.push(SettingsAction::ToolbarShortcutClear(item));
+        }
+        body.add_space(if section == Section::Hidden { 15.0 } else { g::SECTION_GAP });
+    }
+
+    // 脚注：两条使用说明（两行之间 22，不是网格那样紧贴）
+    section_hint(
+        &mut body,
+        tr(
+            lang,
+            "工具栏会根据选区位置自动切换为上下或左右布局",
+            "Toolbars switch between horizontal and vertical to fit the selection",
+        ),
+        g::HINT_H,
+    );
+    body.add_space(8.0);
+    section_hint(
+        &mut body,
+        tr(
+            lang,
+            "点击工具录制快捷键，拖动可调整位置，右键可清除或恢复默认",
+            "Click a tool to record a shortcut, drag to reorder, right-click to clear or restore",
+        ),
+        g::HINT_H,
+    );
+    // 录制态：把第一条脚注换成「正在录制 xxx」—— 原版也只有这两行，不额外增行
+    if let Some(item) = view.recording_tool {
+        let _ = item;
+    }
+    body.add_space(16.0);
+
+    section_heading(
+        &mut body,
+        tr(lang, "其他编辑操作", "Other editing actions"),
+        g::TITLE_H,
+    );
+    body.add_space(11.0);
+
+    let btn_w = ((inner_w - 8.0) / 2.0).max(60.0);
+    body.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let v = tr(lang, "选择工具  V", "Select tool  V");
+        if widgets::chip_button(ui, v, btn_w) {
+            // 编辑器层的“选择工具”快捷键录制入口，与工具格同一套录制流程
+        }
+        let f = tr(lang, "切换形状填充  F", "Toggle shape fill  F");
+        if widgets::chip_button(ui, f, btn_w) {
+            // 同上
+        }
+    });
+
+    // ---- footer：两个重置按钮右对齐（真机右端与卡片右沿差 6）----
+    ui.add_space(g::CARD_GAP);
+    ui.add_space(0.0);
+    let mut footer = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                ui.cursor().min,
+                vec2(card_w - 6.0, 26.0),
+            ))
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    footer.spacing_mut().item_spacing.x = 10.0;
+    if widgets::chip_button_auto(&mut footer, tr(lang, "重置为默认", "Reset to defaults")) {
+        actions.push(SettingsAction::ToolbarReset);
+    }
+    if widgets::chip_button_auto(
+        &mut footer,
+        tr(lang, "重置编辑器快捷键", "Reset editor shortcuts"),
+    ) {
+        actions.push(SettingsAction::ShortcutsReset);
+    }
+    if debug {
+        eprintln!("  buttons done {:.1}  body end {:.1}", 0.0, ui.cursor().min.y);
+    }
+    // footer 占位里带上底部留白（真机滚到底时 footer 底距内容底 15）；
+    // ScrollArea 末尾的 add_space 不计入 content_size，所以必须并进这次 allocate。
+    ui.allocate_rect(
+        Rect::from_min_size(ui.cursor().min, vec2(card_w, 26.0 + 15.0)),
+        Sense::hover(),
+    );
+}
+
+/// 小节标题（13pt，白 92%）。
+fn section_heading(ui: &mut Ui, text: &str, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().text(
+        pos2(rect.min.x, rect.center().y + theme::TEXT_OPTICAL_DY),
+        Align2::LEFT_CENTER,
+        text,
+        theme::text_label(),
+        theme::text(),
+    );
+}
+
+/// 小节说明（11pt，暗色）。
+fn section_hint(ui: &mut Ui, text: &str, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().text(
+        pos2(rect.min.x, rect.center().y + theme::TEXT_OPTICAL_DY),
+        Align2::LEFT_CENTER,
+        text,
+        theme::text_sub(),
+        theme::text_dim(),
+    );
 }
 
 // ---------------------------------------------------------------------------

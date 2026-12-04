@@ -38,6 +38,16 @@ fn initial_tab() -> Option<capcap_ui::SettingsTab> {
     None
 }
 
+/// 解析 `--scroll=<px>`：打开设置后把内容区滚到指定偏移（截图/测量用）。
+fn initial_scroll() -> Option<f32> {
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--scroll=") {
+            return v.parse::<f32>().ok();
+        }
+    }
+    None
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -86,6 +96,7 @@ fn main() -> eframe::Result<()> {
 
     let initial = initial_mode();
     let initial_tab = initial_tab();
+    let initial_scroll = initial_scroll();
     eframe::run_native(
         "ccWin",
         options,
@@ -95,6 +106,7 @@ fn main() -> eframe::Result<()> {
                 hotkey::spawn_double_ctrl(),
                 initial,
                 initial_tab,
+                initial_scroll,
             )))
         }),
     )

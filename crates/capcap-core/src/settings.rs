@@ -38,6 +38,12 @@ pub struct Settings {
     pub default_color: [u8; 4],
     /// 默认字号
     pub default_font_size: f32,
+    /// 编辑器工具栏布局（主 / 侧 / 隐藏），缺失时用出厂布局
+    #[serde(default)]
+    pub toolbar: crate::toolbar::ToolbarLayout,
+    /// 编辑器工具快捷键覆盖：工具 id → 绑定文本（"" = 显式无绑定，缺项 = 用默认）
+    #[serde(default)]
+    pub tool_shortcuts: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -59,6 +65,8 @@ impl Default for Settings {
             default_width: 4.0,
             default_color: [255, 59, 48, 255],
             default_font_size: 20.0,
+            toolbar: crate::toolbar::ToolbarLayout::default_layout(),
+            tool_shortcuts: std::collections::BTreeMap::new(),
         }
     }
 }

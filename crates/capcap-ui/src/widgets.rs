@@ -428,3 +428,137 @@ pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
         theme::text(),
     );
 }
+
+/// 虚线圆角“面”：**全项目唯一实现**（工具格空槽位、裁剪图标共用）。
+///
+/// egui 自带的 `Shape::dashed_line` 只处理直段，圆角处会断成直角，
+/// 所以四条边按 `dash/gap` 切段、四个角用采样弧补上，视觉上才是连续的虚线圆角框。
+pub fn paint_dashed_surface(
+    painter: &Painter,
+    rect: Rect,
+    radius: u8,
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) {
+    let r = (radius as f32).min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let a = rect.min;
+    let b = rect.max;
+
+    // 四条直边（两端各让出圆角半径）
+    let edges = [
+        [pos2(a.x + r, a.y), pos2(b.x - r, a.y)],
+        [pos2(b.x, a.y + r), pos2(b.x, b.y - r)],
+        [pos2(b.x - r, b.y), pos2(a.x + r, b.y)],
+        [pos2(a.x, b.y - r), pos2(a.x, a.y + r)],
+    ];
+    for e in edges {
+        if (e[1] - e[0]).length() > 0.5 {
+            painter.extend(egui::Shape::dashed_line(&e, stroke, dash, gap));
+        }
+    }
+
+    // 四个圆角：每段 90° 采样成折线，实线（长度只有几像素，虚化反而看不出圆角）
+    let corners = [
+        (pos2(a.x + r, a.y + r), std::f32::consts::PI, std::f32::consts::PI * 1.5),
+        (pos2(b.x - r, a.y + r), std::f32::consts::PI * 1.5, std::f32::consts::PI * 2.0),
+        (pos2(b.x - r, b.y - r), 0.0, std::f32::consts::PI * 0.5),
+        (pos2(a.x + r, b.y - r), std::f32::consts::PI * 0.5, std::f32::consts::PI),
+    ];
+    for (center, from, to) in corners {
+        if r <= 0.5 {
+            continue;
+        }
+        let steps = 5;
+        let mut pts = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let t = from + (to - from) * (i as f32 / steps as f32);
+            pts.push(center + vec2(r * t.cos(), r * t.sin()));
+        }
+        painter.add(egui::Shape::line(pts, stroke));
+    }
+}
+
+/// 竖向渐变填满一个**直角**矩形 —— 用于铺满 `rect` 后再由调用方补圆角。
+///
+/// egui 的 `Mesh` 不支持圆角，`rect_filled` 又不支持渐变。
+/// 所以「圆角 + 渐变」必须两步做：先铺直角渐变，再用 [`paint_corner_arcs`] 盖上四角。
+pub fn paint_vertical_gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = egui::Mesh::default();
+    let i = mesh.vertices.len() as u32;
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(i, i + 1, i + 2);
+    mesh.add_triangle(i, i + 2, i + 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// 用 `color` 覆盖 `rect` 的四个**圆角之外**的小区域，把直角“削”成圆角。
+///
+/// 配合 [`paint_vertical_gradient`] 使用：渐变铺满整块 → 四角补背景色 → 视觉上是圆角渐变。
+pub fn paint_corner_arcs(painter: &egui::Painter, rect: Rect, radius: f32, color: Color32) {
+    if radius <= 0.0 {
+        return;
+    }
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    // (圆心, 角点, 起始角, 结束角)，角度按屏幕坐标（y 向下）
+    let corners = [
+        (
+            pos2(rect.min.x + r, rect.min.y + r),
+            rect.left_top(),
+            std::f32::consts::PI,
+            1.5 * std::f32::consts::PI,
+        ),
+        (
+            pos2(rect.max.x - r, rect.min.y + r),
+            rect.right_top(),
+            1.5 * std::f32::consts::PI,
+            2.0 * std::f32::consts::PI,
+        ),
+        (
+            pos2(rect.max.x - r, rect.max.y - r),
+            rect.right_bottom(),
+            0.0,
+            0.5 * std::f32::consts::PI,
+        ),
+        (
+            pos2(rect.min.x + r, rect.max.y - r),
+            rect.left_bottom(),
+            0.5 * std::f32::consts::PI,
+            std::f32::consts::PI,
+        ),
+    ];
+    const STEPS: usize = 8;
+    for (center, corner, a0, a1) in corners {
+        let mut pts = Vec::with_capacity(STEPS + 1);
+        for s in 0..=STEPS {
+            let t = a0 + (a1 - a0) * (s as f32 / STEPS as f32);
+            pts.push(pos2(center.x + r * t.cos(), center.y + r * t.sin()));
+        }
+        // 角点 → 弧上的每段，组成弓形（= 直角区域减掉圆角）
+        for s in 0..STEPS {
+            painter.add(egui::Shape::convex_polygon(
+                vec![corner, pts[s], pts[s + 1]],
+                color,
+                egui::Stroke::NONE,
+            ));
+        }
+    }
+}
+
+/// 宽度随文字自适应的胶囊按钮（底部「重置…」这类）。
+///
+/// 真机的按钮宽度是**文字宽 + 左右各 14**，不是写死的数字；
+/// 换语言、换字号都不会挤出文字（铁律六·9）。
+pub fn chip_button_auto(ui: &mut Ui, text: &str) -> bool {
+    let font = theme::text_label();
+    let text_w = ui.fonts_mut(|f| {
+        f.layout_no_wrap(text.to_owned(), font.clone(), theme::text())
+            .size()
+            .x
+    });
+    let width = text_w + 28.0;
+    chip_button(ui, text, width)
+}

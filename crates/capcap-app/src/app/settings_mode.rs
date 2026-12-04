@@ -30,6 +30,8 @@ impl App {
                 version: APP_VERSION,
                 data_dir: &data_dir,
                 recording: self.recording,
+                recording_tool: self.recording_tool,
+                scroll_init: &mut self.scroll_init,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -97,7 +99,33 @@ impl App {
                 }
                 SettingsAction::ShortcutsReset => {
                     self.settings.shortcuts = capcap_core::shortcut::default_bindings();
+                    self.settings.tool_shortcuts.clear();
                     self.recording = None;
+                    self.recording_tool = None;
+                    self.persist_settings();
+                }
+                SettingsAction::ToolbarLayout(layout) => {
+                    self.settings.toolbar = *layout;
+                    self.persist_settings();
+                }
+                SettingsAction::ToolbarReset => {
+                    self.settings.toolbar = capcap_core::toolbar::ToolbarLayout::default_layout();
+                    self.settings.tool_shortcuts.clear();
+                    self.recording_tool = None;
+                    self.persist_settings();
+                }
+                SettingsAction::ToolbarShortcutRecord(item) => {
+                    self.recording = None;
+                    self.recording_tool = Some(item);
+                }
+                SettingsAction::ToolbarShortcutClear(item) => {
+                    // 空串 = 显式清除；删键会回落默认，所以不能删
+                    self.settings
+                        .tool_shortcuts
+                        .insert(item.id().to_string(), String::new());
+                    if self.recording_tool == Some(item) {
+                        self.recording_tool = None;
+                    }
                     self.persist_settings();
                 }
                 SettingsAction::ShowMenuBarIcon(enabled) => {
@@ -135,8 +163,32 @@ impl App {
             ctx.request_repaint();
         }
 
-        if self.recording.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.persist_settings();
+        // 工具快捷键录制：与上面同一套按键语义，只是落到 tool_shortcuts
+        if let Some(item) = self.recording_tool {
+            match keymap::recorded(&ctx) {
+                keymap::Recorded::Set(t) => {
+                    self.settings
+                        .tool_shortcuts
+                        .insert(item.id().to_string(), t.to_id());
+                    self.recording_tool = None;
+                    self.persist_settings();
+                }
+                keymap::Recorded::Clear => {
+                    self.settings
+                        .tool_shortcuts
+                        .insert(item.id().to_string(), String::new());
+                    self.recording_tool = None;
+                    self.persist_settings();
+                }
+                keymap::Recorded::Cancel => {
+                    self.recording_tool = None;
+                }
+                keymap::Recorded::None => {}
+            }
+            ctx.request_repaint();
+        }
+
+        if self.recording.is_none() && self.recording_tool.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {            self.persist_settings();
             self.go_hidden(&ctx);
         }
     }

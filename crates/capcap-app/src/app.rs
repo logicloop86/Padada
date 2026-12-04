@@ -72,6 +72,10 @@ pub struct App {
     pub(crate) settings_tab: SettingsTab,
     /// 正在录制的快捷键动作（设置页「录制」按钮触发）
     pub(crate) recording: Option<capcap_core::shortcut::Action>,
+    /// 正在录制的工具快捷键（工具栏页点格子触发）
+    pub(crate) recording_tool: Option<capcap_core::toolbar::ToolbarItem>,
+    /// 首帧设置内容区滚动偏移（`--scroll=`，用掉即清空）
+    pub(crate) scroll_init: Option<f32>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -90,6 +94,7 @@ impl App {
         trigger: Receiver<()>,
         initial: Option<Mode>,
         initial_tab: Option<SettingsTab>,
+        scroll_init: Option<f32>,
     ) -> Self {
         theme::install_fonts(
             &cc.egui_ctx,
@@ -128,6 +133,8 @@ impl App {
             thumbs: HashMap::new(),
             settings_tab: initial_tab.unwrap_or(SettingsTab::General),
             recording: None,
+            recording_tool: None,
+            scroll_init,
             pins: Vec::new(),
             pin_counter: 0,
             data_dir: storage::data_dir(),

@@ -61,7 +61,7 @@ pub mod side {
     /// 图标底衬：正方形（原版是 26×26 带 1px 描边的圆角方块，不是扁矩形）
     pub const ICON_CHIP: f32 = 26.0;
     /// 底衬圆角
-    pub const ICON_CHIP_RADIUS: f32 = 7.0;
+    pub const ICON_CHIP_RADIUS: f32 = 9.0;
     /// 底衬内图标的可用边长
     pub const ICON_GLYPH: f32 = 15.0;
     /// 分组分隔线左右内缩
@@ -151,6 +151,82 @@ pub mod shortcuts {
     pub const CAP_W: f32 = 108.0;
     /// 胶囊与按钮的间隙
     pub const GAP: f32 = 6.0;
+}
+
+// ===================== 工具栏页 =====================
+
+pub mod tool_grid {
+    // ---- 工具格 ----
+    /// 格宽（实测 34）
+    pub const TILE_W: f32 = 34.0;
+    /// 格高（实测 44）
+    pub const TILE_H: f32 = 44.0;
+    /// 格间距（横向纵向都是 8）
+    pub const GAP: f32 = 8.0;
+    /// 格圆角（原版 8）
+    pub const TILE_RADIUS: u8 = 8;
+    /// 空槽位相对格位的内缩（原版 inset 1）
+    pub const TILE_INSET: f32 = 1.0;
+
+    /// 角标高（原版 13）
+    pub const BADGE_H: f32 = 13.0;
+    /// 角标左右内缩（原版 3）
+    pub const BADGE_INSET: f32 = 3.0;
+    /// 角标圆角（原版 4.5，egui 只能整数取 5）
+    pub const BADGE_RADIUS: u8 = 5;
+
+    /// 图标中心距格顶（实测 13.5）
+    pub const ICON_CENTER_DY: f32 = 13.5;
+    /// 图标绘制区边长（SF Symbols 15pt 的视觉框 ≈16）
+    pub const ICON_SIZE: f32 = 16.0;
+
+    // ---- 页面排版（来自源码：stack spacing 8 / 卡片内距 16 / 卡片间距 14）----
+    /// 卡片内距
+    pub const CARD_PAD: f32 = 16.0;
+    /// 两张卡片之间的间距
+    pub const CARD_GAP: f32 = 14.0;
+    /// 卡片圆角
+    pub const CARD_RADIUS: u8 = 12;
+    /// 小节标题行高（13pt 苹方 ≈ 16）
+    pub const TITLE_H: f32 = 16.0;
+    /// 小节标题与说明之间
+    pub const TITLE_GAP: f32 = 2.0;
+    /// 说明文字行高（11pt ≈ 14）
+    pub const HINT_H: f32 = 14.0;
+    /// 说明与网格之间
+    pub const HINT_GAP: f32 = 10.0;
+    /// 网格与下一个小节标题之间
+    pub const SECTION_GAP: f32 = 16.0;
+    /// 最后一个网格与脚注之间
+    pub const NOTE_GAP: f32 = 14.0;
+
+    // ---- 预览卡 ----
+    /// 预览卡内距（源码 14）
+    pub const PREVIEW_PAD: f32 = 14.0;
+    /// 预览区高度（实测 199，由「侧工具栏 7 个 + 上下留白」推出来）
+    pub const PREVIEW_H: f32 = 199.0;
+    /// 预览区圆角
+    pub const PREVIEW_RADIUS: u8 = 8;
+    /// 选区左边距（源码 44）
+    pub const SEL_LEFT: f32 = 44.0;
+    /// 选区右侧留给侧工具栏（源码 70）
+    pub const SEL_RIGHT: f32 = 70.0;
+    /// 选区上方留白（源码 22）
+    pub const SEL_TOP: f32 = 22.0;
+    /// 选区下方留给主工具栏（源码：胶囊厚度 27 + 16 = 43）
+    pub const SEL_BOTTOM: f32 = 43.0;
+    /// 迷你按钮边长（源码 15）
+    pub const MINI_BTN: f32 = 15.0;
+    /// 迷你按钮间距（源码 3）
+    pub const MINI_GAP: f32 = 3.0;
+    /// 迷你条内距（源码 6）
+    pub const MINI_PAD: f32 = 6.0;
+    /// 迷你条与选区的距离（源码 10）
+    pub const MINI_OFFSET: f32 = 10.0;
+    /// 预览区左右安全边距（源码 14）
+    pub const PREVIEW_MARGIN: f32 = 16.0;
+    /// 选区虚线手柄边长（源码 5）
+    pub const HANDLE: f32 = 5.0;
 }
 
 // ===================== 由上面推导出来的量 =====================

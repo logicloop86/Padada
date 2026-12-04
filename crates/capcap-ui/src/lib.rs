@@ -13,6 +13,9 @@ pub mod overlay;
 pub mod settings_panel;
 pub mod tex;
 pub mod theme;
+pub mod tool_grid;
+pub mod tool_icons;
+pub mod toolbar_preview;
 pub mod widgets;
 
 pub use editor::{EditorAction, EditorFrame, EditorView};
