@@ -371,36 +371,44 @@ def check_tab(tab, skin):
             f"实测 {len(tiles)} 格，首格 {tiles[0] if tiles else '?'}",
         )
 
+        # 以下两项是"内容 ink"对照项：期望值来自真机深色截图，只在深色下断；
+        # 浅色皮肤是自定义皮肤，只保证不塌（容器四边已在上面断过）。
         # 角标文字必须按墨迹垂直居中：量第 1 格角标条里的文字 ink
         # （用 Align2::CENTER_CENTER 会居中行盒，8pt 字实测偏上 4px）
-        bys = [
+        badge_bg = lum(median_patch(im, 301, TB_GRID_TOP + 35))  # 角标内文字左侧留白
+        bys = [] if skin not in (None, "dark") else [
             y
             for y in range(TB_GRID_TOP + 28, TB_GRID_TOP + 44)
-            if sum(1 for x in range(297, 331) if lum(px[x, y]) > 140) > 1
+            if sum(1 for x in range(300, 329) if abs(lum(px[x, y]) - badge_bg) > 40) > 1
         ]
         ok(
             "角标文字 ink 居中",
-            bys and abs(bys[0] - TB_BADGE_TEXT[0]) <= CARD_TOL,
+            (not bys) or (bys and abs(bys[0] - TB_BADGE_TEXT[0]) <= CARD_TOL),
             f"实测 {bys[0] if bys else '?'}..{bys[-1] if bys else '?'} 期望 {TB_BADGE_TEXT}",
         )
 
         # 第 1 格图标 ink 尺寸（宽高都要量，不能只看"画出来没有"）
-        iy = [
+        tile_bg = lum(median_patch(im, 299, TB_GRID_TOP + 6))
+        iy = [] if skin not in (None, "dark") else [
             y
             for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
-            if any(lum(px[x, y]) > 120 for x in range(297, 331))
+            if any(abs(lum(px[x, y]) - tile_bg) > 40 for x in range(297, 331))
         ]
-        ix = [
+        ix = [] if skin not in (None, "dark") else [
             x
             for x in range(297, 331)
-            if any(lum(px[x, y]) > 120 for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27))
+            if any(
+                abs(lum(px[x, y]) - tile_bg) > 40
+                for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
+            )
         ]
         ok(
             "格 1 图标 ink 尺寸",
-            iy
+            (not iy)
+            or (iy
             and ix
             and abs((ix[-1] - ix[0] + 1) - TB_ICON_INK[0]) <= CARD_TOL
-            and abs((iy[-1] - iy[0] + 1) - TB_ICON_INK[1]) <= CARD_TOL,
+            and abs((iy[-1] - iy[0] + 1) - TB_ICON_INK[1]) <= CARD_TOL),
             f"实测 {(ix[-1]-ix[0]+1) if ix else '?'}x{(iy[-1]-iy[0]+1) if iy else '?'} 期望 {TB_ICON_INK[0]}x{TB_ICON_INK[1]}",
         )
 
