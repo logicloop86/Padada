@@ -5,8 +5,8 @@
 //! 否则 12 个页面会出现 12 种高度和圆角，后期无法统一修改。
 
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Layout, Painter, Rect, Response, Sense, Stroke, Ui,
-    UiBuilder,
+    pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Painter, Pos2, Rect, Response, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2,
 };
 
 use crate::theme::{self, cr};
@@ -298,6 +298,42 @@ pub fn chip_button(ui: &mut Ui, text: &str, width: f32) -> bool {
 }
 
 /// 次级按钮外观的唯一实现。
+/// 侧栏导航图标底衬：26×26 圆角方块 + 1px 描边，返回图标可用的方形区。
+///
+/// 这是**全项目唯一**画底衬的地方。选中态是纯白底 + 图标反色（原版行为），
+/// 未选中是极淡白 + 更淡的描边；少了描边整条侧栏会"糊在背景上"。
+pub fn paint_icon_chip(p: &Painter, center: Pos2, selected: bool, hovered: bool) -> Rect {
+    use crate::layout::side;
+    let chip = Rect::from_center_size(center, Vec2::splat(side::ICON_CHIP));
+    let radius = CornerRadius::from(side::ICON_CHIP_RADIUS);
+    if selected {
+        p.rect_filled(chip, radius, theme::icon_chip_on());
+    } else {
+        let bg = if hovered {
+            theme::tile_hover()
+        } else {
+            theme::icon_chip()
+        };
+        p.rect_filled(chip, radius, bg);
+        p.rect_stroke(
+            chip,
+            radius,
+            Stroke::new(1.0, theme::icon_chip_stroke()),
+            StrokeKind::Inside,
+        );
+    }
+    Rect::from_center_size(center, Vec2::splat(side::ICON_GLYPH))
+}
+
+/// 侧栏分组之间的 1px 分隔线（原版每组之间都有一条，缺了分组会连成一片）。
+pub fn paint_nav_sep(p: &Painter, left: f32, right: f32, y: f32) {
+    use crate::layout::side;
+    p.line_segment(
+        [pos2(left + side::NAV_SEP_INSET, y), pos2(right - side::NAV_SEP_INSET, y)],
+        Stroke::new(1.0, theme::nav_sep()),
+    );
+}
+
 pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
     let bg = if hovered {
         theme::control_disabled()

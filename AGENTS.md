@@ -165,7 +165,19 @@
    - 换肤后再跑一遍 `tools/ui_check.py --skin light`：皮肤可以让**亮度方向反转**，
      但不许让层级塌掉（四个面两两必须可区分）。
 
-4. **几何只认 `ui::layout`，字号只认 `theme::size`**。
+4. **半透明颜色禁止写 `from_rgba_premultiplied(r,g,b,a)`**。
+   - 预乘色的 `rgb` 分量不得超过 `alpha`，否则 egui 会当成**不透明纯色**渲染。
+   - 这条踩过坑：`from_rgba_premultiplied(0xFF,0xFF,0xFF,0x0F)` 想把"极淡白"
+     画成图标底衬，结果整条侧栏出现 12 个纯白方块；同理分隔线变成实心白线。
+   - 规则：半透明一律 `from_rgba_unmultiplied`；已是预乘值时才用 premultiplied，
+     且必须满足 `r,g,b <= a`。
+
+5. **图标不是"一种灰白线稿"，每个图标有自己的色**。
+   - 色值集中在 `nav_icons::NavIcon::tint()`，形状在同文件 `paint()`；
+   - 底衬方块只允许 `widgets::paint_icon_chip` 画（26×26、圆角 7、1px 描边）；
+   - 选中项 = 白底衬 + 图标反色成深色，不许"白图标压白底"。
+
+6. **几何只认 `ui::layout`，字号只认 `theme::size`**。
    - 坐标/尺寸/间距一律来自 `layout::*` 的常量或派生函数，页面里**不许再写几何字面量**；
    - 新增几何先加常量 + 补一条不变量单测（谁包住谁、不许越界、一屏可见几条），再接线。
 

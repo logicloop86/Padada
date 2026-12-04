@@ -21,8 +21,8 @@ use crate::widgets;
 // 几何不在本文件定义：全部来自 `layout`（唯一真源）。
 use crate::layout::content::{BOTTOM as CONTENT_BOTTOM, RIGHT as CONTENT_RIGHT, X as CONTENT_X};
 use crate::layout::side::{
-    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ITEM_GAP, ITEM_H, PAD as SIDE_PAD, QUIT_CENTER_Y, TOP as SIDE_TOP,
-    W as SIDE_W,
+    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
+    PAD as SIDE_PAD, QUIT_CENTER_Y, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
 };
 use crate::layout::WINDOW_RADIUS;
 
@@ -184,8 +184,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
     // 文字互相压住（这是上次改坏的地方——看着像"文字只显示半截"）。
     let list_rect = Rect::from_min_max(
-        panel.min + vec2(8.0, 16.0),
-        pos2(panel.max.x - crate::layout::side::LIST_INSET, crate::layout::nav_list_bottom()),
+        panel.min + vec2(ITEM_INSET, crate::layout::side::LIST_TOP),
+        pos2(
+            panel.max.x - ITEM_INSET_RIGHT,
+            crate::layout::nav_list_bottom(),
+        ),
     );
     ui.scope_builder(
         UiBuilder::new()
@@ -201,6 +204,16 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                     for (i, tab) in SettingsTab::ALL.iter().enumerate() {
                         if i > 0 {
                             ui.add_space(if tab.starts_group() { GROUP_GAP } else { ITEM_GAP });
+                        }
+                        // 原版每组之间有一条 1px 淡线：缺了它，三组会连成一片。
+                        if i > 0 && tab.starts_group() {
+                            let y = ui.cursor().top() - GROUP_GAP / 2.0;
+                            widgets::paint_nav_sep(
+                                ui.painter(),
+                                ui.max_rect().min.x,
+                                ui.max_rect().max.x,
+                                y,
+                            );
                         }
                         let (rect, resp) = ui.allocate_exact_size(
                             vec2(ui.available_width(), ITEM_H),
@@ -219,8 +232,8 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 底部固定的「退出应用」：钉在窗口底部（实测文字中线 y=512），
     // 而不是钉在侧栏面板内——原版这一行压在面板圆角下沿上。
     let exit_rect = Rect::from_min_size(
-        pos2(panel.min.x, QUIT_CENTER_Y - ITEM_H / 2.0),
-        vec2(panel.width() - 16.0, ITEM_H),
+        pos2(panel.min.x + ITEM_INSET, QUIT_CENTER_Y - ITEM_H / 2.0),
+        vec2(panel.width() - ITEM_INSET - ITEM_INSET_RIGHT, ITEM_H),
     );
     let exit_resp = ui.interact(exit_rect, ui.scope_id().with("settings-exit"), Sense::click());
     paint_quit_item(ui, exit_rect, lang, exit_resp.hovered());
@@ -290,38 +303,31 @@ fn paint_title_pill(ui: &Ui, full: Rect) {
 }
 
 /// 侧栏条目：选中为蓝色胶囊，图标 + 文字。
+///
+/// 图标颜色来自 `NavIcon::tint()`，底衬由 `widgets::paint_icon_chip` 统一绘制，
+/// 本函数只管"这颗图标放在哪、什么状态"，不再关心色值与圆角。
 fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: bool, hovered: bool) {
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, cr(10), theme::select_blue());
+        p.rect_filled(rect, cr(10), theme::nav_selected());
     } else if hovered {
         p.rect_filled(rect, cr(10), theme::tile_hover());
     }
-    let fg = if selected { Color32::WHITE } else { theme::text() };
-    // 图标底衬：原版每项图标下都有一层极淡的白，去掉这层整条侧栏会发平，
-    // 和卡片区的亮暗关系对不上（这就是"菜单栏色调不一致"的直接原因）。
-    let icon_center = pos2(rect.min.x + 20.0, rect.center().y);
-    if !selected {
-        p.rect_filled(
-            Rect::from_center_size(
-                icon_center,
-                vec2(
-                    crate::layout::side::ICON_CHIP_W,
-                    crate::layout::side::ICON_CHIP_H,
-                ),
-            ),
-            cr(6),
-            theme::tile_chip(),
-        );
-    }
-    let icon_rect = Rect::from_center_size(icon_center, vec2(18.0, 18.0));
-    nav_icons::paint(p, tab.icon(), icon_rect, fg);
+    let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y);
+    let glyph = widgets::paint_icon_chip(p, icon_center, selected, hovered);
+    // 选中项底衬是白，图标必须反色成深色，否则白图标压白底等于消失。
+    let fg = if selected {
+        Color32::from_rgb(0x1B, 0x1D, 0x22)
+    } else {
+        tab.icon().tint()
+    };
+    nav_icons::paint(p, tab.icon(), glyph, fg);
     p.text(
-        pos2(rect.min.x + 42.0, rect.center().y),
+        pos2(rect.min.x + TEXT_LEFT, rect.center().y),
         Align2::LEFT_CENTER,
         tab.title(lang),
-        theme::text_body(),
-        fg,
+        theme::text_body_medium(),
+        if selected { Color32::WHITE } else { theme::text() },
     );
 }
 
@@ -330,21 +336,16 @@ fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
     let p = ui.painter();
     // 图标下面那个 26×20 的浅色小方块是原版常驻的（不是 hover 才出现），
     // 少了它这一行会显得"飘在面板外"，配色也和上下不一致。
-    let icon_center = pos2(rect.min.x + 43.0, rect.center().y);
-    p.rect_filled(
-        Rect::from_center_size(icon_center, vec2(26.0, 20.0)),
-        cr(6),
-        if hovered { theme::tile_hover() } else { theme::tile_chip() },
-    );
-    let icon_rect = Rect::from_center_size(icon_center, vec2(18.0, 18.0));
-    nav_icons::paint(p, NavIcon::Quit, icon_rect, theme::danger());
+    let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y);
+    let glyph = widgets::paint_icon_chip(p, icon_center, false, hovered);
+    nav_icons::paint(p, NavIcon::Quit, glyph, NavIcon::Quit.tint());
     // egui 的 LEFT_CENTER 按行盒居中，中文字形视觉重心比行盒高约 3.5px；
     // 按参考图要把文字压回到视觉中线（实测文字块 506..518）。
     p.text(
-        pos2(rect.min.x + 64.0, rect.center().y + 3.5),
+        pos2(rect.min.x + TEXT_LEFT, rect.center().y + 3.5),
         Align2::LEFT_CENTER,
         tr(lang, "退出应用", "Quit"),
-        theme::text_body(),
+        theme::text_body_medium(),
         theme::danger(),
     );
 }

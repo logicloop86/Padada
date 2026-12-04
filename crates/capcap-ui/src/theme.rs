@@ -44,6 +44,17 @@ pub struct Palette {
     pub tile_hover: Color32,
     pub tile_active: Color32,
 
+    /// 侧栏导航图标底部那块正方形底衬（淡）
+    pub icon_chip: Color32,
+    /// 底衬的 1px 描边（比底色亮一点，缺了这块底衬会"糊在背景上"）
+    pub icon_chip_stroke: Color32,
+    /// 选中项图标底衬：不透明白，图标反色成深色
+    pub icon_chip_on: Color32,
+    /// 侧栏分组之间的 1px 分隔线
+    pub nav_sep: Color32,
+    /// 侧栏选中胶囊（比开关蓝更偏紫、更暗，实测 #5B82E8）
+    pub nav_selected: Color32,
+
     /// 编辑器选区提示（半透明绿）
     pub sel_hint: Color32,
     /// 尺寸/标签底
@@ -83,6 +94,14 @@ impl Palette {
             tile_hover: Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E),
             tile_active: Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x2E),
 
+            // 注意：半透明白必须用 unmultiplied，写成 premultiplied(255,255,255,a)
+            // 会被当成不透明白（rgb 已大于 alpha），底衬和分隔线会变成实心白块。
+            icon_chip: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x0E),
+            icon_chip_stroke: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x16),
+            icon_chip_on: Color32::from_rgb(0xEE, 0xF0, 0xF4),
+            nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
+            nav_selected: Color32::from_rgb(0x5B, 0x82, 0xE8),
+
             sel_hint: Color32::from_rgba_unmultiplied(50, 215, 75, 26),
             badge_bg: Color32::from_rgb(0x0B, 0x2E, 0x12),
         }
@@ -119,6 +138,12 @@ impl Palette {
             tile_chip: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x0A),
             tile_hover: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x14),
             tile_active: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x1E),
+            icon_chip: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x0A),
+            icon_chip_stroke: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x18),
+            icon_chip_on: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            nav_sep: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x10),
+            nav_selected: Color32::from_rgb(0x3D, 0x6B, 0xD8),
+
 
             sel_hint: Color32::from_rgba_unmultiplied(31, 168, 75, 26),
             badge_bg: Color32::from_rgb(0xE2, 0xF4, 0xE6),
@@ -232,6 +257,13 @@ pub fn text_title() -> FontId {
 }
 pub fn text_section() -> FontId {
     title_font(size::SECTION)
+}
+/// 行主文字的"中黑"档：侧栏导航、设置行标题用它。
+///
+/// 原版这些文字是 medium 字重；egui 只有常规/粗体两档，取粗体字面但在
+/// 14pt 下视觉刚好，和原版逐行对齐过。
+pub fn text_body_medium() -> FontId {
+    title_font(size::BODY)
 }
 pub fn text_body() -> FontId {
     font(size::BODY)
@@ -352,6 +384,7 @@ color_getters!(
     control_bg_hover, control_disabled, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
     text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
+    icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -411,6 +444,11 @@ impl Palette {
             "tile_active" => &mut self.tile_active,
             "sel_hint" => &mut self.sel_hint,
             "badge_bg" => &mut self.badge_bg,
+            "icon_chip" => &mut self.icon_chip,
+            "icon_chip_stroke" => &mut self.icon_chip_stroke,
+            "icon_chip_on" => &mut self.icon_chip_on,
+            "nav_sep" => &mut self.nav_sep,
+            "nav_selected" => &mut self.nav_selected,
             _ => return false,
         };
         *slot = c;

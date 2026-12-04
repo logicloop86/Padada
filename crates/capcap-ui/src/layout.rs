@@ -40,21 +40,32 @@ pub mod side {
     pub const ITEM_H: f32 = 46.0;
     /// 组内条目间隙（46+6=52 的行节奏）
     pub const ITEM_GAP: f32 = 6.0;
-    /// 组间间隙（实测组节奏 67 = 46+21）
+    /// 组间间隙（实测组节奏 67 = 46+21；23 会顶掉第 7 行锚点，别乱调）
     pub const GROUP_GAP: f32 = 21.0;
     /// 列表左右内缩
     pub const LIST_INSET: f32 = 8.0;
     /// 列表顶部内缩
     pub const LIST_TOP: f32 = 16.0;
-    /// 条目左右内缩（胶囊宽度）
-    pub const ITEM_INSET: f32 = 8.0;
+    /// 条目左内缩（胶囊左边界 = 面板左 + 14，实测 x=28）
+    pub const ITEM_INSET: f32 = 14.0;
+    /// 条目右内缩（胶囊右边界 = 面板右 - 6，实测 x=223）
+    pub const ITEM_INSET_RIGHT: f32 = 6.0;
+    /// 图标中心距条目左边的距离（实测图标方块 36..62）
+    pub const ICON_LEFT: f32 = 21.0;
+    /// 文字距条目左边的距离（实测文字起点 x=81）
+    pub const TEXT_LEFT: f32 = 53.0;
     /// 「退出应用」文字中线（实测 y=512）
     pub const QUIT_CENTER_Y: f32 = 512.0;
     /// 列表底与「退出应用」之间的呼吸位
     pub const NAV_LIST_GAP: f32 = 6.0;
-    /// 图标底衬尺寸
-    pub const ICON_CHIP_W: f32 = 26.0;
-    pub const ICON_CHIP_H: f32 = 20.0;
+    /// 图标底衬：正方形（原版是 26×26 带 1px 描边的圆角方块，不是扁矩形）
+    pub const ICON_CHIP: f32 = 26.0;
+    /// 底衬圆角
+    pub const ICON_CHIP_RADIUS: f32 = 7.0;
+    /// 底衬内图标的可用边长
+    pub const ICON_GLYPH: f32 = 15.0;
+    /// 分组分隔线左右内缩
+    pub const NAV_SEP_INSET: f32 = 10.0;
 }
 
 // ===================== 内容区 =====================
