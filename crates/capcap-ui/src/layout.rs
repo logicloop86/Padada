@@ -71,6 +71,28 @@ pub mod side {
 // ===================== 内容区 =====================
 
 pub mod content {
+    /// 大面板：左边界距侧栏右边界（实测 x=265，侧栏右 229）
+    pub const PANEL_X: f32 = 36.0;
+    /// 大面板：右边界距窗口右边（实测 x=746）
+    pub const PANEL_RIGHT: f32 = 14.0;
+    /// 大面板：顶边距窗口顶（实测 y=57）
+    pub const PANEL_TOP: f32 = 57.0;
+    /// 大面板：底边距窗口底（实测 y=545）
+    pub const PANEL_BOTTOM: f32 = 15.0;
+    /// 大面板圆角
+    pub const PANEL_RADIUS: u8 = 12;
+    /// 大面板内边距（标题与卡片距面板左边）
+    pub const PANEL_PAD: f32 = 7.0;
+
+    /// 滚动条宽（实测 x 732..746）
+    pub const SCROLLBAR_W: f32 = 14.0;
+    /// 滚动条深入面板的边距（贴面板右边，无外距）
+    pub const SCROLLBAR_INSET: f32 = 0.0;
+    /// 滚动条 handle 的最小高度
+    pub const SCROLLBAR_MIN_H: f32 = 24.0;
+    /// 滚动条 handle 圆角
+    pub const SCROLLBAR_RADIUS: u8 = 7;
+
     /// 内容区左边与侧栏右边界的偏移（实测卡片左边界 x=272，侧栏右 229）
     pub const X: f32 = 43.0;
     /// 内容区右边与窗口右边的距离（实测卡片右边界 x=724）
@@ -79,17 +101,17 @@ pub mod content {
     pub const TOP: f32 = 59.0;
     /// 内容区底与窗口底的距离
     pub const BOTTOM: f32 = 26.0;
-    /// 页面标题占位高度
-    pub const TITLE_H: f32 = 28.0;
-    /// 标题与卡片之间的空隙
-    pub const TITLE_GAP: f32 = 12.0;
+    /// 页面标题占位高度（标题字形 59..76，占位到 81）
+    pub const TITLE_H: f32 = 22.0;
+    /// 标题与卡片之间的空隙（实测卡片顶 y=94 = 59 + 22 + 13）
+    pub const TITLE_GAP: f32 = 13.0;
 }
 
 // ===================== 卡内行 =====================
 
 pub mod row {
-    /// 单行高
-    pub const H: f32 = 44.0;
+    /// 单行高（实测通用页 43：卡片 94 起，行间分隔线 137/180/223）
+    pub const H: f32 = 43.0;
     /// 带副标题的行高
     pub const H_SUB: f32 = 48.0;
     /// 行左右内边距（实测文字左边界 x=286 = 卡片 272 + 14）
@@ -105,7 +127,7 @@ pub mod control {
     pub const TOGGLE_W: f32 = 34.0;
     pub const TOGGLE_H: f32 = 20.0;
     /// 弹出式选择的最小宽度
-    pub const POPUP_MIN_W: f32 = 120.0;
+    pub const POPUP_MIN_W: f32 = 98.0;
     /// 控件圆角
     pub const RADIUS: u8 = 6;
     /// 卡片圆角
@@ -115,8 +137,14 @@ pub mod control {
 // ===================== 快捷键页 =====================
 
 pub mod shortcuts {
-    /// 行节奏（内容 44 + 留白 14 + 1px 分隔线）
-    pub const ROW_H: f32 = 58.0;
+    /// 每行独立块的固定高（实测第一行 95..142）
+    pub const BLOCK_H: f32 = 47.0;
+    /// 行块之间的间隙（实测 143..154 共 12px）
+    pub const BLOCK_GAP: f32 = 12.0;
+    /// 行块圆角
+    pub const BLOCK_RADIUS: u8 = 8;
+    /// 行节奏 = 块高 + 间隙（实测周期 59）
+    pub const ROW_H: f32 = BLOCK_H + BLOCK_GAP;
     /// 录制按钮宽
     pub const BTN_W: f32 = 60.0;
     /// 快捷键胶囊宽

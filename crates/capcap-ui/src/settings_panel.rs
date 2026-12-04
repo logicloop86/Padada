@@ -19,7 +19,10 @@ use crate::theme::{self, cr};
 use crate::widgets;
 
 // 几何不在本文件定义：全部来自 `layout`（唯一真源）。
-use crate::layout::content::{BOTTOM as CONTENT_BOTTOM, RIGHT as CONTENT_RIGHT, X as CONTENT_X};
+use crate::layout::content::{
+    BOTTOM as CONTENT_BOTTOM, PANEL_BOTTOM, PANEL_PAD, PANEL_RADIUS, PANEL_RIGHT, PANEL_TOP,
+    PANEL_X, RIGHT as CONTENT_RIGHT, SCROLLBAR_INSET, SCROLLBAR_W,
+};
 use crate::layout::side::{
     BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
     PAD as SIDE_PAD, QUIT_CENTER_Y, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
@@ -198,6 +201,9 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             egui::ScrollArea::vertical()
                 .id_salt("settings-nav")
+                // 侧栏 12 项永远放得下，原版没有滚动条；不显式隐藏会跟着全局
+                // "常显滚动条"露出一条竖条，看起来像贴错位置。
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -241,9 +247,24 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         actions.push(SettingsAction::Close);
     }
 
-    // ---- 内容区 ----
+    // ---- 内容区大面板 ----
+    // 原版右侧是**一整块圆角面板**（x 265→746，y 57→545），页面标题和所有卡片
+    // 都画在它里面；只画标题+卡片、不给这块底，右侧会显得"散在窗口上"。
+    let content_panel = Rect::from_min_max(
+        pos2(panel.max.x + PANEL_X, full.min.y + PANEL_TOP),
+        pos2(full.max.x - PANEL_RIGHT, full.max.y - PANEL_BOTTOM),
+    );
+    ui.painter().rect_filled(content_panel, cr(PANEL_RADIUS), theme::content_panel());
+    ui.painter().rect_stroke(
+        content_panel,
+        cr(PANEL_RADIUS),
+        Stroke::new(1.0, theme::stroke_subtle()),
+        StrokeKind::Inside,
+    );
+
+    // 标题与卡片贴在面板内边距里（原版标题 x=272，面板左 265）。
     let content = Rect::from_min_max(
-        pos2(panel.max.x + CONTENT_X, full.min.y + 59.0),
+        pos2(content_panel.min.x + PANEL_PAD, full.min.y + 59.0),
         pos2(full.max.x - CONTENT_RIGHT, full.max.y - CONTENT_BOTTOM),
     );
     let mut child = ui.new_child(
@@ -252,13 +273,13 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             .layout(Layout::top_down(Align::LEFT)),
     );
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    child.set_clip_rect(content);
 
     widgets::page_title(&mut child, view.tab.title(lang));
-    child.add_space(12.0);
+    child.add_space(crate::layout::content::TITLE_GAP);
 
-    egui::ScrollArea::vertical()
+    let sc = egui::ScrollArea::vertical()
         .id_salt("settings-content")
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
@@ -277,6 +298,25 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 ),
             }
         });
+
+    // 滚动条：位置由 layout 给，绘制由 widgets::paint_scrollbar 统一实现。
+    let track = Rect::from_min_max(
+        pos2(
+            content_panel.max.x - SCROLLBAR_INSET - SCROLLBAR_W,
+            content_panel.min.y + 2.0,
+        ),
+        pos2(
+            content_panel.max.x - SCROLLBAR_INSET,
+            content_panel.max.y - 2.0,
+        ),
+    );
+    widgets::paint_scrollbar(
+        ui.painter(),
+        track,
+        sc.state.clamped_offset().y,
+        sc.content_size.y,
+        sc.inner_rect.height(),
+    );
 
     actions
 }
@@ -411,25 +451,25 @@ fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
 
 /// 右侧「录制」按钮宽、快捷键胶囊宽、两者之间的间隙，与 capcap 实测一致。
 /// 快捷键页的行更高：capcap 实测行节奏 59px（58 + 1px 分隔线）。
-const SC_ROW_H: f32 = 58.0;
+const SC_BLOCK_H: f32 = crate::layout::shortcuts::BLOCK_H;
+const SC_BLOCK_GAP: f32 = crate::layout::shortcuts::BLOCK_GAP;
 const SC_BTN_W: f32 = 60.0;
 const SC_CAP_W: f32 = 108.0;
 const SC_GAP: f32 = 6.0;
 
 fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
     let lang = view.settings.lang;
+    // 本页节奏由 row_block 自带（块高 + 间隙），外层 item_spacing 必须清零，
+    // 否则 47+12+8 = 67 会把每行往下推，基线全部错位。
+    ui.spacing_mut().item_spacing.y = 0.0;
 
-    widgets::card(ui, |ui| {
-        for (i, action) in Action::ALL.iter().enumerate() {
-            if i > 0 {
-                widgets::sep(ui);
-            }
-            let (rect, _) = ui.allocate_exact_size(
-                vec2(ui.available_width(), SC_ROW_H),
-                Sense::hover(),
-            );
-            // 内容落在顶部 44 的行带里，剩余 14 是行间留白（capcap 实测节奏 59px）
-            let cy = rect.min.y + widgets::ROW_H / 2.0;
+    // 原版快捷键页是**每行一个独立圆角块**（块高 47、间隙 12），
+    // 不是"一张大卡 + 分隔线"——那是通用页的形态。容器原语共用 widgets::row_block。
+    for action in Action::ALL.iter() {
+        widgets::row_block(ui, SC_BLOCK_H, SC_BLOCK_GAP, |ui, rect| {
+            // 行块内文字垂直居中（实测块 94..141、字形 111..124，中心 117.5）。
+            // 字体 tweak 全局上移 3px（TEXT_INK_DY），这里补回几何中心。
+            let cy = rect.center().y + theme::TEXT_OPTICAL_DY;
             ui.painter().text(
                 pos2(rect.min.x + widgets::ROW_PAD, cy),
                 Align2::LEFT_CENTER,
@@ -493,8 +533,8 @@ fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>
             if recording {
                 ui.ctx().request_repaint();
             }
-        }
-    });
+        });
+    }
 
     ui.add_space(12.0);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

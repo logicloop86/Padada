@@ -23,7 +23,7 @@
 
 ---
 
-## 1. 六条铁律（违反即返工）
+## 1. 铁律（违反即返工）
 
 ### 铁律一：一个功能一个功能地做，禁止一次性铺开
 
@@ -46,36 +46,55 @@
   - 视图与绘制（主题、图标、控件、纹理上传、坐标映射、各视图布局）→ `capcap-ui`
   - 状态机与编排（模式切换、输入路由、用例串联）→ `capcap-app`
 - **已登记的公共实现（只能调用，不许重写）：**
+
   | 能力 | 唯一实现位置 |
   |---|---|
   | 点/矩形几何、归一化、手柄、裁剪 | `capcap-core::geometry` |
   | 选区宽高比约束、预设循环 | `capcap-core::aspect` |
   | 标注模型、命中测试 | `capcap-core::annotation` |
   | 文档 + 撤销快照 | `capcap-core::document` |
-  | 导出光栅化（含文字、马赛克、模糊） | `capcap-core::export` |
+  | 导出光栅化（文字、马赛克、模糊） | `capcap-core::export` |
   | 中英文案 | `capcap-core::i18n` |
-  | 设置模型与边界钳制 | `capcap-core::settings`
-- `capcap-core::shortcut`（20 个动作、Key/Mods、绑定文本序列化、默认绑定；**快捷键格式只此一份**） |
+  | 设置模型与边界钳制 | `capcap-core::settings` |
+  | 快捷键动作表、绑定序列化、默认绑定 | `capcap-core::shortcut` |
   | 历史上限/时间格式 | `capcap-core::history` |
-  | 多屏抓屏与虚拟桌面 | `capcap-platform::portable::screen`（Win/mac/Linux 共用同一份） |
-  | 顶层窗口枚举与命中 | `capcap-platform::portable::window`（Win/mac/Linux 共用同一份） |
-  | 剪贴板图片/文本 | `capcap-platform::portable::clipboard`（Win/mac/Linux 共用同一份） |
-  | 设置/历史落盘 | `capcap-platform::storage`（逻辑通用，只有目录来自平台） |
-  | 双击 Ctrl 触发 | `capcap-platform::win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
-  | 开机自启 | `capcap-platform::win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
-  | 平台装配（全项目唯一的平台判断点） | `capcap-platform::assembly` |
-  | 主题色、字体注入、全局 Style | `capcap-ui::theme`（配色/字体）
-- `capcap-ui::widgets`（**开关/行/卡片/分隔线/弹出式选择原语，全项目唯一一份**，任何页面禁止自绘开关、卡片，也禁止再用 `egui::ComboBox`——一律走 `popup_choice`，否则高度/箭头/圆角必然各写一套）
-- `capcap-ui::keymap`（egui 按键 → `core::shortcut::Trigger` 的唯一翻译层）
-- `capcap-ui::nav_icons`（设置侧栏 12 个导航图标） |
+  | 多屏抓屏与虚拟桌面 | `capcap-platform::portable::screen` |
+  | 顶层窗口枚举与命中 | `capcap-platform::portable::window` |
+  | 剪贴板图片/文本 | `capcap-platform::portable::clipboard` |
+  | 设置/历史落盘 | `capcap-platform::storage` |
+  | 双击 Ctrl 触发 | `win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
+  | 开机自启 | `win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
+  | 字体文件定位 + **字面索引**（`FontFile`） | `win|macos::fonts`，取字节与缓存只在 `assembly::cjk_font/cjk_bold_font/symbol_font` |
+  | 平台装配（**全项目唯一出现 `#[cfg(target_os)]` 的地方**） | `capcap-platform::assembly` |
+  | 配色 token、字号标度、字体注入、全局 Style | `capcap-ui::theme` |
+  | **全部几何常量**（窗口/侧栏/内容面板/卡片/行/控件/快捷键） | `capcap-ui::layout` |
+  | 控件原语（开关、卡片、行、分隔线、胶囊、chip、弹出选择、图标底衬） | `capcap-ui::widgets` |
+  | egui 按键 → `core::shortcut::Trigger` 的唯一翻译层 | `capcap-ui::keymap` |
+  | 设置侧栏 12 个彩色导航图标 + 各自色值 | `capcap-ui::nav_icons`（`NavIcon::tint()` 是图标色唯一来源） |
   | 图标矢量绘制 | `capcap-ui::icons` |
-  | 图片 → egui 纹理（上传/缩放/编码转换） | `capcap-ui::tex` |
+  | 图片 → egui 纹理 | `capcap-ui::tex` |
   | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |
   | 框选遮罩绘制 | `capcap-ui::overlay` |
   | 编辑器布局与控件 | `capcap-ui::editor` |
   | 设置面板布局与控件 | `capcap-ui::settings_panel` |
 
 - 新增公共能力时，**先登记到上表**，再写实现，再在调用处删除旧代码。
+
+**哪些地方"必须"抽成公共代码（判定清单，命中任意一条就抽）：**
+
+1. **同一串数字出现两次**：任何坐标、宽高、圆角、间距、字号、行高、颜色，第二处出现即为重复 → 进 `layout` 或 `theme`。
+2. **同一段绘制逻辑出现两次**（开关、卡片、行、胶囊、箭头、底衬、分隔线）→ 进 `widgets`。
+3. **同一个色值出现两次**（包括"差不多"的近色）→ 进 `Palette`，并给语义名（`card_bg`、`content_panel`、`nav_sep`、`icon_chip_on`…），禁止在页面里写字面量 `Color32::from_rgb`。
+4. **同一个图标画两遍**（侧栏、工具栏、编辑器共用同一图形）→ 进 `icons`/`nav_icons`，颜色用 `tint()` 集中。
+5. **同一句用户可见文案出现两次**（"未设置""录制""退出应用"）→ 进 `i18n::tr`，中英两份。
+6. **同一套平台能力在两处调用**（抓屏、剪贴板、窗口枚举、热键）→ 只允许 `platform::api` 契约 + `portable`/`win`/`macos` 实现，业务层永远不 `use xcap`。
+7. **同一个状态判断散落多处**（"是否允许保存""是否显示副标题"）→ 收进 `core` 的模型方法或 `ui` 的视图结构体派生函数。
+8. **两页布局只差参数**（通用页/快捷键页/即将做的 9 页）→ 共性进 `widgets` + `layout`，页面函数只负责"这一页有哪些行"。
+
+反例（明确禁止）：
+- 页面里写 `widgets::card(...)` 之后再自己 `painter().rect_filled(...)` 画第二层底；
+- 页面里自己算 `y + 44.0` 之类行高，或自己写 `Color32::from_rgb(0x2A,0x2E,0x37)`；
+- 为"这一页稍微不同"复制一份 `card()`/`toggle()` 改参数 —— 参数应该是函数入参，不是新函数。
 
 ### 铁律三：功能代码与界面代码分离
 
@@ -184,6 +203,24 @@
      - `Hiragino Sans GB.ttc`：0=W3，**1=.Hiragino Sans GB Interface W3（裁剪字面，禁用）**，2=W6；
    - 这条踩过坑：把 index 1 当粗体用在页面标题上，字形缺笔画，"通用"两字底部被切平，
      看起来像"只显示了一半"。凡是带 `.Interface` / `.UI` 的字面一律不要。
+   7. **换字体/换字号会整体位移，位移只能在字体层校正一次**。
+      - 行盒高度随字面变化，页面坐标一处都不许跟着改；
+      - 统一用 `theme::TEXT_INK_DY` / `TITLE_INK_DY`（`FontTweak::y_offset`）做字形级校正；
+      - 换完字体必须复跑 `ui_check.py`，12 行锚点全部回到原值才算完。
+
+   8. **右侧内容区是"一整块大面板"，不是"标题浮在窗口上 + 单独卡片"**。
+      - 面板：`x 265→746`、`y 57→545`、圆角 12、1px 描边（`layout::content::PANEL_*`）；
+        底色 `Palette::content_panel`，比窗口底亮、比卡片暗。
+      - 页面标题与所有卡片/行都在面板**内部**，左内距 `PANEL_PAD = 7`（标题 x=272）。
+      - 层级只允许四级：窗口底 < 侧栏/内容面板 < 卡片 < 控件；卡片只比面板亮 5 个点，
+        画成"卡中卡"就是错。见 `docs/capcap-设置界面规格.md` 的面板一节。
+
+   9. **文字与控件不许互相越界，也不许被裁掉半个字**。
+      - 每一行先定"文字可用宽 = 行宽 − 左内距 − 控件宽 − 间隙"，超宽就截断加省略号，
+        不许让文字跑到背景外、也不许压到右侧控件；
+      - 裁剪矩形只允许用于标题字形的上下呼吸位（`expand2(0, 8)`），
+        **不许**用一个比行还矮的 `clip_rect` 去裁整行；
+      - 每次改完必须看一遍：标题、每行主文字、快捷键胶囊、退出应用四处是否完整。
    - 换字体会让所有文字块整体位移（苹方行盒比冬青高，实测整体下移 3px）。
      位移**只在字体层用 `FontTweak::y_offset` 校正一次**（`theme::TEXT_INK_DY`），
      禁止去改页面坐标；改完必须重跑 `ui_check.py` 的 12 行锚点。
@@ -290,7 +327,29 @@ D:\AiProjects\ccWin
 
 ---
 
-## 5. 明确禁止
+## 5. 已犯错误档案（同一错误不许犯第二次）
+
+每条都是真实踩过的，格式：现象 → 真因 → 现在由谁兜住。**新犯的错必须追加到本表。**
+
+| # | 现象 | 真因 | 现在由谁兜住 |
+|---|---|---|---|
+| 1 | 侧栏出现 12 个纯白方块，分隔线变成实心白线 | 半透明写成 `from_rgba_premultiplied`，rgb > alpha 被当成不透明色 | 铁律六·4；半透明一律 `from_rgba_unmultiplied` |
+| 2 | 侧栏图标全是一色灰白线，与原版完全不像 | 凭想象画"线稿体系"，没逐页看图 | `nav_icons::tint()` 每图标一色；`ui_check` 出对照图 |
+| 3 | 选中项的图标看不见（白图标压在白底衬上） | 选中态没有反色逻辑 | `paint_nav_item` 里选中 = 白底衬 + `icon_chip_on` 深色 |
+| 4 | 标题"通用"像是只显示了一半 | 粗体取了 `Hiragino Sans GB.ttc` 的 index 1（`.Interface` 裁剪字面），字形不全 | 铁律六·6；改用苹方 SC Regular(3)/Medium(7)，`FontFile{path,index}` 贯通 |
+| 5 | 换字体后整页 12 行锚点整体下移 3px | 新字面行盒更高，改了页面坐标去凑 | 铁律六·7；只在字体层用 `TEXT_INK_DY` 校正 |
+| 6 | 标题字形块比原版高、压到卡片 | 字号凭感觉写 22，实测是 20 | 字号只认 `theme::size`；`ui_check` 断标题块 y 范围 |
+| 7 | 右侧内容区"散"在窗口上，没有原版那一整块底 | 只画了标题 + 卡片，漏了内容面板这一层 | 铁律六·8；`layout::content::PANEL_*` + `Palette::content_panel` |
+| 8 | 卡片比面板亮太多，像"卡中卡" | 卡片色按旧窗口底（无面板）配的，加了面板后没重算层级 | 卡片只比面板亮 5 点；`ui_check` 断"面板 < 卡片 < 控件" |
+| 9 | 侧栏底色取成 `rgb(32,45,64)` 之类怪色 | 全屏 `screencapture` 取色被壁纸透色污染 | 铁律六·1；`screencapture -l <wid> -o` 单窗口 + 7×7 中位数 |
+| 10 | 改一处、另一处被顶出容差（反复发生） | 没有"锚点即既成事实"的意识，改完只看当前页 | 铁律六·3；`ui_check` 全量锚点，容差 2px，越界即返工 |
+| 11 | 同一页里行高/颜色写死在绘制代码中，改一处漏一处 | 公共量没抽干 | 铁律二判定清单第 1/3 条；一律 `layout` / `Palette` |
+| 12 | 下拉选择各页高度、箭头、圆角都不一样 | 各页自己用 `egui::ComboBox` | 铁律二；只许 `widgets::popup_choice` |
+| 13 | 侧栏底部"退出应用"被列表盖住 | 列表高度按"剩多少画多少"，没给退出行留位 | `layout::nav_list_bottom()` / `quit_row()` 派生函数 + 不变量单测 |
+| 14 | 快捷键胶囊、退出应用文字只显示半截或跑出背景 | 控件宽度写死、文字没算可用宽、clip 裁到行 | 铁律六·9；先算可用宽，控件宽来自 `layout::control` |
+| 15 | 通用页与快捷键页各自算一套几何，页间对不齐 | 页面函数里塞了布局代码 | 页面只描述"有哪些行"，几何全在 `layout` |
+
+## 6. 明确禁止
 
 - 禁止一次性把多个功能混在一起提交。
 - 禁止在 `ui` 层或 `app` 层的绘制代码里复制一份 core/platform 已有逻辑。
@@ -307,7 +366,7 @@ D:\AiProjects\ccWin
 
 ---
 
-## 6. 当前进度基线（随开发更新）
+## 7. 当前进度基线（随开发更新）
 
 **已实现**：双击 Ctrl 触发、多屏冻结帧框选、窗口吸附、8 手柄调整、放大镜、取色、
 选区比例锁定（R 循环 自由/1:1/4:3/16:9，持久化）、Shift 临时等比、

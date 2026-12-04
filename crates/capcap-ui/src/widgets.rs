@@ -18,6 +18,7 @@ pub use crate::layout::control::TOGGLE_W;
 pub use crate::layout::row::H as ROW_H;
 pub use crate::layout::row::H_SUB as ROW_H_SUB;
 pub use crate::layout::row::PAD as ROW_PAD;
+use crate::layout::shortcuts::BLOCK_RADIUS;
 
 /// 页面标题（20pt 加粗纯白）。
 pub fn page_title(ui: &mut Ui, text: &str) {
@@ -42,7 +43,45 @@ pub fn page_title(ui: &mut Ui, text: &str) {
     );
 }
 
-/// 圆角卡片容器，内部行自行管理左右内边距与分隔线。
+/// 所有"面"（卡片、独立行块、胶囊底）的唯一绘制实现：
+/// 底色 + 圆角 + 1px 内描边。任何地方要画一块面都必须调它，不许自己 `rect_filled`。
+pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, stroke: Option<Color32>) {
+    painter.rect_filled(rect, cr(radius), fill);
+    if let Some(c) = stroke {
+        painter.rect_stroke(rect, cr(radius), Stroke::new(1.0, c), StrokeKind::Inside);
+    }
+}
+
+/// 滚动条：**全项目唯一实现**。
+///
+/// 不用 egui 自带滚动条的原因：它会按 `ui.clip_rect()` 反推位置，
+/// 我们在"窗口内嵌内容面板"这种结构里会被算到侧栏上去（实测画到 x=212）。
+/// 这里自己按 track 绝对矩形画，位置、粗细、颜色都可控，各页共用。
+pub fn paint_scrollbar(
+    painter: &Painter,
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+) {
+    if content_h <= view_h + 0.5 {
+        return;
+    }
+    let ratio = (view_h / content_h).clamp(0.0, 1.0);
+    let h = (track.height() * ratio).max(crate::layout::content::SCROLLBAR_MIN_H);
+    let travel = (track.height() - h).max(0.0);
+    let max_off = (content_h - view_h).max(1.0);
+    let t = (offset_y / max_off).clamp(0.0, 1.0);
+    let y = track.min.y + travel * t;
+    let r = Rect::from_min_size(pos2(track.min.x, y), vec2(track.width(), h));
+    painter.rect_filled(
+        r.shrink2(vec2(4.0, 0.0)),
+        cr(crate::layout::content::SCROLLBAR_RADIUS),
+        theme::scroll_thumb(),
+    );
+}
+
+/// 圆角卡片容器（一个卡里放多行，行间用 `sep` 分隔），内部行自行管理左右内边距。
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(theme::card_bg())
@@ -53,6 +92,28 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
+}
+
+/// 独立行块（每行自己一块底，行与行之间留 `gap`，不画内部分隔线）。
+///
+/// 为什么和 `card` 分开：原版"通用"页是多行同卡 + 分隔线，"快捷键"页是
+/// **每行一个独立圆角块**，两者是不同容器，但"面"的绘制共用 `paint_surface`。
+/// `height` 是块本身的高度，`gap` 是块后留白（一起占位，节奏不受外层 item_spacing 影响）。
+pub fn row_block(ui: &mut Ui, height: f32, gap: f32, add: impl FnOnce(&mut Ui, Rect)) -> Rect {
+    let (slot, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), height + gap),
+        Sense::hover(),
+    );
+    let rect = Rect::from_min_size(slot.min, vec2(slot.width(), height));
+    paint_surface(
+        ui.painter(),
+        rect,
+        BLOCK_RADIUS,
+        theme::block_bg(),
+        Some(theme::stroke_subtle()),
+    );
+    add(ui, rect);
+    rect
 }
 
 /// 卡内行分隔线：1px，左右各留 16 的内边距。

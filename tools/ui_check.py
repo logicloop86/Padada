@@ -51,6 +51,7 @@ NAV_ROWS = [
 ]
 CARD_TOL = 2
 CARD_X = (272, 724)
+PANEL_X = (265, 746)
 SC_ROWS = [111, 170, 229, 288]  # 快捷键页前 4 行文字顶
 SC_TOL = 2
 
@@ -119,11 +120,19 @@ def text_blocks(im, x0, x1, y0, y1, thr=70):
     return out
 
 
-def card_edges(im, y):
+def panel_edges(im, y):
+    """内容区大面板的左右边界。基准取窗口底 (750,30)，面板比它亮 >5。"""
     row = [im.getpixel((x, y)) for x in range(im.size[0])]
-    # 取窗口底作基准，并扫描到 750 为止：759/559 是窗口自绘描边，别把描边当成卡片边
-    bg = im.getpixel((735, 30))
+    bg = im.getpixel((750, 30))
     xs = [x for x in range(240, 750) if max(abs(row[x][k] - bg[k]) for k in range(3)) > 5]
+    return (min(xs), max(xs)) if xs else (0, 0)
+
+
+def card_edges(im, y):
+    """面板内卡片的左右边界。基准取面板内、卡片外的 (735,300)，卡片比它亮 >=3。"""
+    row = [im.getpixel((x, y)) for x in range(im.size[0])]
+    base = im.getpixel((735, 300))
+    xs = [x for x in range(268, 742) if max(abs(row[x][k] - base[k]) for k in range(3)) >= 3]
     return (min(xs), max(xs)) if xs else (0, 0)
 
 
@@ -157,6 +166,13 @@ def check_tab(tab, skin):
             d = max(abs(g[0] - exp[0]), abs(g[1] - exp[1]))
             ok(f"侧栏第{i+1}行 {exp}", d <= NAV_ROW_TOL, f"实测 {g} 偏差 {d}px")
 
+        pleft, pright = panel_edges(im, 480)
+        ok(
+            "内容面板左右边界",
+            abs(pleft - PANEL_X[0]) <= CARD_TOL and abs(pright - PANEL_X[1]) <= CARD_TOL,
+            f"实测 {pleft}..{pright} 期望 {PANEL_X[0]}..{PANEL_X[1]}",
+        )
+
         left, right = card_edges(im, 200)
         ok(
             "卡片左右边界",
@@ -169,8 +185,9 @@ def check_tab(tab, skin):
         side = median_patch(im, 150, 470)
         card = median_patch(im, 450, 160)
         ctrl = median_patch(im, 660, 115)
+        # 分隔线：在行内空白列 x=650 上扫，取最暗的一条（行高 43，线在 137/180/223）
         sep = min(
-            (im.getpixel((500, y)) for y in range(130, 160)), key=lambda c: sum(c)
+            (im.getpixel((650, y)) for y in range(120, 230)), key=lambda c: sum(c)
         )
         if skin in (None, "dark"):
             # 深色皮肤的既定层级：窗口底 < 侧栏 < 卡片 < 控件，分隔线暗于卡片

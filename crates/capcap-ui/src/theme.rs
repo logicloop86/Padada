@@ -54,6 +54,12 @@ pub struct Palette {
     pub nav_sep: Color32,
     /// 侧栏选中胶囊（比开关蓝更偏紫、更暗，实测 #5B82E8）
     pub nav_selected: Color32,
+    /// 内容区的大面板（右侧那一整块圆角底，标题与卡片都在它里面）
+    pub content_panel: Color32,
+    /// 独立行块的底（快捷键页那种"每行一块"，比同卡内的卡片再亮一点）
+    pub block_bg: Color32,
+    /// 滚动条把手
+    pub scroll_thumb: Color32,
 
     /// 编辑器选区提示（半透明绿）
     pub sel_hint: Color32,
@@ -72,7 +78,8 @@ impl Palette {
             window_bg: Color32::from_rgb(0x20, 0x23, 0x2A),
             panel: Color32::from_rgb(0x1F, 0x22, 0x29),
             panel_side: Color32::from_rgb(0x28, 0x2C, 0x34),
-            card_bg: Color32::from_rgb(0x2E, 0x32, 0x3B),
+            // 卡片只比内容面板亮 5 个点：原版是"面板里嵌卡片"，不是卡中卡。
+            card_bg: Color32::from_rgb(0x2A, 0x2E, 0x37),
             control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
             control_disabled: Color32::from_rgb(0x4A, 0x4A, 0x4E),
@@ -101,6 +108,9 @@ impl Palette {
             icon_chip_on: Color32::from_rgb(0xEE, 0xF0, 0xF4),
             nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
             nav_selected: Color32::from_rgb(0x5B, 0x82, 0xE8),
+            content_panel: Color32::from_rgb(0x26, 0x2A, 0x33),
+            block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
+            scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
 
             sel_hint: Color32::from_rgba_unmultiplied(50, 215, 75, 26),
             badge_bg: Color32::from_rgb(0x0B, 0x2E, 0x12),
@@ -143,6 +153,9 @@ impl Palette {
             icon_chip_on: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             nav_sep: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x10),
             nav_selected: Color32::from_rgb(0x3D, 0x6B, 0xD8),
+            content_panel: Color32::from_rgb(0xF3, 0xF4, 0xF7),
+            block_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            scroll_thumb: Color32::from_rgb(0x9A, 0x9C, 0xA2),
 
 
             sel_hint: Color32::from_rgba_unmultiplied(31, 168, 75, 26),
@@ -258,6 +271,8 @@ pub mod size {
 /// 汉字 ink 会比原来低 3px——换字体后侧栏 8 行、快捷键 4 行锚点整体下移 3px
 /// 就是这个原因。用 `FontTweak::y_offset` 在**字体层**一次性校正，
 /// 页面层不用改任何一个坐标（改 60 处坐标那种返工永远做不干净）。
+pub const TEXT_OPTICAL_DY: f32 = 3.0;
+
 pub const TEXT_INK_DY: f32 = -3.0;
 
 /// 标题字形的额外上沿修正：标题按 LEFT_TOP 对齐，苹方行盒顶部到 ink 还有 2px。
@@ -377,6 +392,9 @@ pub fn apply_style(ctx: &egui::Context) {
         style.visuals.widgets.active.corner_radius = cr(8);
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        // 滚动条：原版是常显的实心细条（x 732..746，宽 14，浅灰），
+        // 不是 egui 默认的"悬停才出现的浮条"。这条属全局 Style，页面不许各写一套。
+        // egui 自带滚动条一律隐藏，滚动条由 `widgets::paint_scrollbar` 统一画。
         style.text_styles.insert(TextStyle::Body, font(13.0));
         style.text_styles.insert(TextStyle::Button, font(13.0));
         style.text_styles.insert(TextStyle::Small, font(11.0));
@@ -401,7 +419,8 @@ color_getters!(
     control_bg_hover, control_disabled, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
     text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
-    icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected,
+    icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
+    scroll_thumb,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -466,6 +485,9 @@ impl Palette {
             "icon_chip_on" => &mut self.icon_chip_on,
             "nav_sep" => &mut self.nav_sep,
             "nav_selected" => &mut self.nav_selected,
+            "content_panel" => &mut self.content_panel,
+            "block_bg" => &mut self.block_bg,
+            "scroll_thumb" => &mut self.scroll_thumb,
             _ => return false,
         };
         *slot = c;
