@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use capcap_core::i18n::tr;
+use capcap_core::shortcut::{Action, Trigger};
 use capcap_core::{Lang, Settings};
 use egui::{pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Ui, UiBuilder};
 
@@ -94,6 +95,28 @@ impl SettingsTab {
         }
     }
 
+    /// 稳定标识，用于调试入口 `--tab=<id>` 与将来的深链接。
+    pub fn id(self) -> &'static str {
+        match self {
+            SettingsTab::General => "general",
+            SettingsTab::Shortcuts => "shortcuts",
+            SettingsTab::Toolbar => "toolbar",
+            SettingsTab::Capture => "capture",
+            SettingsTab::Recording => "recording",
+            SettingsTab::History => "history",
+            SettingsTab::Files => "files",
+            SettingsTab::ImageHost => "imagehost",
+            SettingsTab::Ocr => "ocr",
+            SettingsTab::Translate => "translate",
+            SettingsTab::Permission => "permission",
+            SettingsTab::About => "about",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<SettingsTab> {
+        SettingsTab::ALL.into_iter().find(|t| t.id() == id)
+    }
+
     /// 是否为新一组的首项（组前多留 GROUP_GAP）。
     fn starts_group(self) -> bool {
         matches!(self, SettingsTab::Capture | SettingsTab::ImageHost)
@@ -112,6 +135,12 @@ pub enum SettingsAction {
     Lang(Lang),
     AutoStart(bool),
     ShowMenuBarIcon(bool),
+    /// 开始录制某个动作的快捷键
+    ShortcutRecord(Action),
+    /// 清空某个动作的快捷键
+    ShortcutClear(Action),
+    /// 全部恢复默认绑定
+    ShortcutsReset,
 }
 
 pub struct SettingsView<'a> {
@@ -121,6 +150,8 @@ pub struct SettingsView<'a> {
     pub tab: &'a mut SettingsTab,
     pub version: &'a str,
     pub data_dir: &'a str,
+    /// 正在录制的动作（由 app 层持有）
+    pub recording: Option<Action>,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -206,7 +237,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     child.set_clip_rect(content);
 
     widgets::page_title(&mut child, view.tab.title(lang));
-    child.add_space(13.0);
+    child.add_space(12.0);
 
     egui::ScrollArea::vertical()
         .id_salt("settings-content")
@@ -215,6 +246,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
             match *view.tab {
                 SettingsTab::General => general(ui, view, &mut actions),
+                SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),
                 SettingsTab::History => history_tab(ui, view, &mut actions),
                 SettingsTab::About => about(ui, view),
                 _ => widgets::pending_hint(
@@ -347,6 +379,109 @@ fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
             )),
             &mut view.settings.copy_toast,
         );
+    });
+}
+
+// ---------------------------------------------------------------------------
+// 快捷键
+// ---------------------------------------------------------------------------
+
+/// 右侧「录制」按钮宽、快捷键胶囊宽、两者之间的间隙，与 capcap 实测一致。
+/// 快捷键页的行更高：capcap 实测行节奏 59px（58 + 1px 分隔线）。
+const SC_ROW_H: f32 = 58.0;
+const SC_BTN_W: f32 = 60.0;
+const SC_CAP_W: f32 = 108.0;
+const SC_GAP: f32 = 6.0;
+
+fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
+    let lang = view.settings.lang;
+
+    widgets::card(ui, |ui| {
+        for (i, action) in Action::ALL.iter().enumerate() {
+            if i > 0 {
+                widgets::sep(ui);
+            }
+            let (rect, _) = ui.allocate_exact_size(
+                vec2(ui.available_width(), SC_ROW_H),
+                Sense::hover(),
+            );
+            // 内容落在顶部 44 的行带里，剩余 14 是行间留白（capcap 实测节奏 59px）
+            let cy = rect.min.y + widgets::ROW_H / 2.0;
+            ui.painter().text(
+                pos2(rect.min.x + widgets::ROW_PAD, cy),
+                Align2::LEFT_CENTER,
+                action.name(lang),
+                theme::font(14.0),
+                theme::TEXT,
+            );
+
+            let btn = Rect::from_center_size(
+                pos2(rect.max.x - 12.0 - SC_BTN_W / 2.0, cy),
+                vec2(SC_BTN_W, 26.0),
+            );
+            let cap = Rect::from_center_size(
+                pos2(btn.min.x - SC_GAP - SC_CAP_W / 2.0, cy),
+                vec2(SC_CAP_W, 26.0),
+            );
+
+            let recording = view.recording == Some(*action);
+            let bound = view
+                .settings
+                .shortcuts
+                .get(action.id())
+                .and_then(|s| Trigger::parse(s));
+            let text = if recording {
+                tr(lang, "按下快捷键…", "Press keys…").to_string()
+            } else {
+                bound
+                    .map(|t| t.label(lang))
+                    .unwrap_or_else(|| tr(lang, "未设置", "Not set").to_string())
+            };
+
+            widgets::paint_key_capsule(ui.painter(), cap, &text, bound.is_none() && !recording);
+            let cap_resp = ui.interact(
+                cap,
+                ui.scope_id().with(("sc-cap", action.id())),
+                Sense::click(),
+            );
+            if cap_resp.clicked() {
+                actions.push(SettingsAction::ShortcutRecord(*action));
+            }
+            if cap_resp.secondary_clicked() {
+                actions.push(SettingsAction::ShortcutClear(*action));
+            }
+
+            let btn_resp = ui.interact(
+                btn,
+                ui.scope_id().with(("sc-btn", action.id())),
+                Sense::click(),
+            );
+            widgets::paint_chip(
+                ui.painter(),
+                btn,
+                tr(lang, "录制", "Record"),
+                btn_resp.hovered(),
+            );
+            if btn_resp.clicked() {
+                actions.push(SettingsAction::ShortcutRecord(*action));
+            }
+
+            // 录制中需要持续重绘，否则按键来了界面不刷新
+            if recording {
+                ui.ctx().request_repaint();
+            }
+        }
+    });
+
+    ui.add_space(12.0);
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if widgets::chip_button(
+            ui,
+            tr(lang, "重置为默认", "Reset to defaults"),
+            106.0,
+        ) {
+            actions.push(SettingsAction::ShortcutsReset);
+        }
     });
 }
 
@@ -505,5 +640,13 @@ mod tests {
         assert!(SettingsTab::ImageHost.starts_group());
         assert_eq!(SettingsTab::ALL[0], SettingsTab::General);
         assert_eq!(SettingsTab::ALL[11], SettingsTab::About);
+    }
+
+    #[test]
+    fn 每个页面的_id_都能反查() {
+        for t in SettingsTab::ALL {
+            assert_eq!(SettingsTab::from_id(t.id()), Some(t));
+        }
+        assert_eq!(SettingsTab::from_id("nope"), None);
     }
 }

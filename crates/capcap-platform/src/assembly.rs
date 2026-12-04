@@ -176,6 +176,20 @@ pub fn virtual_bounds(monitors: &[MonitorInfo]) -> Option<Rect> {
 /// 各平台只提供自己的路径列表。
 /// 全部失败时返回 `None`，界面会退回 egui 内置字体（英文正常、中文显示方块），
 /// 属于能力降级，不 panic。
+pub fn symbol_font_bytes() -> Option<&'static [u8]> {
+    static BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    BYTES
+        .get_or_init(|| {
+            backend()
+                .fonts
+                .symbol_font_candidates()
+                .iter()
+                .find_map(|path| std::fs::read(path).ok())
+        })
+        .as_ref()
+        .map(|v| v.as_slice())
+}
+
 pub fn cjk_font_bytes() -> Option<&'static [u8]> {
     static BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     BYTES

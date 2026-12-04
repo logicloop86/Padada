@@ -22,8 +22,18 @@ const CANDIDATES: &[&str] = &[
     "/System/Library/Fonts/Supplemental/Songti.ttc",
 ];
 
+/// 修饰键字形只在这几个字体里有：Apple Symbols 最全，Menlo 兜底。
+const SYMBOL_CANDIDATES: &[&str] = &[
+    "/System/Library/Fonts/Apple Symbols.ttf",
+    "/System/Library/Fonts/Menlo.ttc",
+];
+
 impl FontsBackend for MacFonts {
     fn cjk_font_candidates(&self) -> &'static [&'static str] {
         CANDIDATES
+    }
+
+    fn symbol_font_candidates(&self) -> &'static [&'static str] {
+        SYMBOL_CANDIDATES
     }
 }

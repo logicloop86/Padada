@@ -54,7 +54,8 @@
   | 文档 + 撤销快照 | `capcap-core::document` |
   | 导出光栅化（含文字、马赛克、模糊） | `capcap-core::export` |
   | 中英文案 | `capcap-core::i18n` |
-  | 设置模型与边界钳制 | `capcap-core::settings` |
+  | 设置模型与边界钳制 | `capcap-core::settings`
+- `capcap-core::shortcut`（20 个动作、Key/Mods、绑定文本序列化、默认绑定；**快捷键格式只此一份**） |
   | 历史上限/时间格式 | `capcap-core::history` |
   | 多屏抓屏与虚拟桌面 | `capcap-platform::portable::screen`（Win/mac/Linux 共用同一份） |
   | 顶层窗口枚举与命中 | `capcap-platform::portable::window`（Win/mac/Linux 共用同一份） |
@@ -65,6 +66,7 @@
   | 平台装配（全项目唯一的平台判断点） | `capcap-platform::assembly` |
   | 主题色、字体注入、全局 Style | `capcap-ui::theme`（配色/字体）
 - `capcap-ui::widgets`（**开关/行/卡片/分隔线原语，全项目唯一一份**，任何页面禁止自绘开关或卡片）
+- `capcap-ui::keymap`（egui 按键 → `core::shortcut::Trigger` 的唯一翻译层）
 - `capcap-ui::nav_icons`（设置侧栏 12 个导航图标） |
   | 图标矢量绘制 | `capcap-ui::icons` |
   | 图片 → egui 纹理（上传/缩放/编码转换） | `capcap-ui::tex` |

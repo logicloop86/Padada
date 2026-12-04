@@ -22,4 +22,12 @@ impl FontsBackend for StubFonts {
     fn cjk_font_candidates(&self) -> &'static [&'static str] {
         CANDIDATES
     }
+
+    /// Linux 预留：DejaVu Sans 自带 ⌘⌥⇧⌃。
+    fn symbol_font_candidates(&self) -> &'static [&'static str] {
+        &[
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        ]
+    }
 }

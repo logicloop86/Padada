@@ -75,22 +75,38 @@ pub fn title_font(size: f32) -> FontId {
     font(size)
 }
 
-/// 安装中文字体（否则所有中文都是豆腐块）。
-pub fn install_fonts(ctx: &egui::Context) {
-    let Some(bytes) = capcap_core::export::font_bytes() else {
-        return;
-    };
+/// 安装字体：CJK（否则中文是豆腐块）+ 符号字体（否则 ⌘⇧⌥⌃ 是豆腐块）。
+///
+/// 两个字体字节都由平台层提供，本函数不碰文件系统，也不判断操作系统。
+pub fn install_fonts(
+    ctx: &egui::Context,
+    cjk: Option<&'static [u8]>,
+    symbol: Option<&'static [u8]>,
+) {
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        "cjk".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
-    );
+    let mut order: Vec<String> = Vec::new();
+    if let Some(bytes) = cjk {
+        fonts.font_data.insert(
+            "cjk".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+        );
+        order.push("cjk".to_owned());
+    }
+    if let Some(bytes) = symbol {
+        fonts.font_data.insert(
+            "symbol".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+        );
+        order.push("symbol".to_owned());
+    }
+    if order.is_empty() {
+        return;
+    }
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .insert(0, "cjk".to_owned());
+        let list = fonts.families.entry(family).or_default();
+        for (i, name) in order.iter().enumerate() {
+            list.insert(i, name.clone());
+        }
     }
     ctx.set_fonts(fonts);
 }

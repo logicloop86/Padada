@@ -12,8 +12,9 @@
 //! # 调试入口（仅开发期使用，正常启动不带参数）
 //!
 //! ```text
-//! ccwin --settings   直接打开设置窗口
-//! ccwin --capture    直接进入框选态
+//! ccwin --settings            直接打开设置窗口
+//! ccwin --settings --tab=shortcuts   打开设置并定位到指定页
+//! ccwin --capture             直接进入框选态
 //! ```
 //!
 //! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
@@ -27,6 +28,16 @@ use egui::ViewportBuilder;
 mod app;
 
 /// 解析调试入口参数。无参数即正常隐藏态启动。
+/// 解析 `--tab=<id>`，用于界面对比/截图时直接落到某一页。
+fn initial_tab() -> Option<capcap_ui::SettingsTab> {
+    for arg in std::env::args().skip(1) {
+        if let Some(id) = arg.strip_prefix("--tab=") {
+            return capcap_ui::SettingsTab::from_id(id);
+        }
+    }
+    None
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -56,6 +67,7 @@ fn main() -> eframe::Result<()> {
     };
 
     let initial = initial_mode();
+    let initial_tab = initial_tab();
     eframe::run_native(
         "ccWin",
         options,
@@ -64,6 +76,7 @@ fn main() -> eframe::Result<()> {
                 cc,
                 hotkey::spawn_double_ctrl(),
                 initial,
+                initial_tab,
             )))
         }),
     )

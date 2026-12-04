@@ -2,6 +2,7 @@
 
 use capcap_platform::{hotkey, storage};
 use capcap_ui::settings_panel::{self, SettingsAction, SettingsView};
+use capcap_ui::keymap;
 use capcap_ui::tex;
 use capcap_ui::theme;
 use egui::{Context, Key, Ui};
@@ -28,6 +29,7 @@ impl App {
                 tab: &mut self.settings_tab,
                 version: APP_VERSION,
                 data_dir: &data_dir,
+                recording: self.recording,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -79,6 +81,25 @@ impl App {
                     self.settings.lang = l;
                     self.persist_settings();
                 }
+                SettingsAction::ShortcutRecord(action) => {
+                    if self.recording == Some(action) {
+                        self.recording = None;
+                    } else {
+                        self.recording = Some(action);
+                    }
+                }
+                SettingsAction::ShortcutClear(action) => {
+                    self.settings.shortcuts.remove(action.id());
+                    if self.recording == Some(action) {
+                        self.recording = None;
+                    }
+                    self.persist_settings();
+                }
+                SettingsAction::ShortcutsReset => {
+                    self.settings.shortcuts = capcap_core::shortcut::default_bindings();
+                    self.recording = None;
+                    self.persist_settings();
+                }
                 SettingsAction::ShowMenuBarIcon(enabled) => {
                     self.settings.show_menu_bar_icon = enabled;
                     self.persist_settings();
@@ -91,7 +112,30 @@ impl App {
             }
         }
 
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        // 录制中：读取本帧按键；Esc 放弃、退格/Delete 清空、其余键直接绑定
+        if let Some(action) = self.recording {
+            match keymap::recorded(&ctx) {
+                keymap::Recorded::Set(t) => {
+                    self.settings
+                        .shortcuts
+                        .insert(action.id().to_string(), t.to_id());
+                    self.recording = None;
+                    self.persist_settings();
+                }
+                keymap::Recorded::Clear => {
+                    self.settings.shortcuts.remove(action.id());
+                    self.recording = None;
+                    self.persist_settings();
+                }
+                keymap::Recorded::Cancel => {
+                    self.recording = None;
+                }
+                keymap::Recorded::None => {}
+            }
+            ctx.request_repaint();
+        }
+
+        if self.recording.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.persist_settings();
             self.go_hidden(&ctx);
         }

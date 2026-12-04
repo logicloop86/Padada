@@ -16,8 +16,18 @@ const CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\simsun.ttc",
 ];
 
+/// Windows 的符号字体：Segoe UI Symbol 覆盖 ⌘⌥⌃⇧，兜底用 Segoe UI。
+const SYMBOL_CANDIDATES: &[&str] = &[
+    "C:\\Windows\\Fonts\\seguisym.ttf",
+    "C:\\Windows\\Fonts\\segoeui.ttf",
+];
+
 impl FontsBackend for WinFonts {
     fn cjk_font_candidates(&self) -> &'static [&'static str] {
         CANDIDATES
+    }
+
+    fn symbol_font_candidates(&self) -> &'static [&'static str] {
+        SYMBOL_CANDIDATES
     }
 }

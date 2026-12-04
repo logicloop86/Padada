@@ -20,6 +20,8 @@ pub struct Settings {
     pub copy_toast: bool,
     /// 显示菜单栏（托盘）图标
     pub show_menu_bar_icon: bool,
+    /// 快捷键绑定：动作 id → 绑定文本（见 `core::shortcut`）。缺项 = 未设置
+    pub shortcuts: std::collections::BTreeMap<String, String>,
     /// 历史记录开关
     pub history_enabled: bool,
     /// 历史保留条数（5 - 100）
@@ -48,6 +50,7 @@ impl Default for Settings {
             aspect_lock: None,
             copy_toast: true,
             show_menu_bar_icon: true,
+            shortcuts: crate::shortcut::default_bindings(),
             history_enabled: true,
             history_limit: 30,
             save_dir: None,

@@ -11,6 +11,7 @@ pub mod geometry;
 pub mod history;
 pub mod i18n;
 pub mod settings;
+pub mod shortcut;
 
 pub use annotation::{Annotation, AnnotationKind, Tool};
 pub use document::{crop_to_doc, Doc};

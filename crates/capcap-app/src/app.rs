@@ -70,6 +70,8 @@ pub struct App {
     pub(crate) history: Vec<capcap_core::history::HistoryEntry>,
     pub(crate) thumbs: HashMap<String, TextureHandle>,
     pub(crate) settings_tab: SettingsTab,
+    /// 正在录制的快捷键动作（设置页「录制」按钮触发）
+    pub(crate) recording: Option<capcap_core::shortcut::Action>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -87,8 +89,13 @@ impl App {
         cc: &eframe::CreationContext<'_>,
         trigger: Receiver<()>,
         initial: Option<Mode>,
+        initial_tab: Option<SettingsTab>,
     ) -> Self {
-        theme::install_fonts(&cc.egui_ctx);
+        theme::install_fonts(
+            &cc.egui_ctx,
+            capcap_platform::cjk_font_bytes(),
+            capcap_platform::symbol_font_bytes(),
+        );
         theme::apply_style(&cc.egui_ctx);
 
         let settings = storage::load_settings();
@@ -118,7 +125,8 @@ impl App {
             hide_at: None,
             history: Vec::new(),
             thumbs: HashMap::new(),
-            settings_tab: SettingsTab::General,
+            settings_tab: initial_tab.unwrap_or(SettingsTab::General),
+            recording: None,
             pins: Vec::new(),
             pin_counter: 0,
             data_dir: storage::data_dir(),

@@ -202,3 +202,53 @@ pub fn pending_hint(ui: &mut Ui, text: &str) {
         );
     });
 }
+
+/// 快捷键胶囊：高 26、圆角 6、底色 `#1F1F21`、1px 描边。
+/// `dim = true` 时文字为灰色（未设置/占位）。
+pub fn key_capsule(ui: &mut Ui, text: &str, width: f32, dim: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    paint_key_capsule(ui.painter(), rect, text, dim);
+    resp
+}
+
+/// 胶囊外观的唯一实现（页面需要自己排矩形时调用它，别重画一遍）。
+pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
+    p.rect_filled(rect, cr(6), Color32::from_rgb(0x1F, 0x1F, 0x21));
+    p.rect_stroke(
+        rect,
+        cr(6),
+        Stroke::new(1.0, theme::ROW_SEP),
+        egui::StrokeKind::Inside,
+    );
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        theme::font(13.0),
+        if dim { theme::TEXT_DIM } else { theme::TEXT },
+    );
+}
+
+/// 小号次级按钮：高 26、圆角 6、底色 `#3A3A3C`。
+pub fn chip_button(ui: &mut Ui, text: &str, width: f32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    paint_chip(ui.painter(), rect, text, resp.hovered());
+    resp.clicked()
+}
+
+/// 次级按钮外观的唯一实现。
+pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
+    let bg = if hovered {
+        Color32::from_rgb(0x4A, 0x4A, 0x4E)
+    } else {
+        theme::CONTROL_BG
+    };
+    p.rect_filled(rect, cr(6), bg);
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        theme::font(13.0),
+        theme::TEXT,
+    );
+}

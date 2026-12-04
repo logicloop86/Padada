@@ -76,6 +76,10 @@ pub trait PathsBackend: Send + Sync {
 pub trait FontsBackend: Send + Sync {
     /// 候选 CJK 字体路径，按优先级从高到低。
     fn cjk_font_candidates(&self) -> &'static [&'static str];
+
+    /// 候选「符号字体」路径（含 ⌘ ⇧ ⌥ ⌃ 等修饰键字形）。
+    /// 中文字体普遍缺这些字形，必须单独挂一份，否则快捷键胶囊里全是方块。
+    fn symbol_font_candidates(&self) -> &'static [&'static str];
 }
 
 /// 构造一个「永不触发」的按键通道，供不支持的平台复用。
