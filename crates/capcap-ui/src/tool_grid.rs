@@ -11,7 +11,7 @@
 //! 规范：CapCap 1.7.27 实测 —— 格 34×44、间距 8、9 列自适应、角标距格顶 28。
 
 use capcap_core::toolbar::ToolbarItem;
-use egui::{pos2, vec2, Align2, Rect, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};
 
 use crate::layout::tool_grid::{
     BADGE_H, BADGE_INSET, BADGE_RADIUS, GAP, TILE_H, TILE_RADIUS, TILE_W, TILE_INSET,
@@ -149,12 +149,14 @@ pub fn paint_tile(
         vec2(TILE_W - BADGE_INSET * 2.0, BADGE_H),
     );
     p.rect_filled(badge, cr(BADGE_RADIUS), theme::tool_badge_bg());
-    p.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        fitted(&shortcut, badge.width() - 4.0),
+    // 按墨迹居中（`Align2::CENTER_CENTER` 居中行盒，8pt 会偏上 4px）
+    widgets::text_ink_centered(
+        p,
+        badge,
+        &fitted(&shortcut, badge.width() - 4.0),
         theme::text_badge(),
         theme::tool_badge_text(),
+        badge.width() - 4.0,
     );
 }
 

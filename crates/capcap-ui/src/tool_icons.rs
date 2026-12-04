@@ -148,7 +148,7 @@ const W: f32 = 1.3;
 fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
     use ToolbarItem::*;
     match item {
-        Rectangle => i.rect(1.5, 3.5, 14.5, 12.5, 2.5),
+        Rectangle => i.rect(0.2, 0.6, 15.8, 15.4, 2.4),
         Ellipse => i.circle((8.0, 8.0), 6.2),
         Line => i.line((2.8, 13.2), (13.2, 2.8)),
         Arrow => {

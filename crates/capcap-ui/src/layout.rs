@@ -176,7 +176,7 @@ pub mod tool_grid {
     pub const BADGE_RADIUS: u8 = 5;
 
     /// 图标中心距格顶（实测 13.5）
-    pub const ICON_CENTER_DY: f32 = 13.5;
+    pub const ICON_CENTER_DY: f32 = 14.0;
     /// 图标绘制区边长（SF Symbols 15pt 的视觉框 ≈16）
     pub const ICON_SIZE: f32 = 16.0;
 

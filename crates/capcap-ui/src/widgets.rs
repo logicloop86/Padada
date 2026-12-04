@@ -45,6 +45,27 @@ pub fn page_title(ui: &mut Ui, text: &str) {
 
 /// 所有"面"（卡片、独立行块、胶囊底）的唯一绘制实现：
 /// 底色 + 圆角 + 1px 内描边。任何地方要画一块面都必须调它，不许自己 `rect_filled`。
+/// 把一段文字按**墨迹（ink）**在 `rect` 内水平垂直居中。
+///
+/// 为什么不用 `Align2::CENTER_CENTER`：epaint 居中的是**行盒**（含 ascent/descent
+/// 的空白），小字号中文字形在行盒里偏上，实测 8pt 会偏 4px，看起来就是"文字靠上"。
+/// 所有自绘文字一律走这里，禁止各页面自己手调 dy。
+pub fn text_ink_centered(
+    p: &Painter,
+    rect: Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    wrap_w: f32,
+) {
+    let galley = p
+        .ctx()
+        .fonts_mut(|f| f.layout(text.to_owned(), font, color, wrap_w));
+    let ink = galley.mesh_bounds;
+    let pos = rect.center() - ink.size() / 2.0 - ink.min.to_vec2();
+    p.galley(pos, galley, color);
+}
+
 pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, stroke: Option<Color32>) {
     painter.rect_filled(rect, cr(radius), fill);
     if let Some(c) = stroke {
@@ -318,12 +339,13 @@ pub fn wide_button(ui: &mut Ui, text: &str, width: f32) -> bool {
         theme::control_bg()
     };
     painter.rect_filled(rect, cr(7), bg);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
+    text_ink_centered(
+        painter,
+        rect,
         text,
         theme::text_label(),
         theme::text(),
+        rect.width(),
     );
     resp.clicked()
 }
@@ -360,12 +382,13 @@ pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
         Stroke::new(1.0, theme::row_sep()),
         egui::StrokeKind::Inside,
     );
-    p.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
+    text_ink_centered(
+        p,
+        rect,
         text,
         theme::text_label(),
         if dim { theme::text_dim() } else { theme::text() },
+        rect.width(),
     );
 }
 
@@ -420,13 +443,7 @@ pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
         theme::control_bg()
     };
     p.rect_filled(rect, cr(6), bg);
-    p.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        theme::text_label(),
-        theme::text(),
-    );
+    text_ink_centered(p, rect, text, theme::text_label(), theme::text(), rect.width());
 }
 
 /// 虚线圆角“面”：**全项目唯一实现**（工具格空槽位、裁剪图标共用）。

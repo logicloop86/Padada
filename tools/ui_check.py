@@ -63,6 +63,8 @@ TB_SEL = (330, 622, 130, 264)   # 预览里的选区
 TB_BAR_Y = (275, 302)           # 迷你主条上下边（厚度 27）
 TB_GRID_TOP = 393               # 主工具栏网格第 1 行顶
 TB_ROW_STEP = 52                # 网格行周期（44 + 8）
+TB_BADGE_TEXT = (426, 430)      # 第 1 格角标文字 ink 上下沿（按墨迹居中，不是行盒）
+TB_ICON_INK = (16, 15)          # 第 1 格图标 ink 宽高
 
 
 def sh(cmd, **kw):
@@ -367,6 +369,39 @@ def check_tab(tab, skin):
             "网格第 1 行有 9 个格子",
             len(tiles) == 9 and abs(tiles[0][0] - 296) <= 4,
             f"实测 {len(tiles)} 格，首格 {tiles[0] if tiles else '?'}",
+        )
+
+        # 角标文字必须按墨迹垂直居中：量第 1 格角标条里的文字 ink
+        # （用 Align2::CENTER_CENTER 会居中行盒，8pt 字实测偏上 4px）
+        bys = [
+            y
+            for y in range(TB_GRID_TOP + 28, TB_GRID_TOP + 44)
+            if sum(1 for x in range(297, 331) if lum(px[x, y]) > 140) > 1
+        ]
+        ok(
+            "角标文字 ink 居中",
+            bys and abs(bys[0] - TB_BADGE_TEXT[0]) <= CARD_TOL,
+            f"实测 {bys[0] if bys else '?'}..{bys[-1] if bys else '?'} 期望 {TB_BADGE_TEXT}",
+        )
+
+        # 第 1 格图标 ink 尺寸（宽高都要量，不能只看"画出来没有"）
+        iy = [
+            y
+            for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
+            if any(lum(px[x, y]) > 120 for x in range(297, 331))
+        ]
+        ix = [
+            x
+            for x in range(297, 331)
+            if any(lum(px[x, y]) > 120 for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27))
+        ]
+        ok(
+            "格 1 图标 ink 尺寸",
+            iy
+            and ix
+            and abs((ix[-1] - ix[0] + 1) - TB_ICON_INK[0]) <= CARD_TOL
+            and abs((iy[-1] - iy[0] + 1) - TB_ICON_INK[1]) <= CARD_TOL,
+            f"实测 {(ix[-1]-ix[0]+1) if ix else '?'}x{(iy[-1]-iy[0]+1) if iy else '?'} 期望 {TB_ICON_INK[0]}x{TB_ICON_INK[1]}",
         )
 
         # 第一行上下边：拿 x=310（第 1 格内部）竖直扫，取连续色块的首尾
