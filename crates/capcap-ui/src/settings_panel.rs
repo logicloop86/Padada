@@ -21,7 +21,7 @@ use crate::widgets;
 // 几何不在本文件定义：全部来自 `layout`（唯一真源）。
 use crate::layout::content::{
     BOTTOM as CONTENT_BOTTOM, PANEL_BOTTOM, PANEL_PAD, PANEL_RADIUS, PANEL_RIGHT, PANEL_TOP,
-    PANEL_X, RIGHT as CONTENT_RIGHT, SCROLLBAR_INSET, SCROLLBAR_W,
+    PANEL_X, SCROLLBAR_INSET, SCROLLBAR_W,
 };
 use crate::layout::side::{
     BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
@@ -265,7 +265,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 标题与卡片贴在面板内边距里（原版标题 x=272，面板左 265）。
     let content = Rect::from_min_max(
         pos2(content_panel.min.x + PANEL_PAD, full.min.y + 59.0),
-        pos2(full.max.x - CONTENT_RIGHT, full.max.y - CONTENT_BOTTOM),
+        pos2(content_panel.max.x - PANEL_PAD, full.max.y - CONTENT_BOTTOM),
     );
     let mut child = ui.new_child(
         UiBuilder::new()

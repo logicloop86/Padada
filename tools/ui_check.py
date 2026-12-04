@@ -51,7 +51,8 @@ NAV_ROWS = [
 ]
 CARD_TOL = 2
 CARD_X = (272, 724)
-PANEL_X = (265, 746)
+PANEL_X = (250, 746)
+PANEL_Y = (38, 545)
 SC_ROWS = [111, 170, 229, 288]  # 快捷键页前 4 行文字顶
 SC_TOL = 2
 
@@ -128,6 +129,25 @@ def panel_edges(im, y):
     return (min(xs), max(xs)) if xs else (0, 0)
 
 
+def panel_edges_v(im, x):
+    """内容面板的上下边界：在 x 列上找与"板外"差最大的那一行（描边）。
+
+    不能取"最亮"——浅色皮肤下描边比面板暗，取最亮会落到卡片的纯白上。
+    """
+    def lum(y):
+        return sum(im.getpixel((x, y))) / 3
+
+    # 用"这一行更像板内还是板外"判断，与明暗方向无关（深/浅皮肤通用）
+    outside, inside = lum(22), lum(470)
+
+    def is_inside(y):
+        return abs(lum(y) - inside) < abs(lum(y) - outside)
+
+    top = next((y for y in range(24, 80) if is_inside(y)), 0)
+    bot = next((y for y in range(555, 500, -1) if is_inside(y)), 0)
+    return top, bot
+
+
 def card_edges(im, y):
     """面板内卡片的左右边界。基准取面板内、卡片外的 (735,300)，卡片比它亮 >=3。"""
     row = [im.getpixel((x, y)) for x in range(im.size[0])]
@@ -171,6 +191,12 @@ def check_tab(tab, skin):
             "内容面板左右边界",
             abs(pleft - PANEL_X[0]) <= CARD_TOL and abs(pright - PANEL_X[1]) <= CARD_TOL,
             f"实测 {pleft}..{pright} 期望 {PANEL_X[0]}..{PANEL_X[1]}",
+        )
+        ptop, pbot = panel_edges_v(im, 700)
+        ok(
+            "内容面板上下边界",
+            abs(ptop - PANEL_Y[0]) <= CARD_TOL and abs(pbot - PANEL_Y[1]) <= CARD_TOL,
+            f"实测 {ptop}..{pbot} 期望 {PANEL_Y[0]}..{PANEL_Y[1]}",
         )
 
         left, right = card_edges(im, 200)

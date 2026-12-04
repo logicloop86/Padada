@@ -71,18 +71,18 @@ pub mod side {
 // ===================== 内容区 =====================
 
 pub mod content {
-    /// 大面板：左边界距侧栏右边界（实测 x=265，侧栏右 229）
-    pub const PANEL_X: f32 = 36.0;
-    /// 大面板：右边界距窗口右边（实测 x=746）
+    /// 大面板：左边界距侧栏右边界（实测描边列 x=250，侧栏右 229）
+    pub const PANEL_X: f32 = 21.0;
+    /// 大面板：右边界距窗口右边（实测描边列 x=746）
     pub const PANEL_RIGHT: f32 = 14.0;
-    /// 大面板：顶边距窗口顶（实测 y=57）
-    pub const PANEL_TOP: f32 = 57.0;
-    /// 大面板：底边距窗口底（实测 y=545）
+    /// 大面板：顶边（实测上描边 y=38，与侧栏面板同顶）
+    pub const PANEL_TOP: f32 = 38.0;
+    /// 大面板：底边（实测下描边 y=545）
     pub const PANEL_BOTTOM: f32 = 15.0;
     /// 大面板圆角
     pub const PANEL_RADIUS: u8 = 12;
-    /// 大面板内边距（标题与卡片距面板左边）
-    pub const PANEL_PAD: f32 = 7.0;
+    /// 大面板左右内距（标题/卡片 x=272 = 250 + 22；卡片右 724 = 746 - 22，两侧对称）
+    pub const PANEL_PAD: f32 = 22.0;
 
     /// 滚动条宽（实测 x 732..746）
     pub const SCROLLBAR_W: f32 = 14.0;
