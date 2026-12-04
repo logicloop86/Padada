@@ -60,6 +60,8 @@ pub struct Palette {
     pub block_bg: Color32,
     /// 滚动条把手
     pub scroll_thumb: Color32,
+    /// 滚动条轨道底（原版常显，比面板亮一点）
+    pub scroll_track: Color32,
 
     /// 编辑器选区提示（半透明绿）
     pub sel_hint: Color32,
@@ -111,6 +113,7 @@ impl Palette {
             content_panel: Color32::from_rgb(0x26, 0x2A, 0x33),
             block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
+            scroll_track: Color32::from_rgb(0x2F, 0x32, 0x39),
 
             sel_hint: Color32::from_rgba_unmultiplied(50, 215, 75, 26),
             badge_bg: Color32::from_rgb(0x0B, 0x2E, 0x12),
@@ -156,6 +159,7 @@ impl Palette {
             content_panel: Color32::from_rgb(0xF3, 0xF4, 0xF7),
             block_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             scroll_thumb: Color32::from_rgb(0x9A, 0x9C, 0xA2),
+            scroll_track: Color32::from_rgb(0xE6, 0xE7, 0xEC),
 
 
             sel_hint: Color32::from_rgba_unmultiplied(31, 168, 75, 26),
@@ -420,7 +424,7 @@ color_getters!(
     text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
-    scroll_thumb,
+    scroll_thumb, scroll_track,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -488,6 +492,7 @@ impl Palette {
             "content_panel" => &mut self.content_panel,
             "block_bg" => &mut self.block_bg,
             "scroll_thumb" => &mut self.scroll_thumb,
+            "scroll_track" => &mut self.scroll_track,
             _ => return false,
         };
         *slot = c;

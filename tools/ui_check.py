@@ -129,6 +129,37 @@ def panel_edges(im, y):
     return (min(xs), max(xs)) if xs else (0, 0)
 
 
+def scrollbar_probe(im):
+    """滚动条探针：handle 左右、track 上下。
+
+    原版（ref 07）：handle x732..743（宽 12）、track y94..537。
+    判断用"与面板底的亮度差"，深色下条更亮、浅色下更暗，两边通用。
+    """
+    def bright(c):
+        return sum(c) / 3
+
+    panel = bright(im.getpixel((726, 470)))
+    row = [(x, bright(im.getpixel((x, 150)))) for x in range(720, 756)]
+    hot = [x for x, v in row if abs(v - panel) > 20]
+    x0, x1 = (min(hot), max(hot)) if hot else (0, 0)
+    mid = (x0 + x1) // 2 if hot else 738
+    col = [(y, bright(im.getpixel((mid, y)))) for y in range(50, 545)]
+    on = [y for y, v in col if abs(v - panel) > 4]
+    t0, t1 = (min(on), max(on)) if on else (0, 0)
+    # 从顶端往下走，遇到"连续 3 行与面板同色"就认为 track 结束
+    # （否则下方的窗口暗带会被算进 track，把底边读大 6px）
+    y = t0
+    while y < 545:
+        same = all(
+            abs(bright(im.getpixel((mid, yy))) - panel) <= 4
+            for yy in range(y, min(y + 3, 545))
+        )
+        if same:
+            break
+        y += 1
+    return {"x0": x0, "x1": x1, "t0": t0, "t1": y - 1}
+
+
 def panel_edges_v(im, x):
     """内容面板的上下边界：在 x 列上找与"板外"差最大的那一行（描边）。
 
@@ -175,6 +206,19 @@ def check_tab(tab, skin):
             fails.append(name)
 
     ok("窗口尺寸", (w, h) == (EXPECT_W, EXPECT_H), f"{w}x{h} 期望 {EXPECT_W}x{EXPECT_H}")
+
+    if tab == "shortcuts":
+        sb = scrollbar_probe(im)
+        ok(
+            "滚动条 x 与宽度",
+            abs(sb["x0"] - 732) <= CARD_TOL and abs(sb["x1"] - 743) <= CARD_TOL,
+            f"实测 {sb['x0']}..{sb['x1']} 期望 732..743",
+        )
+        ok(
+            "滚动条 track 上下",
+            abs(sb["t0"] - 94) <= CARD_TOL and abs(sb["t1"] - 537) <= CARD_TOL,
+            f"实测 {sb['t0']}..{sb['t1']} 期望 94..537",
+        )
 
     if tab == "general":
         blocks = text_blocks(im, 66, 210, 100, 545)

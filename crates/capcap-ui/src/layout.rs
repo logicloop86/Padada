@@ -84,14 +84,14 @@ pub mod content {
     /// 大面板左右内距（标题/卡片 x=272 = 250 + 22；卡片右 724 = 746 - 22，两侧对称）
     pub const PANEL_PAD: f32 = 22.0;
 
-    /// 滚动条宽（实测 x 732..746）
-    pub const SCROLLBAR_W: f32 = 14.0;
-    /// 滚动条深入面板的边距（贴面板右边，无外距）
-    pub const SCROLLBAR_INSET: f32 = 0.0;
-    /// 滚动条 handle 的最小高度
-    pub const SCROLLBAR_MIN_H: f32 = 24.0;
-    /// 滚动条 handle 圆角
-    pub const SCROLLBAR_RADIUS: u8 = 7;
+    /// 滚动条宽（实测 handle x 732..743，12px）
+    pub const SCROLLBAR_W: f32 = 12.0;
+    /// 滚动条右边缘距面板右描边（面板右 746，条右 744）
+    pub const SCROLLBAR_INSET: f32 = 2.0;
+    /// 滚动条最小高度（按比例算，实测 handle 165 / 视口 444 正好是内容比例，不再额外抬）
+    pub const SCROLLBAR_MIN_H: f32 = 20.0;
+    /// 滚动条圆角（12 宽全圆）
+    pub const SCROLLBAR_RADIUS: u8 = 6;
 
     /// 内容区左边与侧栏右边界的偏移（实测卡片左边界 x=272，侧栏右 229）
     pub const X: f32 = 43.0;
@@ -99,8 +99,8 @@ pub mod content {
     pub const RIGHT: f32 = 36.0;
     /// 内容区顶（页面标题顶）
     pub const TOP: f32 = 59.0;
-    /// 内容区底与窗口底的距离
-    pub const BOTTOM: f32 = 26.0;
+    /// 内容区底与窗口底的距离（实测滚动视口底 y=537）
+    pub const BOTTOM: f32 = 23.0;
     /// 页面标题占位高度（标题字形 59..76，占位到 81）
     pub const TITLE_H: f32 = 22.0;
     /// 标题与卡片之间的空隙（实测卡片顶 y=94 = 59 + 22 + 13）

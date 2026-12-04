@@ -64,9 +64,16 @@ pub fn paint_scrollbar(
     content_h: f32,
     view_h: f32,
 ) {
+    // 内容装得下就整条不画：原版通用页没有滚动条，只有需要滚的页才出现
     if content_h <= view_h + 0.5 {
         return;
     }
+    // 轨道底：需要滚动时常显（比面板亮一点）
+    painter.rect_filled(
+        track,
+        cr(crate::layout::content::SCROLLBAR_RADIUS),
+        theme::scroll_track(),
+    );
     let ratio = (view_h / content_h).clamp(0.0, 1.0);
     let h = (track.height() * ratio).max(crate::layout::content::SCROLLBAR_MIN_H);
     let travel = (track.height() - h).max(0.0);
@@ -75,7 +82,7 @@ pub fn paint_scrollbar(
     let y = track.min.y + travel * t;
     let r = Rect::from_min_size(pos2(track.min.x, y), vec2(track.width(), h));
     painter.rect_filled(
-        r.shrink2(vec2(4.0, 0.0)),
+        r,
         cr(crate::layout::content::SCROLLBAR_RADIUS),
         theme::scroll_thumb(),
     );

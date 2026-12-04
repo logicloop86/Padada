@@ -299,15 +299,16 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             }
         });
 
-    // 滚动条：位置由 layout 给，绘制由 widgets::paint_scrollbar 统一实现。
+    // 滚动条：纵向与**滚动视口**完全重合（原版 track 顶 94、底 537 就是视口上下边），
+    // 横向贴面板右描边内 2px、宽 12；绘制一律走 widgets::paint_scrollbar。
     let track = Rect::from_min_max(
         pos2(
             content_panel.max.x - SCROLLBAR_INSET - SCROLLBAR_W,
-            content_panel.min.y + 2.0,
+            sc.inner_rect.min.y,
         ),
         pos2(
             content_panel.max.x - SCROLLBAR_INSET,
-            content_panel.max.y - 2.0,
+            sc.inner_rect.max.y,
         ),
     );
     widgets::paint_scrollbar(
