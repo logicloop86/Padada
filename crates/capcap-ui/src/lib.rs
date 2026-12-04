@@ -6,10 +6,12 @@
 pub mod editor;
 pub mod icons;
 pub mod map;
+pub mod nav_icons;
 pub mod overlay;
 pub mod settings_panel;
 pub mod tex;
 pub mod theme;
+pub mod widgets;
 
 pub use editor::{EditorAction, EditorFrame, EditorView};
 pub use map::ImageMap;

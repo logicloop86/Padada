@@ -21,6 +21,20 @@ pub const PANEL: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1E);
 pub const PANEL_ALT: Color32 = Color32::from_rgb(0x24, 0x24, 0x27);
 pub const STROKE_SUBTLE: Color32 = Color32::from_rgb(0x35, 0x35, 0x39);
 
+// ---- 设置窗口配色（取自 capcap 真机取色）----
+/// 设置窗口底色（capcap 用 vibrancy 材质，这里用实色近似）
+pub const WINDOW_BG: Color32 = Color32::from_rgb(0x1B, 0x1B, 0x1D);
+/// 设置页卡片底色
+pub const CARD_BG: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x2C);
+/// 侧栏选中胶囊
+pub const SELECT_BLUE: Color32 = Color32::from_rgb(0x4A, 0x86, 0xF7);
+/// 开关开启态（系统蓝，与选中胶囊不同色）
+pub const SWITCH_ON: Color32 = Color32::from_rgb(0x0A, 0x84, 0xFF);
+/// 卡内行分隔线
+pub const ROW_SEP: Color32 = Color32::from_rgb(0x3A, 0x3A, 0x3C);
+/// 次级按钮 / 弹出式选择底色
+pub const CONTROL_BG: Color32 = Color32::from_rgb(0x3A, 0x3A, 0x3C);
+
 /// 调色板（工具默认色，与 capcap 的红/黄/绿/蓝/黑/白一致）。
 pub const SWATCHES: [[u8; 4]; 8] = [
     [255, 59, 48, 255],
@@ -55,6 +69,12 @@ pub fn font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
+/// 标题字体。egui 自带字体集没有粗体字面，这里暂时同字号同字重；
+/// 需要真 semibold 时按 `docs/FEATURES.md` 的「标题字重」条目补粗体字面。
+pub fn title_font(size: f32) -> FontId {
+    font(size)
+}
+
 /// 安装中文字体（否则所有中文都是豆腐块）。
 pub fn install_fonts(ctx: &egui::Context) {
     let Some(bytes) = capcap_core::export::font_bytes() else {
@@ -86,8 +106,8 @@ pub fn apply_style(ctx: &egui::Context) {
         style.visuals.window_fill = PANEL;
         style.visuals.extreme_bg_color = Color32::from_rgb(0x14, 0x14, 0x16);
         style.visuals.widgets.noninteractive.bg_stroke = stroke(STROKE_SUBTLE);
-        style.visuals.widgets.inactive.bg_fill = PANEL_ALT;
-        style.visuals.widgets.inactive.weak_bg_fill = PANEL_ALT;
+        style.visuals.widgets.inactive.bg_fill = CONTROL_BG;
+        style.visuals.widgets.inactive.weak_bg_fill = CONTROL_BG;
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x30, 0x30, 0x34);
         style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x30, 0x30, 0x34);
         style.visuals.widgets.active.bg_fill = Color32::from_rgb(0x3A, 0x3A, 0x3F);
@@ -95,8 +115,8 @@ pub fn apply_style(ctx: &egui::Context) {
         style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
         style.visuals.window_corner_radius = cr(12);
         style.visuals.window_stroke = stroke(STROKE_SUBTLE);
-        style.visuals.widgets.inactive.corner_radius = cr(8);
-        style.visuals.widgets.hovered.corner_radius = cr(8);
+        style.visuals.widgets.inactive.corner_radius = cr(6);
+        style.visuals.widgets.hovered.corner_radius = cr(6);
         style.visuals.widgets.active.corner_radius = cr(8);
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(10.0, 6.0);

@@ -1,21 +1,103 @@
-//! 设置窗口。
+//! 设置窗口：外壳（侧栏 + 内容区）+ 各页内容。
 //!
-//! 结构与 capcap 一致：左侧分组导航（通用 / 快捷键 / 历史 / 关于），右侧内容卡片。
-//! 这里用标准控件而不是自绘，是因为设置页信息密度高，标准控件更稳、更可访问。
+//! 只做呈现与意图映射：状态在 app 层，这里只读 view、写 action。
+//! 所有行/卡片/开关都取自 `widgets`，本文件不允许出现自绘开关或自绘卡片，
+//! 否则 12 个页面迟早会出现 12 套高度和圆角。
 
 use std::collections::HashMap;
 
 use capcap_core::i18n::tr;
 use capcap_core::{Lang, Settings};
-use egui::{Color32, RichText, Ui};
+use egui::{pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Ui, UiBuilder};
 
+use crate::nav_icons::{self, NavIcon};
 use crate::theme::{self, cr};
+use crate::widgets;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+// ---- 窗口几何（实测 capcap 设置窗口 760×560）----
+const SIDE_PAD: f32 = 14.0;
+const SIDE_TOP: f32 = 38.0;
+const SIDE_BOTTOM: f32 = 30.0;
+const SIDE_W: f32 = 215.0;
+/// 条目高与条目间隙（46 + 6 = 52，与实测一致）
+const ITEM_H: f32 = 46.0;
+const ITEM_GAP: f32 = 6.0;
+/// 分组之间额外留白
+const GROUP_GAP: f32 = 14.0;
+/// 内容区相对侧栏右边界的偏移（实测标题 x=268，侧栏右边界 229）
+const CONTENT_X: f32 = 39.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsTab {
     General,
+    Shortcuts,
+    Toolbar,
+    Capture,
+    Recording,
     History,
+    Files,
+    ImageHost,
+    Ocr,
+    Translate,
+    Permission,
     About,
+}
+
+impl SettingsTab {
+    /// 侧栏顺序，与 capcap 一致（分三组）。
+    pub const ALL: [SettingsTab; 12] = [
+        SettingsTab::General,
+        SettingsTab::Shortcuts,
+        SettingsTab::Toolbar,
+        SettingsTab::Capture,
+        SettingsTab::Recording,
+        SettingsTab::History,
+        SettingsTab::Files,
+        SettingsTab::ImageHost,
+        SettingsTab::Ocr,
+        SettingsTab::Translate,
+        SettingsTab::Permission,
+        SettingsTab::About,
+    ];
+
+    pub fn title(self, lang: Lang) -> &'static str {
+        match self {
+            SettingsTab::General => tr(lang, "通用", "General"),
+            SettingsTab::Shortcuts => tr(lang, "快捷键", "Shortcuts"),
+            SettingsTab::Toolbar => tr(lang, "工具栏", "Toolbar"),
+            SettingsTab::Capture => tr(lang, "截图与贴图", "Capture & Pin"),
+            SettingsTab::Recording => tr(lang, "录制", "Recording"),
+            SettingsTab::History => tr(lang, "历史记录", "History"),
+            SettingsTab::Files => tr(lang, "文件与输出", "Files & Output"),
+            SettingsTab::ImageHost => tr(lang, "图床", "Image Host"),
+            SettingsTab::Ocr => tr(lang, "文字识别", "OCR"),
+            SettingsTab::Translate => tr(lang, "翻译", "Translate"),
+            SettingsTab::Permission => tr(lang, "权限", "Permissions"),
+            SettingsTab::About => tr(lang, "关于", "About"),
+        }
+    }
+
+    pub fn icon(self) -> NavIcon {
+        match self {
+            SettingsTab::General => NavIcon::General,
+            SettingsTab::Shortcuts => NavIcon::Keyboard,
+            SettingsTab::Toolbar => NavIcon::Sliders,
+            SettingsTab::Capture => NavIcon::Capture,
+            SettingsTab::Recording => NavIcon::Record,
+            SettingsTab::History => NavIcon::History,
+            SettingsTab::Files => NavIcon::Output,
+            SettingsTab::ImageHost => NavIcon::ImageHost,
+            SettingsTab::Ocr => NavIcon::Ocr,
+            SettingsTab::Translate => NavIcon::Translate,
+            SettingsTab::Permission => NavIcon::Shield,
+            SettingsTab::About => NavIcon::Info,
+        }
+    }
+
+    /// 是否为新一组的首项（组前多留 GROUP_GAP）。
+    fn starts_group(self) -> bool {
+        matches!(self, SettingsTab::Capture | SettingsTab::ImageHost)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +111,7 @@ pub enum SettingsAction {
     OpenSaveDir,
     Lang(Lang),
     AutoStart(bool),
+    ShowMenuBarIcon(bool),
 }
 
 pub struct SettingsView<'a> {
@@ -45,329 +128,382 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     let full = ui.max_rect();
     let lang = view.settings.lang;
 
-    let side_w = 186.0;
-    let side_rect = egui::Rect::from_min_size(full.min, egui::vec2(side_w, full.height()));
-    let painter = ui.painter_at(full);
-    painter.rect_filled(side_rect, cr(0), Color32::from_rgb(0x18, 0x18, 0x1A));
-    painter.line_segment(
-        [
-            egui::pos2(side_rect.max.x, side_rect.min.y),
-            egui::pos2(side_rect.max.x, side_rect.max.y),
-        ],
-        egui::Stroke::new(1.0, theme::STROKE_SUBTLE),
+    ui.painter().rect_filled(full, cr(0), theme::WINDOW_BG);
+
+    // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
+    // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), SIDE_TOP));
+    let drag = ui.interact(bar, ui.scope_id().with("settings-drag"), Sense::drag());
+    if drag.drag_started() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    paint_title_pill(ui, full);
+
+    // ---- 侧栏面板 ----
+    let panel = Rect::from_min_size(
+        full.min + vec2(SIDE_PAD, SIDE_TOP),
+        vec2(SIDE_W, (full.height() - SIDE_TOP - SIDE_BOTTOM).max(240.0)),
+    );
+    ui.painter().rect_filled(panel, cr(14), theme::PANEL_ALT);
+
+    // 列表可滚动：12 项放不下一屏，与 capcap 行为一致
+    let footer_h = ITEM_H + 12.0;
+    let list_rect = Rect::from_min_max(
+        panel.min + vec2(8.0, 16.0),
+        pos2(panel.max.x - 8.0, panel.max.y - footer_h - 4.0),
+    );
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(list_rect)
+            .layout(Layout::top_down(Align::LEFT)),
+        |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            egui::ScrollArea::vertical()
+                .id_salt("settings-nav")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                    for (i, tab) in SettingsTab::ALL.iter().enumerate() {
+                        if i > 0 {
+                            ui.add_space(if tab.starts_group() { GROUP_GAP } else { ITEM_GAP });
+                        }
+                        let (rect, resp) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), ITEM_H),
+                            Sense::click(),
+                        );
+                        let selected = *view.tab == *tab;
+                        paint_nav_item(ui, rect, *tab, lang, selected, resp.hovered());
+                        if resp.clicked() {
+                            *view.tab = *tab;
+                        }
+                    }
+                });
+        },
     );
 
-    // 侧栏：应用名 + 分组
-    painter.text(
-        egui::pos2(side_rect.min.x + 18.0, side_rect.min.y + 20.0),
-        egui::Align2::LEFT_TOP,
-        "ccWin",
-        theme::font(17.0),
-        theme::TEXT,
+    // 底部固定的「退出应用」
+    let exit_rect = Rect::from_min_size(
+        pos2(panel.min.x + 8.0, panel.max.y - 12.0 - ITEM_H),
+        vec2(panel.width() - 16.0, ITEM_H),
     );
-    painter.text(
-        egui::pos2(side_rect.min.x + 18.0, side_rect.min.y + 42.0),
-        egui::Align2::LEFT_TOP,
-        tr(lang, "截图 · 标注 · 贴图", "Capture · Annotate · Pin"),
-        theme::font(11.0),
-        theme::TEXT_DIM,
-    );
-
-    let tabs = [
-        (SettingsTab::General, tr(lang, "通用", "General")),
-        (SettingsTab::History, tr(lang, "历史记录", "History")),
-        (SettingsTab::About, tr(lang, "关于", "About")),
-    ];
-    let mut ty = side_rect.min.y + 78.0;
-    for (tab, label) in tabs {
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(side_rect.min.x + 10.0, ty),
-            egui::vec2(side_w - 20.0, 32.0),
-        );
-        let selected = *view.tab == tab;
-        let resp = ui.interact(rect, ui.scope_id().with(("tab", label)), egui::Sense::click());
-        if selected {
-            painter.rect_filled(rect, cr(8), theme::TILE_ACTIVE);
-        } else if resp.hovered() {
-            painter.rect_filled(rect, cr(8), theme::TILE_HOVER);
-        }
-        painter.text(
-            egui::pos2(rect.min.x + 12.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            theme::font(13.0),
-            if selected { theme::TEXT } else { theme::TEXT_DIM },
-        );
-        if resp.clicked() {
-            *view.tab = tab;
-        }
-        ty += 36.0;
+    let exit_resp = ui.interact(exit_rect, ui.scope_id().with("settings-exit"), Sense::click());
+    paint_quit_item(ui, exit_rect, lang, exit_resp.hovered());
+    if exit_resp.clicked() {
+        actions.push(SettingsAction::Close);
     }
 
-    painter.text(
-        egui::pos2(side_rect.min.x + 18.0, side_rect.max.y - 34.0),
-        egui::Align2::LEFT_CENTER,
-        format!("v{} · MIT", view.version),
-        theme::font(11.0),
-        theme::TEXT_DIM,
-    );
-
-    // 内容区
-    let content = egui::Rect::from_min_max(
-        egui::pos2(side_rect.max.x + 24.0, full.min.y + 20.0),
-        egui::pos2(full.max.x - 24.0, full.max.y - 20.0),
+    // ---- 内容区 ----
+    let content = Rect::from_min_max(
+        pos2(panel.max.x + CONTENT_X, full.min.y + 59.0),
+        pos2(full.max.x - 42.0, full.max.y - 26.0),
     );
     let mut child = ui.new_child(
-        egui::UiBuilder::new()
+        UiBuilder::new()
             .max_rect(content)
-            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+            .layout(Layout::top_down(Align::LEFT)),
     );
-    child.spacing_mut().item_spacing.y = 10.0;
+    child.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    child.set_clip_rect(content);
 
-    match view.tab {
-        SettingsTab::General => general(&mut child, view, &mut actions),
-        SettingsTab::History => history_tab(&mut child, view, &mut actions),
-        SettingsTab::About => about(&mut child, view),
-    }
+    widgets::page_title(&mut child, view.tab.title(lang));
+    child.add_space(13.0);
+
+    egui::ScrollArea::vertical()
+        .id_salt("settings-content")
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+            match *view.tab {
+                SettingsTab::General => general(ui, view, &mut actions),
+                SettingsTab::History => history_tab(ui, view, &mut actions),
+                SettingsTab::About => about(ui, view),
+                _ => widgets::pending_hint(
+                    ui,
+                    tr(
+                        lang,
+                        "本页内容尚未实现，按《capcap 设置界面规格》第 5 节顺序推进。",
+                        "Not implemented yet; will follow the spec document order.",
+                    ),
+                ),
+            }
+        });
 
     actions
 }
 
-fn section(ui: &mut Ui, title: &str) {
-    ui.add_space(6.0);
-    ui.label(RichText::new(title).size(11.0).color(theme::TEXT_DIM));
+/// 顶栏左上角的小控件：圆角底 + 显示器图形，同时充当拖拽区域的视觉锚点。
+fn paint_title_pill(ui: &Ui, full: Rect) {
+    let p = ui.painter();
+    let pill = Rect::from_min_size(full.min + vec2(12.0, 8.0), vec2(46.0, 24.0));
+    p.rect_filled(pill, cr(7), Color32::from_rgb(0x2C, 0x2C, 0x30));
+    let screen = Rect::from_center_size(pill.center() + vec2(0.0, -1.0), vec2(16.0, 10.0));
+    p.rect_stroke(
+        screen,
+        cr(2),
+        egui::Stroke::new(1.3, theme::TEXT_DIM),
+        egui::StrokeKind::Middle,
+    );
+    p.line_segment(
+        [
+            pos2(screen.center().x, screen.max.y),
+            pos2(screen.center().x, screen.max.y + 3.5),
+        ],
+        egui::Stroke::new(1.3, theme::TEXT_DIM),
+    );
 }
 
-fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let bg = Color32::from_rgb(0x24, 0x24, 0x27);
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(cr(10))
-        .inner_margin(egui::Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
+/// 侧栏条目：选中为蓝色胶囊，图标 + 文字。
+fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: bool, hovered: bool) {
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, cr(10), theme::SELECT_BLUE);
+    } else if hovered {
+        p.rect_filled(rect, cr(10), theme::TILE_HOVER);
+    }
+    let fg = if selected { Color32::WHITE } else { theme::TEXT };
+    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 20.0, rect.center().y), vec2(18.0, 18.0));
+    nav_icons::paint(p, tab.icon(), icon_rect, fg);
+    p.text(
+        pos2(rect.min.x + 42.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        tab.title(lang),
+        theme::font(14.0),
+        fg,
+    );
 }
+
+/// 底部「退出应用」：图标与文字都是危险色。
+fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
+    let p = ui.painter();
+    if hovered {
+        p.rect_filled(rect, cr(10), theme::TILE_HOVER);
+    }
+    let icon_rect = Rect::from_center_size(pos2(rect.min.x + 20.0, rect.center().y), vec2(18.0, 18.0));
+    nav_icons::paint(p, NavIcon::Quit, icon_rect, theme::DANGER);
+    p.text(
+        pos2(rect.min.x + 42.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        tr(lang, "退出应用", "Quit"),
+        theme::font(14.0),
+        theme::DANGER,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 通用
+// ---------------------------------------------------------------------------
 
 fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     let lang = view.settings.lang;
-    ui.label(RichText::new(tr(lang, "通用", "General")).size(18.0).strong());
 
-    section(ui, tr(lang, "外观", "Appearance"));
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, "语言", "Language"));
-            ui.add_space(12.0);
-            let mut selected = view.settings.lang;
-            egui::ComboBox::from_id_salt("lang")
-                .selected_text(selected.label())
+    widgets::card(ui, |ui| {
+        // 语言
+        let mut picked = view.settings.lang;
+        widgets::row_widget(ui, tr(lang, "语言", "Language"), 140.0, |ui| {
+            egui::ComboBox::from_id_salt("settings-lang")
+                .width(132.0)
+                .selected_text(picked.label())
                 .show_ui(ui, |ui| {
                     for l in Lang::all() {
-                        if ui.selectable_value(&mut selected, l, l.label()).clicked() {
-                            // 立即生效
-                        }
+                        ui.selectable_value(&mut picked, l, l.label());
                     }
                 });
-            if selected != view.settings.lang {
-                view.settings.lang = selected;
-                actions.push(SettingsAction::Lang(selected));
-            }
         });
-        ui.add_space(4.0);
-        ui.checkbox(
-            &mut view.settings.show_size_label,
-            tr(lang, "选区显示尺寸标签", "Show size label"),
-        );
-        ui.checkbox(
-            &mut view.settings.copy_toast,
-            tr(lang, "复制成功提示", "Copy confirmation toast"),
-        );
-    });
+        if picked != view.settings.lang {
+            view.settings.lang = picked;
+            actions.push(SettingsAction::Lang(picked));
+        }
 
-    section(ui, tr(lang, "捕捉", "Capture"));
-    card(ui, |ui| {
-        ui.checkbox(
-            &mut view.settings.magnifier,
-            tr(lang, "显示放大镜镜片", "Show magnifier lens"),
-        );
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, "放大倍率", "Magnification"));
-            ui.add(egui::Slider::new(&mut view.settings.magnifier_zoom, 2.0..=16.0).fixed_decimals(0));
-        });
-        ui.checkbox(
-            &mut view.settings.auto_start,
+        widgets::sep(ui);
+        if widgets::row_toggle(
+            ui,
+            tr(lang, "显示菜单栏图标", "Show menu bar icon"),
+            None,
+            &mut view.settings.show_menu_bar_icon,
+        ) {
+            actions.push(SettingsAction::ShowMenuBarIcon(
+                view.settings.show_menu_bar_icon,
+            ));
+        }
+
+        widgets::sep(ui);
+        if widgets::row_toggle(
+            ui,
             tr(lang, "开机自动启动", "Launch at login"),
-        );
-    });
+            None,
+            &mut view.settings.auto_start,
+        ) {
+            actions.push(SettingsAction::AutoStart(view.settings.auto_start));
+        }
 
-    section(ui, tr(lang, "保存", "Saving"));
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, "保存目录", "Save directory"));
-            ui.add_space(8.0);
-            let dir = view
-                .settings
-                .save_dir
-                .clone()
-                .unwrap_or_else(|| tr(lang, "图片\\ccWin（默认）", "Pictures\\ccWin (default)").to_string());
-            ui.label(RichText::new(dir).color(theme::TEXT_DIM).size(12.0));
-            if ui.button(tr(lang, "选择…", "Choose…")).clicked() {
-                actions.push(SettingsAction::ChooseSaveDir);
-            }
-            if view.settings.save_dir.is_some() && ui.button(tr(lang, "恢复默认", "Reset")).clicked() {
-                actions.push(SettingsAction::ResetSaveDir);
-            }
-        });
-        ui.checkbox(
-            &mut view.settings.ask_save_path,
-            tr(lang, "每次保存前询问路径", "Ask for path before saving"),
+        widgets::sep(ui);
+        widgets::row_toggle(
+            ui,
+            tr(lang, "复制成功后显示提示", "Show toast after copying"),
+            Some(tr(
+                lang,
+                "关闭后不再弹出已添加到剪贴板的提示，错误提示不受影响",
+                "When off, the \"copied to clipboard\" toast is hidden; error toasts still show",
+            )),
+            &mut view.settings.copy_toast,
         );
-    });
-
-    section(ui, tr(lang, "默认样式", "Defaults"));
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, "线宽", "Line width"));
-            ui.add(egui::Slider::new(&mut view.settings.default_width, 1.0..=16.0).fixed_decimals(0));
-        });
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, "字号", "Font size"));
-            ui.add(egui::Slider::new(&mut view.settings.default_font_size, 10.0..=100.0).fixed_decimals(0));
-        });
     });
 }
 
+// ---------------------------------------------------------------------------
+// 历史记录
+// ---------------------------------------------------------------------------
+
 fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     let lang = view.settings.lang;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(tr(lang, "历史记录", "History")).size(18.0).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+
+    widgets::card(ui, |ui| {
+        widgets::row_toggle(
+            ui,
+            tr(lang, "缓存截图", "Cache captures"),
+            None,
+            &mut view.settings.history_enabled,
+        );
+        widgets::sep(ui);
+        widgets::row_widget(ui, tr(lang, "历史数量", "History limit"), 160.0, |ui| {
+            let resp = ui.add(egui::Slider::new(&mut view.settings.history_limit, 5..=100));
+            resp.changed()
+        });
+        widgets::sep(ui);
+        widgets::row_widget(ui, tr(lang, "清空历史", "Clear history"), 80.0, |ui| {
             if ui.button(tr(lang, "清空", "Clear")).clicked() {
                 actions.push(SettingsAction::ClearHistory);
             }
         });
     });
 
-    ui.horizontal(|ui| {
-        ui.checkbox(
-            &mut view.settings.history_enabled,
-            tr(lang, "保存历史", "Keep history"),
-        );
-        ui.add_space(12.0);
-        ui.label(tr(lang, "保留条数", "Limit"));
-        ui.add(egui::Slider::new(&mut view.settings.history_limit, 5..=100));
-    });
-
-    ui.add_space(4.0);
+    ui.add_space(12.0);
 
     if view.history.is_empty() {
-        ui.label(RichText::new(tr(lang, "还没有截图记录", "No captures yet")).color(theme::TEXT_DIM));
+        ui.label(
+            RichText::new(tr(lang, "还没有截图记录", "No captures yet"))
+                .color(theme::TEXT_DIM)
+                .size(12.0),
+        );
         return;
     }
 
     let card_w = 172.0;
     let card_h = 132.0;
     let avail_w = ui.available_width().max(card_w);
-    let per_row = ((avail_w + 12.0) / (card_w + 12.0)).floor().max(1.0) as usize;
+    let per_row = ((avail_w + 8.0) / (card_w + 8.0)).floor().max(1.0) as usize;
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for chunk in view.history.chunks(per_row) {
-            ui.horizontal(|ui| {
-                for entry in chunk {
-                    let (rect, resp) = ui.allocate_exact_size(
-                        egui::vec2(card_w, card_h),
-                        egui::Sense::click(),
+    for chunk in view.history.chunks(per_row) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for entry in chunk {
+                let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
+                let painter = ui.painter();
+                painter.rect_filled(rect, cr(8), theme::CARD_BG);
+                painter.rect_stroke(
+                    rect,
+                    cr(8),
+                    egui::Stroke::new(1.0, theme::ROW_SEP),
+                    egui::StrokeKind::Inside,
+                );
+                let thumb_rect = Rect::from_min_max(
+                    rect.min + vec2(6.0, 6.0),
+                    pos2(rect.max.x - 6.0, rect.min.y + 96.0),
+                );
+                if let Some(tex) = view.thumbs.get(&entry.id) {
+                    let ratio = thumb_rect.width() / thumb_rect.height();
+                    let src_ratio = entry.width as f32 / entry.height.max(1) as f32;
+                    let (w, h) = if src_ratio > ratio {
+                        (thumb_rect.width(), thumb_rect.width() / src_ratio)
+                    } else {
+                        (thumb_rect.height() * src_ratio, thumb_rect.height())
+                    };
+                    painter.image(
+                        tex.id(),
+                        Rect::from_center_size(thumb_rect.center(), vec2(w, h)),
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
                     );
-                    let painter = ui.painter();
-                    painter.rect_filled(rect, cr(8), Color32::from_rgb(0x24, 0x24, 0x27));
-                    painter.rect_stroke(
-                        rect,
-                        cr(8),
-                        egui::Stroke::new(1.0, theme::STROKE_SUBTLE),
-                        egui::StrokeKind::Inside,
-                    );
-                    let thumb_rect = egui::Rect::from_min_max(
-                        rect.min + egui::vec2(6.0, 6.0),
-                        egui::pos2(rect.max.x - 6.0, rect.min.y + 96.0),
-                    );
-                    if let Some(tex) = view.thumbs.get(&entry.id) {
-                        let ratio = thumb_rect.width() / thumb_rect.height();
-                        let src_ratio = entry.width as f32 / entry.height.max(1) as f32;
-                        let (w, h) = if src_ratio > ratio {
-                            (thumb_rect.width(), thumb_rect.width() / src_ratio)
-                        } else {
-                            (thumb_rect.height() * src_ratio, thumb_rect.height())
-                        };
-                        let dst = egui::Rect::from_center_size(
-                            thumb_rect.center(),
-                            egui::vec2(w, h),
-                        );
-                        painter.image(
-                            tex.id(),
-                            dst,
-                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                    painter.text(
-                        rect.min + egui::vec2(8.0, 104.0),
-                        egui::Align2::LEFT_TOP,
-                        entry.time_label(),
-                        theme::font(10.5),
-                        theme::TEXT_DIM,
-                    );
-                    painter.text(
-                        rect.min + egui::vec2(8.0, 116.0),
-                        egui::Align2::LEFT_TOP,
-                        format!("{}×{}", entry.width, entry.height),
-                        theme::font(10.5),
-                        theme::TEXT_DIM,
-                    );
-                    if resp.clicked() {
-                        actions.push(SettingsAction::EditHistory(entry.id.clone()));
-                    }
-                    resp.context_menu(|ui| {
-                        if ui.button(tr(lang, "复制", "Copy")).clicked() {
-                            actions.push(SettingsAction::CopyHistory(entry.id.clone()));
-                            ui.close();
-                        }
-                        if ui.button(tr(lang, "在编辑器中打开", "Open in editor")).clicked() {
-                            actions.push(SettingsAction::EditHistory(entry.id.clone()));
-                            ui.close();
-                        }
-                    });
                 }
-            });
-            ui.add_space(4.0);
-        }
-    });
+                painter.text(
+                    rect.min + vec2(8.0, 104.0),
+                    Align2::LEFT_TOP,
+                    entry.time_label(),
+                    theme::font(10.5),
+                    theme::TEXT_DIM,
+                );
+                painter.text(
+                    rect.min + vec2(8.0, 116.0),
+                    Align2::LEFT_TOP,
+                    format!("{}×{}", entry.width, entry.height),
+                    theme::font(10.5),
+                    theme::TEXT_DIM,
+                );
+                if resp.clicked() {
+                    actions.push(SettingsAction::EditHistory(entry.id.clone()));
+                }
+                resp.context_menu(|ui| {
+                    if ui.button(tr(lang, "复制", "Copy")).clicked() {
+                        actions.push(SettingsAction::CopyHistory(entry.id.clone()));
+                        ui.close();
+                    }
+                    if ui.button(tr(lang, "在编辑器中打开", "Open in editor")).clicked() {
+                        actions.push(SettingsAction::EditHistory(entry.id.clone()));
+                        ui.close();
+                    }
+                });
+            }
+        });
+    }
 }
+
+// ---------------------------------------------------------------------------
+// 关于
+// ---------------------------------------------------------------------------
 
 fn about(ui: &mut Ui, view: &SettingsView) {
     let lang = view.settings.lang;
-    ui.label(RichText::new(tr(lang, "关于", "About")).size(18.0).strong());
-    card(ui, |ui| {
-        ui.label(RichText::new("ccWin").size(20.0).strong());
-        ui.label(
-            RichText::new(tr(
-                lang,
-                "Windows 上的双击 Ctrl 截图工具：截图、标注、贴图、历史，一条流水线。",
-                "A Windows screenshot tool: double-tap Ctrl, capture, annotate, pin.",
-            ))
-            .color(theme::TEXT_DIM),
+    widgets::card(ui, |ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
+        ui.painter().text(
+            pos2(rect.min.x + widgets::ROW_PAD, rect.center().y),
+            Align2::LEFT_CENTER,
+            "ccWin",
+            theme::title_font(18.0),
+            theme::TEXT,
         );
-        ui.add_space(6.0);
-        ui.label(format!("{} {}", tr(lang, "版本", "Version"), view.version));
-        ui.label(
-            RichText::new(format!("{} {}", tr(lang, "数据目录", "Data dir"), view.data_dir))
-                .color(theme::TEXT_DIM)
-                .size(11.0),
+        widgets::sep(ui);
+        let (r2, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+        ui.painter().text(
+            pos2(r2.min.x + widgets::ROW_PAD, r2.center().y),
+            Align2::LEFT_CENTER,
+            format!("{} {}", tr(lang, "版本", "Version"), view.version),
+            theme::font(13.0),
+            theme::TEXT,
         );
-        ui.label(
-            RichText::new(tr(lang, "MIT License · 无遥测 · 无订阅", "MIT License · No telemetry · No subscription"))
-                .color(theme::TEXT_DIM)
-                .size(11.0),
+        widgets::sep(ui);
+        let (r3, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+        ui.painter().text(
+            pos2(r3.min.x + widgets::ROW_PAD, r3.center().y),
+            Align2::LEFT_CENTER,
+            format!("{} {}", tr(lang, "数据目录", "Data dir"), view.data_dir),
+            theme::font(12.0),
+            theme::TEXT_DIM,
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsTab;
+
+    #[test]
+    fn 侧栏条目与_capcap_一致() {
+        assert_eq!(SettingsTab::ALL.len(), 12);
+        // 分组首项：截图与贴图、图床，侧栏靠这两项额外留白
+        assert!(SettingsTab::Capture.starts_group());
+        assert!(SettingsTab::ImageHost.starts_group());
+        assert_eq!(SettingsTab::ALL[0], SettingsTab::General);
+        assert_eq!(SettingsTab::ALL[11], SettingsTab::About);
+    }
 }

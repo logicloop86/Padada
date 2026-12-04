@@ -63,7 +63,9 @@
   | 双击 Ctrl 触发 | `capcap-platform::win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
   | 开机自启 | `capcap-platform::win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
   | 平台装配（全项目唯一的平台判断点） | `capcap-platform::assembly` |
-  | 主题色、字体注入、全局 Style | `capcap-ui::theme` |
+  | 主题色、字体注入、全局 Style | `capcap-ui::theme`（配色/字体）
+- `capcap-ui::widgets`（**开关/行/卡片/分隔线原语，全项目唯一一份**，任何页面禁止自绘开关或卡片）
+- `capcap-ui::nav_icons`（设置侧栏 12 个导航图标） |
   | 图标矢量绘制 | `capcap-ui::icons` |
   | 图片 → egui 纹理（上传/缩放/编码转换） | `capcap-ui::tex` |
   | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |

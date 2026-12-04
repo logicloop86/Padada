@@ -18,6 +18,8 @@ pub struct Settings {
     pub aspect_lock: Option<f32>,
     /// 复制成功后弹提示
     pub copy_toast: bool,
+    /// 显示菜单栏（托盘）图标
+    pub show_menu_bar_icon: bool,
     /// 历史记录开关
     pub history_enabled: bool,
     /// 历史保留条数（5 - 100）
@@ -45,6 +47,7 @@ impl Default for Settings {
             show_size_label: true,
             aspect_lock: None,
             copy_toast: true,
+            show_menu_bar_icon: true,
             history_enabled: true,
             history_limit: 30,
             save_dir: None,
@@ -94,6 +97,14 @@ mod tests {
         let s: Settings = serde_json::from_str(old).expect("旧配置应能解析");
         assert!(s.aspect_lock.is_none());
         assert!(s.history_enabled);
+    }
+
+    #[test]
+    fn old_settings_without_menu_bar_field_still_loads() {
+        // 兼容升级：旧 settings.json 没有 show_menu_bar_icon 字段时有默认值
+        let s: Settings = serde_json::from_str(r#"{"lang":"Zh","copy_toast":false}"#).unwrap();
+        assert!(s.show_menu_bar_icon);
+        assert!(!s.copy_toast);
     }
 
     #[test]

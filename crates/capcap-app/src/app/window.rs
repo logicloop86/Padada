@@ -8,8 +8,9 @@ use egui::{pos2, vec2, Context, ViewportCommand, WindowLevel};
 use super::{Drag, Mode};
 
 const HIDDEN_POS: f32 = -4000.0;
-const SETTINGS_MAX: (f32, f32) = (920.0, 640.0);
-const SETTINGS_MIN: (f32, f32) = (680.0, 480.0);
+/// 设置窗口固定尺寸：与 capcap 真机实测一致（760×560，不可缩放）。
+/// 界面按这个尺寸做逐像素对齐，因此不提供缩放，避免布局漂移。
+const SETTINGS_SIZE: (f32, f32) = (760.0, 560.0);
 
 impl super::App {
     /// 把窗口铺满给定的物理像素矩形，并置顶、去边框、锁定尺寸。
@@ -54,15 +55,15 @@ impl super::App {
             .map(|m| m.bounds)
             .unwrap_or(Rect::new(0.0, 0.0, 1920.0, 1080.0));
         let ppp = ctx.pixels_per_point().max(0.1);
-        let w = SETTINGS_MAX.0.min(bounds.w / ppp - 80.0).max(SETTINGS_MIN.0);
-        let h = SETTINGS_MAX.1.min(bounds.h / ppp - 80.0).max(SETTINGS_MIN.1);
+        let (w, h) = SETTINGS_SIZE;
         let center = pos2(
             (bounds.x + bounds.w / 2.0) / ppp - w / 2.0,
             (bounds.y + bounds.h / 2.0) / ppp - h / 2.0,
         );
 
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
-        ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
+        // capcap 设置窗口没有系统标题栏，顶栏由界面自绘
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(center));

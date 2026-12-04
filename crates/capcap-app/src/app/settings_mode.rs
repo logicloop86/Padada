@@ -79,6 +79,10 @@ impl App {
                     self.settings.lang = l;
                     self.persist_settings();
                 }
+                SettingsAction::ShowMenuBarIcon(enabled) => {
+                    self.settings.show_menu_bar_icon = enabled;
+                    self.persist_settings();
+                }
                 SettingsAction::AutoStart(enabled) => {
                     self.settings.auto_start = enabled;
                     let _ = hotkey::set_auto_start(enabled);
