@@ -177,7 +177,18 @@
    - 底衬方块只允许 `widgets::paint_icon_chip` 画（26×26、圆角 7、1px 描边）；
    - 选中项 = 白底衬 + 图标反色成深色，不许"白图标压白底"。
 
-6. **几何只认 `ui::layout`，字号只认 `theme::size`**。
+6. **字体必须带 index，禁止使用裁剪过的字面**。
+   - `.ttc` 是字体集合，`index` 决定取哪一面。选字体前**必须**读它的 name 表确认，
+     不许按"第 0 面一般是常规"猜。实测：
+     - `PingFang.ttc`(AssetsV2)：3=SC Regular，7=SC Medium，11=SC Semibold；
+     - `Hiragino Sans GB.ttc`：0=W3，**1=.Hiragino Sans GB Interface W3（裁剪字面，禁用）**，2=W6；
+   - 这条踩过坑：把 index 1 当粗体用在页面标题上，字形缺笔画，"通用"两字底部被切平，
+     看起来像"只显示了一半"。凡是带 `.Interface` / `.UI` 的字面一律不要。
+   - 换字体会让所有文字块整体位移（苹方行盒比冬青高，实测整体下移 3px）。
+     位移**只在字体层用 `FontTweak::y_offset` 校正一次**（`theme::TEXT_INK_DY`），
+     禁止去改页面坐标；改完必须重跑 `ui_check.py` 的 12 行锚点。
+
+7. **几何只认 `ui::layout`，字号只认 `theme::size`**。
    - 坐标/尺寸/间距一律来自 `layout::*` 的常量或派生函数，页面里**不许再写几何字面量**；
    - 新增几何先加常量 + 补一条不变量单测（谁包住谁、不许越界、一屏可见几条），再接线。
 

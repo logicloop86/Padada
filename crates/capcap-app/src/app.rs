@@ -93,8 +93,8 @@ impl App {
     ) -> Self {
         theme::install_fonts(
             &cc.egui_ctx,
-            capcap_platform::cjk_font_bytes(),
-            capcap_platform::symbol_font_bytes(),
+            capcap_platform::cjk_font(),
+            capcap_platform::symbol_font(),
             capcap_platform::cjk_bold_font(),
         );
         theme::apply_style(&cc.egui_ctx);

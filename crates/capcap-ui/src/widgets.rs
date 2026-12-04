@@ -21,10 +21,21 @@ pub use crate::layout::row::PAD as ROW_PAD;
 
 /// 页面标题（20pt 加粗纯白）。
 pub fn page_title(ui: &mut Ui, text: &str) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    ui.painter().text(
-        rect.left_center(),
-        Align2::LEFT_CENTER,
+    use crate::layout::content;
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), content::TITLE_H),
+        Sense::hover(),
+    );
+    // 标题是 22pt 粗体，行盒比 TITLE_H 高 2~4px。若直接用 ui.painter() 画，
+    // 会被分配框的 clip 把字形底部切平（看着"只显示上半截"）。
+    // 这里把 clip 上下各放宽 8px：字形完整画出，卡片的起始位置一格不动。
+    let p = ui
+        .painter()
+        .with_clip_rect(rect.expand2(vec2(0.0, 8.0)));
+    // 原版标题是**顶部对齐**（字形块起点就是内容区上沿 y=59），不是居中。
+    p.text(
+        rect.left_top() + vec2(0.0, theme::TITLE_INK_DY),
+        Align2::LEFT_TOP,
         text,
         theme::text_title(),
         theme::text(),

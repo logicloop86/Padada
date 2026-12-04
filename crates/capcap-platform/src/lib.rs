@@ -39,8 +39,8 @@ pub mod storage;
 pub use api::{Capability, FontFile, MonitorInfo, PlatformError, Snapshot, WindowInfo};
 pub use assembly::{
     auto_start_supported, capability_available, capture_virtual_screen, cjk_bold_font,
-    cjk_font_bytes, data_dir, double_ctrl_supported, list_top_windows, monitor_at_point, monitors,
-    save_dir, set_auto_start, spawn_double_ctrl, symbol_font_bytes, virtual_bounds, window_at_point,
+    cjk_font, data_dir, double_ctrl_supported, list_top_windows, monitor_at_point, monitors,
+    save_dir, set_auto_start, spawn_double_ctrl, symbol_font, virtual_bounds, window_at_point,
 };
 
 /// 窗口能力。保留模块路径是为了让调用方读起来更明确。

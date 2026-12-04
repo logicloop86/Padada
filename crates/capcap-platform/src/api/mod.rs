@@ -87,6 +87,16 @@ pub trait FontsBackend: Send + Sync {
     /// 候选 CJK 字体路径，按优先级从高到低。
     fn cjk_font_candidates(&self) -> &'static [&'static str];
 
+    /// CJK 常规字面。默认取候选表第一项 + index 0；
+    /// 平台若需要指定字体集合里的某一面（如苹方 SC Regular = index 3），覆盖本方法。
+    ///
+    /// 这里给的是「路径 + index」，不是字节：读文件与缓存只在 `assembly` 里写一次。
+    fn cjk_face(&self) -> Option<FontFile> {
+        self.cjk_font_candidates()
+            .first()
+            .map(|path| FontFile { path, index: 0 })
+    }
+
     /// 候选「符号字体」路径（含 ⌘ ⇧ ⌥ ⌃ 等修饰键字形）。
     /// 中文字体普遍缺这些字形，必须单独挂一份，否则快捷键胶囊里全是方块。
     fn symbol_font_candidates(&self) -> &'static [&'static str];

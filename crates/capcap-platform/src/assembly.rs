@@ -176,18 +176,19 @@ pub fn virtual_bounds(monitors: &[MonitorInfo]) -> Option<Rect> {
 /// 各平台只提供自己的路径列表。
 /// 全部失败时返回 `None`，界面会退回 egui 内置字体（英文正常、中文显示方块），
 /// 属于能力降级，不 panic。
-pub fn symbol_font_bytes() -> Option<&'static [u8]> {
-    static BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    BYTES
-        .get_or_init(|| {
-            backend()
-                .fonts
-                .symbol_font_candidates()
-                .iter()
-                .find_map(|path| std::fs::read(path).ok())
-        })
-        .as_ref()
-        .map(|v| v.as_slice())
+pub fn symbol_font() -> Option<(&'static [u8], u32)> {
+    static BYTES: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *BYTES.get_or_init(|| {
+        backend()
+            .fonts
+            .symbol_font_candidates()
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+            .map(|bytes| {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                (leaked, 0u32)
+            })
+    })
 }
 
 /// 中文粗体字面。同样「读文件 + 泄漏成 'static + 缓存」只写一次，
@@ -202,16 +203,27 @@ pub fn cjk_bold_font() -> Option<(&'static [u8], u32)> {
     })
 }
 
-pub fn cjk_font_bytes() -> Option<&'static [u8]> {
-    static BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    BYTES
-        .get_or_init(|| {
-            backend()
-                .fonts
-                .cjk_font_candidates()
-                .iter()
-                .find_map(|path| std::fs::read(path).ok())
-        })
-        .as_ref()
-        .map(|v| v.as_slice())
+/// CJK 常规字面：`(字节, 字体集合内的 index)`。
+///
+/// 平台层只给「路径 + index」，读文件、找不到就退到下一个候选、缓存，
+/// 全部只在这里写一次——这是全项目唯一的字体加载实现。
+pub fn cjk_font() -> Option<(&'static [u8], u32)> {
+    static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *FACE.get_or_init(|| {
+        let fonts = &backend().fonts;
+        if let Some(face) = fonts.cjk_face() {
+            if let Ok(bytes) = std::fs::read(face.path) {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                return Some((leaked, face.index));
+            }
+        }
+        fonts
+            .cjk_font_candidates()
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+            .map(|bytes| {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                (leaked, 0u32)
+            })
+    })
 }

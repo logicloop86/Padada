@@ -236,8 +236,8 @@ pub fn title_font(size: f32) -> FontId {
 
 /// 字号标度
 pub mod size {
-    /// 页面标题
-    pub const TITLE: f32 = 22.0;
+    /// 页面标题（苹方 ink 高 19px，原版字形块 18~19px）
+    pub const TITLE: f32 = 20.0;
     /// 区块标题 / 关于页版本号
     pub const SECTION: f32 = 18.0;
     /// 行主文字
@@ -251,6 +251,18 @@ pub mod size {
     /// 极小的角标
     pub const TINY: f32 = 10.5;
 }
+
+/// 全局字形上移量（逻辑点，对所有字号等量）。
+///
+/// 苹方的行盒（ascender/descender）比冬青黑体高，同一行按行盒居中时，
+/// 汉字 ink 会比原来低 3px——换字体后侧栏 8 行、快捷键 4 行锚点整体下移 3px
+/// 就是这个原因。用 `FontTweak::y_offset` 在**字体层**一次性校正，
+/// 页面层不用改任何一个坐标（改 60 处坐标那种返工永远做不干净）。
+pub const TEXT_INK_DY: f32 = -3.0;
+
+/// 标题字形的额外上沿修正：标题按 LEFT_TOP 对齐，苹方行盒顶部到 ink 还有 2px。
+/// 这是**字体度量**，不是布局，所以留在 theme 而不是 layout。
+pub const TITLE_INK_DY: f32 = -2.0;
 
 pub fn text_title() -> FontId {
     title_font(size::TITLE)
@@ -286,24 +298,28 @@ pub fn text_tiny() -> FontId {
 /// 两个字体字节都由平台层提供，本函数不碰文件系统，也不判断操作系统。
 pub fn install_fonts(
     ctx: &egui::Context,
-    cjk: Option<&'static [u8]>,
-    symbol: Option<&'static [u8]>,
+    cjk: Option<(&'static [u8], u32)>,
+    symbol: Option<(&'static [u8], u32)>,
     bold: Option<(&'static [u8], u32)>,
 ) {
     let mut fonts = egui::FontDefinitions::default();
     let mut order: Vec<String> = Vec::new();
-    if let Some(bytes) = cjk {
-        fonts.font_data.insert(
-            "cjk".to_owned(),
-            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
-        );
+    // 字体集合（.ttc）里必须带上 index：苹方的 Regular 是 index 3、Medium 是 7，
+    // 丢了 index 就等于永远拿第一面（不同的字面/字重）。
+    if let Some((bytes, index)) = cjk {
+        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        data.index = index;
+        data.tweak.y_offset = TEXT_INK_DY;
+        fonts.font_data.insert("cjk".to_owned(), std::sync::Arc::new(data));
         order.push("cjk".to_owned());
     }
-    if let Some(bytes) = symbol {
-        fonts.font_data.insert(
-            "symbol".to_owned(),
-            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
-        );
+    if let Some((bytes, index)) = symbol {
+        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        data.index = index;
+        data.tweak.y_offset = TEXT_INK_DY;
+        fonts
+            .font_data
+            .insert("symbol".to_owned(), std::sync::Arc::new(data));
         order.push("symbol".to_owned());
     }
     // 粗体字面：单独一个具名字体族，只给标题类文本用。
@@ -311,6 +327,7 @@ pub fn install_fonts(
     if let Some((bytes, index)) = bold {
         let mut data = egui::FontData::from_owned(bytes.to_vec());
         data.index = index;
+        data.tweak.y_offset = TEXT_INK_DY;
         fonts
             .font_data
             .insert("cjk-bold".to_owned(), std::sync::Arc::new(data));
