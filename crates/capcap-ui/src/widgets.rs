@@ -19,7 +19,7 @@ pub const ROW_H_SUB: f32 = 48.0;
 pub const TOGGLE_W: f32 = 34.0;
 pub const TOGGLE_H: f32 = 20.0;
 /// 行内左右内边距。
-pub const ROW_PAD: f32 = 16.0;
+pub const ROW_PAD: f32 = 14.0;
 /// 开关关闭态轨道色。
 pub const TOGGLE_OFF: Color32 = Color32::from_rgb(0x48, 0x48, 0x4A);
 
@@ -30,7 +30,7 @@ pub fn page_title(ui: &mut Ui, text: &str) {
         rect.left_center(),
         Align2::LEFT_CENTER,
         text,
-        theme::title_font(20.0),
+        theme::title_font(22.0),
         theme::TEXT,
     );
 }
@@ -166,6 +166,74 @@ pub fn row_widget<R>(
         },
     );
     out_wrapped.unwrap()
+}
+
+// ---- 弹出式选择 ----
+
+/// 控件统一高度（弹出式选择 / 次级按钮 / 快捷键胶囊）。
+pub const CONTROL_H: f32 = 26.0;
+
+/// 上下两个 chevron，capcap 的弹出按钮用它表示「可展开」。
+fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
+    let dx = 3.2;
+    let dy = 2.6;
+    let stroke = Stroke::new(1.2, color);
+    for dir in [-1.0_f32, 1.0] {
+        let tip = pos2(c.x, c.y + dir * dy);
+        painter.line_segment([pos2(c.x - dx, c.y + dir * 0.2), tip], stroke);
+        painter.line_segment([tip, pos2(c.x + dx, c.y + dir * 0.2)], stroke);
+    }
+}
+
+/// 弹出式单选框。外观与 capcap 一致：宽 `width`、高 26、圆角 6、
+/// 右侧 ⇕ 箭头，点开在下方弹出列表。
+///
+/// **全项目只有这一份**：任何页面都不许再用 `egui::ComboBox` 自绘，
+/// 否则高度、箭头、圆角会各写一套，必然不一致。
+/// 返回 `Some(新值)` 表示用户这次选了别的项。
+pub fn popup_choice<T: PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    current: &T,
+    items: &[T],
+    label: impl Fn(&T) -> String,
+) -> Option<T> {
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(width, CONTROL_H),
+        Sense::click(),
+    );
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let bg = if resp.hovered() {
+        theme::CONTROL_BG_HOVER
+    } else {
+        theme::CONTROL_BG
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, cr(6), bg);
+    painter.text(
+        pos2(rect.min.x + 9.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label(current),
+        theme::font(13.0),
+        theme::TEXT,
+    );
+    paint_chevrons(painter, pos2(rect.max.x - 11.0, rect.center().y), theme::TEXT_DIM);
+
+    let mut out = None;
+    egui::Popup::menu(&resp)
+        .id(ui.make_persistent_id(id))
+        .width(width.max(120.0))
+        .show(|ui| {
+            ui.set_min_width(width.max(120.0));
+            for item in items {
+                if ui.selectable_label(item == current, label(item)).clicked() {
+                    out = Some(item.clone());
+                    ui.close();
+                }
+            }
+        });
+    out
 }
 
 /// 大号次级按钮（高 34，用于页面底部「重置…」之类）。

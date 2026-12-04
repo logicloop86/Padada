@@ -190,6 +190,18 @@ pub fn symbol_font_bytes() -> Option<&'static [u8]> {
         .map(|v| v.as_slice())
 }
 
+/// 中文粗体字面。同样「读文件 + 泄漏成 'static + 缓存」只写一次，
+/// 平台层只给「哪个文件、第几个 index」。
+pub fn cjk_bold_font() -> Option<(&'static [u8], u32)> {
+    static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *FACE.get_or_init(|| {
+        let face = backend().fonts.cjk_bold_face()?;
+        let bytes = std::fs::read(face.path).ok()?;
+        let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        Some((leaked, face.index))
+    })
+}
+
 pub fn cjk_font_bytes() -> Option<&'static [u8]> {
     static BYTES: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     BYTES

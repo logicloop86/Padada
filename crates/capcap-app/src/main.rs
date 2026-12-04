@@ -62,6 +62,8 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false)
             .with_resizable(false)
             .with_taskbar(false)
+            // 圆角靠自绘，窗口本身必须透明，否则四角会露出发黑的方角
+            .with_transparent(true)
             .with_always_on_top(),
         ..Default::default()
     };

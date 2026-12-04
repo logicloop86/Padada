@@ -9,24 +9,31 @@ use std::collections::HashMap;
 use capcap_core::i18n::tr;
 use capcap_core::shortcut::{Action, Trigger};
 use capcap_core::{Lang, Settings};
-use egui::{pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Ui, UiBuilder};
+use egui::{
+    pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder,
+};
 
 use crate::nav_icons::{self, NavIcon};
 use crate::theme::{self, cr};
 use crate::widgets;
 
 // ---- 窗口几何（实测 capcap 设置窗口 760×560）----
+/// 窗口外轮廓圆角
+const WINDOW_RADIUS: u8 = 10;
 const SIDE_PAD: f32 = 14.0;
 const SIDE_TOP: f32 = 38.0;
-const SIDE_BOTTOM: f32 = 30.0;
+/// 侧栏面板与窗口底的距离（实测侧栏底边 y=519，窗口高 560）
+const SIDE_BOTTOM: f32 = 41.0;
 const SIDE_W: f32 = 215.0;
 /// 条目高与条目间隙（46 + 6 = 52，与实测一致）
 const ITEM_H: f32 = 46.0;
 const ITEM_GAP: f32 = 6.0;
-/// 分组之间额外留白
-const GROUP_GAP: f32 = 14.0;
+/// 组内条目间隙（46 + 6 = 52，实测节奏）
+/// 分组之间额外留白：实测组间距 67（= 46 + 21），比组内多 15
+const GROUP_GAP: f32 = 21.0;
 /// 内容区相对侧栏右边界的偏移（实测标题 x=268，侧栏右边界 229）
-const CONTENT_X: f32 = 39.0;
+const CONTENT_X: f32 = 43.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsTab {
@@ -159,7 +166,12 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     let full = ui.max_rect();
     let lang = view.settings.lang;
 
-    ui.painter().rect_filled(full, cr(0), theme::WINDOW_BG);
+    // 窗口自绘圆角 + 1px 描边：去掉系统标题栏后仍要有 macOS 的圆角轮廓，
+    // 圆角外的像素是透明的（窗口开启了 with_transparent）。
+    let win = full.shrink(0.5);
+    ui.painter().rect_filled(win, cr(WINDOW_RADIUS), theme::WINDOW_BG);
+    ui.painter()
+        .rect_stroke(win, cr(WINDOW_RADIUS), Stroke::new(1.0, theme::STROKE_SUBTLE), StrokeKind::Inside);
 
     // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
     // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
@@ -175,13 +187,14 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         full.min + vec2(SIDE_PAD, SIDE_TOP),
         vec2(SIDE_W, (full.height() - SIDE_TOP - SIDE_BOTTOM).max(240.0)),
     );
-    ui.painter().rect_filled(panel, cr(14), theme::PANEL_ALT);
+    ui.painter().rect_filled(panel, cr(14), theme::PANEL_SIDE);
 
-    // 列表可滚动：12 项放不下一屏，与 capcap 行为一致
-    let footer_h = ITEM_H + 12.0;
+    // 列表可滚动：12 项放不下一屏，与 capcap 行为一致。
+    // 列表一直延伸到面板底部，底部「退出应用」是**叠在上面的浮层**
+    // （原版就是这样：列表最后几项会被它压住）。
     let list_rect = Rect::from_min_max(
         panel.min + vec2(8.0, 16.0),
-        pos2(panel.max.x - 8.0, panel.max.y - footer_h - 4.0),
+        pos2(panel.max.x - 8.0, panel.max.y - 8.0),
     );
     ui.scope_builder(
         UiBuilder::new()
@@ -212,9 +225,10 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         },
     );
 
-    // 底部固定的「退出应用」
+    // 底部固定的「退出应用」：钉在窗口底部（实测文字中线 y=512），
+    // 而不是钉在侧栏面板内——原版这一行压在面板圆角下沿上。
     let exit_rect = Rect::from_min_size(
-        pos2(panel.min.x + 8.0, panel.max.y - 12.0 - ITEM_H),
+        pos2(panel.min.x + 8.0, full.max.y - 67.0),
         vec2(panel.width() - 16.0, ITEM_H),
     );
     let exit_resp = ui.interact(exit_rect, ui.scope_id().with("settings-exit"), Sense::click());
@@ -226,7 +240,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // ---- 内容区 ----
     let content = Rect::from_min_max(
         pos2(panel.max.x + CONTENT_X, full.min.y + 59.0),
-        pos2(full.max.x - 42.0, full.max.y - 26.0),
+        pos2(full.max.x - 36.0, full.max.y - 26.0),
     );
     let mut child = ui.new_child(
         UiBuilder::new()
@@ -330,20 +344,14 @@ fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
 
     widgets::card(ui, |ui| {
         // 语言
-        let mut picked = view.settings.lang;
-        widgets::row_widget(ui, tr(lang, "语言", "Language"), 140.0, |ui| {
-            egui::ComboBox::from_id_salt("settings-lang")
-                .width(132.0)
-                .selected_text(picked.label())
-                .show_ui(ui, |ui| {
-                    for l in Lang::all() {
-                        ui.selectable_value(&mut picked, l, l.label());
-                    }
-                });
-        });
-        if picked != view.settings.lang {
-            view.settings.lang = picked;
-            actions.push(SettingsAction::Lang(picked));
+        let picked = view.settings.lang;
+        if let Some(next) = widgets::row_widget(ui, tr(lang, "语言", "Language"), 98.0, |ui| {
+            widgets::popup_choice(ui, "settings-lang", 98.0, &picked, &Lang::all(), |l| {
+                l.label().to_owned()
+            })
+        }) {
+            view.settings.lang = next;
+            actions.push(SettingsAction::Lang(next));
         }
 
         widgets::sep(ui);

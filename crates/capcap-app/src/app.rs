@@ -95,6 +95,7 @@ impl App {
             &cc.egui_ctx,
             capcap_platform::cjk_font_bytes(),
             capcap_platform::symbol_font_bytes(),
+            capcap_platform::cjk_bold_font(),
         );
         theme::apply_style(&cc.egui_ctx);
 
@@ -136,6 +137,11 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// 窗口是透明的（自绘圆角），所以清屏必须是全透明，不能铺 egui 默认面板色。
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
     /// 根视口每帧入口。0.37 起 `App::update` 已被 `App::ui` 取代。
     ///
     /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。

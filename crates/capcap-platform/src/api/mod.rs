@@ -73,6 +73,16 @@ pub trait PathsBackend: Send + Sync {
 /// 这是最常见的「Windows 上好看、Mac 上全是方块」的根因。
 ///
 /// 只暴露路径列表；「逐个尝试、读取、缓存」的循环是通用逻辑，写在装配点里。
+/// 一个字体字面：文件路径 + 字体集合内的索引。
+///
+/// 中文字体在 macOS 上是 `.ttc` 集合，粗体字面是同一文件里的另一个 index，
+/// 所以「粗体」不能只用一个路径表达。
+#[derive(Clone, Copy, Debug)]
+pub struct FontFile {
+    pub path: &'static str,
+    pub index: u32,
+}
+
 pub trait FontsBackend: Send + Sync {
     /// 候选 CJK 字体路径，按优先级从高到低。
     fn cjk_font_candidates(&self) -> &'static [&'static str];
@@ -80,6 +90,14 @@ pub trait FontsBackend: Send + Sync {
     /// 候选「符号字体」路径（含 ⌘ ⇧ ⌥ ⌃ 等修饰键字形）。
     /// 中文字体普遍缺这些字形，必须单独挂一份，否则快捷键胶囊里全是方块。
     fn symbol_font_candidates(&self) -> &'static [&'static str];
+
+    /// 粗体字面（页面标题、版本号等处需要 semibold）。
+    ///
+    /// 拿不到就返回 `None`：界面退回常规字重，属于能力降级，不 panic。
+    /// 默认 `None`，由各平台按自己的字体体系覆盖。
+    fn cjk_bold_face(&self) -> Option<FontFile> {
+        None
+    }
 }
 
 /// 构造一个「永不触发」的按键通道，供不支持的平台复用。

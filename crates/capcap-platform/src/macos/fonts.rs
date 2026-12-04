@@ -10,7 +10,7 @@
 //!
 //! 已实测：前三项的 `.ttc` 字体集合都能被 fontdue / ab_glyph 以 index 0 正常解析。
 
-use crate::api::FontsBackend;
+use crate::api::{FontFile, FontsBackend};
 
 /// macOS 字体后端。
 pub struct MacFonts;
@@ -35,5 +35,13 @@ impl FontsBackend for MacFonts {
 
     fn symbol_font_candidates(&self) -> &'static [&'static str] {
         SYMBOL_CANDIDATES
+    }
+
+    /// 冬青黑体集合里 index 1 是 W6（粗体），index 0 是 W3（常规）。
+    fn cjk_bold_face(&self) -> Option<FontFile> {
+        Some(FontFile {
+            path: "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            index: 1,
+        })
     }
 }

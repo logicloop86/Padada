@@ -15,25 +15,35 @@ pub const TOOLBAR_BORDER: Color32 = Color32::from_rgba_premultiplied(0x3A, 0x3A,
 pub const TILE_HOVER: Color32 = Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E);
 pub const TILE_ACTIVE: Color32 = Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x2E);
 
-pub const TEXT: Color32 = Color32::from_rgb(0xEB, 0xEB, 0xF5);
-pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9A, 0x9A, 0xA2);
-pub const PANEL: Color32 = Color32::from_rgb(0x1C, 0x1C, 0x1E);
-pub const PANEL_ALT: Color32 = Color32::from_rgb(0x24, 0x24, 0x27);
-pub const STROKE_SUBTLE: Color32 = Color32::from_rgb(0x35, 0x35, 0x39);
+pub const TEXT: Color32 = Color32::from_rgb(0xEC, 0xED, 0xF1);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9A, 0xA0, 0xAB);
+pub const PANEL: Color32 = Color32::from_rgb(0x1F, 0x22, 0x29);
+pub const PANEL_ALT: Color32 = Color32::from_rgb(0x28, 0x2C, 0x34);
+pub const STROKE_SUBTLE: Color32 = Color32::from_rgb(0x36, 0x3A, 0x43);
 
-// ---- 设置窗口配色（取自 capcap 真机取色）----
-/// 设置窗口底色（capcap 用 vibrancy 材质，这里用实色近似）
-pub const WINDOW_BG: Color32 = Color32::from_rgb(0x1B, 0x1B, 0x1D);
-/// 设置页卡片底色
-pub const CARD_BG: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x2C);
+// ---- 设置窗口配色 ----
+//
+// 取值依据：capcap 真机 `screencapture -l` 抓窗口后按区域取均值。
+// 注意真机窗口是 vibrancy 材质，桌面壁纸会透上来（侧栏实测偏蓝 rgb(32,45,64)），
+// 所以这里**不复刻它的绝对值**，只复刻同一色系（冷灰）与亮度层级关系：
+//   窗口底 < 侧栏 < 卡片 < 控件，行分隔线比卡片更暗（在卡片内"刻"出分隔感）。
+// 这样即使换成任何壁纸，窗口内部各区块的相对关系都与 capcap 一致。
+/// 设置窗口底色（最暗的一层）
+pub const WINDOW_BG: Color32 = Color32::from_rgb(0x20, 0x23, 0x2A);
+/// 侧栏面板底色（比窗口底亮一档）
+pub const PANEL_SIDE: Color32 = Color32::from_rgb(0x28, 0x2C, 0x34);
+/// 设置页卡片底色（比侧栏再亮一档，是界面最亮的面）
+pub const CARD_BG: Color32 = Color32::from_rgb(0x2E, 0x32, 0x3B);
 /// 侧栏选中胶囊
 pub const SELECT_BLUE: Color32 = Color32::from_rgb(0x4A, 0x86, 0xF7);
 /// 开关开启态（系统蓝，与选中胶囊不同色）
 pub const SWITCH_ON: Color32 = Color32::from_rgb(0x0A, 0x84, 0xFF);
-/// 卡内行分隔线
-pub const ROW_SEP: Color32 = Color32::from_rgb(0x3A, 0x3A, 0x3C);
-/// 次级按钮 / 弹出式选择底色
-pub const CONTROL_BG: Color32 = Color32::from_rgb(0x3A, 0x3A, 0x3C);
+/// 卡内行分隔线（比卡片暗，而不是亮——capcap 是暗刻线）
+pub const ROW_SEP: Color32 = Color32::from_rgb(0x25, 0x28, 0x30);
+/// 次级按钮 / 弹出式选择 / 快捷键胶囊底色（比卡片亮一档，浮在卡片上）
+pub const CONTROL_BG: Color32 = Color32::from_rgb(0x3C, 0x41, 0x4B);
+/// 控件悬停态（比常态再亮一档）
+pub const CONTROL_BG_HOVER: Color32 = Color32::from_rgb(0x45, 0x4B, 0x57);
 
 /// 调色板（工具默认色，与 capcap 的红/黄/绿/蓝/黑/白一致）。
 pub const SWATCHES: [[u8; 4]; 8] = [
@@ -71,8 +81,21 @@ pub fn font(size: f32) -> FontId {
 
 /// 标题字体。egui 自带字体集没有粗体字面，这里暂时同字号同字重；
 /// 需要真 semibold 时按 `docs/FEATURES.md` 的「标题字重」条目补粗体字面。
+// ---- 粗体字面 ----
+/// 粗体字体族名。装不上粗体字面时为 `None`，`title_font` 自动退回常规字重。
+const BOLD_FAMILY: &str = "ccwin-bold";
+static HAS_BOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// 标题字体（页面标题、版本号等）。
+///
+/// 不自己造粗体：真粗体字面由平台层给出（macOS 是冬青黑体 W6，
+/// Windows 是微软雅黑 Bold）。拿不到就用常规字重，视觉略轻但不会错位。
 pub fn title_font(size: f32) -> FontId {
-    font(size)
+    if *HAS_BOLD.get().unwrap_or(&false) {
+        FontId::new(size, FontFamily::Name(BOLD_FAMILY.into()))
+    } else {
+        font(size)
+    }
 }
 
 /// 安装字体：CJK（否则中文是豆腐块）+ 符号字体（否则 ⌘⇧⌥⌃ 是豆腐块）。
@@ -82,6 +105,7 @@ pub fn install_fonts(
     ctx: &egui::Context,
     cjk: Option<&'static [u8]>,
     symbol: Option<&'static [u8]>,
+    bold: Option<(&'static [u8], u32)>,
 ) {
     let mut fonts = egui::FontDefinitions::default();
     let mut order: Vec<String> = Vec::new();
@@ -99,6 +123,23 @@ pub fn install_fonts(
         );
         order.push("symbol".to_owned());
     }
+    // 粗体字面：单独一个具名字体族，只给标题类文本用。
+    let mut bold_installed = false;
+    if let Some((bytes, index)) = bold {
+        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        data.index = index;
+        fonts
+            .font_data
+            .insert("cjk-bold".to_owned(), std::sync::Arc::new(data));
+        let mut family: Vec<String> = vec!["cjk-bold".to_owned()];
+        family.extend(order.iter().cloned());
+        fonts
+            .families
+            .insert(FontFamily::Name(BOLD_FAMILY.into()), family);
+        bold_installed = true;
+    }
+    let _ = HAS_BOLD.set(bold_installed);
+
     if order.is_empty() {
         return;
     }

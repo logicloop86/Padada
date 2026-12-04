@@ -49,7 +49,7 @@ impl Default for Settings {
             show_size_label: true,
             aspect_lock: None,
             copy_toast: true,
-            show_menu_bar_icon: true,
+            show_menu_bar_icon: false,
             shortcuts: crate::shortcut::default_bindings(),
             history_enabled: true,
             history_limit: 30,
@@ -106,7 +106,7 @@ mod tests {
     fn old_settings_without_menu_bar_field_still_loads() {
         // 兼容升级：旧 settings.json 没有 show_menu_bar_icon 字段时有默认值
         let s: Settings = serde_json::from_str(r#"{"lang":"Zh","copy_toast":false}"#).unwrap();
-        assert!(s.show_menu_bar_icon);
+        assert!(!s.show_menu_bar_icon);
         assert!(!s.copy_toast);
     }
 

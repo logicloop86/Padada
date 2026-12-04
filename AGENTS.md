@@ -65,7 +65,7 @@
   | 开机自启 | `capcap-platform::win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
   | 平台装配（全项目唯一的平台判断点） | `capcap-platform::assembly` |
   | 主题色、字体注入、全局 Style | `capcap-ui::theme`（配色/字体）
-- `capcap-ui::widgets`（**开关/行/卡片/分隔线原语，全项目唯一一份**，任何页面禁止自绘开关或卡片）
+- `capcap-ui::widgets`（**开关/行/卡片/分隔线/弹出式选择原语，全项目唯一一份**，任何页面禁止自绘开关、卡片，也禁止再用 `egui::ComboBox`——一律走 `popup_choice`，否则高度/箭头/圆角必然各写一套）
 - `capcap-ui::keymap`（egui 按键 → `core::shortcut::Trigger` 的唯一翻译层）
 - `capcap-ui::nav_icons`（设置侧栏 12 个导航图标） |
   | 图标矢量绘制 | `capcap-ui::icons` |
