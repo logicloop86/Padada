@@ -1,0 +1,15 @@
+//! 可移植实现层。
+//!
+//! 这里的每一份代码都**同时服务 Windows 与 macOS**，靠跨平台 crate
+//! （`xcap` 采集屏幕与窗口、`arboard` 读写剪贴板）把系统差异消化掉。
+//!
+//! 纪律：能放这一层的，绝不放进 `win/` 或 `macos/`，否则就是重复代码。
+//! 判断标准：这段逻辑在另一个系统上是否需要改一行？不需要 → 属于这里。
+
+mod clipboard;
+mod screen;
+mod window;
+
+pub use clipboard::PortableClipboard;
+pub use screen::PortableScreen;
+pub use window::PortableWindow;

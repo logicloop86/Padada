@@ -7,13 +7,19 @@
 
 ## 0. 项目目标（不可偏离）
 
-在 **Windows** 平台上，用 **Rust + egui/eframe** 从零实现一套与 `https://github.com/realskyrin/capcap`（macOS 原生截图工具）
+用 **Rust + egui/eframe** 从零实现一套与 `https://github.com/realskyrin/capcap`（macOS 原生截图工具）
 **功能一致、交互一致、界面 UI 一致**的截图软件。
 
 - 对标基准：capcap 的实际行为（README、CHANGELOG、源码目录行为），不是"看起来差不多"。
-- 技术栈锁定：Rust + egui 0.32 + eframe 0.32。**禁止**改用 C#/WPF/Electron/Qt/Tauri。
-- 平台：Windows 10/11，目标三元组 `x86_64-pc-windows-msvc`。
+- 技术栈锁定：Rust + egui 0.37 + eframe 0.37。**禁止**改用 C#/WPF/Electron/Qt/Tauri。
+- **平台策略（强制）**：
+  | 平台 | 定位 | 要求 |
+  |---|---|---|
+  | Windows 10/11 | 主战场 | 功能完整，`x86_64-pc-windows-msvc`，每个功能必须真机跑通 |
+  | macOS | 一等支持 | 必须能 `cargo check` 通过、界面可运行；平台能力按优先级逐步接入 |
+  | Linux | **预留，暂不实现** | 必须能 `cargo check` 通过；接口齐备，接入时只补平台目录、不改上层 |
 - 交付形态：单进程常驻，双击 Ctrl 唤起，全屏冻结框选 → 标注编辑 → 复制/保存/钉图。
+- **任何时候，整仓在三个平台都必须能 `cargo check --workspace` 通过。** 这是不可协商的底线。
 
 ---
 
@@ -50,11 +56,13 @@
   | 中英文案 | `capcap-core::i18n` |
   | 设置模型与边界钳制 | `capcap-core::settings` |
   | 历史上限/时间格式 | `capcap-core::history` |
-  | 多屏抓屏与虚拟桌面 | `capcap-platform::screen` |
-  | 顶层窗口枚举与命中 | `capcap-platform::windows` |
-  | 双击 Ctrl 触发 | `capcap-platform::hotkey` |
-  | 剪贴板图片/文本 | `capcap-platform::clipboard` |
-  | 设置/历史落盘 | `capcap-platform::storage` |
+  | 多屏抓屏与虚拟桌面 | `capcap-platform::portable::screen`（Win/mac/Linux 共用同一份） |
+  | 顶层窗口枚举与命中 | `capcap-platform::portable::window`（Win/mac/Linux 共用同一份） |
+  | 剪贴板图片/文本 | `capcap-platform::portable::clipboard`（Win/mac/Linux 共用同一份） |
+  | 设置/历史落盘 | `capcap-platform::storage`（逻辑通用，只有目录来自平台） |
+  | 双击 Ctrl 触发 | `capcap-platform::win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
+  | 开机自启 | `capcap-platform::win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
+  | 平台装配（全项目唯一的平台判断点） | `capcap-platform::assembly` |
   | 主题色、字体注入、全局 Style | `capcap-ui::theme` |
   | 图标矢量绘制 | `capcap-ui::icons` |
   | 图片 → egui 纹理（上传/缩放/编码转换） | `capcap-ui::tex` |
@@ -90,6 +98,41 @@
 - 所有面向用户的文案必须走 `i18n::tr`，禁止硬编码单语文案。
 - 所有坐标一律**物理像素**；换算只允许发生在视图边界，且必须用 `capcap-ui::map` 的唯一实现。
 
+### 铁律五：每一项开发都必须按跨平台设计（Windows + macOS，Linux 预留）
+
+**从 2026-12-05 起，新增或修改任何功能，第一件事不是写代码，而是判断它要不要碰操作系统。**
+
+1. **先判断，再动手**：这个功能是否需要向操作系统索取数据，或改变操作系统状态？
+   - 不需要（纯计算、纯绘制、纯业务）→ 放 `core` / `ui` / `app`，天然跨平台，不必关心本条。
+   - 需要 → 必须走下面的"能力路由"流程。
+
+2. **能力路由三步（顺序不可颠倒）**：
+   1. 在 `capcap-platform/src/api/` 里加 trait 方法或新 trait（**该目录禁止出现任何 `#[cfg]`**）；
+   2. 判断能不能用跨平台 crate 实现（`xcap` / `arboard` 之类）：
+      - 能 → 实现放 `portable/`，**Windows 与 macOS 共用一份**；
+      - 不能 → 各平台目录各写一份（`win/`、`macos/`），未实现者返回 `Unsupported`；
+   3. `assembly.rs` 的 `assemble()` 里接入 —— **全项目唯一允许出现 `#[cfg(target_os)]` 的文件**。
+
+3. **禁止事项**：
+   - 禁止在 `ui/`、`app/`、`core/` 中出现 `if cfg!(windows)` 之类的平台判断；
+   - 禁止各平台自定义自己的数据类型（`Monitor` / `Window` 等一律定义在 `api/types.rs`）；
+   - 禁止在 `win/` 与 `macos/` 里重复实现同一段逻辑 —— 那属于 `portable/`；
+   - 禁止为了"先跑起来"把 Windows 专用 crate 直接依赖到 `core` 或 `ui`。
+
+4. **能力缺失必须降级，不许报错、不许编译失败**：
+   - 未实现/不支持 → 返回 `PlatformError::Unsupported(capability)`；UI 用
+     `capability_available()` 查询后置灰该项，**不弹错误框**；
+   - 需要用户授权（如 macOS 屏幕录制、辅助功能）→ 返回 `PlatformError::PermissionDenied`，
+     UI 引导去系统设置，并提示授权后需重启进程。
+
+5. **每次提交前必须双平台验证**：
+   - Windows：`cargo check --workspace` 0 error / 0 warning；
+   - macOS：同样 0 error / 0 warning（可在 Mac 机器上跑，或确认改动只触及非平台层）。
+
+6. **Linux 预留约定**：`stub/` 即 Linux 的落位。将来接入 Linux 只需新建 `linux/`
+   并实现 `PathsBackend` / `HotkeyBackend` / `AutoStartBackend` 三个 trait、
+   在 `assemble()` 加一个分支；`api/`、`portable/`、`storage`、`ui/`、`app/` 全部零改动。
+
 ---
 
 ## 2. 目录与模块职责（现状基线）
@@ -108,12 +151,28 @@ D:\AiProjects\ccWin
     │   ├── i18n.rs               Lang / tr / tr!
     │   ├── settings.rs           Settings / clamp
     │   └── history.rs            HistoryEntry / 时间格式
-    ├── capcap-platform   # OS 能力封装
-    │   ├── screen.rs             显示器枚举 / 虚拟桌面抓屏
-    │   ├── windows.rs            顶层窗口枚举 / 命中
-    │   ├── hotkey.rs             双击 Ctrl 轮询 / 开机自启
-    │   ├── clipboard.rs          arboard 封装
-    │   └── storage.rs            %LOCALAPPDATA%\ccWin 读写
+    ├── capcap-platform   # OS 能力封装（唯一平台边界）
+    │   ├── lib.rs                对外出口 + 三条规则说明
+    │   ├── assembly.rs           ★ 装配点：全项目唯一按平台选实现的地方
+    │   ├── api/                  ★ 接口契约：零 cfg、零 OS，三平台共用
+    │   │   ├── mod.rs            ScreenBackend / WindowBackend / ClipboardBackend
+    │   │   │                     HotkeyBackend / AutoStartBackend / PathsBackend
+    │   │   ├── types.rs          MonitorInfo / Snapshot / WindowInfo（唯一定义处）
+    │   │   └── error.rs          PlatformError / Capability
+    │   ├── portable/             ★ 可移植实现：Win 与 mac 共用同一份
+    │   │   ├── screen.rs         xcap 多屏抓屏
+    │   │   ├── window.rs         xcap 顶层窗口枚举
+    │   │   └── clipboard.rs      arboard 剪贴板
+    │   ├── storage.rs            通用存储逻辑（JSON/历史/缩略图），目录由平台给
+    │   ├── win/                  仅 Windows 编译
+    │   │   ├── paths.rs          LOCALAPPDATA / USERPROFILE\Pictures
+    │   │   ├── hotkey.rs         GetAsyncKeyState 双击 Ctrl
+    │   │   └── autostart.rs      HKCU Run
+    │   ├── macos/                仅 macOS 编译
+    │   │   ├── paths.rs          ~/Library/Application Support、~/Pictures
+    │   │   ├── hotkey.rs         占位（待接 CGEventTap，需辅助功能授权）
+    │   │   └── autostart.rs      占位（待接 LaunchAgent）
+    │   └── stub/                 兜底 = Linux 预留位（XDG 目录已按规范写好）
     ├── capcap-ui         # 纯视图层
     │   ├── theme.rs              颜色 / 字体 / Style
     │   ├── icons.rs              23 个矢量图标
@@ -166,6 +225,8 @@ D:\AiProjects\ccWin
 - [ ] 可恢复路径没有 `unwrap()`/`expect()`。
 - [ ] 坐标换算只经过 `capcap-ui::map`，没有第二套换算公式。
 - [ ] `cargo check --workspace` 通过；`cargo clippy --workspace` 无 `-D warnings` 级别问题。
+- [ ] **跨平台（铁律五）**：涉及 OS 的能力已走 `api/` → `portable/` 或 `win/`+`macos/` → `assembly` 三步，未在 `ui`/`app`/`core` 里写平台判断。
+- [ ] **跨平台（铁律五）**：Windows 与 macOS 两端 `cargo check --workspace` 均 0 error / 0 warning。
 - [ ] 该功能已真实跑通一次，不是"应该能跑"。
 
 ---
@@ -179,6 +240,11 @@ D:\AiProjects\ccWin
 - 禁止硬编码颜色/尺寸散落在各处；颜色进 `theme`，尺寸进视图常量。
 - 禁止为了赶进度跳过手动验收，直接把"未验证"标成"已完成"。
 - 禁止把 `PixiJS` 引入本项目（用户明确要求过滤该技术）。
+- 禁止在 `capcap-platform/src/api/` 目录里写任何 `#[cfg]`。
+- 禁止在 `capcap-platform/src/win/` 与 `macos/` 里重复实现同一段逻辑（可移植的必须进 `portable/`）。
+- 禁止把平台判断 `#[cfg(target_os)]` 写到 `assembly.rs` 以外的地方。
+- 禁止各平台自定义自己的 `Monitor` / `Window` 等数据类型。
+- 禁止因为"Windows 上能跑"就跳过 macOS 的编译验证。
 
 ---
 
@@ -190,9 +256,16 @@ D:\AiProjects\ccWin
 设置面板（通用/历史/关于）、中英双语。
 
 **工程基线（2026-12-05 已验证）**：
-- `cargo check --workspace`：0 error、0 warning。
+- `cargo check --workspace`：0 error、0 warning（Windows）。
 - `cargo test --workspace`：15 个单测全过（aspect 6 + settings 3 + map 3 + tex 3）。
 - `cargo build -p capcap-app` 成功，`ccwin.exe` 启动运行 5 秒未崩溃。
+
+**平台层重构（2026-12-05 完成，铁律五的落地基线）**：
+- `capcap-platform` 已拆为 `api/ + portable/ + win/ + macos/ + stub/ + assembly.rs`。
+- 原有 4 个平台文件（`screen/windows/hotkey/clipboard.rs`）全部搬迁，**未新增一份重复实现**：
+  屏幕/窗口/剪贴板进 `portable/` 由 Win 与 mac 共用；只有目录、全局按键、开机自启分平台。
+- `app` / `ui` 层代码**零改动**即完成迁移，证明接口兼容性守住了。
+- Windows：0 error / 0 warning；macOS：待验证（下一次在 Mac 环境跑 `cargo check --workspace`）。
 
 **未实现（按单功能顺序推进）**：长截图（滚动拼接）、美化（圆角/阴影/渐变背景/内边距）、
 图片合并、OCR、翻译、图床上传、区域录屏、文本二维码、钉图缩放与跨应用拖拽、

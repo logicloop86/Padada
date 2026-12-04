@@ -1,12 +1,16 @@
 //! 本地存储：设置与历史记录。
 //!
-//! 目录布局（%LOCALAPPDATA%\ccWin）：
+//! 目录布局（由平台层决定根目录，见 `PathsBackend`）：
 //! ```text
 //! settings.json
 //! history/index.json
 //! history/<id>.png
 //! history/<id>.thumb.png
 //! ```
+//!
+//! 本模块是**通用逻辑**：读写 JSON、裁剪历史、生成缩略图，全平台行为一致。
+//! 唯一属于平台差异的「目录在哪」，通过 `crate::data_dir()` / `crate::save_dir()`
+//! 交给装配点解析，因此这里不需要任何 `#[cfg]`，也不需要各平台各写一份。
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,12 +20,9 @@ use capcap_core::history::HistoryEntry;
 use capcap_core::Settings;
 use image::RgbaImage;
 
-/// 应用数据目录。
+/// 应用数据目录（根目录由平台层提供）。
 pub fn data_dir() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    base.join("ccWin")
+    crate::data_dir()
 }
 
 pub fn history_dir() -> PathBuf {
@@ -141,13 +142,9 @@ pub fn clear_history() {
     let _ = write_index(&[]);
 }
 
-/// 默认截图保存目录。
+/// 默认截图保存目录（由平台层提供）。
+///
+/// Windows 为 `%USERPROFILE%\Pictures\ccWin`，macOS 为 `~/Pictures/ccWin`。
 pub fn default_save_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("USERPROFILE") {
-        let pics = PathBuf::from(p).join("Pictures").join("ccWin");
-        if std::fs::create_dir_all(&pics).is_ok() {
-            return pics;
-        }
-    }
-    data_dir()
+    crate::save_dir()
 }

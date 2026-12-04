@@ -1,0 +1,15 @@
+//! Windows 平台特异实现。
+//!
+//! 只放真正和系统强绑定、且无法用跨平台 crate 表达的能力：目录约定、
+//! 全局按键、开机自启。
+//!
+//! 屏幕采集 / 窗口枚举 / 剪贴板在 Windows 与 macOS 上逻辑一致，统一放在
+//! `portable/` 共用，**此处不重复实现**。
+
+mod autostart;
+mod hotkey;
+mod paths;
+
+pub use autostart::WinAutoStart;
+pub use hotkey::WinHotkey;
+pub use paths::WinPaths;

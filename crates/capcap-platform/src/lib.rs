@@ -1,12 +1,60 @@
-//! ccWin 平台层。
+//! ccWin 平台层：全项目唯一的操作系统边界。
 //!
-//! 所有操作系统相关能力集中在这里，界面层只面对纯 Rust 接口。
+//! # 分层
+//!
+//! ```text
+//! api/        接口契约（零 cfg、零 OS）——所有平台共用同一套 trait 与类型
+//! portable/   可移植实现（xcap / arboard）——Windows 与 macOS 共用同一份代码
+//! storage     通用存储逻辑（JSON、历史裁剪）——只向 api 要「目录在哪」
+//! win/        仅 Windows 编译：目录约定、全局按键、开机自启
+//! macos/      仅 macOS 编译：同上（接口齐备，部分实现待接入）
+//! stub/       兜底：Linux 及未知平台（同时是 Linux 的预留位）
+//! assembly    装配点——全仓库唯一按平台选择实现的地方
+//! ```
+//!
+//! # 三条不可破的规则
+//!
+//! 1. **上层永不写平台判断**。UI 想知道「这项能力可用吗」，问
+//!    [`capability_available`]，不要写 `if cfg!(windows)`。
+//! 2. **能复用的代码只写一遍**。在另一个系统上不需要改一行的逻辑，
+//!    必须放 `portable/` 或 `storage`，不许在 `win/` 与 `macos/` 各写一份。
+//! 3. **能力缺失要降级，不要让程序编译不过**。不支持时返回
+//!    [`PlatformError::Unsupported`]，界面置灰即可；整仓必须在所有目标平台
+//!    都能 `cargo check` 通过。
 
-pub mod clipboard;
-pub mod hotkey;
-pub mod screen;
+mod api;
+mod assembly;
+mod portable;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod win;
+/// 兜底实现只在非 Windows / 非 macOS 上编译，同时是 Linux 的预留位。
+#[cfg(not(any(windows, target_os = "macos")))]
+mod stub;
+
 pub mod storage;
-pub mod windows;
 
-pub use screen::{capture_virtual_screen, monitors, MonitorInfo, Snapshot};
-pub use windows::{list_top_windows, WindowInfo};
+pub use api::{Capability, MonitorInfo, PlatformError, Snapshot, WindowInfo};
+pub use assembly::{
+    auto_start_supported, capability_available, capture_virtual_screen, data_dir,
+    double_ctrl_supported, list_top_windows, monitor_at_point, monitors, save_dir, set_auto_start,
+    spawn_double_ctrl, virtual_bounds, window_at_point,
+};
+
+/// 窗口能力。保留模块路径是为了让调用方读起来更明确。
+pub mod windows {
+    pub use crate::api::{window_at, WindowInfo};
+    pub use crate::assembly::list_top_windows;
+}
+
+/// 剪贴板能力。
+pub mod clipboard {
+    pub use crate::assembly::{copy_image, copy_text};
+}
+
+/// 全局按键与开机自启。
+pub mod hotkey {
+    pub use crate::assembly::{double_ctrl_supported, set_auto_start, spawn_double_ctrl};
+}

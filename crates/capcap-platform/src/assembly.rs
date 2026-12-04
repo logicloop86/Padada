@@ -1,0 +1,163 @@
+//! 装配点：全仓库唯一按平台选择实现的地方。
+//!
+//! # 纪律
+//!
+//! `#[cfg(target_os = ...)]` 在整个项目中**只允许出现在本文件**。
+//! 上层（`app` / `ui`）永远通过本文件导出的自由函数访问系统能力，
+//! 不知道自己在哪个系统上。
+//!
+//! # 为什么组装语句只写一次
+//!
+//! 三个平台各写一遍 `Backend { ... }` 就是重复代码——日后加一个字段
+//! 要改三处，必然漏。这里让「可直接复用的三大件」固定写在一次组装里，
+//! 平台相关部分只挑三个值，靠元组注入。
+
+use std::sync::mpsc::Receiver;
+use std::sync::OnceLock;
+
+use capcap_core::Rect;
+use image::RgbaImage;
+
+use crate::api::{
+    monitor_at, window_at, AutoStartBackend, Capability, ClipboardBackend, HotkeyBackend,
+    MonitorInfo, PathsBackend, PlatformError, ScreenBackend, Snapshot, WindowBackend, WindowInfo,
+};
+use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
+
+/// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
+struct Backend {
+    // ---- 跨平台复用（portable/）----
+    screen: Box<dyn ScreenBackend>,
+    window: Box<dyn WindowBackend>,
+    clipboard: Box<dyn ClipboardBackend>,
+    // ---- 平台强绑定（win/ 或 macos/ 或 stub/）----
+    hotkey: Box<dyn HotkeyBackend>,
+    autostart: Box<dyn AutoStartBackend>,
+    paths: Box<dyn PathsBackend>,
+}
+
+/// 全进程唯一的后端实例。
+fn backend() -> &'static Backend {
+    static BACKEND: OnceLock<Backend> = OnceLock::new();
+    BACKEND.get_or_init(assemble)
+}
+
+/// 组装后端。
+///
+/// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
+fn assemble() -> Backend {
+    #[cfg(windows)]
+    let (hotkey, autostart, paths) = (
+        Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
+        Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
+        Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
+    );
+
+    #[cfg(target_os = "macos")]
+    let (hotkey, autostart, paths) = (
+        Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
+        Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
+        Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
+    );
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let (hotkey, autostart, paths) = (
+        Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
+        Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
+        Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
+    );
+
+    Backend {
+        screen: Box::new(PortableScreen),
+        window: Box::new(PortableWindow),
+        clipboard: Box::new(PortableClipboard),
+        hotkey,
+        autostart,
+        paths,
+    }
+}
+
+// ===================== 屏幕 =====================
+
+pub fn monitors() -> Vec<MonitorInfo> {
+    backend().screen.monitors()
+}
+
+pub fn capture_virtual_screen() -> Result<Snapshot, PlatformError> {
+    backend().screen.capture_virtual()
+}
+
+/// 屏幕坐标点所在的显示器。
+pub fn monitor_at_point(monitors: &[MonitorInfo], p: capcap_core::Pt) -> Option<&MonitorInfo> {
+    monitor_at(monitors, p)
+}
+
+/// 默认保存目录（同时用于 UI 展示）。
+pub fn save_dir() -> std::path::PathBuf {
+    backend().paths.save_dir()
+}
+
+/// 应用数据目录。
+pub fn data_dir() -> std::path::PathBuf {
+    backend().paths.data_dir()
+}
+
+// ===================== 窗口 =====================
+
+pub fn list_top_windows() -> Vec<WindowInfo> {
+    backend().window.list_top_windows()
+}
+
+pub fn window_at_point(windows: &[WindowInfo], p: capcap_core::Pt) -> Option<&WindowInfo> {
+    window_at(windows, p)
+}
+
+// ===================== 剪贴板 =====================
+
+pub fn copy_image(img: &RgbaImage) -> Result<(), PlatformError> {
+    backend().clipboard.copy_image(img)
+}
+
+pub fn copy_text(text: &str) -> Result<(), PlatformError> {
+    backend().clipboard.copy_text(text)
+}
+
+// ===================== 全局按键 =====================
+
+/// 本系统是否支持双击 Ctrl。UI 据此置灰设置项，而不是弹错误。
+pub fn double_ctrl_supported() -> bool {
+    backend().hotkey.double_ctrl_supported()
+}
+
+pub fn spawn_double_ctrl() -> Receiver<()> {
+    backend().hotkey.spawn_double_ctrl()
+}
+
+// ===================== 开机自启 =====================
+
+/// 本系统是否支持开机自启。
+pub fn auto_start_supported() -> bool {
+    backend().autostart.supported()
+}
+
+pub fn set_auto_start(enabled: bool) -> Result<(), PlatformError> {
+    backend().autostart.set_enabled(enabled)
+}
+
+/// 能力总览，供设置界面统一查询（避免 UI 到处写平台判断）。
+pub fn capability_available(cap: Capability) -> bool {
+    match cap {
+        Capability::GlobalHotkey => double_ctrl_supported(),
+        Capability::AutoStart => auto_start_supported(),
+        // 以下能力在全部目标平台上由 portable 层提供
+        Capability::ScreenCapture | Capability::WindowEnum | Capability::Clipboard => true,
+        Capability::TextRender => true,
+    }
+}
+
+/// 便于上层做几何计算：虚拟桌面外接矩形。
+pub fn virtual_bounds(monitors: &[MonitorInfo]) -> Option<Rect> {
+    let mut it = monitors.iter();
+    let first = it.next()?.bounds;
+    Some(it.fold(first, |acc, m| acc.union(m.bounds)))
+}
