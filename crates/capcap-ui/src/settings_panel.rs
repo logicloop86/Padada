@@ -222,6 +222,16 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
     // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
     let bar = Rect::from_min_size(full.min, vec2(full.width(), SIDE_TOP));
+    // 顶栏底色比窗口底暗一档（真机 (31,38,51) vs (35,43,56)）：没有这层，
+    // 侧栏和顶栏会糊成一整块，看着"没有标题栏"。
+    let bar_in = bar.shrink(1.0);
+    widgets::paint_horizontal_gradient(
+        ui.painter(),
+        bar_in,
+        theme::titlebar_bg(),
+        theme::titlebar_bg_right(),
+    );
+    widgets::paint_corner_arcs(ui.painter(), bar_in, WINDOW_RADIUS as f32, theme::window_bg());
     let drag = ui.interact(bar, ui.scope_id().with("settings-drag"), Sense::drag());
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
@@ -233,7 +243,16 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         full.min + vec2(SIDE_PAD, SIDE_TOP),
         vec2(SIDE_W, (full.height() - SIDE_TOP - SIDE_BOTTOM).max(240.0)),
     );
-    ui.painter().rect_filled(panel, cr(14), theme::panel_side());
+    // 侧栏底是真机 vibrancy 材质的近似：**纵向渐变**（上 (41,56,78) → 下 (35,49,69)）。
+    // egui 没有"圆角渐变矩形"，所以先铺直角渐变，再用窗口底色把四个角削圆
+    // —— 与侧栏图标底衬用的是同一套办法（`paint_vertical_gradient` + `paint_corner_arcs`）。
+    widgets::paint_vertical_gradient(
+        ui.painter(),
+        panel,
+        theme::panel_side_top(),
+        theme::panel_side_bottom(),
+    );
+    widgets::paint_corner_arcs(ui.painter(), panel, 14.0, theme::window_bg());
 
     // 列表可滚动：12 项放不下一屏，与 capcap 行为一致。
     // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
@@ -265,7 +284,8 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                         }
                         // 原版每组之间有一条 1px 淡线：缺了它，三组会连成一片。
                         if i > 0 && tab.starts_group() {
-                            let y = ui.cursor().top() - GROUP_GAP / 2.0;
+                            let y = ui.cursor().top() - GROUP_GAP / 2.0
+                                + crate::layout::side::NAV_SEP_DY;
                             widgets::paint_nav_sep(
                                 ui.painter(),
                                 ui.max_rect().min.x,
@@ -763,7 +783,7 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
         card1,
         10,
         theme::card_bg(),
-        Some(theme::stroke_subtle()),
+        Some(theme::card_stroke()),
     );
     let inner = Rect::from_min_max(
         pos2(card1.left() + c::PAD, card1.top()),
@@ -837,7 +857,7 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
         card2,
         10,
         theme::card_bg(),
-        Some(theme::stroke_subtle()),
+        Some(theme::card_stroke()),
     );
     let inner2 = Rect::from_min_max(
         pos2(card2.left() + c::PAD, card2.top()),
@@ -962,7 +982,7 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
         card3,
         10,
         theme::card_bg(),
-        Some(theme::stroke_subtle()),
+        Some(theme::card_stroke()),
     );
     let inner3 = Rect::from_min_max(
         pos2(card3.left() + c::PAD, card3.top()),

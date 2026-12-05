@@ -132,9 +132,13 @@ def text_blocks(im, x0, x1, y0, y1, thr=70):
 
 
 def panel_edges(im, y):
-    """内容区大面板的左右边界。基准取窗口底 (750,30)，面板比它亮 >5。"""
+    """内容区大面板的左右边界。基准取**窗口底** (752,300)，面板比它亮 >5。
+
+    不能取 (750,30)：那一行属于顶栏（顶栏比窗口底暗且是横向渐变），
+    拿它当"窗口底"会让整行都"与基准不同"，边界直接退化成扫描窗口。
+    """
     row = [im.getpixel((x, y)) for x in range(im.size[0])]
-    bg = im.getpixel((750, 30))
+    bg = im.getpixel((752, 300))
     xs = [x for x in range(240, 750) if max(abs(row[x][k] - bg[k]) for k in range(3)) > 5]
     return (min(xs), max(xs)) if xs else (0, 0)
 
@@ -171,21 +175,22 @@ def scrollbar_probe(im):
 
 
 def panel_edges_v(im, x):
-    """内容面板的上下边界：在 x 列上找与"板外"差最大的那一行（描边）。
+    """内容面板的上下边界：找**描边那一行**。
 
-    不能取"最亮"——浅色皮肤下描边比面板暗，取最亮会落到卡片的纯白上。
+    判据改成"与邻域均值的偏离最大"，不再拿"板内/板外亮度"比较：
+    顶栏（y<38）是另一个色块，用窗口底当"板外"时顶栏会因差距不足被判进板内
+    （实测 top 会落到 24）。描边是 1px 的突变，离邻域最远，深浅皮肤都成立。
     """
     def lum(y):
         return sum(im.getpixel((x, y))) / 3
 
-    # 用"这一行更像板内还是板外"判断，与明暗方向无关（深/浅皮肤通用）
-    outside, inside = lum(22), lum(470)
+    def edge(y0, y1):
+        seg = [(y, lum(y)) for y in range(y0, y1)]
+        mid = sum(v for _, v in seg) / len(seg)
+        return max(seg, key=lambda t: abs(t[1] - mid))[0]
 
-    def is_inside(y):
-        return abs(lum(y) - inside) < abs(lum(y) - outside)
-
-    top = next((y for y in range(24, 80) if is_inside(y)), 0)
-    bot = next((y for y in range(555, 500, -1) if is_inside(y)), 0)
+    top = edge(28, 62)
+    bot = edge(520, 556)
     return top, bot
 
 

@@ -589,12 +589,33 @@ pub fn paint_dashed_surface(
 /// egui 的 `Mesh` 不支持圆角，`rect_filled` 又不支持渐变。
 /// 所以「圆角 + 渐变」必须两步做：先铺直角渐变，再用 [`paint_corner_arcs`] 盖上四角。
 pub fn paint_vertical_gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
+    paint_gradient(painter, rect, top, bottom, false);
+}
+
+/// 横向渐变（左 → 右）—— 顶栏底色用：真机左上 (35,42,55) → 右上 (28,34,46)。
+pub fn paint_horizontal_gradient(painter: &egui::Painter, rect: Rect, left: Color32, right: Color32) {
+    paint_gradient(painter, rect, left, right, true);
+}
+
+/// 渐变的**唯一实现**：四角着色 + 两个三角形。`horizontal` 决定哪两端同色。
+fn paint_gradient(
+    painter: &egui::Painter,
+    rect: Rect,
+    a: Color32,
+    b: Color32,
+    horizontal: bool,
+) {
+    let (tl, tr, bl, br) = if horizontal {
+        (a, b, a, b)
+    } else {
+        (a, a, b, b)
+    };
     let mut mesh = egui::Mesh::default();
     let i = mesh.vertices.len() as u32;
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.left_top(), tl);
+    mesh.colored_vertex(rect.right_top(), tr);
+    mesh.colored_vertex(rect.right_bottom(), br);
+    mesh.colored_vertex(rect.left_bottom(), bl);
     mesh.add_triangle(i, i + 1, i + 2);
     mesh.add_triangle(i, i + 2, i + 3);
     painter.add(egui::Shape::mesh(mesh));
