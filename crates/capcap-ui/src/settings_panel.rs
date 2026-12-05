@@ -898,10 +898,10 @@ const INDICATOR_W: f32 = 2.0;
 fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     use crate::layout::capture as c;
     let lang = view.settings.lang;
-    // 与工具栏页一致：这一页卡片比其它页窄 18（真机实测 434 vs 452）
-    // 卡片宽度直接用可用宽：滚动条占位已由内容区统一收窄（layout::scroll::RESERVE），
-    // 页面层不许再减一次，否则就是"同一条边距扣两遍"。
-    let card_w = ui.available_width().max(240.0);
+    // 真机实测：这一页卡片右沿 **706**（卡左 272 → 宽 434），比其它页（右沿 723、宽 451）
+    // 窄 17。之前这里直接吃满 available_width，卡右跑到 723，与真机差 17px，
+    // 连带右下角的插图也跟着溢出卡边。
+    let card_w = (ui.available_width() - c::CARD_WIDTH_TRIM).max(240.0);
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ================= 卡片 1：倒计时秒数 =================
@@ -1078,9 +1078,11 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     }
 
     // 预览插图
+    // 插图的左右缩进是 **14**（真机 x 286..692，卡左 272/卡右 706），
+    // 不是正文行用的 16；用 inner2 会让插图比真机每侧宽 2px、还溢出卡右沿。
     let pv = Rect::from_min_size(
-        pos2(inner2.left(), card2.top() + c::C2_PREVIEW_TOP),
-        vec2(inner2.width(), c::C2_PREVIEW_H),
+        pos2(card2.left() + c::PREVIEW_PAD, card2.top() + c::C2_PREVIEW_TOP),
+        vec2(card2.width() - c::PREVIEW_PAD * 2.0, c::C2_PREVIEW_H),
     );
     paint_shadow_preview(ui.painter(), pv, view.settings.window_shadow);
 
@@ -1167,6 +1169,10 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
         Color32::from_rgb(tr_, tg, tb),
         Color32::from_rgb(br, bg, bb),
     );
+    // 真机插图的四个角是圆的（半径约 6），直接画渐变会得到直角块，
+    // 一眼就和右边那条"贴边的方块"不同。和侧栏同一套做法：先铺直角渐变，
+    // 再用卡片底色把四个角削圆。
+    widgets::paint_corner_arcs(p, rect, c::PREVIEW_RADIUS as f32, theme::card_bg());
     let win = Rect::from_min_size(
         rect.min + vec2(c::WIN_X, c::WIN_Y),
         vec2(c::WIN_W, c::WIN_H),
