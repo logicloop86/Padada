@@ -321,7 +321,7 @@ pub enum ToggleShape {
     Pill,
 }
 
-fn paint_toggle_shaped(p: &Painter, rect: Rect, on: bool, t: f32, shape: ToggleShape) {
+pub fn paint_toggle_shaped(p: &Painter, rect: Rect, on: bool, t: f32, shape: ToggleShape) {
     let track = lerp_color(theme::toggle_off(), theme::switch_on(), t);
     p.rect_filled(rect, cr((rect.height() / 2.0) as u8), track);
     let kn_h = rect.height() - 4.0;
@@ -1510,4 +1510,113 @@ pub fn row_chips(
         right = r.min.x - gap;
     }
     clicked
+}
+
+/// 单行输入框：**全项目唯一实现**（图床页的密钥 / 桶名 / 地域等都用它）。
+///
+/// 真机的框是"深色半透明底 + 1px 亮描边 + 6 圆角，文字距左沿 7px"，
+/// 而 egui 的 `TextEdit` 自带一整圈 padding 和选中底色。所以这里自己画底，
+/// `TextEdit` 只负责文字与光标（`frame(false)`）。
+pub fn ih_text_field(
+    ui: &mut Ui,
+    rect: Rect,
+    id: egui::Id,
+    text: &mut String,
+    placeholder: &str,
+    secret: bool,
+) -> egui::Response {
+    let p = ui.painter();
+    p.rect_filled(rect, cr(crate::layout::control::RADIUS), theme::input_bg());
+    p.rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        Stroke::new(1.0, theme::input_stroke()),
+        StrokeKind::Inside,
+    );
+
+    let inner = Rect::from_min_max(
+        pos2(rect.min.x + 6.0, rect.min.y + 1.0),
+        pos2(rect.max.x - 6.0, rect.max.y - 1.0),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .font(theme::text_body())
+        .text_color(theme::text())
+        .password(secret)
+        .hint_text(
+            egui::RichText::new(placeholder)
+                .font(theme::text_body())
+                .color(theme::text_dim()),
+        )
+        .desired_width(inner.width());
+    edit.show(&mut child).response.response
+}
+
+/// 小号按钮（高可指定）：图床展开卡里的「清空 / 保存 / 设为默认」。
+///
+/// 与 `chip_button` 的区别只有高度：那一个是 26，真机这三个是 20。
+pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
+    let resp = ui.interact(rect, ui.scope_id().with(text), Sense::click());
+    let hovered = resp.hovered() && enabled;
+    let bg = if !enabled {
+        theme::control_bg().gamma_multiply(0.6)
+    } else if hovered {
+        theme::control_disabled()
+    } else {
+        theme::control_bg()
+    };
+    ui.painter().rect_filled(rect, cr(6), bg);
+    text_ink_centered(
+        ui.painter(),
+        rect,
+        text,
+        theme::text_label(),
+        if enabled { theme::text() } else { theme::text_dim() },
+        rect.width(),
+    );
+    enabled && resp.clicked()
+}
+
+/// 状态胶囊：小圆点 + 文案（真机「无效的配置」是橙点 + 暗橙字）。
+pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) {
+    let color = if ok {
+        theme::text_dim()
+    } else {
+        theme::status_warn()
+    };
+    let dot = 6.0;
+    let dot_rect = Rect::from_center_size(pos2(left + dot / 2.0 + 1.0, center_y), Vec2::splat(dot));
+    p.rect_filled(dot_rect, CornerRadius::from(3), color);
+    p.text(
+        pos2(left + dot + 7.0, center_y),
+        Align2::LEFT_CENTER,
+        text,
+        theme::text_small(),
+        color,
+    );
+}
+
+/// 等宽日志框：深底 + 橙字 + 自动换行（真机展开卡最下面那一块）。
+pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
+    p.rect_filled(rect, cr(6), theme::log_bg());
+    let mut y = rect.min.y + 7.0;
+    for line in lines {
+        let galley = p.ctx().fonts_mut(|f| {
+            f.layout(
+                line.clone(),
+                theme::text_mono(11.0),
+                theme::status_warn(),
+                rect.width() - 14.0,
+            )
+        });
+        p.galley(pos2(rect.min.x + 7.0, y), galley.clone(), theme::status_warn());
+        y += galley.size().y + 2.0;
+    }
 }

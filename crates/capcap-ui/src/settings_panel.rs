@@ -178,6 +178,8 @@ pub enum SettingsAction {
     RevealRecordDir,
     /// 「在 Finder 中显示」开关
     ShowInFinder(bool),
+    /// 图床页有改动（开关 / 字段 / 保存 / 设为默认）需要立刻落盘
+    ImageHostSaved,
     /// 「询问保存位置」开关
     AskSavePath(bool),
     /// 截图质量：上传 / 保存到文件 / 复制到剪贴板
@@ -244,6 +246,8 @@ pub struct SettingsView<'a> {
     /// 录制页「麦克风输入设备」可选设备名（app 层从平台枚举后注入 —— UI 层不碰 CoreAudio）。
     /// 空表示只有「系统默认」。
     pub mic_devices: &'a [String],
+    /// 当前墙上时钟 `HH:MM:SS`，由 app 层查平台注入（UI 不碰系统时间，铁律三）。
+    pub clock: &'a str,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -467,9 +471,10 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 SettingsTab::Recording => recording_tab(ui, view, &mut actions),
                 SettingsTab::History => history_tab(ui, view, &mut actions),
                 SettingsTab::Files => files_tab(ui, view, &mut actions),
+                SettingsTab::ImageHost => imagehost_tab(ui, view, &mut actions),
                 SettingsTab::About => about(ui, view),
                 SettingsTab::Permission => permission_tab(ui, view, &mut actions),
-                _ => widgets::pending_hint(
+                SettingsTab::Ocr | SettingsTab::Translate => widgets::pending_hint(
                     ui,
                     tr(
                         lang,
@@ -2057,6 +2062,318 @@ fn about(ui: &mut Ui, view: &SettingsView) {
             theme::text_dim(),
         );
     });
+}
+
+// ---------------------------------------------------------------------------
+// 图床页
+// ---------------------------------------------------------------------------
+
+/// 展开卡里一行的标签列宽上限（标签右对齐到输入框左沿前 4px）。
+fn ih_label_rect(card: Rect, box_rect: Rect) -> Rect {
+    use crate::layout::imagehost as L;
+    Rect::from_min_max(
+        pos2(card.min.x + L::PAD_X, box_rect.min.y),
+        pos2(box_rect.min.x - L::LABEL_GAP, box_rect.max.y),
+    )
+}
+
+/// 图床页日志（瞬态，不落盘）：键 = `("ih-log", provider id)`。
+fn ih_log_get(ui: &Ui, id: &str) -> Vec<String> {
+    ui.ctx()
+        .data(|d| d.get_temp(egui::Id::unique(("ih-log", id))))
+        .unwrap_or_default()
+}
+
+fn ih_log_push(ui: &Ui, id: &str, line: String) {
+    let key = egui::Id::unique(("ih-log", id));
+    let mut v: Vec<String> = ui.ctx().data(|d| d.get_temp(key)).unwrap_or_default();
+    v.push(line);
+    ui.ctx().data_mut(|d| d.insert_temp(key, v));
+}
+
+fn ih_log_clear(ui: &Ui, id: &str) {
+    let key = egui::Id::unique(("ih-log", id));
+    ui.ctx().data_mut(|d| d.remove_temp::<Vec<String>>(key));
+}
+
+/// 图床页：七行「一行一个开关」的卡，打开的那一行原地展开成配置卡。
+///
+/// 七行 = 复制为 Markdown 链接 + 六个图床（真机顺序，实测滚到底确认过）。
+fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    use crate::layout::imagehost as L;
+    use crate::widgets::{SUB_TOGGLE_H, SUB_TOGGLE_W};
+    use capcap_core::imagehost::Provider;
+
+    let lang = view.settings.lang;
+    let clock = view.clock.to_owned();
+    let full_w = ui.available_width();
+    let card_w = full_w - L::CARD_TRIM;
+
+    // ---- 行 1：复制为 Markdown 链接（标题 + 三行说明 + 开关） ----
+    let md_on = view.settings.imagehost.markdown_link;
+    let (slot, resp) = ui.allocate_exact_size(
+        vec2(full_w, L::MARKDOWN_H),
+        Sense::click(),
+    );
+    let rect = Rect::from_min_size(slot.min, vec2(card_w, L::MARKDOWN_H));
+    let p = ui.painter().clone();
+    widgets::paint_surface(&p, rect, 10, theme::card_bg(), Some(theme::card_stroke()));
+    widgets::text_ink_left(
+        &p,
+        Rect::from_min_max(
+            pos2(rect.min.x + L::PAD_X, rect.min.y + L::MD_TITLE_DY - 10.0),
+            pos2(rect.max.x - 64.0, rect.min.y + L::MD_TITLE_DY + 10.0),
+        ),
+        tr(lang, "复制为 Markdown 链接", "Copy as Markdown link"),
+        theme::text_body_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    // 三行说明：真机在 760 宽窗口下正好断成这三行，写死保证换行点与字距一致
+    // （真机是 SwiftUI 自动换行，宽度一变换行点就变；这里窗口宽度固定 760）。
+    let subs = match lang {
+        capcap_core::i18n::Lang::Zh => [
+            "开启后上传完成自动复制 Markdown 图片格式 ([![链接])，关闭则复制",
+            "普通 URL。历史面板中，点击云图片按此设置复制，也可用悬浮按钮选",
+            "择 MD 或普通链接",
+        ],
+        capcap_core::i18n::Lang::En => [
+            "When on, an upload copies a Markdown image ([![link]); when off it",
+            "copies the plain URL. In the history panel, clicking a cloud image",
+            "uses this setting; the floating button also lets you pick MD or URL.",
+        ],
+    };
+    for (i, line) in subs.iter().enumerate() {
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(rect.min.x + L::PAD_X, rect.min.y + L::MD_SUB_DY[i] - 8.0),
+                pos2(rect.max.x - L::PAD_X, rect.min.y + L::MD_SUB_DY[i] + 8.0),
+            ),
+            line,
+            theme::text_sub(),
+            theme::text_desc(),
+            f32::INFINITY,
+        );
+    }
+    let trect = Rect::from_center_size(
+        pos2(
+            rect.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0,
+            // 多行卡里的开关是**整卡竖直居中**（真机滑块 128..143、卡 94..178），
+            // 不是跟标题对齐 —— 这里跟单行卡不是同一套规则。
+            rect.center().y,
+        ),
+        vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+    );
+    let t = ui.ctx().animate_bool(resp.id, md_on);
+    widgets::paint_toggle_shaped(&p, trect, md_on, t, widgets::ToggleShape::Pill);
+    if resp.clicked() {
+        view.settings.imagehost.markdown_link = !md_on;
+        actions.push(SettingsAction::ImageHostSaved);
+    }
+
+    // ---- 行 2..7：六个图床 ----
+    for prov in Provider::ALL {
+        let form = view.settings.imagehost.form_or_default(prov);
+        if !form.enabled {
+            let (slot, resp) = ui.allocate_exact_size(
+                vec2(full_w, L::ROW_H),
+                Sense::click(),
+            );
+            let r = Rect::from_min_size(slot.min, vec2(card_w, L::ROW_H));
+            let p = ui.painter().clone();
+            widgets::paint_surface(&p, r, 10, theme::card_bg(), Some(theme::card_stroke()));
+            widgets::text_ink_left(
+                &p,
+                Rect::from_min_max(
+                    pos2(r.min.x + L::PAD_X, r.min.y + L::ROW_TITLE_DY - 10.0),
+                    pos2(r.max.x - 64.0, r.min.y + L::ROW_TITLE_DY + 10.0),
+                ),
+                prov.title(lang),
+                theme::text_body_medium(),
+                theme::text(),
+                f32::INFINITY,
+            );
+            let tog = Rect::from_center_size(
+                pos2(r.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
+                vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+            );
+            widgets::paint_toggle_shaped(&p, tog, false, 0.0, widgets::ToggleShape::Pill);
+            if resp.clicked() {
+                view.settings.imagehost.form_mut(prov).enabled = true;
+                // 真机一打开就校验一次：必填没填满，日志里立刻出现一行缺字段。
+                if !form.is_valid(prov) {
+                    let missing = form.missing(prov);
+                    ih_log_push(ui, prov.id(), format!(
+                        "{} {}",
+                        capcap_core::imagehost::log_stamp_of(&clock),
+                        capcap_core::imagehost::missing_line(lang, &missing)
+                    ));
+                }
+                actions.push(SettingsAction::ImageHostSaved);
+            }
+            continue;
+        }
+
+        // ---- 展开卡 ----
+        let n = prov.fields().len();
+        let fields_end =
+            L::FIELDS_TOP + n as f32 * L::FIELD_H + n.saturating_sub(1) as f32 * L::FIELD_GAP;
+        let panel_h = fields_end + 37.0 + L::LOG_H + L::PANEL_PAD_BOTTOM;
+        let (slot, _) = ui.allocate_exact_size(
+            vec2(full_w, panel_h),
+            Sense::hover(),
+        );
+        let r = Rect::from_min_size(slot.min, vec2(card_w, panel_h));
+        let p = ui.painter().clone();
+        widgets::paint_surface(&p, r, 10, theme::card_bg(), Some(theme::card_stroke()));
+
+        // 标题 + 开关（真机标题墨迹中心 = 卡顶 + 18，开关中心同高）
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(r.min.x + L::PAD_X, r.min.y + 8.0),
+                pos2(r.max.x - 64.0, r.min.y + 28.0),
+            ),
+            prov.title(lang),
+            theme::text_body_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        let tog = Rect::from_center_size(
+            pos2(r.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0, r.min.y + 18.0),
+            vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+        );
+        let toggle_resp = ui.interact(
+            tog,
+            ui.scope_id().with(("ih-toggle", prov.id())),
+            Sense::click(),
+        );
+        let t = ui.ctx().animate_bool(toggle_resp.id, true);
+        widgets::paint_toggle_shaped(&p, tog, true, t, widgets::ToggleShape::Pill);
+        if toggle_resp.clicked() {
+            view.settings.imagehost.form_mut(prov).enabled = false;
+            actions.push(SettingsAction::ImageHostSaved);
+        }
+
+        // 字段：标签右对齐 + 自己画底的输入框
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(r)
+                .layout(egui::Layout::top_down(egui::Align::LEFT)),
+        );
+        for (i, f) in prov.fields().iter().enumerate() {
+            let y = r.min.y + L::FIELDS_TOP + i as f32 * (L::FIELD_H + L::FIELD_GAP);
+            let box_rect = Rect::from_min_size(
+                pos2(r.max.x - L::FIELD_RIGHT - L::FIELD_W, y),
+                vec2(L::FIELD_W, L::FIELD_H),
+            );
+            widgets::text_ink_right(
+                &p,
+                ih_label_rect(r, box_rect),
+                f.label(lang),
+                theme::text_label(),
+                theme::text_desc(),
+                f32::INFINITY,
+            );
+            let mut val = view.settings.imagehost.form_or_default(prov).value(f.key).to_owned();
+            let resp = widgets::ih_text_field(
+                &mut child,
+                box_rect,
+                egui::Id::unique(("ih-field", prov.id(), f.key)),
+                &mut val,
+                f.placeholder,
+                f.secret,
+            );
+            if resp.changed() {
+                view.settings.imagehost.form_mut(prov).set(f.key, val);
+            }
+            // 密文字段右侧的眼睛（显示/隐藏）：真机在框内右端 x≈686。
+            if f.secret {
+                let eye = Rect::from_center_size(pos2(box_rect.max.x - 9.0, box_rect.center().y), egui::Vec2::splat(12.0));
+                p.circle_stroke(eye.center(), 5.0, Stroke::new(1.0, theme::text_dim()));
+                p.circle_filled(eye.center(), 1.6, theme::text_dim());
+            }
+        }
+
+        // 状态行：胶囊 + 清空 / 保存 / 设为默认
+        let form_now = view.settings.imagehost.form_or_default(prov);
+        let valid = form_now.is_valid(prov);
+        let sy = r.min.y + L::STATUS_DY;
+        widgets::status_pill(
+            &p,
+            r.min.x + L::PAD_X,
+            sy,
+            if valid {
+                tr(lang, "有效的配置", "Valid configuration")
+            } else {
+                tr(lang, "无效的配置", "Invalid configuration")
+            },
+            valid,
+        );
+        let bh = 20.0;
+        let mut bx = r.max.x - L::FIELD_RIGHT;
+        let def_w = 52.0;
+        let def_rect = Rect::from_min_size(pos2(bx - def_w, sy - bh / 2.0), vec2(def_w, bh));
+        bx -= def_w + 14.0;
+        let save_w = 46.0;
+        let save_rect = Rect::from_min_size(pos2(bx - save_w, sy - bh / 2.0), vec2(save_w, bh));
+        bx -= save_w + 14.0;
+        let clear_w = 40.0;
+        let clear_rect = Rect::from_min_size(pos2(bx - clear_w, sy - bh / 2.0), vec2(clear_w, bh));
+
+        if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {
+            view.settings.imagehost.form_mut(prov).clear();
+            ih_log_clear(ui, prov.id());
+            ih_log_push(ui, prov.id(), format!(
+                "{} {}",
+                capcap_core::imagehost::log_stamp_of(&clock),
+                tr(lang, "已清空配置", "Configuration cleared")
+            ));
+        }
+        if widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), true) {
+            let f = view.settings.imagehost.form_mut(prov);
+            let missing = f.missing(prov);
+            if missing.is_empty() {
+                f.is_default = true;
+                view.settings.imagehost.default_provider = Some(prov.id().to_owned());
+                ih_log_push(ui, prov.id(), format!(
+                    "{} {}",
+                    capcap_core::imagehost::log_stamp_of(&clock),
+                    tr(lang, "配置已保存", "Configuration saved")
+                ));
+                actions.push(SettingsAction::ImageHostSaved);
+            } else {
+                ih_log_push(ui, prov.id(), format!(
+                    "{} {}",
+                    capcap_core::imagehost::log_stamp_of(&clock),
+                    capcap_core::imagehost::missing_line(lang, &missing)
+                ));
+            }
+        }
+        let is_default = view.settings.imagehost.default_provider.as_deref() == Some(prov.id());
+        if widgets::ih_button(
+            ui,
+            def_rect,
+            tr(lang, "设为默认", "Set default"),
+            valid && !is_default,
+        ) {
+            view.settings.imagehost.default_provider = Some(prov.id().to_owned());
+            view.settings.imagehost.form_mut(prov).is_default = true;
+            actions.push(SettingsAction::ImageHostSaved);
+        }
+
+        // 日志框
+        let log_rect = Rect::from_min_max(
+            pos2(r.min.x + L::LOG_INSET_L, r.min.y + fields_end + 37.0),
+            pos2(
+                r.max.x - L::LOG_INSET_R,
+                r.min.y + fields_end + 37.0 + L::LOG_H,
+            ),
+        );
+        let log = ih_log_get(ui, prov.id());
+        widgets::log_box(&p, log_rect, &log);
+    }
 }
 
 #[cfg(test)]
