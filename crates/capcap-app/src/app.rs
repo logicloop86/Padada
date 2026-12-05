@@ -94,6 +94,9 @@ pub struct App {
 
     /// 启动时指定的初始模式（调试入口 `--settings` / `--capture`），只消费一次。
     pub(crate) pending_initial: Option<Mode>,
+
+    /// 帧时间探针（`--bench`）。只统计，不改变任何业务行为。
+    pub(crate) bench: Option<Bench>,
 }
 
 impl App {
@@ -151,6 +154,7 @@ impl App {
             pin_counter: 0,
             data_dir: storage::data_dir(),
             pending_initial: initial,
+            bench: std::env::args().any(|a| a == "--bench").then(Bench::default),
         }
     }
 }
@@ -166,6 +170,7 @@ impl eframe::App for App {
     /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let t_frame = Instant::now();
         // 调试入口：首帧消费一次，之后完全走正常流程。
         if let Some(initial) = self.pending_initial.take() {
             match initial {
@@ -191,5 +196,61 @@ impl eframe::App for App {
         }
 
         self.update_pins(&ctx);
+
+        if let Some(b) = &mut self.bench {
+            b.record(t_frame.elapsed());
+            ctx.request_repaint();
+        }
     }
 }
+
+/// 帧时间探针。
+///
+/// 存在的理由：性能问题不能靠"感觉卡"来定位。这里把两件事分开量：
+/// - `cpu`：本帧从进入 `ui()` 到提交完 shape 的耗时（布局 + 文本 + tessellation 前的构建）
+/// - `gap`：与上一帧的间隔（受 vsync / 合成器限制）
+///
+/// 判定口径：cpu 逼近 gap 说明「绘制本身重」；cpu 远小于 gap 说明「在等 vsync」，
+/// 那卡的根因就在合成/窗口层，不在绘制代码里。
+#[derive(Default)]
+pub(crate) struct Bench {
+    last: Option<Instant>,
+    cpu: Vec<Duration>,
+    gap: Vec<Duration>,
+    frames: u32,
+    started: Option<Instant>,
+}
+
+impl Bench {
+    fn record(&mut self, cpu: Duration) {
+        let now = Instant::now();
+        if let Some(prev) = self.last {
+            self.gap.push(now - prev);
+        }
+        self.last = Some(now);
+        self.cpu.push(cpu);
+        self.frames += 1;
+        let s = *self.started.get_or_insert(now);
+        if s.elapsed() >= Duration::from_secs(2) {
+            let pct = |v: &mut Vec<Duration>, p: f32| {
+                v.sort_unstable();
+                v.get(((v.len() as f32 - 1.0) * p) as usize).copied().unwrap_or_default()
+            };
+            let (c50, c95, cmax) = (pct(&mut self.cpu.clone(), 0.5), pct(&mut self.cpu.clone(), 0.95),
+                                    self.cpu.iter().copied().max().unwrap_or_default());
+            let (g50, g95, gmax) = (pct(&mut self.gap.clone(), 0.5), pct(&mut self.gap.clone(), 0.95),
+                                    self.gap.iter().copied().max().unwrap_or_default());
+            let fps = self.frames as f32 / s.elapsed().as_secs_f32();
+            eprintln!(
+                "[bench] fps={fps:5.1}  cpu p50={:5.2} p95={:5.2} max={:5.2}  gap p50={:5.2} p95={:5.2} max={:5.2} (ms)",
+                ms(c50), ms(c95), ms(cmax), ms(g50), ms(g95), ms(gmax)
+            );
+            self.cpu.clear();
+            self.gap.clear();
+            self.frames = 0;
+            self.started = Some(now);
+        }
+    }
+}
+
+fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
