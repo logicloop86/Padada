@@ -109,6 +109,10 @@ pub struct App {
     /// 绝不能改成每帧直接 `permission_states()`：那是三次同步 XPC 到 tccd，
     /// 实测 21.5ms/帧，会把整窗帧率从 82 拖到 37。详见 `permission_watch.rs`。
     pub(crate) perm: capcap_platform::PermissionWatch,
+
+    /// `show-settings.req` 的轮询节流与上次看到的时间戳。
+    last_show_req: Instant,
+    show_req_seen: Option<std::time::SystemTime>,
 }
 
 impl App {
@@ -161,6 +165,8 @@ impl App {
             toolbar_drag: None,
             toolbar_menu: None,
             scroll_init,
+            last_show_req: Instant::now(),
+            show_req_seen: show_request_mtime(),
             naming_target: 0,
             last_capture_size: None,
             pins: Vec::new(),
@@ -196,6 +202,20 @@ impl eframe::App for App {
         }
         if self.trigger.try_recv().is_ok() && self.mode == Mode::Hidden {
             self.begin_capture(&ctx);
+        }
+        // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
+        // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
+        if self.mode != Mode::Settings
+            && self.last_show_req.elapsed() > Duration::from_millis(300)
+        {
+            self.last_show_req = Instant::now();
+            if let Some(t) = show_request_mtime() {
+                if Some(t) != self.show_req_seen {
+                    self.show_req_seen = Some(t);
+                    self.show_settings_window(&ctx);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+            }
         }
         self.expire_toast();
 
@@ -268,3 +288,11 @@ impl Bench {
 }
 
 fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
+
+
+/// 请求文件的时间戳。文件不存在 = `None`（未请求过）。
+fn show_request_mtime() -> Option<std::time::SystemTime> {
+    std::fs::metadata(capcap_platform::data_dir().join("show-settings.req"))
+        .ok()
+        .and_then(|m| m.modified().ok())
+}
