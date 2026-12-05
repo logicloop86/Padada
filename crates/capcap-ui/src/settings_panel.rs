@@ -264,6 +264,14 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             crate::layout::nav_list_bottom(),
         ),
     );
+    // 选中的 tab 若不在可见区，列表要滚过去——否则 `--tab=permission` 打开时
+    // 高亮的「权限」压根看不见，只有标题变了（真机是滑过去露出来的）。
+    // 只在 tab 变化的那一帧滚，用户手动滚列表不会被拽回去。
+    let nav_scan_key = ui.scope_id().with("nav-last-tab");
+    let last_tab: Option<usize> = ui.ctx().data(|d| d.get_temp(nav_scan_key));
+    let cur_tab = SettingsTab::ALL.iter().position(|t| *t == *view.tab);
+    let need_reveal = last_tab != cur_tab;
+
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(list_rect)
@@ -302,10 +310,15 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                         if resp.clicked() {
                             *view.tab = *tab;
                         }
+                        if selected && need_reveal {
+                            resp.scroll_to_me(Some(egui::Align::Center));
+                        }
                     }
                 });
         },
     );
+
+    ui.ctx().data_mut(|d| d.insert_temp(nav_scan_key, cur_tab));
 
     // 底部固定的「退出应用」：钉在窗口底部（实测文字中线 y=512），
     // 而不是钉在侧栏面板内——原版这一行压在面板圆角下沿上。
