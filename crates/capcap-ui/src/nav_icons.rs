@@ -58,16 +58,23 @@ impl NavIcon {
         }
     }
 
-    /// 对应的 SF Symbol 名 + 预渲染的白色蒙版位图。
-    fn symbol(self) -> (&'static str, &'static [u8]) {
+    /// 对应的 SF Symbol 名 + 预渲染的白色蒙版位图 + 缩放系数。
+    ///
+    /// 缩放系数几乎全是 1.0：资源已按 13pt 统一渲染，与真机 ink 尺寸一致。
+    /// 只有 `keyboard` 例外——真机的键盘只有 12×8，而 SF `keyboard` 在同字号下
+    /// 宽 16.5，比真机大一档（CapCap 那颗多半是别的键盘符号），单独压到 0.78。
+    fn symbol(self) -> (&'static str, &'static [u8], f32) {
         macro_rules! sym {
             ($n:literal) => {
-                ($n, include_bytes!(concat!("../assets/symbols/", $n, ".png")) as &'static [u8])
+                ($n, include_bytes!(concat!("../assets/symbols/", $n, ".png")) as &'static [u8], 1.0)
+            };
+            ($n:literal, $k:expr) => {
+                ($n, include_bytes!(concat!("../assets/symbols/", $n, ".png")) as &'static [u8], $k)
             };
         }
         match self {
             NavIcon::General => sym!("general"),   // gearshape.fill
-            NavIcon::Keyboard => sym!("keyboard"), // keyboard
+            NavIcon::Keyboard => sym!("keyboard", 0.78), // keyboard（真机偏小）
             NavIcon::Sliders => sym!("sliders"),   // slider.horizontal.3
             NavIcon::Capture => sym!("capture"),   // crop
             NavIcon::Record => sym!("record"),     // record.circle
@@ -103,13 +110,18 @@ fn texture(ctx: &egui::Context, name: &'static str, bytes: &'static [u8]) -> Opt
 
 /// 画图标。`rect` 是图标的方形可用区（不是底衬），`color` 是着色。
 pub fn paint(p: &Painter, icon: NavIcon, rect: Rect, color: Color32) {
-    let (name, bytes) = icon.symbol();
+    let (name, bytes, scale) = icon.symbol();
     let Some(tex) = texture(p.ctx(), name, bytes) else {
         return;
     };
+    let target = if (scale - 1.0).abs() < f32::EPSILON {
+        rect
+    } else {
+        Rect::from_center_size(rect.center(), rect.size() * scale)
+    };
     p.image(
         tex.id(),
-        rect,
+        target,
         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
         color,
     );

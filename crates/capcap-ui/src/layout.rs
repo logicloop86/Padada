@@ -69,7 +69,11 @@ pub mod side {
     /// 底衬圆角
     pub const ICON_CHIP_RADIUS: f32 = 9.0;
     /// 底衬内图标的可用边长
-    pub const ICON_GLYPH: f32 = 15.0;
+    pub const ICON_GLYPH: f32 = 20.0;
+    // ^ 必须等于「符号位图的画布尺寸 / 2」（当前 60/3）。位图是按 13pt@3x 渲染的，
+    //   画到 20px 的逻辑框里正好 1:1，ink 尺寸才与真机一致（齿轮 14×14）。
+    //   把这个值改小 → 整排图标等比缩小；改大 → 变大。改之前先读
+    //   tools/gen_symbols.py 顶部的 CANVAS / POINT_SIZE。
     /// 分组分隔线左右内缩
     /// 分组分隔线左右各内缩多少（实测线 x=65..188，列表 28..223 → 内缩 36）
     pub const NAV_SEP_INSET: f32 = 36.0;

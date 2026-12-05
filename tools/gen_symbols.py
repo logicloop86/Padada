@@ -24,7 +24,7 @@ from PIL import Image
 # NavIcon -> SF Symbol 名。改名要同步改 crates/capcap-ui/src/nav_icons.rs 的 symbol()
 SYMBOLS = {
     "general": "gearshape.fill",
-    "keyboard": "keyboard",
+    "keyboard": "keyboard.fill",
     "sliders": "slider.horizontal.3",
     "capture": "crop",
     "record": "record.circle",
@@ -38,8 +38,10 @@ SYMBOLS = {
     "quit": "power",
 }
 
-POINT_SIZE = 15.0
-PIXELS = 30  # 15pt @2x
+POINT_SIZE = 13.0
+SCALE = 3  # 3x 超采样。1x/2x 在 14px 这个尺寸细节全糊（键盘按键合并成一块），
+# 3x 再双线性缩小是实测最锐的一档
+CANVAS = 60  # 统一画布（px）= 20pt @3x
 WEIGHT = 0.0  # regular
 
 
@@ -49,14 +51,22 @@ def render(name: str) -> Image.Image:
         raise SystemExit(f"SF Symbol 不存在：{name}")
     cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(POINT_SIZE, WEIGHT)
     img = img.imageWithSymbolConfiguration_(cfg)
+    # 符号**不是正方形**（keyboard 是 23×14）。把矩形画布按原比例铺满
+    # 会把它拉伸变形（本项目踩过：键盘 12×13 变成方的，真机是 12×8）。
+    # 所以画布取「长边 + 留白」，图形按原始比例居中绘制。
+    w, h = img.size()
+    # 所有符号共用同一画布尺寸，否则各图 ink 占比不同，画到同一个 15×15 rect 里
+    # 会出现"有的图标大有的小"。CANVAS 取最宽符号（keyboard 23pt）的 2x + 2px 余量。
+    S = CANVAS
     rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
-        None, PIXELS, PIXELS, 8, 4, True, False, "NSDeviceRGBColorSpace", 0, 0
+        None, S, S, 8, 4, True, False, "NSDeviceRGBColorSpace", 0, 0
     )
     ctx = AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep)
     AppKit.NSGraphicsContext.saveGraphicsState()
     AppKit.NSGraphicsContext.setCurrentContext_(ctx)
     AppKit.NSColor.blackColor().set()
-    img.drawInRect_(AppKit.NSMakeRect(0, 0, PIXELS, PIXELS))
+    dw, dh = w * SCALE, h * SCALE
+    img.drawInRect_(AppKit.NSMakeRect((S - dw) / 2.0, (S - dh) / 2.0, dw, dh))
     AppKit.NSGraphicsContext.restoreGraphicsState()
     png = rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {})
     src = Image.open(io.BytesIO(png)).convert("RGBA")
