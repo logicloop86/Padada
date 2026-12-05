@@ -26,6 +26,7 @@ mod api;
 mod assembly;
 mod permission_watch;
 mod portable;
+pub mod single_instance;
 
 #[cfg(target_os = "macos")]
 mod macos;

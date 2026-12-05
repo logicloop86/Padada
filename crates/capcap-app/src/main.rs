@@ -27,6 +27,21 @@ use egui::ViewportBuilder;
 
 mod app;
 
+
+/// 单实例锁文件的位置：跟着数据目录走（每台机器一份）。
+fn instance_lock_path() -> std::path::PathBuf {
+    capcap_platform::data_dir().join("ccwin.lock")
+}
+
+/// 第二个实例被拒后，给已有的那一个留个"露个脸"的请求。
+///
+/// 只是一个时间戳文件：主实例每 300ms 看一次变化，看到就切到设置窗并抢焦点。
+/// 不做 IPC 管道，是因为这一件事只需一个 bit，文件最省事也最不容易卡死。
+fn request_show_settings() {
+    let path = capcap_platform::data_dir().join("show-settings.req");
+    let _ = std::fs::write(&path, b"1");
+}
+
 /// 解析调试入口参数。无参数即正常隐藏态启动。
 /// 解析 `--tab=<id>`，用于界面对比/截图时直接落到某一页。
 fn initial_tab() -> Option<capcap_ui::SettingsTab> {
@@ -60,6 +75,24 @@ fn initial_mode() -> Option<app::Mode> {
 }
 
 fn main() -> eframe::Result<()> {
+    // ---- 单实例：同一台机器只允许一个 ccWin ----
+    // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
+    // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
+    let _instance = match capcap_platform::single_instance::acquire(&instance_lock_path()) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            // 已经有实例在跑：把它的设置窗叫到前台，然后自己安静退出。
+            request_show_settings();
+            return Ok(());
+        }
+        Err(e) => {
+            // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
+            // 只是退化成"允许多开"，并把原因写进日志。
+            eprintln!("ccwin: 单实例锁不可用（{e}），继续启动");
+            None
+        }
+    };
+
     // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」。
     // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
     export::init_fonts(capcap_platform::cjk_font().map(|(b, _)| b));
