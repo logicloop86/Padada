@@ -30,7 +30,7 @@ mod app;
 
 /// 单实例锁文件的位置：跟着数据目录走（每台机器一份）。
 fn instance_lock_path() -> std::path::PathBuf {
-    capcap_platform::data_dir().join("ccwin.lock")
+    capcap_platform::data_dir().join(capcap_platform::single_instance::lock_file_name())
 }
 
 /// 第二个实例被拒后，给已有的那一个留个"露个脸"的请求。
@@ -38,7 +38,8 @@ fn instance_lock_path() -> std::path::PathBuf {
 /// 只是一个时间戳文件：主实例每 300ms 看一次变化，看到就切到设置窗并抢焦点。
 /// 不做 IPC 管道，是因为这一件事只需一个 bit，文件最省事也最不容易卡死。
 fn request_show_settings() {
-    let path = capcap_platform::data_dir().join("show-settings.req");
+    let path = capcap_platform::data_dir()
+        .join(capcap_platform::single_instance::show_request_file_name());
     let _ = std::fs::write(&path, b"1");
 }
 
@@ -88,10 +89,22 @@ fn main() -> eframe::Result<()> {
         Err(e) => {
             // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
             // 只是退化成"允许多开"，并把原因写进日志。
-            eprintln!("ccwin: 单实例锁不可用（{e}），继续启动");
+            eprintln!("{}: 单实例锁不可用（{e}），继续启动", capcap_core::brand::NAME);
             None
         }
     };
+
+    // 改名前的遗留文件（ccwin.lock / show-settings.req）：留着会让"谁是主实例"
+    // 看起来有两份，顺手清掉。只删这两个固定名字，不碰用户数据。
+    {
+        let dir = capcap_platform::data_dir();
+        for legacy in ["ccwin.lock", "show-settings.req"] {
+            let p = dir.join(legacy);
+            if p.exists() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
 
     // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」。
     // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
@@ -108,14 +121,14 @@ fn main() -> eframe::Result<()> {
         });
     if let Some(spec) = skin_spec {
         match capcap_ui::theme::apply_skin(&spec) {
-            Ok(how) => eprintln!("[ccwin] 皮肤已应用（{how}）：{spec}"),
-            Err(e) => eprintln!("[ccwin] 皮肤未应用：{e}（继续用默认深色）"),
+            Ok(how) => eprintln!("[{}] 皮肤已应用（{how}）：{spec}", capcap_core::brand::NAME),
+            Err(e) => eprintln!("[{}] 皮肤未应用：{e}（继续用默认深色）", capcap_core::brand::NAME),
         }
     }
 
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("ccWin")
+            .with_title(capcap_core::brand::NAME)
             .with_inner_size([220.0, 120.0])
             .with_position([-4000.0, -4000.0])
             .with_decorations(false)

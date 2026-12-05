@@ -13,6 +13,16 @@
 //! 平台差异只体现在「怎么把已有窗口叫到前台」，锁本身两个平台同一份代码。
 
 use std::fs::{File, OpenOptions};
+
+/// 锁文件名：跟着产品名走（padada.lock）。
+pub fn lock_file_name() -> String {
+    format!("{}.lock", capcap_core::brand::NAME)
+}
+
+/// 「叫主实例露脸」的请求文件名。
+pub fn show_request_file_name() -> String {
+    format!("{}.show.req", capcap_core::brand::NAME)
+}
 use std::io::Write;
 use std::path::Path;
 
@@ -104,8 +114,8 @@ mod tests {
     /// 两份热键监听会互相抢按键、两份剪贴板轮询会重复写历史。
     #[test]
     fn second_acquire_is_refused() {
-        let dir = std::env::temp_dir().join(format!("ccwin-lock-test-{}", std::process::id()));
-        let path = dir.join("ccwin.lock");
+        let dir = std::env::temp_dir().join(format!("padada-lock-test-{}", std::process::id()));
+        let path = dir.join(lock_file_name());
         let first = acquire(&path).expect("第一次加锁不应报错");
         assert!(first.is_some(), "第一次应当拿到锁");
         let second = acquire(&path).expect("第二次加锁不应报错");

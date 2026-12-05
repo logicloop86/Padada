@@ -15,7 +15,7 @@ impl PathsBackend for WinPaths {
         std::env::var("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."))
-            .join("ccWin")
+            .join(capcap_core::brand::NAME)
     }
 
     fn save_dir(&self) -> PathBuf {

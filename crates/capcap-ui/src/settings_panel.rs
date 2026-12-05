@@ -2034,7 +2034,7 @@ fn about(ui: &mut Ui, view: &SettingsView) {
         ui.painter().text(
             pos2(rect.min.x + widgets::ROW_PAD, rect.center().y),
             Align2::LEFT_CENTER,
-            "ccWin",
+            capcap_core::brand::display(lang),
             theme::text_section(),
             theme::text(),
         );

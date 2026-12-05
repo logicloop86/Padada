@@ -148,3 +148,19 @@ pub fn clear_history() {
 pub fn default_save_dir() -> PathBuf {
     crate::save_dir()
 }
+
+/// 老版本目录 → 新目录的一次性迁移。
+///
+/// 改名（ccWin → padada）不能把用户已有的配置与历史丢掉：新目录还不存在时，
+/// 把老目录整体搬过去；新目录已存在就什么都不做（说明已经是新版本在用）。
+/// 放在平台层而不是各 OS 里，是因为两个系统都要做同一件事。
+pub fn adopt_legacy_dir(legacy: &std::path::Path, current: &std::path::Path) {
+    if current.exists() || !legacy.exists() {
+        return;
+    }
+    if let Some(parent) = current.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    // 同盘 rename 是原子的；跨盘/权限失败时退化成"下次再说"，不影响启动。
+    let _ = std::fs::rename(legacy, current);
+}

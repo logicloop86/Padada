@@ -292,7 +292,9 @@ fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
 
 /// 请求文件的时间戳。文件不存在 = `None`（未请求过）。
 fn show_request_mtime() -> Option<std::time::SystemTime> {
-    std::fs::metadata(capcap_platform::data_dir().join("show-settings.req"))
+    std::fs::metadata(
+        capcap_platform::data_dir().join(capcap_platform::single_instance::show_request_file_name()),
+    )
         .ok()
         .and_then(|m| m.modified().ok())
 }
