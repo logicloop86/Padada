@@ -393,18 +393,12 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         StrokeKind::Inside,
     );
 
-    // 真机滚动条是**占位**的：出现时内容宽度少 17px（卡片右边界 723 → 706）。
-    // 是否出现取决于内容高度，所以用**上一帧**的判定结果收窄本帧内容区，
-    // 帧末再按本帧实测结果写回（首帧差一帧，肉眼不可见）。
-    let need_bar_id = egui::Id::unique("settings-need-scrollbar");
-    let reserved = if ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(need_bar_id).unwrap_or(false))
-    {
-        crate::layout::scroll::RESERVE
-    } else {
-        0.0
-    };
+    // 真机滚动条是 AppKit 的 **overlay scroller**：浮在内容上、**不占位**。
+    // 实测八页（通用/快捷键/工具栏/截图与贴图/录制/历史记录/文件与输出/图床）
+    // 卡片右描边一律 x=723，需要滚动的页也不例外。
+    // 早先用"上一帧是否出现滚动条"去收窄内容区 17px，结果所有长页面的卡片
+    // 都比真机窄 —— 这就是"右边大方框尺寸对不上"的根因，已彻底删除。
+    let reserved = 0.0_f32;
 
     // 标题与卡片贴在面板内边距里（原版标题 x=272，面板左 265）。
     let content = Rect::from_min_max(
@@ -467,12 +461,9 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             ui.add_space(crate::layout::content::SCROLL_PAD_BOTTOM);
         });
 
-    let need_bar = sc.content_size.y > sc.inner_rect.height() + 0.5;
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(need_bar_id, need_bar));
-
-    // 滚动条：纵向与**滚动视口**完全重合（原版 track 顶 94、底 537 就是视口上下边），
-    // 横向贴面板右描边内 2px、宽 12；绘制一律走 widgets::paint_scrollbar。
+    // 滚动条：纵向与**滚动视口**完全重合（track 顶 93、底 536），
+    // 横向贴面板右描边内 3px（条 x 732..742）；需要滚动时**常显**（真机就是常显），
+    // 但**不占位**。绘制一律走 widgets::paint_scrollbar。
     let track = Rect::from_min_max(
         pos2(
             content_panel.max.x - SCROLLBAR_INSET - SCROLLBAR_W,
@@ -523,23 +514,18 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
 
 /// 顶栏左上角的小控件：圆角底 + 显示器图形，同时充当拖拽区域的视觉锚点。
 fn paint_title_pill(ui: &Ui, full: Rect) {
+    // 真机这里是 macOS 的三个窗口圆点（不是显示器图标）：窗口不带系统标题栏，
+    // 但 AppKit 仍画出 close/miniaturize/zoom 三点。设置 NSPanel 不能最小化、
+    // 不能缩放，所以后两点是禁用灰，只有关闭是红的（实测 x 9..22/32..45/55..68）。
+    use crate::layout::side as sl;
     let p = ui.painter();
-    let pill = Rect::from_min_size(full.min + vec2(12.0, 8.0), vec2(46.0, 24.0));
-    p.rect_filled(pill, cr(7), theme::title_pill_bg());
-    let screen = Rect::from_center_size(pill.center() + vec2(0.0, -1.0), vec2(16.0, 10.0));
-    p.rect_stroke(
-        screen,
-        cr(2),
-        egui::Stroke::new(1.3, theme::text_dim()),
-        egui::StrokeKind::Middle,
-    );
-    p.line_segment(
-        [
-            pos2(screen.center().x, screen.max.y),
-            pos2(screen.center().x, screen.max.y + 3.5),
-        ],
-        egui::Stroke::new(1.3, theme::text_dim()),
-    );
+    let r = sl::DOT_D / 2.0;
+    let cy = full.top() + sl::DOT_TOP + r;
+    let colors = [theme::traffic_close(), theme::traffic_idle(), theme::traffic_idle()];
+    for (i, col) in colors.into_iter().enumerate() {
+        let cx = full.left() + sl::DOT_LEFT + r + i as f32 * sl::DOT_STEP;
+        p.circle_filled(pos2(cx, cy), r, col);
+    }
 }
 
 /// 侧栏条目：选中为蓝色胶囊，图标 + 文字。
@@ -1206,10 +1192,9 @@ fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
 
     let lang = view.settings.lang;
     let layout = &view.settings.toolbar;
-    // 这一页的 ScrollView 右侧比其它页多留 18pt（真机卡片 434，其它页 452）
-    // 卡片宽度直接用可用宽：滚动条占位已由内容区统一收窄（layout::scroll::RESERVE），
-    // 页面层不许再减一次，否则就是"同一条边距扣两遍"。
-    let card_w = ui.available_width().max(240.0);
+    // 这一页的卡片比其它页窄 17px（真机 434 vs 451）：**只有本页**要减，
+    // 其它页统一 451 且不因滚动条收窄。常量见 layout::tool_grid::CARD_RIGHT_INSET。
+    let card_w = (ui.available_width() - g::CARD_RIGHT_INSET).max(240.0);
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ---- 卡片 1：布局预览 ----

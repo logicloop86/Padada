@@ -153,7 +153,9 @@ pub fn dark() -> Self {
             accent_dim: Color32::from_rgba_premultiplied(0x1B, 0x6B, 0x26, 0xFF),
             danger: Color32::from_rgb(0xFF, 0x45, 0x3A),
 
-            window_bg: Color32::from_rgb(0x23, 0x2B, 0x38),
+            // 真机窗口底（内容面板之外那圈）实测 (33,34,40)：中性偏暗，
+            // 不是侧栏那种蓝调；早先用 (35,43,56) 会让窗口右侧/底部透出一条蓝边。
+            window_bg: Color32::from_rgb(0x21, 0x22, 0x28),
             titlebar_bg: Color32::from_rgb(0x23, 0x2A, 0x37),
             titlebar_bg_right: Color32::from_rgb(0x1C, 0x22, 0x2E),
             panel: Color32::from_rgb(0x1F, 0x22, 0x29),
@@ -205,7 +207,8 @@ pub fn dark() -> Self {
             // 导致「选中项是个深蓝块」，和真机的亮蓝胶囊完全不是一个观感。
             // 真机实测胶囊底：纯色 (84,124,218)，选中项内部不再叠渐变
             nav_selected: Color32::from_rgb(0x54, 0x7C, 0xDA),
-            content_panel: Color32::from_rgb(0x26, 0x2A, 0x33),
+            // 真机右侧大面板底实测 (39,42,49)（面板内 y=300 多处取样一致）。
+            content_panel: Color32::from_rgb(0x27, 0x2A, 0x31),
             block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
             scroll_track: Color32::from_rgb(0x2F, 0x32, 0x39),
@@ -498,6 +501,18 @@ pub fn text_tiny() -> FontId {
 /// 等宽字体（输入框模板、预览文件名都用它，真机是 monospacedSystemFont）。
 pub fn text_mono(size: f32) -> FontId {
     FontId::new(size, FontFamily::Monospace)
+}
+
+/// 设置窗左上角的「关闭」红点。真机实测 (236,103,101)：不是 macOS 标准的
+/// #FF5F57 —— AppKit 在窗口失焦时会压低一档饱和度。这里照抄实测值。
+pub fn traffic_close() -> Color32 {
+    Color32::from_rgb(236, 103, 101)
+}
+
+/// 另外两个点（最小化/缩放）在 capcap 的设置窗里是**禁用灰**：它的 NSPanel
+/// 不带 miniaturizable/resizable，AppKit 就把这两个画成灰点。实测 (70,78,91)。
+pub fn traffic_idle() -> Color32 {
+    Color32::from_rgb(70, 78, 91)
 }
 
 /// 弹出菜单里当前选中行的底色（真机实测 #558ADF）。

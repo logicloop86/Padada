@@ -28,6 +28,12 @@ pub const WINDOW_RADIUS: u8 = 10;
 // ===================== 侧栏 =====================
 
 pub mod side {
+    /// 设置窗左上角三个圆点：直径 14、中心间距 23（间隙 9）、
+    /// 第一点左沿 9、上沿 9（真机实测 x 9..22 / 32..45 / 55..68，y 9..22）。
+    pub const DOT_D: f32 = 14.0;
+    pub const DOT_STEP: f32 = 23.0;
+    pub const DOT_LEFT: f32 = 9.0;
+    pub const DOT_TOP: f32 = 9.0;
     /// 侧栏与窗口左右边的距离
     pub const PAD: f32 = 14.0;
     /// 自绘顶栏高度（capcap 无系统标题栏，顶栏可拖拽）
@@ -99,8 +105,8 @@ pub mod content {
 
     /// 滚动条宽（实测 handle x 732..743，12px）
     pub const SCROLLBAR_W: f32 = 12.0;
-    /// 滚动条右边缘距面板右描边（面板右 746，条右 744）
-    pub const SCROLLBAR_INSET: f32 = 2.0;
+    /// 滚动条右边缘距面板右描边（面板右 746、条右沿 743）
+    pub const SCROLLBAR_INSET: f32 = 3.0;
     /// 滚动条最小高度（按比例算，实测 handle 165 / 视口 444 正好是内容比例，不再额外抬）
     pub const SCROLLBAR_MIN_H: f32 = 20.0;
     /// 滚动条圆角（12 宽全圆）
@@ -243,6 +249,10 @@ pub mod tool_grid {
 
     // ---- 页面排版（来自源码：stack spacing 8 / 卡片内距 16 / 卡片间距 14）----
     /// 卡片内距
+    /// 工具栏页专属：本页卡片比其它页**再窄 17px**（实测卡片右边界 706，其它页 723）。
+    /// 原因不在我们这边——真机本页的 ScrollView 用的是占位式 scroller，
+    /// 其它页（通用/录制/截图/历史/文件/图床）都是 723 不占位。照抄实测，不要统一。
+    pub const CARD_RIGHT_INSET: f32 = 17.0;
     pub const CARD_PAD: f32 = 16.0;
     /// 两张卡片之间的间距
     pub const CARD_GAP: f32 = 14.0;
