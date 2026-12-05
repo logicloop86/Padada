@@ -363,7 +363,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                             // 侧栏首项从「通用」变成「录制」——整窗对比一眼就不一样。
                             let visible = (list_rect.height() / (ITEM_H + ITEM_GAP)).floor() as usize;
                             if i + 1 > visible {
-                                resp.scroll_to_me(Some(egui::Align::Min));
+                                // **最小位移**：只把项送到列表**底边**就停，不顶到列表最上面。
+                                // 真机点第 11 项「权限」时，权限落在 y≈380、贴着列表底沿
+                                // （最后一项「关于」甚至被底边裁掉半截）。顶到最上面会让整列
+                                // 一次跳 8 个项高——这就是"左边菜单一直在跳"的观感来源。
+                                resp.scroll_to_me(Some(egui::Align::Max));
                             }
                         }
                     }
