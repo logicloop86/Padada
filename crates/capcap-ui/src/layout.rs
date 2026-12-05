@@ -171,7 +171,7 @@ pub mod recording {
     pub const ROW_H4: f32 = 47.0;
     pub const SUB_TITLE_DY: f32 = 30.0;
     pub const SUB_TEXT_DY: f32 = 50.0;
-    pub const SELECT_W: f32 = 153.0;
+    pub const SELECT_W: f32 = 150.0;
 }
 
 // ===================== 控件 =====================

@@ -571,12 +571,23 @@ pub fn paint_popup_face(
     chevron: Color32,
 ) {
     p.rect_filled(rect, cr(6), bg);
-    p.text(
-        pos2(rect.min.x + 9.0, rect.center().y),
-        Align2::LEFT_CENTER,
+    // 必须走 ink 居中（`text_ink_left`）：`Painter::text` 配 `Align2::LEFT_CENTER`
+    // 是按**行高盒**居中，苹方的行高盒比字形 ink 高、且 y_offset 已挪 -3，
+    // 结果文字整体偏上 2.5px（实测 ink 109..121，真机 113..123）。
+    // 下拉值字号是 12（真机「手动选择」4 字 ink 宽 47 ≈ 12×4），
+    // 标题才是 13（「录制格式」ink 51）；早先统一用 13 导致值比标题还宽。
+    text_ink_left(
+        p,
+        Rect::from_min_max(
+            // 左内距 10、整块比按钮低 1：真机 ink 起点 (570,113)、按钮 560..709/108..127，
+            // 即 AppKit 的"行盒居中 + 光学下移 0.5~1"；我方按 ink 居中会正好高 1px。
+            pos2(rect.min.x + 10.0, rect.min.y + 1.0),
+            pos2(rect.max.x - 24.0, rect.max.y + 1.0),
+        ),
         label,
-        theme::text_label(),
+        theme::text_small(),
         fg,
+        f32::INFINITY,
     );
     // chevron 中心比按钮几何中心低 0.5：真机 ink 114..122（中心 118），
     // 按钮 108..127（中心 117.5）——同样是 AppKit 的光学居中。
