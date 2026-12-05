@@ -18,6 +18,25 @@ impl OutputQuality {
     pub const ALL: [Self; 2] = [Self::Original, Self::Compressed];
 }
 
+/// 录制格式。真机下拉三项：「手动选择」「MP4」「GIF」。
+///
+/// 「手动选择」不是一种容器格式，而是"录完再问"：录制结束弹保存面板时
+/// 由用户挑 MP4 还是 GIF（真机 Localizable: `recordingFormatChoiceTitle`）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum RecordFormat {
+    /// 手动选择（录制结束再决定）
+    Manual,
+    /// 直接存 MP4
+    Mp4,
+    /// 直接导出 GIF
+    Gif,
+}
+
+impl RecordFormat {
+    /// 全部可选项（顺序即下拉顺序，与真机一致）
+    pub const ALL: [Self; 3] = [Self::Manual, Self::Mp4, Self::Gif];
+}
+
 /// 文件名预设。真机下拉是这六项，「恢复默认」等价于「简短」。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum NamePreset {
@@ -136,6 +155,14 @@ pub struct Settings {
     // ---- 文件与输出页 ----
     /// 录制（录屏）保存目录（None = 图片目录下的 record）
     pub record_dir: Option<String>,
+    /// 录制格式（手动选择 / MP4 / GIF）
+    pub record_format: RecordFormat,
+    /// 录屏时捕获应用与系统声音
+    pub record_system_audio: bool,
+    /// 录屏时捕获麦克风
+    pub record_mic: bool,
+    /// 麦克风输入设备（None = 系统默认）
+    pub mic_device: Option<String>,
     /// 保存/复制后在 Finder 中显示
     pub show_in_finder: bool,
 }
@@ -172,6 +199,10 @@ impl Default for Settings {
             shadow_size: 22,
             pin_all_spaces: false,
             record_dir: None,
+            record_format: RecordFormat::Manual,
+            record_system_audio: false,
+            record_mic: false,
+            mic_device: None,
             show_in_finder: true,
         }
     }

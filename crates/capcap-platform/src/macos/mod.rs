@@ -11,6 +11,7 @@
 //! - 开机自启：占位（待接 LaunchAgent）
 //! - 系统授权状态：已实现（辅助功能 / 屏幕录制 / 麦克风）
 
+mod audio;
 mod autostart;
 mod clock;
 mod fonts;
@@ -19,6 +20,7 @@ mod paths;
 mod permission;
 mod pointer;
 
+pub use audio::MacAudio;
 pub use autostart::MacAutoStart;
 pub use clock::MacClock;
 pub use fonts::MacFonts;

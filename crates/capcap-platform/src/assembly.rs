@@ -19,6 +19,7 @@ use capcap_core::Rect;
 use image::RgbaImage;
 
 use crate::api::{
+    AudioBackend,
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
     ClockBackend, HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, ScreenBackend, Snapshot,
@@ -39,6 +40,7 @@ struct Backend {
     fonts: Box<dyn FontsBackend>,
     permission: Box<dyn PermissionBackend>,
     clock: Box<dyn ClockBackend>,
+    audio: Box<dyn AudioBackend>,
     pointer: Box<dyn PointerBackend>,
 }
 
@@ -53,7 +55,7 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
@@ -61,10 +63,11 @@ fn assemble() -> Backend {
         Box::new(crate::win::WinPermission) as Box<dyn PermissionBackend>,
         Box::new(crate::win::WinClock) as Box<dyn ClockBackend>,
         Box::new(crate::win::WinPointer) as Box<dyn PointerBackend>,
+        Box::new(crate::win::WinAudio) as Box<dyn AudioBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
@@ -72,10 +75,11 @@ fn assemble() -> Backend {
         Box::new(crate::macos::MacPermission) as Box<dyn PermissionBackend>,
         Box::new(crate::macos::MacClock) as Box<dyn ClockBackend>,
         Box::new(crate::macos::MacPointer) as Box<dyn PointerBackend>,
+        Box::new(crate::macos::MacAudio) as Box<dyn AudioBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
@@ -83,6 +87,7 @@ fn assemble() -> Backend {
         Box::new(crate::stub::StubPermission) as Box<dyn PermissionBackend>,
         Box::new(crate::stub::StubClock) as Box<dyn ClockBackend>,
         Box::new(crate::stub::StubPointer) as Box<dyn PointerBackend>,
+        Box::new(crate::stub::StubAudio) as Box<dyn AudioBackend>,
     );
 
     Backend {
@@ -96,6 +101,7 @@ fn assemble() -> Backend {
         permission,
         clock,
         pointer,
+        audio,
     }
 }
 
@@ -141,6 +147,11 @@ pub fn capture_virtual_screen() -> Result<Snapshot, PlatformError> {
 /// 抓一块屏（原分辨率）。框选窗口只铺一块屏，正常路径走这里。
 pub fn capture_screen(bounds: Rect) -> Result<Snapshot, PlatformError> {
     backend().screen.capture_monitor(bounds)
+}
+
+/// 输入音频设备名（录制页「麦克风输入设备」下拉用）。
+pub fn input_devices() -> Vec<String> {
+    backend().audio.input_devices()
 }
 
 /// 指针所在的那块屏。框选窗口只能铺满一块屏（见 [`PointerBackend`] 文档），

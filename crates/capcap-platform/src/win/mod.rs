@@ -6,6 +6,7 @@
 //! 屏幕采集 / 窗口枚举 / 剪贴板在 Windows 与 macOS 上逻辑一致，统一放在
 //! `portable/` 共用，**此处不重复实现**。
 
+mod audio;
 mod autostart;
 mod clock;
 mod fonts;
@@ -14,6 +15,7 @@ mod paths;
 mod permission;
 mod pointer;
 
+pub use audio::WinAudio;
 pub use autostart::WinAutoStart;
 pub use clock::WinClock;
 pub use fonts::WinFonts;

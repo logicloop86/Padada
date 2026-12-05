@@ -33,7 +33,11 @@ pub struct Palette {
     pub card_stroke: Color32,
     pub control_bg: Color32,
     pub control_bg_hover: Color32,
+    /// hover/按压时更亮的那一档（历史上被叫成 disabled，实际用法是"高亮"）
     pub control_disabled: Color32,
+    /// **真·禁用**控件底：比 control_bg 暗一档（真机录制页「麦克风输入设备」
+    /// 行实测 (55,58,63)，正常下拉是 (60,65,75)）。
+    pub control_bg_off: Color32,
     pub capsule_bg: Color32,
     pub title_pill_bg: Color32,
     pub row_sep: Color32,
@@ -41,9 +45,15 @@ pub struct Palette {
 
     pub text: Color32,
     pub text_dim: Color32,
+    /// 禁用行的标题色（真机「麦克风输入设备」实测 (133,134,139)）
+    pub text_off: Color32,
+    /// 禁用行里控件上的文字色（真机「系统默认」实测 (105,107,112)）
+    pub text_off_dim: Color32,
     pub select_blue: Color32,
     pub switch_on: Color32,
     pub toggle_off: Color32,
+    /// 开关把手（大号胶囊开关的滑块）：真机实测 (227,228,228)，不是纯白。
+    pub toggle_knob: Color32,
 
     pub toolbar_bg: Color32,
     pub toolbar_bg_solid: Color32,
@@ -154,6 +164,7 @@ pub fn dark() -> Self {
             control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
             control_disabled: Color32::from_rgb(0x4A, 0x4A, 0x4E),
+            control_bg_off: Color32::from_rgb(0x37, 0x3A, 0x3F),
             capsule_bg: Color32::from_rgb(0x1F, 0x1F, 0x21),
             title_pill_bg: Color32::from_rgb(0x2C, 0x2C, 0x30),
             row_sep: Color32::from_rgb(0x25, 0x28, 0x30),
@@ -161,9 +172,12 @@ pub fn dark() -> Self {
 
             text: Color32::from_rgb(0xEC, 0xED, 0xF1),
             text_dim: Color32::from_rgb(0xAA, 0xAB, 0xAE),
+            text_off: Color32::from_rgb(0x85, 0x86, 0x8B),
+            text_off_dim: Color32::from_rgb(0x69, 0x6B, 0x70),
             select_blue: Color32::from_rgb(0x4A, 0x86, 0xF7),
             switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
             toggle_off: Color32::from_rgb(0x48, 0x48, 0x4A),
+            toggle_knob: Color32::from_rgb(0xE3, 0xE4, 0xE4),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA),
             toolbar_bg_solid: Color32::from_rgb(0x1C, 0x1C, 0x1E),
@@ -246,6 +260,7 @@ pub fn dark() -> Self {
             control_bg: Color32::from_rgb(0xF1, 0xF2, 0xF5),
             control_bg_hover: Color32::from_rgb(0xE6, 0xE8, 0xED),
             control_disabled: Color32::from_rgb(0xC7, 0xC9, 0xCE),
+            control_bg_off: Color32::from_rgb(0xEC, 0xED, 0xF0),
             capsule_bg: Color32::from_rgb(0xF1, 0xF2, 0xF5),
             title_pill_bg: Color32::from_rgb(0xDD, 0xDF, 0xE4),
             row_sep: Color32::from_rgb(0xDE, 0xE0, 0xE6),
@@ -253,9 +268,12 @@ pub fn dark() -> Self {
 
             text: Color32::from_rgb(0x1B, 0x1D, 0x21),
             text_dim: Color32::from_rgb(0x6A, 0x6E, 0x77),
+            text_off: Color32::from_rgb(0x8C, 0x8E, 0x94),
+            text_off_dim: Color32::from_rgb(0xA8, 0xAA, 0xB0),
             select_blue: Color32::from_rgb(0x2F, 0x6F, 0xE8),
             switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
             toggle_off: Color32::from_rgb(0xC4, 0xC7, 0xCD),
+            toggle_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0xF7, 0xF7, 0xF9, 0xFA),
             toolbar_bg_solid: Color32::from_rgb(0xF7, 0xF7, 0xF9),
@@ -620,8 +638,8 @@ macro_rules! color_getters {
 color_getters!(
     accent, accent_dim, danger, window_bg, titlebar_bg, titlebar_bg_right, panel, panel_side_top, panel_side_bottom,
     card_bg, card_stroke, control_bg,
-    control_bg_hover, control_disabled, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
-    text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
+    control_bg_hover, control_disabled, control_bg_off, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
+    text, text_dim, text_off, text_off_dim, select_blue, switch_on, toggle_off, toggle_knob, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
     badge_ok_bg, badge_ok_fg, badge_warn_bg, badge_warn_fg, link_sep,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
@@ -678,15 +696,19 @@ impl Palette {
             "control_bg" => &mut self.control_bg,
             "control_bg_hover" => &mut self.control_bg_hover,
             "control_disabled" => &mut self.control_disabled,
+            "control_bg_off" => &mut self.control_bg_off,
             "capsule_bg" => &mut self.capsule_bg,
             "title_pill_bg" => &mut self.title_pill_bg,
             "row_sep" => &mut self.row_sep,
             "stroke_subtle" => &mut self.stroke_subtle,
             "text" => &mut self.text,
             "text_dim" => &mut self.text_dim,
+            "text_off" => &mut self.text_off,
+            "text_off_dim" => &mut self.text_off_dim,
             "select_blue" => &mut self.select_blue,
             "switch_on" => &mut self.switch_on,
             "toggle_off" => &mut self.toggle_off,
+            "toggle_knob" => &mut self.toggle_knob,
             "toolbar_bg" => &mut self.toolbar_bg,
             "toolbar_bg_solid" => &mut self.toolbar_bg_solid,
             "toolbar_border" => &mut self.toolbar_border,

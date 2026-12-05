@@ -14,7 +14,7 @@ use crate::theme::{self, cr};
 // 尺寸不在本文件定义：全部来自 `layout`（唯一真源）。
 pub use crate::layout::control::H as CONTROL_H;
 pub use crate::layout::control::TOGGLE_H;
-pub use crate::layout::control::TOGGLE_W;
+pub use crate::layout::control::{SUB_TOGGLE_H, SUB_TOGGLE_W, TOGGLE_W};
 pub use crate::layout::row::H as ROW_H;
 pub use crate::layout::row::H_SUB as ROW_H_SUB;
 pub use crate::layout::row::FIRST_EXTRA as ROW_FIRST_EXTRA;
@@ -152,10 +152,14 @@ pub fn paint_scrollbar(
 
 /// 圆角卡片容器（一个卡里放多行，行间用 `sep` 分隔），内部行自行管理左右内边距。
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    // 1px 描边：真机每张卡片顶边都有一条比卡底亮一档的线（实测 (63,65,72)
+    // 对卡底 (51,53,61)）。少了它卡片会"糊"在页面底上，12 个页面都一样。
+    //
+    // 注意：`egui::Frame` 带 stroke 会把**内容再内缩 1px**（内容从卡顶 +1 开始），
+    // 真机 AppKit 不会。所以凡是用 `card` 的页面，行高/文字 dy 的实测值都是
+    // "内容已内缩 1px" 前提下的值，不能直接套真机原始行高。
     egui::Frame::new()
         .fill(theme::card_bg())
-        // 1px 描边：真机每张卡片顶边都有一条比卡底亮一档的线（实测 (63,65,72)
-        // 对卡底 (51,53,61)）。少了它卡片会"糊"在页面底上，12 个页面都一样。
         .stroke(Stroke::new(1.0, theme::card_stroke()))
         .corner_radius(cr(10))
         .inner_margin(egui::Margin::ZERO)
@@ -164,6 +168,30 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
+}
+
+/// 与 `card` 外观完全一致，唯一差别：**内容不被 1px 描边内缩**。
+///
+/// `egui::Frame` 一旦带 stroke，会把内容 rect 再内缩 stroke 宽度（内容从卡顶 +1 起），
+/// 而真机 AppKit 的描边是画在层上、不占内容。逐像素对齐的页面（如设置-录制页：
+/// 四行 46/77/77/46、分隔线 94/140/217/294/340、开关与下拉的行内居中）
+/// 用 `card` 会整体晚 1px——文字还能用 dy 硬凑，居中控件凑不了，只能逐行调参。
+///
+/// 所以这里：描边最后画（只压最外 1px，左右留白 14px 不会盖字），
+/// 内容横向仍然缩进 1px（真机卡框画在 x=272、内容从 273 起），纵向不缩。
+pub fn card_flat(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let stroke = Stroke::new(1.0, theme::card_stroke());
+    let r = egui::Frame::new()
+        .fill(theme::card_bg())
+        .corner_radius(cr(10))
+        .inner_margin(egui::Margin { left: 1, right: 1, top: 0, bottom: 0 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui);
+        });
+    ui.painter()
+        .rect_stroke(r.response.rect, cr(10), stroke, StrokeKind::Inside);
 }
 
 /// 独立行块（每行自己一块底，行与行之间留 `gap`，不画内部分隔线）。
@@ -190,12 +218,21 @@ pub fn row_block(ui: &mut Ui, height: f32, gap: f32, add: impl FnOnce(&mut Ui, R
 
 /// 卡内行分隔线：1px，左右各留 16 的内边距。
 pub fn sep(ui: &mut Ui) {
+    sep_at(ui, 0.0);
+}
+
+/// 分隔线，但允许纵向偏移（**像素级对齐用**）。
+///
+/// 存在理由只有一个：`card` 的 1px 描边会让 egui 把内容整体内缩 1px，
+/// 而真机（AppKit）描边不占内容。录制页按真机原始行高布局，就必须把
+/// 分隔线往上补回这 1px，否则四行会逐条累积偏移。
+pub fn sep_at(ui: &mut Ui, dy: f32) {
     // **不占高度、不缩进**：真机的行分隔线是通栏的（x 与卡片同宽）且画在行边界上，
     // 高度的 1px 已经算在行高里。早先版本 allocate 了 1px 又左右各缩 14，
     // 结果是「每页卡片比真机高 N px、线短一截、颜色还比卡底暗到看不见」。
     // 用已用区域底边，不用 cursor：`ui.cursor()` 在 Frame 内与 min_rect 不一致，
     // 曾让分隔线比行底高 10px，行高看起来「少了一截」。
-    let top = ui.min_rect().max.y;
+    let top = ui.min_rect().max.y + dy;
     let x0 = ui.max_rect().min.x;
     let x1 = ui.max_rect().max.x;
     ui.painter().line_segment(
@@ -224,7 +261,8 @@ fn paint_toggle_shaped(p: &Painter, rect: Rect, on: bool, t: f32, shape: ToggleS
     let kn_h = rect.height() - 4.0;
     let kn_w = match shape {
         ToggleShape::Circle => kn_h,
-        ToggleShape::Pill => rect.height() - 2.0 + 6.0,
+        // 真机大号开关：轨道 44×20、滑块 26×16，左右各留 2（实测 666..709 / 668..693）
+        ToggleShape::Pill => 26.0,
     };
     let r = kn_w / 2.0;
     let travel = rect.width() - kn_w - 4.0;
@@ -235,7 +273,7 @@ fn paint_toggle_shaped(p: &Painter, rect: Rect, on: bool, t: f32, shape: ToggleS
         }
         ToggleShape::Pill => {
             let kr = Rect::from_center_size(pos2(cx, rect.center().y), vec2(kn_w, kn_h));
-            p.rect_filled(kr, cr((kn_h / 2.0) as u8), Color32::WHITE);
+            p.rect_filled(kr, cr((kn_h / 2.0) as u8), theme::toggle_knob());
         }
     }
     let _ = on;
@@ -320,24 +358,15 @@ pub fn row_toggle_h(
 
     let p = ui.painter();
     if let Some(sub) = subtitle {
-        // 真机 58 高的行：标题 ink 中心在行顶 +18.5，副标题在 +35。
-        text_ink_left(
+        // 两行文字的纵向位置**随页不同**（58 高行 +18.5/+39，录制页 77 高行 +30.5/+48），
+        // 所以由 layout 常量给值，绝不在控件里写死任何一个偏移。
+        paint_row_two_lines(
             p,
-            Rect::from_min_max(
-                pos2(rect.min.x + ROW_PAD, rect.min.y + 18.5 - 8.0),
-                pos2(rect.max.x, rect.min.y + 18.5 + 8.0),
-            ),
+            rect,
             title,
-            theme::text_link_medium(),
-            theme::text(),
-            f32::INFINITY,
-        );
-        p.text(
-            pos2(rect.min.x + ROW_PAD, rect.min.y + 39.0),
-            Align2::LEFT_CENTER,
             sub,
-            theme::text_link_sub(),
-            theme::text_dim(),
+            crate::layout::row::SUB_TITLE_DY,
+            crate::layout::row::SUB_TEXT_DY,
         );
     } else {
         text_ink_left(
@@ -353,11 +382,79 @@ pub fn row_toggle_h(
         );
     }
 
-    let trect = Rect::from_center_size(
+        let trect = Rect::from_center_size(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y),
         vec2(TOGGLE_W, TOGGLE_H),
     );
     paint_toggle(p, trect, *on, t);
+    changed
+}
+
+/// 「标题 + 副标题」两行文字在行内的**唯一**绘制实现。
+///
+/// 两个 `dy` 都是**字形中心相对行顶**：真机 58 高的行是 18.5 / 39，
+/// 录制页 77 高的行是 30.5 / 48。差得不是比例，是两套排版，所以必须传值。
+///
+/// 标题走 `text_ink_left`（按墨迹对齐），副标题走 `p.text` + `LEFT_CENTER`：
+/// 这是真机实测出来的组合，两者不能互换——副标题若也按墨迹居中会低 1px 左右。
+pub fn paint_row_two_lines(
+    p: &Painter,
+    rect: Rect,
+    title: &str,
+    subtitle: &str,
+    title_dy: f32,
+    text_dy: f32,
+) {
+    text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + title_dy - 8.0),
+            pos2(rect.max.x, rect.min.y + title_dy + 8.0),
+        ),
+        title,
+        theme::text_link_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    p.text(
+        pos2(rect.min.x + ROW_PAD, rect.min.y + text_dy),
+        Align2::LEFT_CENTER,
+        subtitle,
+        theme::text_link_sub(),
+        theme::text_dim(),
+    );
+}
+
+/// 带副标题的开关行，行高与两个文字偏移全部由调用方给
+/// （录制页要 77 / 30.5 / 48，其它页要 58 / 18.5 / 39 —— 不存在"通用值"）。
+pub fn row_toggle_sub(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: &str,
+    h: f32,
+    title_dy: f32,
+    text_dy: f32,
+    on: &mut bool,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let mut changed = false;
+    if resp.clicked() {
+        *on = !*on;
+        changed = true;
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let p = ui.painter();
+    paint_row_two_lines(p, rect, title, subtitle, title_dy, text_dy);
+    // 双行开关行用的是**大号**开关：真机轨道 666..709（44×20）、滑块 668..693
+    // （26×16）、滑块色 (227,228,228)——不是 16 的纯白圆点。圆形和胶囊在缩略图上
+    // 看不出、放大 2x 一眼就不同，是逐像素对比最容易漏的一处。
+    let trect = Rect::from_center_size(
+        // 中心再上提 0.5：真机滑块 ink 171..186 而轨道中心在 179.5，
+        // AppKit 的大号开关是光学居中（不是几何居中），差这半像素滑块就整体低 1px。
+        pos2(rect.max.x - ROW_PAD - SUB_TOGGLE_W / 2.0, rect.center().y - 0.5),
+        vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+    );
+    paint_toggle_shaped(p, trect, *on, t, ToggleShape::Pill);
     changed
 }
 
@@ -393,13 +490,35 @@ pub fn row_widget_h<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     let h = h_in;
+    row_widget_tone(ui, title, right_width, h, theme::text(), add)
+}
+
+/// 同上，但标题可以换色（禁用行用 `theme::text_off()`）。
+pub fn row_widget_off<R>(
+    ui: &mut Ui,
+    title: &str,
+    right_width: f32,
+    h: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    row_widget_tone(ui, title, right_width, h, theme::text_off(), add)
+}
+
+fn row_widget_tone<R>(
+    ui: &mut Ui,
+    title: &str,
+    right_width: f32,
+    h: f32,
+    title_color: Color32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     text_ink_left(
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), pos2(rect.max.x, rect.max.y)),
         title,
         theme::text_link_medium(),
-        theme::text(),
+        title_color,
         f32::INFINITY,
     );
     let pad_v = (h - CONTROL_H) / 2.0;
@@ -427,15 +546,57 @@ pub fn row_widget_h<R>(
 
 /// 上下两个 chevron，capcap 的弹出按钮用它表示「可展开」。
 fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
-    // 真机箭头 ink 6 宽 9 高：比早先的 6.4×5.2 更窄更高
-    let dx = 2.6;
-    let dy = 3.4;
+    // 真机是上下两个独立的小 V（实测 ink 6 宽 × 9 高，上 V 顶点 114、臂末 117；
+    // 下 V 顶点 122、臂末 119，两 V 之间空 1px）。dx/dy/arm 三个数都是从这段
+    // ink 反推的，不要凭感觉改——早先 dy=3.4/arm=0.2 会把两个 V 糊成一坨菱形。
+    let dx = 2.2;
+    let dy = 3.6;
+    let arm = 1.0;
     let stroke = Stroke::new(1.2, color);
     for dir in [-1.0_f32, 1.0] {
         let tip = pos2(c.x, c.y + dir * dy);
-        painter.line_segment([pos2(c.x - dx, c.y + dir * 0.2), tip], stroke);
-        painter.line_segment([tip, pos2(c.x + dx, c.y + dir * 0.2)], stroke);
+        painter.line_segment([pos2(c.x - dx, c.y + dir * arm), tip], stroke);
+        painter.line_segment([tip, pos2(c.x + dx, c.y + dir * arm)], stroke);
     }
+}
+
+/// 弹出按钮的**外观**（底 + 文字 + 右侧 ⇕），全项目唯一实现。
+/// 正常态、禁用态只是换色，几何一律走这里，避免两套圆角/内边距。
+pub fn paint_popup_face(
+    p: &Painter,
+    rect: Rect,
+    label: &str,
+    bg: Color32,
+    fg: Color32,
+    chevron: Color32,
+) {
+    p.rect_filled(rect, cr(6), bg);
+    p.text(
+        pos2(rect.min.x + 9.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::text_label(),
+        fg,
+    );
+    // chevron 中心比按钮几何中心低 0.5：真机 ink 114..122（中心 118），
+    // 按钮 108..127（中心 117.5）——同样是 AppKit 的光学居中。
+    paint_chevrons(p, pos2(rect.max.x - 11.5, rect.center().y + 0.5), chevron);
+}
+
+/// **禁用**的弹出按钮：只显示当前值，点不开、无 hover。
+///
+/// 真机录制页「麦克风输入设备」行：麦克风关着时整行禁用，
+/// 底色比正常下拉暗一档 (55,58,63)，文字 (105,107,112)，右侧仍有 ⇕ 但同为灰。
+pub fn popup_choice_off(ui: &mut Ui, width: f32, label: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
+    paint_popup_face(
+        ui.painter(),
+        rect,
+        label,
+        theme::control_bg_off(),
+        theme::text_off_dim(),
+        theme::text_off_dim(),
+    );
 }
 
 /// 弹出式单选框。外观与 capcap 一致：宽 `width`、高 26、圆角 6、
@@ -460,16 +621,7 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     } else {
         theme::control_bg()
     };
-    let painter = ui.painter();
-    painter.rect_filled(rect, cr(6), bg);
-    painter.text(
-        pos2(rect.min.x + 9.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label(current),
-        theme::text_label(),
-        theme::text(),
-    );
-    paint_chevrons(painter, pos2(rect.max.x - 11.0, rect.center().y), theme::text_dim());
+    paint_popup_face(ui.painter(), rect, &label(current), bg, theme::text(), theme::text_dim());
 
     // 菜单用 Area 手绘：`egui::Popup::menu` 的子 Ui 实测画不出文字（底色能画、label 全丢），
     // 换成 Foreground 层的 Area 后完全正常，且宽度/位置完全可控。

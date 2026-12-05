@@ -65,6 +65,14 @@ impl App {
             height: ph,
         };
 
+        // 只在录制页枚举：别的页不需要，别为一次点击付枚举开销。
+        let mic_devices: Vec<String> =
+            if self.settings_tab == settings_panel::SettingsTab::Recording {
+                capcap_platform::input_devices()
+            } else {
+                Vec::new()
+            };
+
         let actions = {
             let mut view = SettingsView {
                 settings: &mut self.settings,
@@ -87,6 +95,8 @@ impl App {
                 record_dir_label: &record_dir_label,
                 naming: &naming,
                 naming_target: &mut self.naming_target,
+                // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
+                mic_devices: &mic_devices,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -125,12 +135,23 @@ impl App {
                     let _ = std::fs::create_dir_all(&dir);
                     let _ = std::process::Command::new("open").arg(&dir).spawn();
                 }
-                SettingsAction::FileNaming
+                SettingsAction::RecordFormat(_)
+                | SettingsAction::RecordSystemAudio(_)
+                | SettingsAction::MicDevice(_)
+                | SettingsAction::FileNaming
                 | SettingsAction::QualityUpload(_)
                 | SettingsAction::QualitySave(_)
                 | SettingsAction::QualityClipboard(_)
                 | SettingsAction::ShowInFinder(_)
                 | SettingsAction::AskSavePath(_) => {
+                    self.persist_settings();
+                }
+                SettingsAction::RecordMic(on) => {
+                    // 关麦克风时把已选设备一起清空：真机再打开时回到「系统默认」，
+                    // 否则会残留一台已拔掉的设备名。
+                    if !on {
+                        self.settings.mic_device = None;
+                    }
                     self.persist_settings();
                 }
                 SettingsAction::OpenPermission(kind) => {
