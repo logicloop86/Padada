@@ -467,7 +467,7 @@ fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: b
     } else {
         tab.icon().tint()
     };
-    nav_icons::paint(p, tab.icon(), glyph, fg, theme::icon_chip_solid(selected, hovered));
+    nav_icons::paint(p, tab.icon(), glyph, fg);
     p.text(
         pos2(rect.min.x + TEXT_LEFT, rect.center().y),
         Align2::LEFT_CENTER,
@@ -484,7 +484,7 @@ fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
     // 少了它这一行会显得"飘在面板外"，配色也和上下不一致。
     let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y + ICON_DY);
     let glyph = widgets::paint_icon_chip(p, icon_center, false, hovered);
-    nav_icons::paint(p, NavIcon::Quit, glyph, NavIcon::Quit.tint(), theme::icon_chip_solid(false, hovered));
+    nav_icons::paint(p, NavIcon::Quit, glyph, NavIcon::Quit.tint());
     // egui 的 LEFT_CENTER 按行盒居中，中文字形视觉重心比行盒高约 3.5px；
     // 按参考图要把文字压回到视觉中线（实测文字块 506..518）。
     p.text(

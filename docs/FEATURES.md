@@ -155,3 +155,18 @@
 - 2026-12-05（工具栏页录制态）：真机实测录制态三件套 —— 格子外圈 **2px 绿描边**（色 (96,209,117)，画在格子内侧 x=288,289 / 320,321）、角标底换绿 (75,107,86)、角标内容换成**两个**点（x≈303/306，直径 2px，badge 中心 304.5）；不是三个点，也不是闪烁动画（两次间隔 0.4s 截图完全一致）。落地：`Palette::tool_rec_stroke` / `tool_rec_badge`（两套皮肤 + `set()` 都补齐），`tool_grid::show` 增 `recording: Option<ToolbarItem>`、`paint_tile` 增 `recording: bool`；录制态**不画 1px 灰描边**（否则绿框外漏灰线）。实测绿框 bbox 288..321 与真机逐像素一致，圆角起始差 ≤1px。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
 - 2026-12-05（截图与贴图页）：新增公共滑杆控件 `ui::slider`（全项目唯一滑杆实现，`Style::Tickmarks` 7 刻度 NSSlider 外观 / `Style::Plain` 蓝填充 SwiftUI 外观；`show_in(ui,id,rect,..)` 用 `ui.interact` 绝对定位，**不动父 Ui 光标**）；`theme` 新增 6 个滑杆色与 `text_dim` 校正到真机 secondaryLabel (170,171,174)；`Settings` 新增 `countdown_secs/window_shadow/shadow_size/pin_all_spaces`。页面纵向锚点逐行实测：卡片 94..207 / 220..504 / 517..577、间隙 13、分隔线 y=286、滑杆轨道中心 144.5 与 329.5、刻度点 7 个 x=347..688（间隔 56.83、起点=轨道左+59）、开关 42×21 胶囊把手（与通用页 34×20 圆把手**不同**，真机就是两种 controlSize）。预览插图 x288..690 y347..467、小窗口 210×63（标题栏 15px #F1F1F1 + 纯白内容区）、投影向下 8 层 alpha 40→5。拖滑杆/点开关实测：`shadow_size` 55、`countdown_secs` 20、`window_shadow` false 全部落盘。`cargo build` 0 error 0 warning，23+33 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（侧栏材质）：把侧栏从单色灰改为真机 vibrancy 的近似。实测暗色面板为**竖向渐变** (41,56,78)@y70 → (35,49,69)@y510；顶栏是**横向**渐变 (35,42,55) → (28,34,46)，且比窗口底暗一档；选中胶囊是**纯色** (84,124,218)（此前误用 (143,169,230)）；卡片描边独立成 `card_stroke` (63,64,73)（原来借用 stroke_subtle，暗 9）。公共实现：`widgets::paint_gradient`（竖/横共用的唯一 mesh 实现）+ `paint_corner_arcs` 削角 + `theme::mix` 插值；Palette 增 `panel_side_top/bottom`、`titlebar_bg/titlebar_bg_right`、`card_stroke`，换肤键 `panel_side` 兼容映射到上端。分组分隔线按实测重校：内缩 10→36px、纵向 -2px（真机 x65..188 / y212）。验收：9 个采样点 cap vs mine 全部 ≤1 差；12 页逐页截图侧栏无错位；`cargo test` 23+33 全过；`ui_check` 深浅两套全绿（顺带修了脚本把顶栏当窗口底导致的面板边界误判）。
+
+## 侧栏导航图标（✅ 已完成 2026-12-05）
+
+原版是 AppKit 应用，12 个导航图标全部为 SF Symbols。我方第一版按截图手绘近似，
+逐项 8~10 倍放大比对后有 3 个明显错形（齿轮、图床云、截图与贴图），且整体笔画偏粗一档。
+
+改法：`tools/gen_symbols.py` 在 macOS 上把符号预渲染成白色 alpha 蒙版 PNG
+（`crates/capcap-ui/assets/symbols/`，15pt / regular / 30px=2x），运行时上传纹理 + tint 着色。
+位图与平台无关，Windows/Linux 共用。
+
+验收：
+- 齿轮 ink bbox 与真机完全重合（x47..59 vs 47..60，y67..80 一致）；
+- 9 个可见图标的形状逐项与真机一致（crop 交叉方向、云的箭头、键盘/时钟/文档/power）；
+- `cargo test --workspace` 23+33 全过；`tools/ui_check.py` 深/浅均 ✅；
+- 12 页侧栏无错位。

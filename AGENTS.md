@@ -72,6 +72,7 @@
   | egui 按键 → `core::shortcut::Trigger` 的唯一翻译层 | `capcap-ui::keymap` |
   | 设置侧栏 12 个彩色导航图标 + 各自色值 | `capcap-ui::nav_icons`（`NavIcon::tint()` 是图标色唯一来源） |
   | 图标矢量绘制 | `capcap-ui::icons` |
+| 侧栏图标位图（SF Symbols 预渲染） | `capcap-ui/assets/symbols/*.png` + `capcap-ui::nav_icons`（生成：`tools/gen_symbols.py`） |
   | 图片 → egui 纹理 | `capcap-ui::tex` |
   | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |
   | 框选遮罩绘制 | `capcap-ui::overlay` |
@@ -516,3 +517,20 @@
     (35,42,55) → (28,34,46)。凡是「真机看着有层次」的大色块，都要多点取样确认是「单色 / 单向渐变 / 双向渐变」，
     再决定用 `rect_filled` 还是 `paint_gradient`；渐变 + 圆角必须走 `paint_gradient` 铺满 + `paint_corner_arcs` 削角
     （egui 的 Mesh 不支持圆角），禁止自己再写第二套折角。
+
+61. **手工"近似"系统图标等于白做（2026-12-05）**：capcap 是 AppKit 应用，侧栏图标本身就是 SF Symbols。
+    先用"粗圆环 + 8 根短线"凑齿轮、"矩形 + 圆"堆云、"框 + 角标"凑截图图标，逐项 10 倍放大对比了
+    **14 轮**仍然差一档：齿轮读成同心圆、云读成房子/心形、crop 的交叉方向整个是反的。
+    正解：`tools/gen_symbols.py` 在 macOS 上把符号预渲染成**白色 alpha 蒙版 PNG**（15pt/regular/30px），
+    存进 `crates/capcap-ui/assets/symbols/`，运行时上传纹理 + `tint` 着色。位图与平台无关，
+    Windows/Linux 共用同一份资源，不违反铁律五。
+    **以后凡"真机图标看起来像系统图标"，先怀疑是 SF Symbol，不许手绘。**
+
+62. **图标要和"字形"垂直居中，不是"行框"居中（2026-12-05）**：`rect.center()` 给的是行框中心，
+    汉字字形在行框里偏上 2~3px。图标按行框居中就会整体低一档（实测 chip 中心差 2px、icon ink 差 1px），
+    肉眼就是"图标比文字矮半格"。统一走 `layout::side::ICON_DY`（当前 -3.0）。
+    任何"图标 + 中文"的行都必须按字形对齐。
+
+63. **改图标位置前先量"三件套"**：真机每个导航项有 chip 中心、icon ink bbox、文字 bbox 三个锚点，
+    三者关系是「chip 与 icon 同心、chip 与文字**字形**居中对齐」。只量其中一个就动手，
+    必然出现"修好图标又压到文字"的连带问题（本项目 2026-12-05 踩过：调完 ICON_LEFT 忘了 ICON_DY）。
