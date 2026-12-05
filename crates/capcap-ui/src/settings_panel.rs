@@ -170,6 +170,20 @@ pub enum SettingsAction {
     ToolbarReset,
     /// 打开系统设置里某一项授权面板
     OpenPermission(PermissionKind),
+    /// 文件与输出页：选择截图保存目录 / 在 Finder 中显示截图目录
+    PickSaveDir,
+    RevealSaveDir,
+    /// 同上，录制目录
+    PickRecordDir,
+    RevealRecordDir,
+    /// 「在 Finder 中显示」开关
+    ShowInFinder(bool),
+    /// 「询问保存位置」开关
+    AskSavePath(bool),
+    /// 截图质量：上传 / 保存到文件 / 复制到剪贴板
+    QualityUpload(capcap_core::settings::OutputQuality),
+    QualitySave(capcap_core::settings::OutputQuality),
+    QualityClipboard(capcap_core::settings::OutputQuality),
     /// 录制某个工具的快捷键
     ToolbarShortcutRecord(capcap_core::toolbar::ToolbarItem),
     /// 清除某个工具的快捷键
@@ -212,6 +226,10 @@ pub struct SettingsView<'a> {
     ///
     /// UI 层不查系统：`capcap-ui` 一个 OS 调用都不许有（铁律三）。
     pub permissions: [PermissionState; 3],
+    /// 文件与输出页要显示的目录文案（`~/Documents/screenshots` 形式）。
+    /// 由 app 层从 platform 取真实目录后注入 —— UI 层不碰路径（铁律三）。
+    pub save_dir_label: &'a str,
+    pub record_dir_label: &'a str,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -354,10 +372,26 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         StrokeKind::Inside,
     );
 
+    // 真机滚动条是**占位**的：出现时内容宽度少 17px（卡片右边界 723 → 706）。
+    // 是否出现取决于内容高度，所以用**上一帧**的判定结果收窄本帧内容区，
+    // 帧末再按本帧实测结果写回（首帧差一帧，肉眼不可见）。
+    let need_bar_id = egui::Id::new("settings-need-scrollbar");
+    let reserved = if ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(need_bar_id).unwrap_or(false))
+    {
+        crate::layout::scroll::RESERVE
+    } else {
+        0.0
+    };
+
     // 标题与卡片贴在面板内边距里（原版标题 x=272，面板左 265）。
     let content = Rect::from_min_max(
         pos2(content_panel.min.x + PANEL_PAD, full.min.y + 59.0),
-        pos2(content_panel.max.x - PANEL_PAD, full.max.y - CONTENT_BOTTOM),
+        pos2(
+            content_panel.max.x - PANEL_PAD - reserved,
+            full.max.y - CONTENT_BOTTOM,
+        ),
     );
     let mut child = ui.new_child(
         UiBuilder::new()
@@ -377,13 +411,14 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         scroll = scroll.vertical_scroll_offset(offset);
     }
     let sc = scroll.show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+            ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
             match *view.tab {
                 SettingsTab::General => general(ui, view, &mut actions),
                 SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),
                 SettingsTab::Toolbar => toolbar_tab(ui, view, &mut actions),
                 SettingsTab::Capture => capture_tab(ui, view, &mut actions),
                 SettingsTab::History => history_tab(ui, view, &mut actions),
+                SettingsTab::Files => files_tab(ui, view, &mut actions),
                 SettingsTab::About => about(ui, view),
                 SettingsTab::Permission => permission_tab(ui, view, &mut actions),
                 _ => widgets::pending_hint(
@@ -396,6 +431,10 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 ),
             }
         });
+
+    let need_bar = sc.content_size.y > sc.inner_rect.height() + 0.5;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(need_bar_id, need_bar));
 
     // 滚动条：纵向与**滚动视口**完全重合（原版 track 顶 94、底 537 就是视口上下边），
     // 横向贴面板右描边内 2px、宽 12；绘制一律走 widgets::paint_scrollbar。
@@ -800,7 +839,9 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     use crate::layout::capture as c;
     let lang = view.settings.lang;
     // 与工具栏页一致：这一页卡片比其它页窄 18（真机实测 434 vs 452）
-    let card_w = (ui.available_width() - 18.0).max(240.0);
+    // 卡片宽度直接用可用宽：滚动条占位已由内容区统一收窄（layout::scroll::RESERVE），
+    // 页面层不许再减一次，否则就是"同一条边距扣两遍"。
+    let card_w = ui.available_width().max(240.0);
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ================= 卡片 1：倒计时秒数 =================
@@ -1127,7 +1168,9 @@ fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     let lang = view.settings.lang;
     let layout = &view.settings.toolbar;
     // 这一页的 ScrollView 右侧比其它页多留 18pt（真机卡片 434，其它页 452）
-    let card_w = (ui.available_width() - 18.0).max(240.0);
+    // 卡片宽度直接用可用宽：滚动条占位已由内容区统一收窄（layout::scroll::RESERVE），
+    // 页面层不许再减一次，否则就是"同一条边距扣两遍"。
+    let card_w = ui.available_width().max(240.0);
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ---- 卡片 1：布局预览 ----
@@ -1382,6 +1425,144 @@ fn section_hint(ui: &mut Ui, text: &str, height: f32) {
 // ---------------------------------------------------------------------------
 // 历史记录
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 文件与输出
+// ---------------------------------------------------------------------------
+
+fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    let lang = view.settings.lang;
+    let pick = tr(lang, "选择", "Choose");
+    let reveal = tr(lang, "显示", "Show");
+
+    widgets::card(ui, |ui| {
+        widgets::group_label(ui, tr(lang, "保存路径", "Save location"));
+        widgets::sep(ui);
+        if let Some(a) = widgets::row_path(
+            ui,
+            tr(lang, "截图保存路径", "Screenshot folder"),
+            view.save_dir_label,
+            pick,
+            reveal,
+        ) {
+            actions.push(match a {
+                widgets::PathAction::Pick => SettingsAction::PickSaveDir,
+                widgets::PathAction::Reveal => SettingsAction::RevealSaveDir,
+            });
+        }
+        widgets::sep(ui);
+        if let Some(a) = widgets::row_path(
+            ui,
+            tr(lang, "录制保存路径", "Recording folder"),
+            view.record_dir_label,
+            pick,
+            reveal,
+        ) {
+            actions.push(match a {
+                widgets::PathAction::Pick => SettingsAction::PickRecordDir,
+                widgets::PathAction::Reveal => SettingsAction::RevealRecordDir,
+            });
+        }
+        widgets::sep(ui);
+        if widgets::row_toggle_h(
+            ui,
+            tr(lang, "询问保存位置", "Ask where to save"),
+            None,
+            crate::layout::files::TOGGLE_H,
+            &mut view.settings.ask_save_path,
+        ) {
+            actions.push(SettingsAction::AskSavePath(view.settings.ask_save_path));
+        }
+        widgets::sep(ui);
+        if widgets::row_toggle_h(
+            ui,
+            tr(lang, "在 Finder 中显示", "Show in Finder"),
+            None,
+            crate::layout::files::TOGGLE_H,
+            &mut view.settings.show_in_finder,
+        ) {
+            actions.push(SettingsAction::ShowInFinder(
+                view.settings.show_in_finder,
+            ));
+        }
+    });
+
+    // 卡2「截图质量」：上传 / 保存到文件 / 复制到剪贴板，各一个「原图/压缩」下拉。
+    const Q_W: f32 = 139.0;
+    let q_label = |q: &capcap_core::settings::OutputQuality| -> String {
+        match q {
+            capcap_core::settings::OutputQuality::Original => tr(lang, "原图", "Original"),
+            capcap_core::settings::OutputQuality::Compressed => tr(lang, "压缩", "Compressed"),
+        }
+        .to_owned()
+    };
+    widgets::card(ui, |ui| {
+        widgets::group_label(ui, tr(lang, "截图质量", "Image quality"));
+        widgets::sep(ui);
+        let mut q = view.settings.quality_upload;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "上传", "Upload"),
+            Q_W,
+            crate::layout::files::ROW_H,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "files-q-upload",
+                    Q_W,
+                    &q,
+                    &capcap_core::settings::OutputQuality::ALL,
+                    q_label,
+                )
+            },
+        ) {
+            view.settings.quality_upload = next;
+            actions.push(SettingsAction::QualityUpload(next));
+        }
+        widgets::sep(ui);
+        let mut q = view.settings.quality_save;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "保存到文件", "Save to file"),
+            Q_W,
+            crate::layout::files::ROW_H,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "files-q-save",
+                    Q_W,
+                    &q,
+                    &capcap_core::settings::OutputQuality::ALL,
+                    q_label,
+                )
+            },
+        ) {
+            view.settings.quality_save = next;
+            actions.push(SettingsAction::QualitySave(next));
+        }
+        widgets::sep(ui);
+        let mut q = view.settings.quality_clipboard;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "复制到剪贴板", "Copy to clipboard"),
+            Q_W,
+            crate::layout::files::ROW_H,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "files-q-clip",
+                    Q_W,
+                    &q,
+                    &capcap_core::settings::OutputQuality::ALL,
+                    q_label,
+                )
+            },
+        ) {
+            view.settings.quality_clipboard = next;
+            actions.push(SettingsAction::QualityClipboard(next));
+        }
+    });
+}
 
 fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     let lang = view.settings.lang;

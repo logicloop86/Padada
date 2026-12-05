@@ -441,6 +441,10 @@ pub fn text_body_medium() -> FontId {
 pub fn text_link_medium() -> FontId {
     title_font(size::LINK)
 }
+/// 组标题专用：12.5pt **常规字重**（真机卡内组名比行标题细一档）。
+pub fn text_link_regular() -> FontId {
+    font(size::LINK)
+}
 pub fn text_link_sub() -> FontId {
     font(size::LINK_SUB)
 }

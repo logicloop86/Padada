@@ -18,7 +18,7 @@ impl PathsBackend for MacPaths {
     }
 
     fn save_dir(&self) -> PathBuf {
-        let pics = home().join("Pictures").join("ccWin");
+        let pics = home().join("Documents").join("screenshots");
         if std::fs::create_dir_all(&pics).is_ok() {
             return pics;
         }

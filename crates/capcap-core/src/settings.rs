@@ -4,6 +4,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
 
+/// 输出图片质量。真机下拉只有两项：「原图」「压缩」。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum OutputQuality {
+    /// 原图：不重新编码
+    Original,
+    /// 压缩：按设置里的压缩参数重新编码
+    Compressed,
+}
+
+impl OutputQuality {
+    /// 全部可选项（顺序即下拉顺序）
+    pub const ALL: [Self; 2] = [Self::Original, Self::Compressed];
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -30,6 +44,12 @@ pub struct Settings {
     pub save_dir: Option<String>,
     /// 保存前询问路径
     pub ask_save_path: bool,
+    /// 上传时的图片质量（原图 / 压缩）
+    pub quality_upload: OutputQuality,
+    /// 保存到文件时的图片质量
+    pub quality_save: OutputQuality,
+    /// 复制到剪贴板时的图片质量
+    pub quality_clipboard: OutputQuality,
     /// 开机自启
     pub auto_start: bool,
     /// 默认线宽
@@ -54,6 +74,12 @@ pub struct Settings {
     pub shadow_size: u32,
     /// 新贴图出现在所有桌面与全屏空间
     pub pin_all_spaces: bool,
+
+    // ---- 文件与输出页 ----
+    /// 录制（录屏）保存目录（None = 图片目录下的 record）
+    pub record_dir: Option<String>,
+    /// 保存/复制后在 Finder 中显示
+    pub show_in_finder: bool,
 }
 
 impl Default for Settings {
@@ -70,7 +96,10 @@ impl Default for Settings {
             history_enabled: true,
             history_limit: 30,
             save_dir: None,
-            ask_save_path: false,
+            ask_save_path: true,
+            quality_upload: OutputQuality::Original,
+            quality_save: OutputQuality::Original,
+            quality_clipboard: OutputQuality::Original,
             auto_start: false,
             default_width: 4.0,
             default_color: [255, 59, 48, 255],
@@ -81,6 +110,8 @@ impl Default for Settings {
             window_shadow: true,
             shadow_size: 22,
             pin_all_spaces: false,
+            record_dir: None,
+            show_in_finder: true,
         }
     }
 }
