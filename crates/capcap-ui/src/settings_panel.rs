@@ -429,6 +429,12 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     widgets::page_title(&mut child, view.tab.title(lang));
     child.add_space(crate::layout::content::TITLE_GAP);
 
+    // 滚动条拖拽产生的目标偏移（上一帧按下时算出，下一帧生效）。
+    // ScrollArea 的 `State.offset` 在 egui 0.37 里是私有字段，不能直接改，
+    // 只能用构建器每帧喂一个值，所以必须先把目标存在 ctx 里。
+    let sb_drag_id = egui::Id::unique("ccwin-scrollbar-drag");
+    let sb_target: Option<f32> = ui.ctx().data(|d| d.get_temp(sb_drag_id));
+
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("settings-content")
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -445,6 +451,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         scroll = scroll.stick_to_bottom(true);
     } else if let Some(offset) = view.scroll_init.take() {
         scroll = scroll.vertical_scroll_offset(offset);
+    }
+    if let Some(target) = sb_target {
+        // 拖拽期间的偏移由指针位置决定，直接接管；松手后由 `scrollbar_interact`
+        // 返回 None，这里就不再喂值，滚动区回归自己的滚轮/惯性逻辑。
+        scroll = scroll.vertical_scroll_offset(target);
     }
     let sc = scroll.show(&mut child, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
@@ -485,13 +496,24 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             sc.inner_rect.max.y,
         ),
     );
+    let cur_off = sc.state.clamped_offset().y;
+    let view_h = sc.inner_rect.height();
     widgets::paint_scrollbar(
         ui.painter(),
         track,
-        sc.state.clamped_offset().y,
+        cur_off,
         sc.content_size.y,
-        sc.inner_rect.height(),
+        view_h,
     );
+    // 命中区与绘制共用 `scrollbar_thumb` 的几何：画在哪就能在哪按下去。
+    if let Some(target) =
+        widgets::scrollbar_interact(ui, track, cur_off, sc.content_size.y, view_h)
+    {
+        ui.ctx().data_mut(|d| d.insert_temp(sb_drag_id, target));
+        ui.ctx().request_repaint();
+    } else {
+        ui.ctx().data_mut(|d| d.remove_temp::<f32>(sb_drag_id));
+    }
 
     // 右键菜单必须画在最后（Foreground 层），否则会被滚动区与卡片压住
     if let Some(menu) = view.toolbar_menu {
