@@ -10,6 +10,7 @@ pub mod export;
 pub mod geometry;
 pub mod history;
 pub mod i18n;
+pub mod naming;
 pub mod permission;
 pub mod settings;
 pub mod shortcut;

@@ -184,6 +184,8 @@ pub enum SettingsAction {
     QualityUpload(capcap_core::settings::OutputQuality),
     QualitySave(capcap_core::settings::OutputQuality),
     QualityClipboard(capcap_core::settings::OutputQuality),
+    /// 文件名规则：预设 / 模板 / 变量变更（app 层直接读 settings 落盘）
+    FileNaming,
     /// 录制某个工具的快捷键
     ToolbarShortcutRecord(capcap_core::toolbar::ToolbarItem),
     /// 清除某个工具的快捷键
@@ -230,6 +232,10 @@ pub struct SettingsView<'a> {
     /// 由 app 层从 platform 取真实目录后注入 —— UI 层不碰路径（铁律三）。
     pub save_dir_label: &'a str,
     pub record_dir_label: &'a str,
+    /// 文件名预览用的当前时刻与尺寸（app 层从平台时钟取值注入 —— UI 层不取系统时间）。
+    pub naming: &'a capcap_core::naming::ExpandCtx,
+    /// 「变量」按钮把变量插进哪个输入框：0 = 图片，1 = 录制（app 层持有，跨帧记住）。
+    pub naming_target: &'a mut u8,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -375,7 +381,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 真机滚动条是**占位**的：出现时内容宽度少 17px（卡片右边界 723 → 706）。
     // 是否出现取决于内容高度，所以用**上一帧**的判定结果收窄本帧内容区，
     // 帧末再按本帧实测结果写回（首帧差一帧，肉眼不可见）。
-    let need_bar_id = egui::Id::new("settings-need-scrollbar");
+    let need_bar_id = egui::Id::unique("settings-need-scrollbar");
     let reserved = if ui
         .ctx()
         .data(|d| d.get_temp::<bool>(need_bar_id).unwrap_or(false))
@@ -407,7 +413,17 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         .id_salt("settings-content")
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false]);
+    // `--scroll=9999` 的含义是「滚到底」。首帧内容高度还没算出来，直接给 offset
+    // 会被夹到 0；而且 `scroll_init` 只用一次，所以要把"贴底"记在 ctx 里逐帧生效。
+    let stick_id = egui::Id::unique("settings-stick-bottom");
     if let Some(offset) = view.scroll_init.take() {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(stick_id, offset > 9000.0));
+    }
+    let stick = ui.ctx().data(|d| d.get_temp::<bool>(stick_id)).unwrap_or(false);
+    if stick {
+        scroll = scroll.stick_to_bottom(true);
+    } else if let Some(offset) = view.scroll_init.take() {
         scroll = scroll.vertical_scroll_offset(offset);
     }
     let sc = scroll.show(&mut child, |ui| {
@@ -430,6 +446,9 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                     ),
                 ),
             }
+            // 滚动内容底部内边距：真机滚到底时最后一张卡底距视口底 14px
+            // （卡3 底 523、视口底 537）。不写死在各页，统一放这里。
+            ui.add_space(crate::layout::content::SCROLL_PAD_BOTTOM);
         });
 
     let need_bar = sc.content_size.y > sc.inner_rect.height() + 0.5;
@@ -575,6 +594,10 @@ fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
             |ui| {
                 widgets::popup_choice(ui, "settings-lang", 98.0, &picked, &Lang::all(), |l| {
                     l.label().to_owned()
+                }, None)
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
                 })
             },
         ) {
@@ -1499,7 +1522,7 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
     widgets::card(ui, |ui| {
         widgets::group_label(ui, tr(lang, "截图质量", "Image quality"));
         widgets::sep(ui);
-        let mut q = view.settings.quality_upload;
+        let q = view.settings.quality_upload;
         if let Some(next) = widgets::row_widget_h(
             ui,
             tr(lang, "上传", "Upload"),
@@ -1513,14 +1536,19 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
                     &q,
                     &capcap_core::settings::OutputQuality::ALL,
                     q_label,
+                    None,
                 )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
             },
         ) {
             view.settings.quality_upload = next;
             actions.push(SettingsAction::QualityUpload(next));
         }
         widgets::sep(ui);
-        let mut q = view.settings.quality_save;
+        let q = view.settings.quality_save;
         if let Some(next) = widgets::row_widget_h(
             ui,
             tr(lang, "保存到文件", "Save to file"),
@@ -1534,14 +1562,19 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
                     &q,
                     &capcap_core::settings::OutputQuality::ALL,
                     q_label,
+                    None,
                 )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
             },
         ) {
             view.settings.quality_save = next;
             actions.push(SettingsAction::QualitySave(next));
         }
         widgets::sep(ui);
-        let mut q = view.settings.quality_clipboard;
+        let q = view.settings.quality_clipboard;
         if let Some(next) = widgets::row_widget_h(
             ui,
             tr(lang, "复制到剪贴板", "Copy to clipboard"),
@@ -1555,11 +1588,127 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
                     &q,
                     &capcap_core::settings::OutputQuality::ALL,
                     q_label,
+                    None,
                 )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
             },
         ) {
             view.settings.quality_clipboard = next;
             actions.push(SettingsAction::QualityClipboard(next));
+        }
+    });
+
+    // 卡3「文件名规则」：预设下拉 + 图片/录制模板输入框 + 变量胶囊。
+    // 真机行为（AX 实测）：选预设会同时改写两个模板；手改模板则预设自动变「自定义」；
+    // 「恢复默认」等价于选「简短」。扩展名不在模板里，保存时自动补。
+    let preset_name = |p: &capcap_core::settings::NamePreset| -> String {
+        match p {
+            capcap_core::settings::NamePreset::Custom => tr(lang, "自定义", "Custom"),
+            capcap_core::settings::NamePreset::Short => tr(lang, "简短", "Short"),
+            capcap_core::settings::NamePreset::ShortLink => tr(lang, "超短链接", "Tiny link"),
+            capcap_core::settings::NamePreset::Unique => tr(lang, "防重名", "Unique"),
+            capcap_core::settings::NamePreset::DailyCount => tr(lang, "每日计数", "Daily count"),
+        }
+        .to_owned()
+    };
+    // 「恢复默认」不是一个枚举值，而是选完就落成「简短」的动作，故不进 ALL 列表。
+    let preset = view.settings.name_preset;
+    widgets::card(ui, |ui| {
+        widgets::group_label(ui, tr(lang, "文件名规则", "File naming"));
+        widgets::sep(ui);
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "预设", "Preset"),
+            crate::layout::files::PRESET_W,
+            crate::layout::files::ROW_H,
+            |ui| {
+                let reset = tr(lang, "恢复默认", "Restore defaults").to_owned();
+                widgets::popup_choice(
+                    ui,
+                    "files-preset",
+                    crate::layout::files::PRESET_W,
+                    &preset,
+                    &capcap_core::settings::NamePreset::ALL,
+                    preset_name,
+                    Some(&reset),
+                )
+            },
+        ) {
+            // 「恢复默认」在真机上等价于选「简短」（选完下拉标签就显示「简短」）。
+            let next = match next {
+                widgets::Pick::Item(p) => p,
+                widgets::Pick::Footer => capcap_core::settings::NamePreset::Short,
+            };
+            view.settings.name_preset = next;
+            if let Some((img, rec)) = next.templates() {
+                view.settings.image_template = img.to_owned();
+                view.settings.record_template = rec.to_owned();
+            }
+            actions.push(SettingsAction::FileNaming);
+        }
+        widgets::sep(ui);
+
+        let (img_changed, img_focus) = widgets::row_template(
+            ui,
+            tr(lang, "图片", "Image"),
+            "png",
+            "files-img",
+            &mut view.settings.image_template,
+            view.naming,
+            crate::layout::files::ROW_INPUT_H,
+        );
+        widgets::sep(ui);
+        let (rec_changed, rec_focus) = widgets::row_template(
+            ui,
+            tr(lang, "录制", "Recording"),
+            "mp4",
+            "files-rec",
+            &mut view.settings.record_template,
+            view.naming,
+            crate::layout::files::ROW_INPUT_H,
+        );
+        if img_focus {
+            *view.naming_target = 0;
+        } else if rec_focus {
+            *view.naming_target = 1;
+        }
+        if img_changed || rec_changed {
+            view.settings.name_preset = capcap_core::settings::NamePreset::detect(
+                &view.settings.image_template,
+                &view.settings.record_template,
+            );
+            actions.push(SettingsAction::FileNaming);
+        }
+        widgets::sep(ui);
+
+        let vars: [(&'static str, String); 5] = [
+            (capcap_core::naming::VAR_DATE, tr(lang, "日期", "Date").to_owned()),
+            (capcap_core::naming::VAR_TIME, tr(lang, "时间", "Time").to_owned()),
+            (capcap_core::naming::VAR_DAILY, tr(lang, "每日编号", "Daily").to_owned()),
+            (capcap_core::naming::VAR_RAND, tr(lang, "随机码", "Random").to_owned()),
+            (capcap_core::naming::VAR_SIZE, tr(lang, "尺寸", "Size").to_owned()),
+        ];
+        let refs: Vec<(&'static str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        if let Some(var) = widgets::row_chips(
+            ui,
+            tr(lang, "变量", "Variables"),
+            &refs,
+            crate::layout::files::ROW_VAR_H,
+        ) {
+            let target = if *view.naming_target == 0 {
+                &mut view.settings.image_template
+            } else {
+                &mut view.settings.record_template
+            };
+            target.push_str(var);
+            view.settings.name_preset = capcap_core::settings::NamePreset::detect(
+                &view.settings.image_template,
+                &view.settings.record_template,
+            );
+            actions.push(SettingsAction::FileNaming);
         }
     });
 }

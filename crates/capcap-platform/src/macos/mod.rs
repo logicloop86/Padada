@@ -12,12 +12,14 @@
 //! - 系统授权状态：已实现（辅助功能 / 屏幕录制 / 麦克风）
 
 mod autostart;
+mod clock;
 mod fonts;
 mod hotkey;
 mod paths;
 mod permission;
 
 pub use autostart::MacAutoStart;
+pub use clock::MacClock;
 pub use fonts::MacFonts;
 pub use hotkey::MacHotkey;
 pub use paths::MacPaths;

@@ -14,9 +14,11 @@
 //! 也就是说，接入 Linux 只需要新建 `linux/` 目录、写这三个 trait 实现，
 //! **装配点改一行**，`api/`、`portable/`、`storage/`、`app/`、`ui/` 全部零改动。
 
+mod clock;
 mod fonts;
 mod permission;
 
+pub use clock::StubClock;
 pub use fonts::StubFonts;
 pub use permission::StubPermission;
 

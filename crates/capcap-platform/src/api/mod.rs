@@ -19,7 +19,8 @@ mod types;
 
 pub use error::{Capability, PlatformError};
 pub use types::{
-    monitor_at, window_at, MonitorInfo, PermissionKind, PermissionState, Snapshot, WindowInfo,
+    monitor_at, window_at, CivilTime, MonitorInfo, PermissionKind, PermissionState, Snapshot,
+    WindowInfo,
 };
 
 use std::path::PathBuf;
@@ -55,6 +56,14 @@ pub trait HotkeyBackend: Send + Sync {
     /// 启动监听，返回事件通道。不支持时返回一个已关闭的通道，
     /// 调用方的 `for _ in rx` 会立即正常结束，不会 panic。
     fn spawn_double_ctrl(&self) -> Receiver<()>;
+}
+
+/// 本地墙上时间。
+///
+/// 为什么这是一项"平台能力"而不是 `std::time`：`std::time` 只有 UTC 秒，
+/// 而 `{date}` / `{time}` 要的是用户眼里那个时钟。时区数据库属于操作系统。
+pub trait ClockBackend: Send + Sync {
+    fn local_now(&self) -> CivilTime;
 }
 
 /// 开机自启。
