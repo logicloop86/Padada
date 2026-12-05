@@ -21,6 +21,23 @@ impl App {
         ui.painter()
             .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, theme::panel());
 
+        let save_dir_label = user_path_label(
+            &self
+                .settings
+                .save_dir
+                .clone()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(storage::default_save_dir),
+        );
+        let record_dir_label = user_path_label(
+            &self
+                .settings
+                .record_dir
+                .clone()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(default_record_dir),
+        );
+
         let actions = {
             let mut view = SettingsView {
                 settings: &mut self.settings,
@@ -37,12 +54,55 @@ impl App {
                 // 三项授权状态每帧现查：AXIsProcessTrusted / CGPreflightScreenCaptureAccess
                 // 都是无副作用的内存查询，用户去系统设置改完回来立刻能看到变化。
                 permissions: capcap_platform::permission::permission_states(),
+                // 目录文案由 app 层算好注入：UI 不碰路径（铁律三）。
+                // 缩成 `~/…` 与真机一致（真机就显示 `~/Documents/screenshots`）。
+                save_dir_label: &save_dir_label,
+                record_dir_label: &record_dir_label,
             };
             settings_panel::show(ui, &mut view)
         };
 
         for action in actions {
             match action {
+                SettingsAction::PickSaveDir => {
+                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                        self.settings.save_dir = Some(dir.to_string_lossy().to_string());
+                        self.persist_settings();
+                    }
+                }
+                SettingsAction::PickRecordDir => {
+                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                        self.settings.record_dir = Some(dir.to_string_lossy().to_string());
+                        self.persist_settings();
+                    }
+                }
+                SettingsAction::RevealSaveDir => {
+                    let dir = self
+                        .settings
+                        .save_dir
+                        .clone()
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(storage::default_save_dir);
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("open").arg(&dir).spawn();
+                }
+                SettingsAction::RevealRecordDir => {
+                    let dir = self
+                        .settings
+                        .record_dir
+                        .clone()
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(default_record_dir);
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("open").arg(&dir).spawn();
+                }
+                SettingsAction::QualityUpload(_)
+                | SettingsAction::QualitySave(_)
+                | SettingsAction::QualityClipboard(_)
+                | SettingsAction::ShowInFinder(_)
+                | SettingsAction::AskSavePath(_) => {
+                    self.persist_settings();
+                }
                 SettingsAction::OpenPermission(kind) => {
                     if let Err(e) = capcap_platform::permission::open_permission_settings(kind) {
                         self.toast(&format!("{e}"));
@@ -261,4 +321,24 @@ impl App {
             }
         }
     }
+}
+
+/// 把绝对路径缩成真机那种 `~/Documents/...`。
+/// 只做显示用，不参与任何落盘判断。
+/// 默认录制目录：真机是 `~/Documents/record`（与截图的 `~/Documents/screenshots` 并列）。
+fn default_record_dir() -> std::path::PathBuf {
+    storage::default_save_dir()
+        .parent()
+        .map(|p| p.join("record"))
+        .unwrap_or_else(|| storage::default_save_dir().join("record"))
+}
+
+fn user_path_label(p: &std::path::Path) -> String {
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = std::path::PathBuf::from(home);
+        if let Ok(rest) = p.strip_prefix(&home) {
+            return format!("~/{}", rest.display());
+        }
+    }
+    p.display().to_string()
 }

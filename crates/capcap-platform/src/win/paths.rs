@@ -22,7 +22,7 @@ impl PathsBackend for WinPaths {
         let base = std::env::var("USERPROFILE")
             .map(PathBuf::from)
             .unwrap_or_else(|_| self.data_dir());
-        let pics = base.join("Pictures").join("ccWin");
+        let pics = base.join("Documents").join("screenshots");
         if std::fs::create_dir_all(&pics).is_ok() {
             return pics;
         }

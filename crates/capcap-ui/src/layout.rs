@@ -403,3 +403,28 @@ pub mod capture {
     pub const DOT_LEFT: f32 = 10.0;
     pub const DOT_TOP: f32 = 4.0;
 }
+
+/// 「文件与输出」页专用度量（真机 capcap 1.7.27 实测）。
+///
+/// 该页行高与通用页不同：组标题 38 / 普通行 41 / 开关行 57.5。
+/// 只此一份，禁止页面里写字面量。
+/// 内容区滚动：真机滚动条是**占位**的（出现时卡片右边界从 723 收到 706）。
+pub mod scroll {
+    /// 滚动条出现时内容右侧让出的宽度（真机实测 17）
+    pub const RESERVE: f32 = 17.0;
+}
+
+pub mod files {
+    /// 组标题行（卡片顶部「保存路径」这种小字行）
+    pub const GROUP_H: f32 = 38.0;
+    /// 普通行（标题 + 右侧控件）
+    pub const ROW_H: f32 = 41.0;
+    /// 开关行（真机这一页的开关行比普通行更高）
+    pub const TOGGLE_H: f32 = 57.5;
+    /// 路径文字列相对**行矩形左**的偏移（真机 ink 起 x=422，行矩形左 x=274）
+    pub const PATH_DX: f32 = 148.0;
+    /// 行内小按钮宽（「选择」「显示」）
+    pub const BTN_W: f32 = 44.0;
+    /// 两个小按钮之间的间距
+    pub const BTN_GAP: f32 = 4.0;
+}
