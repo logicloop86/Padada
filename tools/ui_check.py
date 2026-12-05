@@ -12,7 +12,7 @@
 1. 布局锚点：侧栏每一行文字块、卡片左右边界、快捷键页行基线。
    任何一项偏移超过 2px 就 FAIL。
 2. 配色的层级关系（多点取中位数，不是单点取色）：
-   窗口底 < 侧栏 < 卡片 < 控件，且行分隔线暗于卡片。
+   窗口底 < 侧栏 < 卡片 < 控件，且行分隔线比卡片亮一档。
    只看相对关系，不看绝对值——换肤之后这个关系也必须成立。
 3. 换肤不破版：用 light 皮肤再跑一遍布局锚点。
 
@@ -270,16 +270,19 @@ def check_tab(tab, skin):
         side = median_patch(im, 150, 470)
         card = median_patch(im, 450, 160)
         ctrl = median_patch(im, 660, 115)
-        # 分隔线：在行内空白列 x=650 上扫，取最暗的一条（行高 43，线在 137/180/223）
-        sep = min(
-            (im.getpixel((650, y)) for y in range(120, 230)), key=lambda c: sum(c)
+        # 分隔线：在行内空白列 x=650 上扫，取与卡片底色**亮度差最大**的一条。
+        # 不写死"最亮/最暗"：深色皮肤线比卡底亮（#3F4148 vs #33353D），
+        # 浅色皮肤线比卡底暗（#DADDE3 vs #FFFFFF），方向随主题反转。
+        sep = max(
+            (im.getpixel((650, y)) for y in range(120, 230)),
+            key=lambda c: abs(lum(c) - lum(card)),
         )
         if skin in (None, "dark"):
-            # 深色皮肤的既定层级：窗口底 < 侧栏 < 卡片 < 控件，分隔线暗于卡片
+            # 深色皮肤的既定层级：窗口底 < 侧栏 < 卡片 < 控件，分隔线亮于卡片
             ok("窗口底 < 侧栏", lum(bg) < lum(side), f"{bg} vs {side}")
             ok("侧栏 < 卡片", lum(side) < lum(card), f"{side} vs {card}")
             ok("卡片 < 控件", lum(card) <= lum(ctrl), f"{card} vs {ctrl}")
-            ok("分隔线暗于卡片", lum(sep) < lum(card), f"{sep} vs {card}")
+            ok("分隔线亮于卡片", lum(sep) > lum(card), f"{sep} vs {card}")
         else:
             # 其它皮肤：不锁方向，只要求四个面两两能区分开（层级没塌）
             for a_, b_, na, nb in (
