@@ -473,87 +473,125 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
 
     // 菜单用 Area 手绘：`egui::Popup::menu` 的子 Ui 实测画不出文字（底色能画、label 全丢），
     // 换成 Foreground 层的 Area 后完全正常，且宽度/位置完全可控。
-    let open_id = ui.make_persistent_id((id, "open"));
-    let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-    let menu_id = ui.make_persistent_id((id, "menu"));
+    // 用**字符串定值 id**：`ui.make_persistent_id` 依赖 ui.id，行内 scope 变化时会丢状态。
+    let open_id = egui::Id::unique(("ccwin-popup-open", id));
+    let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    let menu_id = egui::Id::unique(("ccwin-popup-menu", id));
     if resp.clicked() {
         open = !open;
     }
-    // 菜单宽度：真机约为按钮宽的 1.5 倍，但不能超出窗口右边界（Area 越界会被整体左移）。
-    let screen_right = ui.ctx().content_rect().right();
-    let menu_w = (width * 1.5).max(160.0).min(screen_right - rect.min.x - 8.0);
-    let inner_w = menu_w - 10.0;
+    // 真机（AppKit NSPopUpButton）实测三条：
+    //   1) 菜单**当前选中项压在按钮上**（选中行中心 == 按钮中心），所以菜单顶可能高于按钮顶；
+    //   2) 行高 24、菜单上下 padding 3、行左右各缩 4、选中行圆角 8；
+    //   3) 菜单宽 = 按钮宽 × 1.5，**允许溢出窗口被裁**（真机就是裁的，不是收进窗口）。
+    //
+    // 绘制**直接往 Foreground 层画**（`layer_painter`），不走 Area/Frame：
+    // Area 在本版本里连 `Frame::fill(RED)` 都画不出来（实测 0 红像素），
+    // 而 layer_painter 是纯 mesh 提交，必画、且 clip 就是整屏，越界自然被窗口裁掉。
+    let row_h = 24.0;
+    let row_pad = 3.0;
+    let menu_w = (width * 1.5).max(160.0);
+    let rows = items.len() + usize::from(footer.is_some());
+    let sel_idx = items.iter().position(|it| it == current).unwrap_or(0) as f32;
+    let menu_rect = Rect::from_min_size(
+        pos2(
+            rect.min.x - 5.0,
+            rect.center().y - (sel_idx + 0.5) * row_h - row_pad,
+        ),
+        vec2(menu_w, rows as f32 * row_h + row_pad * 2.0),
+    );
+    let row_at = |p: Pos2| -> Option<usize> {
+        if menu_rect.x_range().contains(p.x) && p.y >= menu_rect.min.y + row_pad {
+            let i = ((p.y - menu_rect.min.y - row_pad) / row_h).floor();
+            if i >= 0.0 && (i as usize) < rows {
+                return Some(i as usize);
+            }
+        }
+        None
+    };
+
     let mut out = None;
     if open {
-        // 菜单**自己判命中**：Foreground Area 里的 widget 在这个版本拿不到 hovered
-        // （实测 hovered 恒 false、点击也被 layer 吞掉），所以行只负责画，点击按几何算。
-        let pos = pos2(rect.min.x, rect.max.y + 5.0);
-        let row_h = 32.0;
-        let rows_top = pos.y + 5.0; // Frame inner margin
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        // 用 **press** 而不是 click：在 Foreground Area 之上，egui 会把这次点击判成拖动，
-        // release 时 `any_click()` 为 false（实测），只有 press 一定拿得到。
+        // 用 **press** 而不是 click：release 那一帧 `any_click()` 实测恒为 false
+        // （点击被判成拖动），只有 `any_pressed()` 可靠。
         let (clicked, click_pos) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos()));
-        let row_at = |p: Pos2| -> Option<usize> {
-            if p.x >= pos.x && p.x <= pos.x + menu_w && p.y >= rows_top {
-                let i = ((p.y - rows_top) / row_h).floor();
-                if i >= 0.0 {
-                    return Some(i as usize);
-                }
-            }
-            None
-        };
         let hover_row = pointer.and_then(row_at);
-        let n = items.len();
+        // **Area 只用来“建立这一层”**：layer 不建立时，painter 提交的 mesh 会被整帧丢弃。
+        // 这是踩了两轮的坑——`layer_painter` 单独用画不出任何东西，`Frame` 在
+        // `interactable(false)` 的 Area 里也画不出。层建好之后全部用 `ui.painter()`
+        // 直接按坐标提交，不 allocate、不依赖布局，几何完全可控。
+        let texts: Vec<(String, bool)> = items
+            .iter()
+            .map(|it| (label(it), it == current))
+            .chain(footer.map(|f| (f.to_owned(), false)))
+            .collect();
         egui::Area::new(menu_id)
             .order(egui::Order::Foreground)
+            .fixed_pos(menu_rect.min)
             .interactable(false)
-            .movable(false)
-            .fixed_pos(pos)
             .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(theme::popup_bg())
-                    .stroke(Stroke::new(1.0, theme::stroke_subtle()))
-                    .corner_radius(cr(10))
-                    .inner_margin(egui::Margin::symmetric(5, 5))
-                    .show(ui, |ui| {
-                        ui.set_min_width(inner_w);
-                        ui.set_max_width(inner_w);
-                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        for (i, item) in items.iter().enumerate() {
-                            paint_menu_row(
-                                ui,
-                                &label(item),
-                                item == current,
-                                hover_row == Some(i),
-                                inner_w,
-                                row_h,
-                            );
-                        }
-                        if let Some(text) = footer {
-                            paint_menu_row(
-                                ui,
-                                text,
-                                false,
-                                hover_row == Some(n),
-                                inner_w,
-                                row_h,
-                            );
-                        }
-                    });
+                let p = ui.painter();
+                p.rect_filled(menu_rect, cr(10), theme::popup_bg());
+                p.rect_stroke(
+                    menu_rect,
+                    cr(10),
+                    Stroke::new(1.0, theme::stroke_subtle()),
+                    egui::StrokeKind::Inside,
+                );
+                for (i, (text, selected)) in texts.iter().enumerate() {
+                    let row_rect = Rect::from_min_size(
+                        pos2(
+                            menu_rect.min.x + 4.0,
+                            menu_rect.min.y + row_pad + i as f32 * row_h,
+                        ),
+                        // 真机行高亮条**只有按钮宽 −1**，靠左；菜单容器更宽（×1.5）只是容器。
+                        vec2(width - 1.0, row_h),
+                    );
+                    let bg = if *selected {
+                        theme::menu_selected()
+                    } else if hover_row == Some(i) {
+                        theme::control_bg()
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    };
+                    if bg != egui::Color32::TRANSPARENT {
+                        p.rect_filled(row_rect, cr(8), bg);
+                    }
+                    let cy = row_rect.center().y;
+                    // 真机：勾选相对行左 +9、文字相对行左 +25.5（实测 462/478.5，行左 453）。
+                    let x = row_rect.min.x + 9.0;
+                    if *selected {
+                        p.text(
+                            pos2(x, cy),
+                            Align2::LEFT_CENTER,
+                            "✓",
+                            theme::text_label(),
+                            theme::text(),
+                        );
+                    }
+                    p.text(
+                        pos2(x + 16.5, cy),
+                        Align2::LEFT_CENTER,
+                        text,
+                        theme::text_label(),
+                        theme::text(),
+                    );
+                }
             });
+
         if clicked {
-            if let Some(p) = click_pos {
-                if let Some(i) = row_at(p) {
-                    if i < n {
+            if let Some(pos) = click_pos {
+                if let Some(i) = row_at(pos) {
+                    if i < items.len() {
                         out = Some(Pick::Item(items[i].clone()));
-                    } else if i == n && footer.is_some() {
+                    } else if footer.is_some() {
                         out = Some(Pick::Footer);
                     }
                     if out.is_some() {
                         open = false;
                     }
-                } else if !rect.contains(p) {
+                } else if !rect.contains(pos) && !menu_rect.contains(pos) {
                     open = false;
                 }
             }
@@ -562,7 +600,7 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
             open = false;
         }
     }
-    ui.data_mut(|d| d.insert_temp(open_id, open));
+    ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
     out
 }
 
@@ -574,38 +612,6 @@ pub enum Pick<T> {
 }
 
 /// 菜单里的一行：真机是深灰弹窗 + 蓝底选中行 + 前置 ✓。
-fn paint_menu_row(ui: &mut Ui, text: &str, selected: bool, hovered: bool, w: f32, h: f32) {
-    // 真机菜单行高 32、选中行蓝底圆角 8、前置 ✓。只画不响应（命中由调用方按几何算）。
-    let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-    let bg = if selected {
-        theme::menu_selected()
-    } else if hovered {
-        theme::control_bg()
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    if bg != egui::Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, cr(8), bg);
-    }
-    let cy = rect.center().y;
-    let x = rect.min.x + 10.0;
-    if selected {
-        ui.painter().text(
-            pos2(x, cy),
-            Align2::LEFT_CENTER,
-            "✓",
-            theme::text_label(),
-            theme::text(),
-        );
-    }
-    ui.painter().text(
-        pos2(x + 18.0, cy),
-        Align2::LEFT_CENTER,
-        text,
-        theme::text_label(),
-        theme::text(),
-    );
-}
 
 /// 大号次级按钮（高 34，用于页面底部「重置…」之类）。
 pub fn wide_button(ui: &mut Ui, text: &str, width: f32) -> bool {
