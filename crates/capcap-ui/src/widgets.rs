@@ -17,6 +17,7 @@ pub use crate::layout::control::TOGGLE_H;
 pub use crate::layout::control::TOGGLE_W;
 pub use crate::layout::row::H as ROW_H;
 pub use crate::layout::row::H_SUB as ROW_H_SUB;
+pub use crate::layout::row::FIRST_EXTRA as ROW_FIRST_EXTRA;
 pub use crate::layout::row::PAD as ROW_PAD;
 use crate::layout::shortcuts::BLOCK_RADIUS;
 
@@ -189,13 +190,17 @@ pub fn row_block(ui: &mut Ui, height: f32, gap: f32, add: impl FnOnce(&mut Ui, R
 
 /// 卡内行分隔线：1px，左右各留 16 的内边距。
 pub fn sep(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    // **不占高度、不缩进**：真机的行分隔线是通栏的（x 与卡片同宽）且画在行边界上，
+    // 高度的 1px 已经算在行高里。早先版本 allocate 了 1px 又左右各缩 14，
+    // 结果是「每页卡片比真机高 N px、线短一截、颜色还比卡底暗到看不见」。
+    // 用已用区域底边，不用 cursor：`ui.cursor()` 在 Frame 内与 min_rect 不一致，
+    // 曾让分隔线比行底高 10px，行高看起来「少了一截」。
+    let top = ui.min_rect().max.y;
+    let x0 = ui.max_rect().min.x;
+    let x1 = ui.max_rect().max.x;
     ui.painter().line_segment(
-        [
-            pos2(rect.min.x + ROW_PAD, rect.center().y),
-            pos2(rect.max.x - ROW_PAD, rect.center().y),
-        ],
-        Stroke::new(1.0, theme::row_sep()),
+        [pos2(x0, top + 0.5), pos2(x1, top + 0.5)],
+        Stroke::new(1.0, theme::card_stroke()),
     );
 }
 
@@ -279,7 +284,20 @@ pub fn toggle_at_shaped(
 
 /// 整行可点的开关行：左侧主文字 + 可选副标题，右侧胶囊开关。返回是否被改变。
 pub fn row_toggle(ui: &mut Ui, title: &str, subtitle: Option<&str>, on: &mut bool) -> bool {
-    let h = if subtitle.is_some() { ROW_H_SUB } else { ROW_H };
+    row_toggle_extra(ui, title, subtitle, 0.0, on)
+}
+
+/// 同上，但可给「卡片首行」加高（传 `ROW_FIRST_EXTRA`）。
+/// 真机每张卡的首行都比中间行高 11px，中间行一律 37。
+pub fn row_toggle_extra(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: Option<&str>,
+    extra_top: f32,
+    on: &mut bool,
+) -> bool {
+    let base = if subtitle.is_some() { ROW_H_SUB } else { ROW_H };
+    let h = base + extra_top;
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let mut changed = false;
     if resp.clicked() {
@@ -290,27 +308,36 @@ pub fn row_toggle(ui: &mut Ui, title: &str, subtitle: Option<&str>, on: &mut boo
 
     let p = ui.painter();
     if let Some(sub) = subtitle {
-        p.text(
-            pos2(rect.min.x + ROW_PAD, rect.min.y + 15.0),
-            Align2::LEFT_CENTER,
+        // 真机 58 高的行：标题 ink 中心在行顶 +18.5，副标题在 +35。
+        text_ink_left(
+            p,
+            Rect::from_min_max(
+                pos2(rect.min.x + ROW_PAD, rect.min.y + 18.5 - 8.0),
+                pos2(rect.max.x, rect.min.y + 18.5 + 8.0),
+            ),
             title,
-            theme::text_body(),
+            theme::text_link_medium(),
             theme::text(),
+            f32::INFINITY,
         );
         p.text(
-            pos2(rect.min.x + ROW_PAD, rect.min.y + 33.0),
+            pos2(rect.min.x + ROW_PAD, rect.min.y + 39.0),
             Align2::LEFT_CENTER,
             sub,
-            theme::text_sub(),
+            theme::text_link_sub(),
             theme::text_dim(),
         );
     } else {
-        p.text(
-            pos2(rect.min.x + ROW_PAD, rect.center().y),
-            Align2::LEFT_CENTER,
+        text_ink_left(
+            p,
+            Rect::from_min_max(
+                pos2(rect.min.x + ROW_PAD, rect.min.y),
+                pos2(rect.max.x, rect.max.y),
+            ),
             title,
-            theme::text_body(),
+            theme::text_link_medium(),
             theme::text(),
+            f32::INFINITY,
         );
     }
 
@@ -330,16 +357,28 @@ pub fn row_widget<R>(
     right_width: f32,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let h = ROW_H;
+    row_widget_extra(ui, title, right_width, 0.0, add)
+}
+
+/// 同上，首行可加高（`ROW_FIRST_EXTRA`）。
+pub fn row_widget_extra<R>(
+    ui: &mut Ui,
+    title: &str,
+    right_width: f32,
+    extra_top: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let h = ROW_H + extra_top;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    ui.painter().text(
-        pos2(rect.min.x + ROW_PAD, rect.center().y),
-        Align2::LEFT_CENTER,
+    text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), pos2(rect.max.x, rect.max.y)),
         title,
-        theme::text_body(),
+        theme::text_link_medium(),
         theme::text(),
+        f32::INFINITY,
     );
-    let pad_v = (h - 26.0) / 2.0;
+    let pad_v = (h - CONTROL_H) / 2.0;
     let right = Rect::from_min_max(
         pos2(rect.max.x - ROW_PAD - right_width, rect.min.y + pad_v),
         pos2(rect.max.x - ROW_PAD, rect.max.y - pad_v),
@@ -353,6 +392,10 @@ pub fn row_widget<R>(
             out_wrapped = Some(add(ui));
         },
     );
+    // 子 Ui 里只要 allocate（popup_choice 就会），父光标就被拽回到**右侧控件**
+    // 的底边（本例 130），下一行从那里开始，整页被压掉 13px、分隔线全部提前。
+    // scope_builder 之后必须把光标推回本行底边。
+    ui.advance_cursor_after_rect(rect);
     out_wrapped.unwrap()
 }
 
@@ -360,8 +403,9 @@ pub fn row_widget<R>(
 
 /// 上下两个 chevron，capcap 的弹出按钮用它表示「可展开」。
 fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
-    let dx = 3.2;
-    let dy = 2.6;
+    // 真机箭头 ink 6 宽 9 高：比早先的 6.4×5.2 更窄更高
+    let dx = 2.6;
+    let dy = 3.4;
     let stroke = Stroke::new(1.2, color);
     for dir in [-1.0_f32, 1.0] {
         let tip = pos2(c.x, c.y + dir * dy);

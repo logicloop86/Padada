@@ -527,11 +527,18 @@ fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
     widgets::card(ui, |ui| {
         // 语言
         let picked = view.settings.lang;
-        if let Some(next) = widgets::row_widget(ui, tr(lang, "语言", "Language"), 98.0, |ui| {
-            widgets::popup_choice(ui, "settings-lang", 98.0, &picked, &Lang::all(), |l| {
-                l.label().to_owned()
-            })
-        }) {
+        // 卡片首行：真机首行 48 高，中间行 37（见 layout::row::FIRST_EXTRA）
+        if let Some(next) = widgets::row_widget_extra(
+            ui,
+            tr(lang, "语言", "Language"),
+            98.0,
+            widgets::ROW_FIRST_EXTRA,
+            |ui| {
+                widgets::popup_choice(ui, "settings-lang", 98.0, &picked, &Lang::all(), |l| {
+                    l.label().to_owned()
+                })
+            },
+        ) {
             view.settings.lang = next;
             actions.push(SettingsAction::Lang(next));
         }
