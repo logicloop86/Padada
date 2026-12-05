@@ -170,6 +170,18 @@ pub trait FontsBackend: Send + Sync {
     }
 }
 
+/// 音频设备枚举。
+///
+/// 为什么在平台层：macOS 要问 CoreAudio（`AudioObjectGetPropertyData`），
+/// Windows 要问 `waveInGetNumDevs`，UI 层一个系统调用都不许有（铁律三）。
+///
+/// 只列**输入**设备（录制麦克风用），输出设备不在此列。
+pub trait AudioBackend: Send + Sync {
+    /// 输入设备名（人类可读）。不含「系统默认」这一项——那是 UI 层的选项，
+    /// 语义是 `mic_device = None`，不是一台真实设备。
+    fn input_devices(&self) -> Vec<String>;
+}
+
 /// 系统授权状态查询与跳转。
 ///
 /// 为什么单独成 trait：设置界面要逐项展示「辅助功能 / 屏幕录制 / 麦克风」，
