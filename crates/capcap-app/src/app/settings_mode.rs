@@ -1,7 +1,7 @@
 //! 设置用例：面板动作分发、设置持久化、历史加载与缩略图。
 
 use capcap_platform::{hotkey, storage};
-use capcap_ui::settings_panel::{self, SettingsAction, SettingsView};
+use capcap_ui::settings_panel::{self, SettingsAction, SettingsTab, SettingsView};
 use capcap_ui::keymap;
 use capcap_ui::tex;
 use capcap_ui::theme;
@@ -16,6 +16,20 @@ impl App {
 
     pub(crate) fn view_settings(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+
+        // 授权状态：**后台线程查，这里只读缓存**。
+        //
+        // 权限只有「权限」页看，所以只在这一页发刷新请求，且 800ms 节流——
+        // 用户去系统设置改完授权、切回来能自动看到新值。
+        // 其他页一律不发请求：这是把整窗帧率从 37 拉回 80+ 的关键。
+        if self.settings_tab == SettingsTab::Permission {
+            self.perm
+                .request_if_stale(std::time::Duration::from_millis(800));
+        }
+        if self.perm.poll() {
+            ctx.request_repaint();
+        }
+        let permissions = self.perm.latest();
         let data_dir = self.data_dir.display().to_string();
 
         ui.painter()
@@ -66,7 +80,7 @@ impl App {
                 toolbar_menu: self.toolbar_menu,
                 // 三项授权状态每帧现查：AXIsProcessTrusted / CGPreflightScreenCaptureAccess
                 // 都是无副作用的内存查询，用户去系统设置改完回来立刻能看到变化。
-                permissions: capcap_platform::permission::permission_states(),
+                permissions,
                 // 目录文案由 app 层算好注入：UI 不碰路径（铁律三）。
                 // 缩成 `~/…` 与真机一致（真机就显示 `~/Documents/screenshots`）。
                 save_dir_label: &save_dir_label,

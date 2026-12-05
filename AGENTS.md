@@ -413,6 +413,40 @@
        - 更好的办法：给 app 加 `--settings-file <path>` 指向临时文件跑测试；
          在加上之前，**手工复位是提交前自检的必做项**。
 
+   32. **UI 帧内禁止任何系统调用，一个都不许。**
+       - 起因（2026-12-05）：设置界面**每一页**都卡。`--bench` 量出来
+         `cpu p50 = 21.6ms/帧`、fps 37；把 `permission_states()` 换成常量后
+         `cpu p50 = 0.10ms`、fps 82——**差 216 倍**。绘制代码一点都不慢。
+       - 根因：`view_settings` 顶部每帧调 `capcap_platform::permission::permission_states()`，
+         它内部是 `AXIsProcessTrusted()` + `CGPreflightScreenCaptureAccess()` +
+         `-[AVCaptureDevice authorizationStatusForMediaType:]`，三次**同步 XPC 到 tccd**。
+       - 规则：授权、时钟、目录、剪贴板、屏幕信息这类"问系统"的调用，
+         **只能**出现在 ①app 层的一次性初始化、②用户动作的处理函数、③后台线程。
+         绝不可以在 `view_*` / `draw_*` / `ui()` 的每帧路径里。
+       - 落地：`capcap_platform::PermissionWatch`（`permission_watch.rs`）——
+         后台线程查、通道回传、主线程 `poll()` 非阻塞读缓存、`request_if_stale(..)` 节流。
+         **这是全项目唯一的权限读取入口**。新加任何"要问系统"的状态，照这个形状来。
+       - 自动兜底：`tools/ui_check.py` 的「静态规则」段会扫描
+         `capcap-app/src` 与 `capcap-ui/src`，命中即 FAIL。
+
+   33. **性能只能先量再改，且必须区分"绘制重"和"在等"。**
+       - `--bench` 输出 `cpu`（本帧构建耗时）与 `gap`（帧间隔）两个数：
+         - `cpu ≈ gap` → 真的在算，去优化绘制/布局；
+         - `cpu ≪ gap` → 在等 vsync 或合成器，改绘制代码没有任何用。
+       - 禁止凭"感觉卡"直接去改绘制。本轮用户猜"是不是没做绘图优化"，
+         实测绘制 0.1ms——真凶是一次系统调用。**猜测必须先被数字否定或确认。**
+       - 各页都要测：内容多少不该影响"骨架"耗时。若「关于」页和「工具栏」页一样慢，
+         问题一定在骨架（全局），不在页面。
+
+   34. **半透明颜色一律 `from_rgba_unmultiplied`，并且必须被测试证明。**
+       - `from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E)` 看着像"12% 白"，
+         实际含义是**每通道都加满白** → 渲染成一块不透明纯白。侧栏 hover 白底就是这么来的。
+       - `Color32` 内部是预乘存储，**任一通道 ≤ alpha** 恒成立才算合法。
+         这条已写成测试 `theme::tests::premultiplied_channels_never_exceed_alpha`，
+         宏 `all_colors()` 自动覆盖全部色值（含新增字段）与两套皮肤。
+       - 规则：想要"在底上叠 a 的白"，写 `from_rgba_unmultiplied(255,255,255,a)`，
+         且 a 必须来自真机实测反解（例：底 (39,56,76) → 悬停 (50,66,85) ⇒ a≈13）。
+
 ---
 
 ## 2. 目录与模块职责（现状基线）
@@ -721,3 +755,6 @@
 | 65 | 图片框、气泡（OCR）、双气泡三格最初全画反了：真机是「空心描边」，我画成「实心块挖空」；双气泡真机两个都是实心，我画成一个描边一个实心 | SF Symbol **同一系列里实心和描边混着用**，不能按"这是 xx 系列所以是实心"推断。必须逐格 6x 放大看清"内部是深色底还是亮色底" | 铁律六·30：每格图标动手前必须先 6x 放大判定实心/描边，把判定写进代码注释；判错的代价是整格重画 |
 | 66 | 有一次截图里工具栏第一格突然变成椭圆、`rectangle` 跑到了末尾，差点当成绘制 bug 去查 | 上一轮做"拖拽重排"交互测试时把顺序拖乱了，写进了 `~/Library/Application Support/ccWin/settings.json` | 铁律六·31：**任何交互测试（拖拽、点击、滚动）之后必须把 `settings.json` 复位成真机出厂布局**，再截图。否则下次截图会被误判成渲染 bug，白烧一轮 |
 | 52 | 改对之后 `ui_check` 反而 FAIL：断言写「分隔线暗于卡片」，而真机分隔线是**亮于**卡片 | 早年凭感觉写了"分隔线要比底色暗"这条断言，从没在真机截图里验证过方向；后来代码按真机改对了，断言就把它判死 | 铁律六·17；断言只能写「可验证的相对关系」，不许写死"更暗/更亮"这种方向假设；深色线亮于卡底、浅色线暗于卡底，判据用"与卡底亮度差最大 + 随主题反转" |
+| 67 | 鼠标移到左侧菜单项，出现一块"很不协调的白底"，和 CapCap 的观感完全不是一个东西 | `theme::tile_hover` 写成 `from_rgba_premultiplied(0xFF,0xFF,0xFF,0x1E)`。`Color32` 是预乘存储，rgb=255 表示"每通道加满白"，alpha 只有 30 也照样糊成不透明纯白。同时 alpha 30 也比真机实测的 13 亮一倍多 | 铁律六·34；新增 `theme::tests` 三条不变式（预乘通道≤alpha / hover 层必须半透明 / 两套皮肤都要过），`all_colors()` 由宏生成所以新字段自动纳入 |
+| 68 | 设置窗口"整个都很卡"、左右两栏滚动卡、拖窗口更卡；用户猜是"没做绘图优化" | 不是绘制。`view_settings` 每帧调 `permission_states()`，内部三次**同步 XPC 到 tccd**（AXIsProcessTrusted / CGPreflightScreenCaptureAccess / AVCaptureDevice 授权状态），实测 **21.5ms/帧**；绘制本身只要 **0.1ms**。因为调用写在 `view_settings` 顶部、与 tab 无关，所以「关于」这种空页也一样卡 | 铁律六·32；新增 `--bench` 探针（铁律六·33）+ `PermissionWatch` 后台线程 + `ui_check.py` 静态规则 |
+| 69 | 反复"感觉卡"就想改绘制，改了也没用；一开始连"卡在哪一层"都说不清 | 没有量化工具。`sample` 抓到的都是空闲线程池，看不出问题；真正有用的证据是"把可疑调用换成常量再量一次"的 A/B | 铁律六·33：卡顿一律先用 `--bench` 拿 cpu/gap，再用"替换成常量"做 A/B，禁止先动绘制代码 |

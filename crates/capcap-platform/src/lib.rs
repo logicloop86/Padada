@@ -24,6 +24,7 @@
 
 mod api;
 mod assembly;
+mod permission_watch;
 mod portable;
 
 #[cfg(target_os = "macos")]
@@ -35,6 +36,8 @@ mod win;
 mod stub;
 
 pub mod storage;
+
+pub use permission_watch::{PermissionWatch, PERMISSION_COUNT};
 
 pub use api::{
     Capability, CivilTime, FontFile, MonitorInfo, PermissionKind, PermissionState, PlatformError, Snapshot,
