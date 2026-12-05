@@ -162,7 +162,7 @@ fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, ru
             IconRole::Normal => Color32::WHITE,
         };
         let icon_rect = Rect::from_center_size(slot.center(), vec2(MINI_BTN - 4.0, MINI_BTN - 4.0));
-        tool_icons::paint(&clip, icon_rect, *item, color);
+        tool_icons::paint(&clip, icon_rect, *item, color, theme::preview_bar());
 
         if index + 1 < items.len() {
             let sep = if vertical {

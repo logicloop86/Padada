@@ -141,7 +141,7 @@ pub fn paint_tile(
         capcap_core::toolbar::IconRole::Accent => theme::accent(),
         capcap_core::toolbar::IconRole::Normal => theme::tool_icon(),
     };
-    tool_icons::paint(p, icon_rect, item, color);
+    tool_icons::paint(p, icon_rect, item, color, fill);
 
     // 角标：距格顶 28、高 13、左右各内缩 3、圆角 4.5
     let badge = Rect::from_min_size(

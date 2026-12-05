@@ -746,10 +746,15 @@ fn toolbar_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsActio
     if debug {
         eprintln!("  buttons done {:.1}  body end {:.1}", 0.0, ui.cursor().min.y);
     }
-    // footer 占位里带上底部留白（真机滚到底时 footer 底距内容底 15）；
-    // ScrollArea 末尾的 add_space 不计入 content_size，所以必须并进这次 allocate。
+    // footer 占位里带上底部留白。ScrollArea 末尾的 add_space 不计入 content_size，
+    // 所以必须并进这次 allocate。
+    //
+    // 留白 19 不是 15：滚到底时用「顶部工具行」对真机，我方比真机低 4px，说明我方
+    // 内容总高矮 4px（滚到底时屏幕位置只由 content_height 决定）。真机上这 4px 落在
+    // footer 之后的空白里（footer 屏幕位置由 15 决定、本来只差 1px，不能动那里），
+    // 所以加在内容末尾的空档上，不影响任何可见元素。
     ui.allocate_rect(
-        Rect::from_min_size(ui.cursor().min, vec2(card_w, 26.0 + 15.0)),
+        Rect::from_min_size(ui.cursor().min, vec2(card_w, 26.0 + 19.0)),
         Sense::hover(),
     );
 }

@@ -17,6 +17,10 @@ struct Icon<'a> {
     painter: &'a Painter,
     rect: Rect,
     color: Color32,
+    /// 图标**身后**的实色。真机第 2、3 行有不少 SF Symbols 的 filled 变体
+    /// （实心笑脸、实心图片框、实心气泡…），内部细节是"挖空"露底，
+    /// 拿不到底色就只能当空心图，观感完全不同。
+    bg: Color32,
     /// 设计网格边长（描边宽度按它换算）
     stroke_w: f32,
 }
@@ -90,6 +94,57 @@ impl<'a> Icon<'a> {
         );
     }
 
+    /// 指定粗细的线段（默认 `line` 用统一 W，个别图标需要更重的笔画）。
+    fn line_w(&self, a: (f32, f32), b: (f32, f32), w: f32) {
+        self.painter.line_segment(
+            [self.p(a.0, a.1), self.p(b.0, b.1)],
+            Stroke::new(self.s(w), self.color),
+        );
+    }
+
+    /// 用底色"挖空"一段线（实心图标里的内部细节）。
+    fn cut_line(&self, a: (f32, f32), b: (f32, f32), w: f32) {
+        self.painter.line_segment(
+            [self.p(a.0, a.1), self.p(b.0, b.1)],
+            Stroke::new(self.s(w), self.bg),
+        );
+    }
+
+    /// 用底色"挖空"一个实心圆。
+    fn cut_disc(&self, c: (f32, f32), r: f32) {
+        self.painter.circle_filled(self.p(c.0, c.1), self.s(r), self.bg);
+    }
+
+    /// 用底色"挖空"一条折线/多边形。
+    fn cut_poly(&self, pts: &[(f32, f32)], closed: bool) {
+        let points: Vec<Pos2> = pts.iter().map(|(x, y)| self.p(*x, *y)).collect();
+        if closed {
+            self.painter.add(Shape::closed_line(points, Stroke::new(self.s(1.3), self.bg)));
+        } else {
+            self.painter.add(Shape::line(points, Stroke::new(self.s(1.3), self.bg)));
+        }
+    }
+
+    /// 指定粗细的圆角矩形描边（个别图标边框比统一 W 更粗）。
+    fn rect_w(&self, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, w: f32) {
+        let r = Rect::from_min_max(self.p(x0, y0), self.p(x1, y1));
+        self.painter.rect_stroke(
+            r,
+            egui::CornerRadius::same((self.s(radius) as u8).max(1)),
+            Stroke::new(self.s(w), self.color),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    /// 用底色"挖空"一个实心三角（箭头头部常用）。
+    fn cut_tri(&self, a: (f32, f32), b: (f32, f32), c: (f32, f32)) {
+        self.painter.add(Shape::convex_polygon(
+            vec![self.p(a.0, a.1), self.p(b.0, b.1), self.p(c.0, c.1)],
+            self.bg,
+            Stroke::NONE,
+        ));
+    }
+
     /// 三角形填充（箭头头部、图钉尖、光标）。
     fn tri(&self, a: (f32, f32), b: (f32, f32), c: (f32, f32)) {
         self.painter.add(Shape::convex_polygon(
@@ -110,43 +165,15 @@ impl<'a> Icon<'a> {
         );
     }
 
-    /// 虚线圆角矩形（裁剪框、空槽位共用同一套节奏）。
-    fn dash_rect(&self, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, dash: f32, gap: f32) {
-        let a = self.p(x0, y0);
-        let b = self.p(x1, y1);
-        let r = self.s(radius);
-        let d = self.s(dash);
-        let g = self.s(gap);
-
-        // 四条边各切成 dash 段；圆角处留空（1.5px 网格内的圆角在 15px 图标里看不出来）
-        let mut segs: Vec<[Pos2; 2]> = Vec::new();
-        let mut push_edge = |from: Pos2, to: Pos2| {
-            let len = (to - from).length();
-            let mut t = r;
-            while t < len - r {
-                let end = (t + d).min(len - r);
-                if end > t {
-                    segs.push([from + (to - from) * (t / len), from + (to - from) * (end / len)]);
-                }
-                t = end + g;
-            }
-        };
-        push_edge(Pos2::new(a.x + r, a.y), Pos2::new(b.x - r, a.y));
-        push_edge(Pos2::new(b.x, a.y + r), Pos2::new(b.x, b.y - r));
-        push_edge(Pos2::new(b.x - r, b.y), Pos2::new(a.x + r, b.y));
-        push_edge(Pos2::new(a.x, b.y - r), Pos2::new(a.x, a.y + r));
-        for s in segs {
-            self.painter.line_segment(s, self.stroke());
-        }
-    }
 }
 
 /// 画一个工具图标。`rect` 是 16:16 的方形绘制区（调用方负责居中）。
-pub fn paint(painter: &Painter, rect: Rect, item: ToolbarItem, color: Color32) {
+pub fn paint(painter: &Painter, rect: Rect, item: ToolbarItem, color: Color32, bg: Color32) {
     let i = Icon {
         painter,
         rect,
         color,
+        bg,
         stroke_w: W,
     };
     paint_shape(&i, item);
@@ -174,53 +201,66 @@ fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
         }
         Marker => {
             // 荧光笔：笔身斜置 + 笔尖 + 下方一道横线
-            i.poly(&[(4.6, 10.6), (10.4, 4.8), (12.6, 7.0), (6.8, 12.8)], true);
-            i.poly(&[(4.6, 10.6), (6.8, 12.8), (3.0, 13.6)], true);
-            i.line((2.4, 15.0), (13.6, 15.0));
+            // 笔身是细长斜矩形（不是方块），笔尖贴在左下尾端
+            i.poly(&[(2.8, 9.6), (9.4, 3.0), (11.9, 5.5), (5.3, 12.1)], true);
+            i.tri((2.8, 9.6), (5.3, 12.1), (1.3, 12.3));
+            i.line_w((1.0, 14.9), (14.2, 14.9), 1.3);
         }
         Spotlight => {
             // 真机是"扁的淡填充块 + 细描边"，不是双层空心框
-            i.rect_fill_soft(1.0, 3.4, 15.0, 12.6, 1.6, 0.50);
-            i.rect(1.0, 3.4, 15.0, 12.6, 1.6);
+            i.rect_fill_soft(0.9, 3.2, 15.1, 12.8, 1.8, 0.55);
+            i.rect_w(0.9, 3.2, 15.1, 12.8, 1.8, 2.0);
         }
         Mosaic => {
             for row in 0..3 {
                 for col in 0..4 {
-                    let x = 2.9 + col as f32 * 3.4;
-                    let y = 3.4 + row as f32 * 4.4;
-                    i.circle((x, y), 1.3);
+                    let x = 3.1 + col as f32 * 3.55;
+                    let y = 3.5 + row as f32 * 4.55;
+                    i.painter.circle_stroke(
+                        i.p(x, y),
+                        i.s(1.55),
+                        Stroke::new(i.s(0.95), i.color),
+                    );
                 }
             }
         }
         Eraser => {
             // 斜置的橡皮块 + 分界线
-            i.poly(&[(2.2, 9.4), (9.2, 3.0), (13.8, 7.6), (6.8, 14.0)], true);
-            i.line((6.4, 6.0), (10.8, 10.4));
+            i.poly(&[(1.4, 9.2), (8.4, 2.2), (14.6, 8.4), (7.6, 15.4)], true);
+            i.line_w((3.4, 10.4), (8.4, 5.4), 1.4);
         }
         Numbered => {
             i.circle((8.0, 8.0), 6.4);
-            i.text((8.0, 8.4), 8.6, "1");
+            i.text((8.0, 8.1), 9.8, "1");
         }
         Text => {
-            i.text((8.0, 8.6), 11.0, "Aa");
+            i.text((8.0, 8.4), 9.8, "Aa");
         }
         Emoji => {
-            i.circle((8.0, 8.0), 6.4);
-            i.disc((5.9, 6.6), 0.85);
-            i.disc((10.1, 6.6), 0.85);
-            i.poly(&[(5.2, 9.4), (6.4, 10.8), (8.0, 11.2), (9.6, 10.8), (10.8, 9.4)], false);
+            // 真机是实心笑脸：整圆填充，眼睛和嘴是挖空的
+            i.disc((8.0, 8.0), 6.6);
+            i.cut_disc((5.9, 6.3), 1.0);
+            i.cut_disc((10.1, 6.3), 1.0);
+            i.cut_poly(
+                &[(4.7, 8.9), (5.9, 10.6), (8.0, 11.4), (10.1, 10.6), (11.3, 8.9)],
+                false,
+            );
         }
         InsertImage => {
-            i.rect(1.6, 3.4, 14.4, 12.6, 2.2);
-            i.poly(&[(2.6, 11.4), (6.2, 7.4), (9.0, 10.4), (11.0, 8.6), (13.4, 11.4)], false);
-            i.disc((10.6, 6.0), 1.05);
+            // 真机是实心白底 + 挖空的山与太阳
+            i.rect_fill(1.2, 3.0, 14.8, 13.0, 2.2);
+            i.cut_poly(
+                &[(1.2, 13.0), (5.6, 7.4), (8.8, 11.0), (10.8, 9.2), (14.8, 13.0)],
+                false,
+            );
+            i.cut_disc((4.6, 5.8), 1.2);
         }
         ColorPicker => {
-            // 吸管：斜柄 + 头部圆环 + 尖端
-            i.line((6.4, 12.4), (11.4, 7.4));
-            i.line((5.4, 11.4), (7.4, 13.4));
-            i.circle((12.2, 5.4), 2.3);
-            i.poly(&[(4.4, 13.0), (3.0, 14.2), (4.0, 14.6)], true);
+            // 真机是实心滴管：粗斜柄 + 实心圆头 + 尖嘴
+            i.poly(&[(3.9, 10.9), (9.6, 5.2), (10.7, 6.3), (5.0, 12.0)], true);
+            i.poly(&[(5.2, 11.7), (10.9, 6.0)], false);
+            i.disc((11.8, 4.0), 2.8);
+            i.tri((4.2, 10.6), (2.2, 13.4), (3.7, 14.0));
         }
         Magnifier => {
             i.circle((7.0, 7.0), 4.6);
@@ -229,92 +269,122 @@ fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
             i.line((7.0, 5.0), (7.0, 9.0));
         }
         Rotate => {
-            // 画面框 + 右上旋转箭头
-            i.rect(2.2, 5.4, 10.4, 13.6, 1.8);
-            i.poly(&[(11.0, 2.6), (14.2, 4.4), (11.0, 6.2)], false);
+            // 画面框 + 右上角朝外的斜箭头（真机箭头是"↗ + 两条短臂"，不是三角）
+            i.rect(2.4, 6.2, 10.2, 14.0, 1.7);
+            i.line((9.6, 5.0), (13.8, 1.6));
+            i.poly(&[(14.0, 1.4), (14.0, 5.0)], false);
+            i.poly(&[(14.0, 1.4), (10.4, 1.4)], false);
         }
         Beautify => {
-            // 一大一小两颗四角星（sparkles）
-            i.poly(&[(7.0, 2.2), (8.3, 6.0), (12.0, 7.3), (8.3, 8.6), (7.0, 12.4), (5.7, 8.6), (2.0, 7.3), (5.7, 6.0)], true);
-            i.poly(&[(12.4, 9.6), (13.2, 11.6), (15.2, 12.4), (13.2, 13.2), (12.4, 15.2), (11.6, 13.2), (9.6, 12.4), (11.6, 11.6)], true);
+            // 真机是**实心**四角星（描边星星观感完全不同）。
+            // 凹多边形不能直接用 convex_polygon，用四个三角形从中心拼。
+            four_point_star(i, (6.4, 6.6), 5.4, 1.6);
+            four_point_star(i, (13.0, 12.6), 2.6, 0.85);
         }
         Crop => {
-            i.dash_rect(2.6, 2.6, 13.4, 13.4, 2.2, 1.6, 1.3);
-            for (x, y) in [(2.6, 2.6), (13.4, 2.6), (2.6, 13.4), (13.4, 13.4)] {
-                i.rect_fill(x - 0.9, y - 0.9, x + 0.9, y + 0.9, 0.4);
+            // 四角 L 形圆角括号（粗笔画），中间是像素棋盘（真机就是这两部分）
+            let w = 1.9;
+            for (hx, hy, sx, sy) in [
+                (2.2f32, 4.6f32, 1.0f32, 1.0f32),
+                (13.8, 4.6, -1.0, 1.0),
+                (2.2, 11.4, 1.0, -1.0),
+                (13.8, 11.4, -1.0, -1.0),
+            ] {
+                i.line_w((hx, hy), (hx + sx * 3.6, hy), w);
+                i.line_w((hx, hy), (hx, hy + sy * 3.6), w);
+            }
+            for j in 0..4 {
+                for k in 0..4 {
+                    if (j + k) % 2 == 0 {
+                        let x0 = 5.8 + j as f32 * 1.2;
+                        let y0 = 5.8 + k as f32 * 1.2;
+                        i.rect_fill(x0, y0, x0 + 0.95, y0 + 0.95, 0.15);
+                    }
+                }
             }
         }
         Ocr => {
-            // 气泡 + 内部"字"形方块
-            i.rect(1.8, 2.8, 14.2, 11.4, 2.4);
-            i.poly(&[(5.0, 11.4), (5.0, 14.4), (8.4, 11.4)], false);
-            i.rect(4.6, 5.4, 11.4, 9.0, 1.2);
-            i.line((4.6, 7.2), (11.4, 7.2));
-            i.line((7.2, 5.4), (7.2, 9.0));
+            // 真机是实心气泡 + 挖空的"文"（田字近似）
+            i.rect_fill(2.0, 3.0, 14.0, 11.2, 2.2);
+            i.tri((4.6, 11.0), (4.6, 14.2), (8.0, 11.0));
+            // 注意：不能用 cut_rect —— 它是实心填充，会把内部整块挖空。
+            i.cut_line((4.9, 5.3), (11.1, 5.3), 1.3);
+            i.cut_line((4.9, 9.3), (11.1, 9.3), 1.3);
+            i.cut_line((4.9, 5.3), (4.9, 9.3), 1.3);
+            i.cut_line((11.1, 5.3), (11.1, 9.3), 1.3);
+            i.cut_line((8.0, 5.3), (8.0, 9.3), 1.3);
+            i.cut_line((4.9, 7.3), (11.1, 7.3), 1.3);
         }
         ScreenshotTranslate => {
-            // 两个重叠气泡：左 A，右 文
-            i.rect(1.4, 2.6, 9.4, 9.2, 2.2);
-            i.text((5.4, 6.0), 6.6, "A");
-            i.rect(6.6, 6.6, 14.6, 13.2, 2.2);
-            i.text((10.6, 10.0), 6.0, "文");
+            // 真机是两颗实心气泡（左 A、右 星），字是挖空的
+            // 后气泡（右下）先画，前气泡（左上）后画，重叠处的挖空自然形成剪影分隔
+            // 两气泡必须错开足够多，否则前气泡会把后气泡里的星盖掉
+            i.rect_fill(7.4, 7.0, 14.6, 13.2, 2.0);
+            four_point_star_cut(i, (11.2, 10.2), 2.6, 0.85);
+            i.rect_fill(1.4, 2.0, 8.8, 8.4, 2.0);
+            i.cut_poly(&[(3.3, 7.4), (4.7, 3.4)], false);
+            i.cut_poly(&[(4.7, 3.4), (6.1, 7.4)], false);
+            i.cut_line((3.8, 6.2), (5.6, 6.2), 1.15);
         }
         Undo => {
-            i.poly(&[(2.8, 9.2), (2.8, 5.6)], false);
-            i.poly(&[(2.6, 5.3), (5.9, 5.3)], false);
-            i.poly(&[(2.7, 5.4), (9.4, 5.4), (12.8, 8.2), (12.9, 11.2), (10.2, 13.4), (4.6, 13.4)], false);
+            // 真机是圆弧箭头：弧身从左下兜到右上，箭头在左端指上
+            arc_arrow(i, (8.6, 8.6), 4.6, 185.0, 395.0, false);
+            i.poly(&[(4.0, 8.6), (4.0, 5.0)], false);
+            i.poly(&[(4.0, 5.0), (7.4, 5.0)], false);
         }
         Redo => {
-            i.poly(&[(13.2, 9.2), (13.2, 5.6)], false);
-            i.poly(&[(13.4, 5.3), (10.1, 5.3)], false);
-            i.poly(&[(13.3, 5.4), (6.6, 5.4), (3.2, 8.2), (3.1, 11.2), (5.8, 13.4), (11.4, 13.4)], false);
+            arc_arrow(i, (7.4, 8.6), 4.6, 355.0, 185.0, false);
+            i.poly(&[(12.0, 8.6), (12.0, 5.0)], false);
+            i.poly(&[(12.0, 5.0), (8.6, 5.0)], false);
         }
         MoveSelection => {
-            i.line((8.0, 2.6), (8.0, 13.4));
-            i.line((2.6, 8.0), (13.4, 8.0));
-            i.tri((8.0, 1.6), (6.6, 3.8), (9.4, 3.8));
-            i.tri((8.0, 14.4), (6.6, 12.2), (9.4, 12.2));
-            i.tri((1.6, 8.0), (3.8, 6.6), (3.8, 9.4));
-            i.tri((14.4, 8.0), (12.2, 6.6), (12.2, 9.4));
+            i.line_w((8.0, 3.6), (8.0, 12.4), 1.4);
+            i.line_w((3.6, 8.0), (12.4, 8.0), 1.4);
+            i.tri((8.0, 1.6), (6.1, 4.4), (9.9, 4.4));
+            i.tri((8.0, 14.4), (6.1, 11.6), (9.9, 11.6));
+            i.tri((1.6, 8.0), (4.4, 6.1), (4.4, 9.9));
+            i.tri((14.4, 8.0), (11.6, 6.1), (11.6, 9.9));
         }
         ScrollCapture => {
             // 四角取景框 + 上下小箭头
-            i.poly(&[(1.8, 5.6), (1.8, 3.0), (4.4, 3.0)], false);
-            i.poly(&[(11.6, 3.0), (14.2, 3.0), (14.2, 5.6)], false);
-            i.poly(&[(1.8, 10.4), (1.8, 13.0), (4.4, 13.0)], false);
-            i.poly(&[(11.6, 13.0), (14.2, 13.0), (14.2, 10.4)], false);
-            i.poly(&[(8.0, 5.2), (6.2, 7.4), (9.8, 7.4)], true);
-            i.poly(&[(8.0, 10.8), (6.2, 8.6), (9.8, 8.6)], true);
+            // 四角取景括号（短、圆角感）+ 中央向下箭头
+            for (hx, hy, sx, sy) in [
+                (2.6f32, 5.4f32, 1.0f32, -1.0f32),
+                (13.4, 5.4, -1.0, -1.0),
+                (2.6, 10.6, 1.0, 1.0),
+                (13.4, 10.6, -1.0, 1.0),
+            ] {
+                i.line_w((hx, hy), (hx + sx * 3.0, hy), 1.5);
+                i.line_w((hx, hy), (hx, hy + sy * 3.0), 1.5);
+            }
+            i.line_w((8.0, 5.2), (8.0, 9.4), 1.4);
+            i.tri((8.0, 11.4), (6.7, 9.2), (9.3, 9.2));
         }
         Upload => {
             // 云 + 上升箭头
+            // 实心云（三球 + 底块），中间挖空一支上升箭头
+            // 真机：描边云轮廓 + 描边白箭头，箭头穿过云线处有底色缝
             i.poly(
                 &[
-                    (3.2, 10.6),
-                    (2.0, 10.6),
-                    (1.6, 8.2),
-                    (2.4, 6.4),
-                    (4.4, 5.6),
-                    (6.0, 3.0),
-                    (9.4, 2.8),
-                    (11.4, 4.6),
-                    (12.8, 5.0),
-                    (14.0, 7.4),
-                    (13.2, 10.6),
-                    (12.0, 10.6),
+                    (2.2, 12.0), (0.8, 10.0), (1.8, 7.4), (3.8, 6.4),
+                    (4.5, 4.9), (5.8, 2.6), (7.9, 1.6), (10.0, 2.1),
+                    (11.4, 3.6), (12.4, 5.3), (13.8, 6.1), (15.4, 7.1),
+                    (16.1, 9.2), (15.4, 12.0),
                 ],
-                false,
+                true,
             );
-            i.line((8.0, 15.2), (8.0, 7.6));
-            i.poly(&[(8.0, 6.4), (6.2, 8.8)], false);
-            i.poly(&[(8.0, 6.4), (9.8, 8.8)], false);
+            // 先把箭头位置的云线挖掉（缝），再压白色箭头
+            i.cut_line((8.0, 14.8), (8.0, 4.4), 3.8);
+            i.cut_tri((8.0, 1.9), (5.2, 6.4), (10.8, 6.4));
+            i.line_w((8.0, 14.6), (8.0, 4.8), 1.9);
+            i.tri((8.0, 2.4), (5.8, 6.4), (10.2, 6.4));
         }
         Save => {
             // 托盘 + 向下箭头
-            i.poly(&[(2.8, 9.6), (2.8, 13.2), (13.2, 13.2), (13.2, 9.6)], false);
-            i.line((8.0, 2.4), (8.0, 9.6));
-            i.poly(&[(8.0, 10.8), (5.8, 8.2)], false);
-            i.poly(&[(8.0, 10.8), (10.2, 8.2)], false);
+            i.poly(&[(2.6, 9.4), (2.6, 13.4), (13.4, 13.4), (13.4, 9.4)], false);
+            i.line_w((8.0, 2.6), (8.0, 9.8), 1.5);
+            i.poly(&[(8.0, 11.6), (5.6, 8.6)], false);
+            i.poly(&[(8.0, 11.6), (10.4, 8.6)], false);
         }
         Pin => {
             i.line((5.6, 2.4), (10.4, 2.4));
@@ -361,7 +431,44 @@ mod tests {
                 Rect::from_min_size(egui::Pos2::new(10.0, 10.0), egui::vec2(16.0, 16.0)),
                 item,
                 Color32::WHITE,
+                Color32::BLACK,
             );
         }
     }
+}
+
+/// 实心四角星：四个三角形从中心拼出来（凹多边形不能直接用 convex_polygon）。
+fn four_point_star(i: &Icon<'_>, c: (f32, f32), arm: f32, waist: f32) {
+    let (cx, cy) = c;
+    i.tri((cx, cy - arm), (cx + waist, cy), (cx - waist, cy));
+    i.tri((cx, cy + arm), (cx - waist, cy), (cx + waist, cy));
+    i.tri((cx - arm, cy), (cx, cy - waist), (cx, cy + waist));
+    i.tri((cx + arm, cy), (cx, cy - waist), (cx, cy + waist));
+}
+
+/// 四角星（用底色挖空，用于实心气泡里的装饰）。
+fn four_point_star_cut(i: &Icon<'_>, c: (f32, f32), arm: f32, waist: f32) {
+    let (cx, cy) = c;
+    // 描边星在 16px 下会糊成两条斜线，必须用四个实心三角拼
+    i.cut_tri((cx, cy - arm), (cx + waist, cy), (cx - waist, cy));
+    i.cut_tri((cx, cy + arm), (cx - waist, cy), (cx + waist, cy));
+    i.cut_tri((cx - arm, cy), (cx, cy - waist), (cx, cy + waist));
+    i.cut_tri((cx + arm, cy), (cx, cy - waist), (cx, cy + waist));
+}
+
+/// 圆弧箭头（撤销 / 重做）。`from`/`to` 是角度（度，屏幕坐标 y 向下），
+/// 用折线近似圆弧；`mirror` 只影响视觉方向，弧本身按角度生成。
+fn arc_arrow(i: &Icon<'_>, c: (f32, f32), r: f32, from: f32, to: f32, mirror: bool) {
+    let steps = 22;
+    let mut pts = Vec::with_capacity(steps + 1);
+    for k in 0..=steps {
+        let t = k as f32 / steps as f32;
+        let mut a = (from + (to - from) * t).to_radians();
+        if mirror {
+            a = std::f32::consts::PI - a;
+        }
+        // 屏幕坐标 y 向下：数学角度的"上"要取负
+        pts.push((c.0 + a.cos() * r, c.1 - a.sin() * r));
+    }
+    i.poly(&pts, false);
 }
