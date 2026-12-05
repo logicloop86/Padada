@@ -57,7 +57,7 @@ impl App {
             ctx.show_viewport_deferred(
                 pin.id,
                 egui::ViewportBuilder::default()
-                    .with_title("ccWin")
+                    .with_title(capcap_core::brand::NAME)
                     .with_decorations(false)
                     .with_always_on_top()
                     .with_inner_size(size)

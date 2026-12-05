@@ -14,7 +14,11 @@ pub struct MacPaths;
 
 impl PathsBackend for MacPaths {
     fn data_dir(&self) -> PathBuf {
-        home().join("Library").join("Application Support").join("ccWin")
+        let base = home().join("Library").join("Application Support");
+        let cur = base.join(capcap_core::brand::NAME);
+        // 老名字 ccWin 的数据（设置、历史、皮肤）不能丢：首启动时整体搬过来。
+        crate::storage::adopt_legacy_dir(&base.join("ccWin"), &cur);
+        cur
     }
 
     fn save_dir(&self) -> PathBuf {

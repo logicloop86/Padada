@@ -5,7 +5,7 @@ use std::process::Command;
 use crate::api::{AutoStartBackend, PlatformError};
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE_NAME: &str = "ccWin";
+const VALUE_NAME: &str = capcap_core::brand::NAME;
 
 /// Windows 开机自启后端。
 pub struct WinAutoStart;
