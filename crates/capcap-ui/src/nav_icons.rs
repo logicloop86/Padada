@@ -34,9 +34,9 @@ impl NavIcon {
         match self {
             // 下面这批色值全部是 2026-12-05 从真机截图上按图标取最亮像素得到的，
             // 不是"看着差不多"配的：早期凭印象配的色偏紫、偏亮，整条侧栏色调不对。
-            NavIcon::General => Color32::from_rgb(0xE4, 0xE7, 0xEC),
+            NavIcon::General => Color32::from_rgb(0xA1, 0xA8, 0xB6),
             NavIcon::Keyboard => Color32::from_rgb(0x6A, 0xA0, 0xE8),
-            NavIcon::Sliders => Color32::from_rgb(0xE4, 0xE7, 0xEC),
+            NavIcon::Sliders => Color32::from_rgb(0xD5, 0x89, 0x99),
             NavIcon::Capture => Color32::from_rgb(0x6C, 0xA2, 0xEB),
             NavIcon::Record => Color32::from_rgb(0xE3, 0x90, 0x9F),
             NavIcon::History => Color32::from_rgb(0xAD, 0x91, 0xEE),
@@ -62,6 +62,25 @@ fn smooth_circle(c: egui::Pos2, r: f32, segments: usize) -> Vec<egui::Pos2> {
         .collect()
 }
 
+/// 以 `center` 为扇心，把一串点围成的**任意（非凸）多边形**实心填掉。
+///
+/// `Shape::convex_polygon` 只接受凸多边形，齿轮这种星形会被画歪；
+/// 这里拆成三角形扇，绕序正确就不会有洞。
+fn fan_fill(p: &Painter, center: egui::Pos2, pts: &[egui::Pos2], color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    let base = mesh.vertices.len() as u32;
+    mesh.colored_vertex(center, color);
+    for pt in pts {
+        mesh.colored_vertex(*pt, color);
+    }
+    for i in 0..pts.len() {
+        let a = base + 1 + i as u32;
+        let b = base + 1 + ((i + 1) % pts.len()) as u32;
+        mesh.add_triangle(base, a, b);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
 /// 画图标。`rect` 是图标的方形可用区（不是底衬）。
 ///
 /// `bg` 是图标**所在处的实际底色**（底衬叠在侧栏之后的颜色）。只有需要
@@ -79,21 +98,31 @@ pub fn paint(p: &Painter, icon: NavIcon, rect: Rect, color: Color32, bg: Color32
     let u = rect.width();
 
     match icon {
-        // 齿轮：粗环（内孔小）+ 8 根短齿，整体读作实心齿轮。
+        // 齿轮（SF Symbol "gearshape.fill" 的轮廓）：**实心 8 齿星形** + 中心挖孔。
+        //
+        // 以前用"粗圆环 + 8 根短齿"近似，渲染出来是个同心圆（齿被 4.2px 的环盖住了），
+        // 真机放大 8 倍看是方齿+实心轮体，中孔约外径的 30%。齿顶朝 12 点方向。
         NavIcon::General => {
-            p.circle_stroke(c, u * 0.25, Stroke::new(4.2, color));
-            for i in 0..8 {
-                let a = std::f32::consts::TAU * (i as f32) / 8.0
-                    + std::f32::consts::TAU / 16.0;
+            const TEETH: usize = 8;
+            // 每齿 8 段：齿顶 5 段、齿根 3 段。
+            // 齿顶必须**比齿根宽**（真机是矮胖方齿）；等宽会画成"针轮"，
+            // 前面用 2:2 就是这么翻车的。
+            const SEG: usize = 8;
+            let steps = TEETH * SEG;
+            let mut ring = Vec::with_capacity(steps);
+            for i in 0..steps {
+                // 让 12 点方向落在一个齿顶的正中
+                let a = std::f32::consts::TAU * (i as f32) / steps as f32
+                    - std::f32::consts::TAU / (steps as f32 * 2.0);
+                // 真机齿轮其实是「厚圆盘 + 8 个**浅**凸齿」：像素剖面显示轮体在
+                // 齿根高度上几乎连成实心块，齿只比盘面高出约 1px。齿做深了就成"针轮"。
+                let r = if i % SEG < 5 { 0.44 } else { 0.38 };
                 let (sin, cos) = a.sin_cos();
-                p.line_segment(
-                    [
-                        pos2(c.x + cos * u * 0.27, c.y + sin * u * 0.27),
-                        pos2(c.x + cos * u * 0.45, c.y + sin * u * 0.45),
-                    ],
-                    Stroke::new(2.2, color),
-                );
+                ring.push(pos2(c.x + cos * u * r, c.y + sin * u * r));
             }
+            fan_fill(p, c, &ring, color);
+            // 中孔：用**底衬实色**抠，不能用深色，否则换肤后会露馅
+            p.circle_filled(c, u * 0.14, bg);
         }
         // 键盘：细线扁框 + 上排 4 个横点 + 下排 1 条空格横（真机就是这个键盘符号）
         NavIcon::Keyboard => {
@@ -119,14 +148,14 @@ pub fn paint(p: &Painter, icon: NavIcon, rect: Rect, color: Color32, bg: Color32
         }
         // 截图与贴图：一个大选框 + 右下角的选区角标（原版就是这个"框 + 角"构图）
         NavIcon::Capture => {
-            p.rect_stroke(
-                Rect::from_min_max(pt(0.12, 0.10), pt(0.68, 0.66)),
-                egui::CornerRadius::from(2),
-                Stroke::new(1.6, color),
-                StrokeKind::Middle,
-            );
-            p.line_segment([pt(0.66, 0.92), pt(0.92, 0.92)], Stroke::new(1.4, color));
-            p.line_segment([pt(0.92, 0.66), pt(0.92, 0.92)], Stroke::new(1.4, color));
+            // 真机是 **crop（裁剪）符号**：两条错位的 L 形线交叉出中间的方框，
+            // 四条线各自伸到方框外——不是"框 + 角标"。10 倍放大图里能清楚看到
+            // 方框四角都有线头伸出去。
+            let st = Stroke::new(1.2, color);
+            p.line_segment([pt(0.30, 0.09), pt(0.30, 0.70)], st);
+            p.line_segment([pt(0.30, 0.70), pt(0.91, 0.70)], st);
+            p.line_segment([pt(0.09, 0.30), pt(0.70, 0.30)], st);
+            p.line_segment([pt(0.70, 0.30), pt(0.70, 0.91)], st);
         }
         // 录制：外环 + 实心点
         NavIcon::Record => {
@@ -156,17 +185,26 @@ pub fn paint(p: &Painter, icon: NavIcon, rect: Rect, color: Color32, bg: Color32
         }
         // 图床：实心云 + **挖空**的向上箭头（箭头用底衬实色抠，不能用半透明白）
         NavIcon::ImageHost => {
-            p.circle_filled(pt(0.30, 0.58), u * 0.17, color);
-            p.circle_filled(pt(0.50, 0.46), u * 0.25, color);
-            p.circle_filled(pt(0.70, 0.58), u * 0.16, color);
+            // 真机云的轮廓是「横向扁椭圆 + 中心圆顶」，**不是**矩形堆出来的：
+            // 像素剖面显示最宽处在云底上方约 2px，底部又收回，且中间那条箭头缝
+            // 从顶部一直贯穿到底（所以底部是左右两瓣，不是一整条）。
+            // 用矩形拼会得到"帐篷/房子"，这里改椭圆。
+            // Apple 风格三圆弧云：左肩低、中峰高、右肩低，底部一条平底。
+            // 单主圆 + 平底会读成"房子"，单椭圆会读成"蛋" —— 只有三峰才读作云。
+            p.circle_filled(pt(0.26, 0.58), u * 0.22, color);
+            p.circle_filled(pt(0.50, 0.42), u * 0.20, color);
+            p.circle_filled(pt(0.74, 0.58), u * 0.20, color);
             p.rect_filled(
-                Rect::from_min_max(pt(0.14, 0.54), pt(0.86, 0.82)),
-                egui::CornerRadius::from(4),
+                Rect::from_min_max(pt(0.08, 0.54), pt(0.92, 0.78)),
+                egui::CornerRadius::from(2),
                 color,
             );
-            let cut = Stroke::new(1.3, bg);
-            p.line_segment([pt(0.50, 0.79), pt(0.50, 0.57)], cut);
-            p.add(Shape::line(vec![pt(0.44, 0.64), pt(0.50, 0.56), pt(0.56, 0.64)], cut));
+            let cut = Stroke::new(1.2, bg);
+            p.line_segment([pt(0.50, 0.76), pt(0.50, 0.44)], cut);
+            p.add(Shape::line(
+                vec![pt(0.45, 0.50), pt(0.50, 0.42), pt(0.55, 0.50)],
+                cut,
+            ));
         }
         // 文字识别：选框 + "A"
         NavIcon::Ocr => {

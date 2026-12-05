@@ -24,7 +24,7 @@ use crate::layout::content::{
     PANEL_X, SCROLLBAR_INSET, SCROLLBAR_W,
 };
 use crate::layout::side::{
-    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
+    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_DY, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
     PAD as SIDE_PAD, QUIT_CENTER_Y, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
 };
 use crate::layout::WINDOW_RADIUS;
@@ -458,7 +458,7 @@ fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: b
     } else if hovered {
         p.rect_filled(rect, cr(10), theme::tile_hover());
     }
-    let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y);
+    let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y + ICON_DY);
     let glyph = widgets::paint_icon_chip(p, icon_center, selected, hovered);
     // 选中项：底衬是「胶囊底 + 22% 白」，图标仍是白色（不是反色）；
     // 未选中才用各页自己的色调。
@@ -482,7 +482,7 @@ fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
     let p = ui.painter();
     // 图标下面那个 26×20 的浅色小方块是原版常驻的（不是 hover 才出现），
     // 少了它这一行会显得"飘在面板外"，配色也和上下不一致。
-    let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y);
+    let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y + ICON_DY);
     let glyph = widgets::paint_icon_chip(p, icon_center, false, hovered);
     nav_icons::paint(p, NavIcon::Quit, glyph, NavIcon::Quit.tint(), theme::icon_chip_solid(false, hovered));
     // egui 的 LEFT_CENTER 按行盒居中，中文字形视觉重心比行盒高约 3.5px；
