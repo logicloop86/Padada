@@ -54,6 +54,9 @@ pub struct Palette {
     pub toggle_off: Color32,
     /// 开关把手（大号胶囊开关的滑块）：真机实测 (227,228,228)，不是纯白。
     pub toggle_knob: Color32,
+    /// 下拉**按钮**常态底：真机实测 (65,67,74)，比普通控件底 (60,65,75) 亮一档。
+    /// 注意别和 `popup_bg` 混：那个是弹出**菜单**的底 (#222428)。
+    pub select_bg: Color32,
 
     pub toolbar_bg: Color32,
     pub toolbar_bg_solid: Color32,
@@ -178,6 +181,7 @@ pub fn dark() -> Self {
             switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
             toggle_off: Color32::from_rgb(0x48, 0x48, 0x4A),
             toggle_knob: Color32::from_rgb(0xE3, 0xE4, 0xE4),
+            select_bg: Color32::from_rgb(65, 67, 74),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA),
             toolbar_bg_solid: Color32::from_rgb(0x1C, 0x1C, 0x1E),
@@ -274,6 +278,7 @@ pub fn dark() -> Self {
             switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
             toggle_off: Color32::from_rgb(0xC4, 0xC7, 0xCD),
             toggle_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            select_bg: Color32::from_rgb(0xF2, 0xF3, 0xF5),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0xF7, 0xF7, 0xF9, 0xFA),
             toolbar_bg_solid: Color32::from_rgb(0xF7, 0xF7, 0xF9),
@@ -639,7 +644,7 @@ color_getters!(
     accent, accent_dim, danger, window_bg, titlebar_bg, titlebar_bg_right, panel, panel_side_top, panel_side_bottom,
     card_bg, card_stroke, control_bg,
     control_bg_hover, control_disabled, control_bg_off, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
-    text, text_dim, text_off, text_off_dim, select_blue, switch_on, toggle_off, toggle_knob, toolbar_bg, toolbar_bg_solid,
+    text, text_dim, text_off, text_off_dim, select_blue, switch_on, toggle_off, toggle_knob, select_bg, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
     badge_ok_bg, badge_ok_fg, badge_warn_bg, badge_warn_fg, link_sep,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
@@ -709,6 +714,7 @@ impl Palette {
             "switch_on" => &mut self.switch_on,
             "toggle_off" => &mut self.toggle_off,
             "toggle_knob" => &mut self.toggle_knob,
+            "select_bg" => &mut self.select_bg,
             "toolbar_bg" => &mut self.toolbar_bg,
             "toolbar_bg_solid" => &mut self.toolbar_bg_solid,
             "toolbar_border" => &mut self.toolbar_border,
