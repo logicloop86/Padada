@@ -15,6 +15,7 @@ use egui::{
 };
 
 use crate::nav_icons::{self, NavIcon};
+use capcap_core::{PermissionKind, PermissionState};
 use crate::theme::{self, cr};
 use crate::widgets;
 
@@ -167,6 +168,8 @@ pub enum SettingsAction {
     ToolbarLayout(Box<capcap_core::toolbar::ToolbarLayout>),
     /// 工具栏布局恢复出厂
     ToolbarReset,
+    /// 打开系统设置里某一项授权面板
+    OpenPermission(PermissionKind),
     /// 录制某个工具的快捷键
     ToolbarShortcutRecord(capcap_core::toolbar::ToolbarItem),
     /// 清除某个工具的快捷键
@@ -205,6 +208,10 @@ pub struct SettingsView<'a> {
     pub toolbar_drag: &'a mut Option<ToolbarDrag>,
     /// 工具栏页右键菜单（app 层持有）
     pub toolbar_menu: Option<ToolbarMenu>,
+    /// 三项系统授权状态（辅助功能 / 屏幕录制 / 麦克风），由 app 层查询后注入。
+    ///
+    /// UI 层不查系统：`capcap-ui` 一个 OS 调用都不许有（铁律三）。
+    pub permissions: [PermissionState; 3],
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -378,6 +385,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 SettingsTab::Capture => capture_tab(ui, view, &mut actions),
                 SettingsTab::History => history_tab(ui, view, &mut actions),
                 SettingsTab::About => about(ui, view),
+                SettingsTab::Permission => permission_tab(ui, view, &mut actions),
                 _ => widgets::pending_hint(
                     ui,
                     tr(
@@ -1474,6 +1482,31 @@ fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
 // ---------------------------------------------------------------------------
 // 关于
 // ---------------------------------------------------------------------------
+
+/// 「权限」页：一张卡片装三行导航，点任一行跳到系统设置对应面板。
+///
+/// 徽章配色用 `theme::badge_ok_*` / `badge_warn_*`，换肤时跟着皮肤走；
+/// 文案与顺序全部来自 `capcap_core::PermissionKind`，UI 这里不硬编码任何一项。
+fn permission_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
+    let lang = view.settings.lang;
+    widgets::card(ui, |ui| {
+        for (i, kind) in PermissionKind::ALL.iter().enumerate() {
+            let state = view.permissions[i];
+            let badge = state.badge(lang).map(|text| {
+                if state.is_ok() {
+                    (text, theme::badge_ok_fg(), theme::badge_ok_bg())
+                } else {
+                    (text, theme::badge_warn_fg(), theme::badge_warn_bg())
+                }
+            });
+            let last = i + 1 == PermissionKind::ALL.len();
+            let resp = widgets::row_link(ui, kind.title(lang), kind.subtitle(lang), badge, !last);
+            if resp.clicked() {
+                actions.push(SettingsAction::OpenPermission(*kind));
+            }
+        }
+    });
+}
 
 fn about(ui: &mut Ui, view: &SettingsView) {
     let lang = view.settings.lang;

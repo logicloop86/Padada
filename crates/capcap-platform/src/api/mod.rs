@@ -18,7 +18,9 @@ mod error;
 mod types;
 
 pub use error::{Capability, PlatformError};
-pub use types::{monitor_at, window_at, MonitorInfo, Snapshot, WindowInfo};
+pub use types::{
+    monitor_at, window_at, MonitorInfo, PermissionKind, PermissionState, Snapshot, WindowInfo,
+};
 
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -108,6 +110,19 @@ pub trait FontsBackend: Send + Sync {
     fn cjk_bold_face(&self) -> Option<FontFile> {
         None
     }
+}
+
+/// 系统授权状态查询与跳转。
+///
+/// 为什么单独成 trait：设置界面要逐项展示「辅助功能 / 屏幕录制 / 麦克风」，
+/// 三者在各平台的含义完全不同（Windows 抓屏不需要授权），
+/// 混进 `ScreenBackend` 会让「抓屏」这一件事背上权限语义。
+pub trait PermissionBackend: Send + Sync {
+    /// 查询单项权限。不支持的平台返回 `Unsupported`，不返回错误。
+    fn state(&self, kind: PermissionKind) -> PermissionState;
+
+    /// 打开系统设置里对应的面板。返回 `Unsupported` 表示该平台没有这个概念。
+    fn open_settings(&self, kind: PermissionKind) -> Result<(), PlatformError>;
 }
 
 /// 构造一个「永不触发」的按键通道，供不支持的平台复用。

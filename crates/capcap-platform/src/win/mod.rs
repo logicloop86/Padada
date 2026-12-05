@@ -10,8 +10,10 @@ mod autostart;
 mod fonts;
 mod hotkey;
 mod paths;
+mod permission;
 
 pub use autostart::WinAutoStart;
 pub use fonts::WinFonts;
 pub use hotkey::WinHotkey;
 pub use paths::WinPaths;
+pub use permission::WinPermission;

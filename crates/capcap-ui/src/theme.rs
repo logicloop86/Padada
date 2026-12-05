@@ -66,6 +66,14 @@ pub struct Palette {
     pub content_panel: Color32,
     /// 独立行块的底（快捷键页那种"每行一块"，比同卡内的卡片再亮一点）
     pub block_bg: Color32,
+    /// 权限页「已授权」徽章：底色 / 文字色（真机实测 #3C5045 / #68CE67）
+    pub badge_ok_bg: Color32,
+    pub badge_ok_fg: Color32,
+    /// 权限页导航行的通栏分隔线（真机实测 #3D3F47，比 row_sep 亮一档）
+    pub link_sep: Color32,
+    /// 权限页「未授权」徽章：底色 / 文字色（真机实测 #55463E / #F09748）
+    pub badge_warn_bg: Color32,
+    pub badge_warn_fg: Color32,
     /// 滚动条把手
     pub scroll_thumb: Color32,
     /// 滚动条轨道底（原版常显，比面板亮一点）
@@ -141,7 +149,7 @@ pub fn dark() -> Self {
             panel_side_top: Color32::from_rgb(0x29, 0x38, 0x4E),
             panel_side_bottom: Color32::from_rgb(0x23, 0x31, 0x45),
             // 卡片只比内容面板亮 5 个点：原版是"面板里嵌卡片"，不是卡中卡。
-            card_bg: Color32::from_rgb(0x31, 0x33, 0x3C),
+            card_bg: Color32::from_rgb(0x33, 0x35, 0x3D),
             card_stroke: Color32::from_rgb(0x3F, 0x40, 0x49),
             control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
@@ -182,6 +190,11 @@ pub fn dark() -> Self {
 
             sel_hint: Color32::from_rgba_unmultiplied(50, 215, 75, 26),
             badge_bg: Color32::from_rgb(0x0B, 0x2E, 0x12),
+            badge_ok_bg: Color32::from_rgb(0x3C, 0x50, 0x45),
+            badge_ok_fg: Color32::from_rgb(0x68, 0xCE, 0x67),
+            link_sep: Color32::from_rgb(0x3D, 0x3F, 0x47),
+            badge_warn_bg: Color32::from_rgb(0x55, 0x46, 0x3E),
+            badge_warn_fg: Color32::from_rgb(0xF0, 0x97, 0x48),
 
             // 工具格：实测 7×7 中位数（格子 67,70,77 / 描边 77,80,86 / 角标 35,36,40）
             tool_tile_bg: Color32::from_rgb(0x42, 0x43, 0x4B),
@@ -259,6 +272,11 @@ pub fn dark() -> Self {
 
             sel_hint: Color32::from_rgba_unmultiplied(31, 168, 75, 26),
             badge_bg: Color32::from_rgb(0xE2, 0xF4, 0xE6),
+            badge_ok_bg: Color32::from_rgb(0xDF, 0xF3, 0xE3),
+            badge_ok_fg: Color32::from_rgb(0x1F, 0x7A, 0x3A),
+            link_sep: Color32::from_rgb(0xDE, 0xE0, 0xE6),
+            badge_warn_bg: Color32::from_rgb(0xFB, 0xEB, 0xD8),
+            badge_warn_fg: Color32::from_rgb(0xA5, 0x60, 0x1A),
 
             // 浅色皮肤：格子比卡片暗一档，角标仍保持深底白字（原版就是反色角标）
             tool_tile_bg: Color32::from_rgb(0xEF, 0xF1, 0xF5),
@@ -387,6 +405,10 @@ pub mod size {
     pub const SUB: f32 = 11.5;
     /// 极小的角标
     pub const TINY: f32 = 10.5;
+    /// 权限页导航行的标题（真机 ink 高 12、单字宽 12.75 → 12.5pt 粗体）
+    pub const LINK: f32 = 12.5;
+    /// 导航行的说明文字（真机单字宽 10.9 → 11pt；用 SUB 的 11.5 会宽出 6~7px）
+    pub const LINK_SUB: f32 = 11.0;
 }
 
 /// 全局字形上移量（逻辑点，对所有字号等量）。
@@ -415,6 +437,12 @@ pub fn text_section() -> FontId {
 /// 14pt 下视觉刚好，和原版逐行对齐过。
 pub fn text_body_medium() -> FontId {
     title_font(size::BODY)
+}
+pub fn text_link_medium() -> FontId {
+    title_font(size::LINK)
+}
+pub fn text_link_sub() -> FontId {
+    font(size::LINK_SUB)
 }
 pub fn text_body() -> FontId {
     font(size::BODY)
@@ -564,6 +592,7 @@ color_getters!(
     control_bg_hover, control_disabled, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
     text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
+    badge_ok_bg, badge_ok_fg, badge_warn_bg, badge_warn_fg, link_sep,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
     scroll_thumb, scroll_track,
     tool_tile_bg, tool_tile_hover, tool_tile_stroke, tool_icon, tool_badge_bg, tool_badge_text,
@@ -635,6 +664,11 @@ impl Palette {
             "tile_active" => &mut self.tile_active,
             "sel_hint" => &mut self.sel_hint,
             "badge_bg" => &mut self.badge_bg,
+            "badge_ok_bg" => &mut self.badge_ok_bg,
+            "badge_ok_fg" => &mut self.badge_ok_fg,
+            "badge_warn_bg" => &mut self.badge_warn_bg,
+            "badge_warn_fg" => &mut self.badge_warn_fg,
+            "link_sep" => &mut self.link_sep,
             "icon_chip" => &mut self.icon_chip,
             "icon_chip_stroke" => &mut self.icon_chip_stroke,
             "icon_chip_on" => &mut self.icon_chip_on,
