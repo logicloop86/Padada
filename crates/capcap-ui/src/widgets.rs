@@ -1565,8 +1565,11 @@ pub fn ih_text_field(
 pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
     let resp = ui.interact(rect, ui.scope_id().with(text), Sense::click());
     let hovered = resp.hovered() && enabled;
+    // 禁用态**保留按钮底色**，只把文字降级：真机「设为默认」是"灰字按钮"，
+    // 不是"没底色的文字"（早先 gamma_multiply(0.6) 让底几乎等于卡底，
+    // 看起来像一行裸字）。
     let bg = if !enabled {
-        theme::control_bg().gamma_multiply(0.6)
+        theme::control_bg()
     } else if hovered {
         theme::control_disabled()
     } else {
