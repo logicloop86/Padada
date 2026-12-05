@@ -350,7 +350,14 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                             *view.tab = *tab;
                         }
                         if selected && need_reveal {
-                            resp.scroll_to_me(Some(egui::Align::Center));
+                            // 只有**首屏装不下**的项才滚（纯算术，别用 clip_rect 判断：
+                            // ScrollArea 内的 clip 在 allocate 那一帧还没更新，会误判成
+                            // "看不见"，于是打开「录制」这种第 5 项时列表也被拽走，
+                            // 侧栏首项从「通用」变成「录制」——整窗对比一眼就不一样。
+                            let visible = (list_rect.height() / (ITEM_H + ITEM_GAP)).floor() as usize;
+                            if i + 1 > visible {
+                                resp.scroll_to_me(Some(egui::Align::Min));
+                            }
                         }
                     }
                 });
