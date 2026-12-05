@@ -31,40 +31,27 @@ impl App {
     ///
     /// `screen_scale` = 冻结帧像素 / 逻辑点，是前两者之间**唯一**的桥。
     pub(crate) fn begin_capture(&mut self, ctx: &Context) {
-        let Ok(snapshot) = capcap_platform::capture_virtual_screen() else {
+        // 这一次要铺在哪块屏。读不到指针就回退主屏（平台层已兜底）。
+        let Some(target) = capcap_platform::monitor_under_pointer() else {
             self.toast("抓屏失败");
             return;
         };
-        // 这一次要铺在哪块屏。读不到指针就回退主屏（平台层已兜底）。
-        let target = capcap_platform::monitor_under_pointer()
-            .or_else(|| snapshot.monitors.iter().find(|m| m.primary).cloned())
-            .unwrap_or_else(|| {
-                let mut m = snapshot.monitors[0].clone();
-                m.bounds = snapshot.bounds;
-                m
-            });
-
-        // 冻结帧像素 / 桌面逻辑点（整张快照的倍率）。
-        let shot_scale = if snapshot.bounds.w > 0.0 {
-            snapshot.image.width() as f32 / snapshot.bounds.w
-        } else {
-            1.0
+        // 只抓这一块屏，拿它的**原分辨率**图像。
+        // 不走"拼整张虚拟桌面"：那样多屏异倍率时会被统一采样，
+        // 副屏（2x）的图会被压成 1x，截出来是模糊的。
+        let Ok(snapshot) = capcap_platform::capture_screen(target.bounds) else {
+            self.toast("抓屏失败");
+            return;
         };
-
-        // 从快照里切出该屏（唯一换算点，见 `map::screen_rect_in_image`）。
-        let (cx, cy, cw, ch) = capcap_ui::map::screen_rect_in_image(
-            (snapshot.image.width(), snapshot.image.height()),
-            snapshot.bounds,
-            target.bounds,
-        );
-        let view_img = image::imageops::crop_imm(&snapshot.image, cx, cy, cw, ch).to_image();
+        let view_img = snapshot.image;
 
         self.frozen_tex = Some(tex::upload(ctx, "frozen", &view_img));
-        self.screen_bounds = target.bounds;
-        self.screen_scale = if target.bounds.w > 0.0 {
-            view_img.width() as f32 / target.bounds.w
+        self.screen_bounds = snapshot.bounds;
+        // 冻结帧像素 / 桌面逻辑点。Retina 上是 2.0，普通屏是 1.0。
+        self.screen_scale = if snapshot.bounds.w > 0.0 {
+            view_img.width() as f32 / snapshot.bounds.w
         } else {
-            shot_scale
+            1.0
         };
         self.frozen = Some(view_img);
         self.window_list = platform_windows::list_top_windows();

@@ -138,6 +138,11 @@ pub fn capture_virtual_screen() -> Result<Snapshot, PlatformError> {
     backend().screen.capture_virtual()
 }
 
+/// 抓一块屏（原分辨率）。框选窗口只铺一块屏，正常路径走这里。
+pub fn capture_screen(bounds: Rect) -> Result<Snapshot, PlatformError> {
+    backend().screen.capture_monitor(bounds)
+}
+
 /// 指针所在的那块屏。框选窗口只能铺满一块屏（见 [`PointerBackend`] 文档），
 /// 所以这是"这一次截图要铺在哪"的唯一依据。
 pub fn monitor_under_pointer() -> Option<MonitorInfo> {

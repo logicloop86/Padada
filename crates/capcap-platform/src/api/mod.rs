@@ -23,6 +23,7 @@ pub use types::{
     Snapshot, WindowInfo,
 };
 
+use capcap_core::Rect;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 #[cfg(not(windows))]
@@ -44,6 +45,18 @@ use image::RgbaImage;
 /// 与几何之间的倍率由 [`Snapshot::image_scale`] 与图像尺寸本身承载。
 pub trait ScreenBackend: Send + Sync {
     fn monitors(&self) -> Vec<MonitorInfo>;
+
+    /// 抓**一块**屏，返回该屏的原始分辨率图像（Retina 上是 2x）。
+    ///
+    /// 框选窗口只铺一块屏，所以正常路径只走这里：既不抓用不到的屏，
+    /// 也不会因为把多块异倍率的屏拼进同一张画布而丢掉 Retina 清晰度。
+    fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError>;
+
+    /// 抓整个虚拟桌面并拼成一张图。
+    ///
+    /// 语义是"跨屏一张图"，多屏不同倍率时按主屏倍率统一采样，
+    /// 因此**非主屏的清晰度会退化**。只给"整张桌面"类功能用；
+    /// 框选请用 [`ScreenBackend::capture_monitor`]。
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError>;
 }
 

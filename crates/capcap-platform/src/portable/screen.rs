@@ -90,6 +90,28 @@ impl ScreenBackend for PortableScreen {
         out
     }
 
+    fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError> {
+        let monitors = self.monitors();
+        let m = monitors
+            .iter()
+            .find(|m| (m.bounds.x - bounds.x).abs() < 1.0 && (m.bounds.y - bounds.y).abs() < 1.0)
+            .cloned()
+            .ok_or_else(|| PlatformError::Failed(anyhow!("显示器已失效")))?;
+        let image = capture_one(&m.bounds, self.bounds_unit)
+            .map_err(|e| PlatformError::Failed(anyhow!("抓屏失败: {e}")))?;
+        let image_scale = if m.bounds.w > 0.0 {
+            image.width() as f32 / m.bounds.w
+        } else {
+            m.scale
+        };
+        Ok(Snapshot {
+            image,
+            bounds: m.bounds,
+            monitors: vec![m],
+            image_scale,
+        })
+    }
+
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError> {
         let monitors = self.monitors();
         if monitors.is_empty() {
