@@ -20,7 +20,8 @@ use image::RgbaImage;
 
 use crate::api::{
     monitor_at, window_at, AutoStartBackend, Capability, ClipboardBackend, FontsBackend,
-    HotkeyBackend, MonitorInfo, PathsBackend, PlatformError, ScreenBackend, Snapshot,
+    HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
+    PermissionState, PlatformError, ScreenBackend, Snapshot,
     WindowBackend, WindowInfo,
 };
 use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
@@ -36,6 +37,7 @@ struct Backend {
     autostart: Box<dyn AutoStartBackend>,
     paths: Box<dyn PathsBackend>,
     fonts: Box<dyn FontsBackend>,
+    permission: Box<dyn PermissionBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -49,27 +51,30 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts) = (
+    let (hotkey, autostart, paths, fonts, permission) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
         Box::new(crate::win::WinFonts) as Box<dyn FontsBackend>,
+        Box::new(crate::win::WinPermission) as Box<dyn PermissionBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts) = (
+    let (hotkey, autostart, paths, fonts, permission) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
         Box::new(crate::macos::MacFonts) as Box<dyn FontsBackend>,
+        Box::new(crate::macos::MacPermission) as Box<dyn PermissionBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts) = (
+    let (hotkey, autostart, paths, fonts, permission) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
         Box::new(crate::stub::StubFonts) as Box<dyn FontsBackend>,
+        Box::new(crate::stub::StubPermission) as Box<dyn PermissionBackend>,
     );
 
     Backend {
@@ -80,6 +85,7 @@ fn assemble() -> Backend {
         autostart,
         paths,
         fonts,
+        permission,
     }
 }
 
@@ -158,6 +164,11 @@ pub fn capability_available(cap: Capability) -> bool {
         // 以下能力在全部目标平台上由 portable 层提供
         Capability::ScreenCapture | Capability::WindowEnum | Capability::Clipboard => true,
         Capability::TextRender => true,
+        // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
+        Capability::Permission => !matches!(
+            permission_state(PermissionKind::ScreenCapture),
+            PermissionState::Unsupported
+        ),
     }
 }
 
@@ -226,4 +237,21 @@ pub fn cjk_font() -> Option<(&'static [u8], u32)> {
                 (leaked, 0u32)
             })
     })
+}
+
+/// 查询某项系统授权状态。不支持的平台返回 `Unsupported`，不报错。
+pub fn permission_state(kind: PermissionKind) -> PermissionState {
+    backend().permission.state(kind)
+}
+
+/// 打开系统设置里对应的授权面板。
+pub fn open_permission_settings(kind: PermissionKind) -> Result<(), PlatformError> {
+    backend().permission.open_settings(kind)
+}
+
+/// 一次性取三项授权状态（顺序与 `PermissionKind::ALL` 一致）。
+///
+/// 给设置界面用：循环只写这一次，UI 与 app 都不许各自 `for kind in ALL`。
+pub fn permission_states() -> [PermissionState; PermissionKind::ALL.len()] {
+    PermissionKind::ALL.map(permission_state)
 }

@@ -36,7 +36,10 @@ mod stub;
 
 pub mod storage;
 
-pub use api::{Capability, FontFile, MonitorInfo, PlatformError, Snapshot, WindowInfo};
+pub use api::{
+    Capability, FontFile, MonitorInfo, PermissionKind, PermissionState, PlatformError, Snapshot,
+    WindowInfo,
+};
 pub use assembly::{
     auto_start_supported, capability_available, capture_virtual_screen, cjk_bold_font,
     cjk_font, data_dir, double_ctrl_supported, list_top_windows, monitor_at_point, monitors,
@@ -47,6 +50,14 @@ pub use assembly::{
 pub mod windows {
     pub use crate::api::{window_at, WindowInfo};
     pub use crate::assembly::list_top_windows;
+}
+
+/// 系统授权状态（设置界面「权限」页）。
+///
+/// 单独一个模块而不是并进 `screen`：Windows 抓屏根本不需要授权，
+/// 把两件事绑在一起会让上层以为「抓屏必须先授权」。
+pub mod permission {
+    pub use crate::assembly::{open_permission_settings, permission_state, permission_states};
 }
 
 /// 剪贴板能力。

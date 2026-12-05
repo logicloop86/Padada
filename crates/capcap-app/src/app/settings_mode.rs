@@ -34,12 +34,20 @@ impl App {
                 scroll_init: &mut self.scroll_init,
                 toolbar_drag: &mut self.toolbar_drag,
                 toolbar_menu: self.toolbar_menu,
+                // 三项授权状态每帧现查：AXIsProcessTrusted / CGPreflightScreenCaptureAccess
+                // 都是无副作用的内存查询，用户去系统设置改完回来立刻能看到变化。
+                permissions: capcap_platform::permission::permission_states(),
             };
             settings_panel::show(ui, &mut view)
         };
 
         for action in actions {
             match action {
+                SettingsAction::OpenPermission(kind) => {
+                    if let Err(e) = capcap_platform::permission::open_permission_settings(kind) {
+                        self.toast(&format!("{e}"));
+                    }
+                }
                 SettingsAction::Close => {
                     self.persist_settings();
                     self.go_hidden(&ctx);

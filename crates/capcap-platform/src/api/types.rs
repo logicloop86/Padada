@@ -46,3 +46,6 @@ pub fn monitor_at(monitors: &[MonitorInfo], p: capcap_core::Pt) -> Option<&Monit
 pub fn window_at(windows: &[WindowInfo], p: capcap_core::Pt) -> Option<&WindowInfo> {
     windows.iter().find(|w| w.rect.contains(p))
 }
+
+// 授权项与状态是纯数据，定义在 `capcap-core`，这里只为方便 `use crate::api::...` 再导出。
+pub use capcap_core::{PermissionKind, PermissionState};

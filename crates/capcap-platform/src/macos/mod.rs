@@ -9,13 +9,16 @@
 //!   但屏幕采集需要用户在「系统设置 → 隐私与安全性 → 屏幕录制」授权
 //! - 全局按键：占位（待接 `CGEventTap`）
 //! - 开机自启：占位（待接 LaunchAgent）
+//! - 系统授权状态：已实现（辅助功能 / 屏幕录制 / 麦克风）
 
 mod autostart;
 mod fonts;
 mod hotkey;
 mod paths;
+mod permission;
 
 pub use autostart::MacAutoStart;
 pub use fonts::MacFonts;
 pub use hotkey::MacHotkey;
 pub use paths::MacPaths;
+pub use permission::MacPermission;

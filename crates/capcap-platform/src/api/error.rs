@@ -14,6 +14,8 @@ pub enum Capability {
     Clipboard,
     AutoStart,
     TextRender,
+    /// 系统授权状态查询（设置界面「权限」页）。
+    Permission,
 }
 
 impl Capability {
@@ -26,6 +28,7 @@ impl Capability {
             Self::Clipboard => "剪贴板",
             Self::AutoStart => "开机自启",
             Self::TextRender => "文字渲染",
+            Self::Permission => "授权状态",
         }
     }
 }

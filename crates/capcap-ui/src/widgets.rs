@@ -153,6 +153,9 @@ pub fn paint_scrollbar(
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(theme::card_bg())
+        // 1px 描边：真机每张卡片顶边都有一条比卡底亮一档的线（实测 (63,65,72)
+        // 对卡底 (51,53,61)）。少了它卡片会"糊"在页面底上，12 个页面都一样。
+        .stroke(Stroke::new(1.0, theme::card_stroke()))
         .corner_radius(cr(10))
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
@@ -687,4 +690,83 @@ pub fn chip_button_auto(ui: &mut Ui, text: &str) -> bool {
     });
     let width = text_w + 28.0;
     chip_button(ui, text, width)
+}
+
+/// 权限页那种「标题 + 状态徽章 / 说明 / 右侧箭头」的导航行。
+///
+/// **为什么要单独一个函数**：它和 `row_toggle`（右侧开关）、`row_widget`（右侧控件）
+/// 是三种不同的行，但共用同一套「内边距 + 两行文字基线」的节奏。
+/// 12 个设置页里凡是要"点一下跳到系统设置"的行都用这一份，不许各页自己画。
+///
+/// `badge` 为 `(文案, 文字色, 底色)`；不需要徽章就传 `None`。
+/// 返回的 `Response` 用于判定点击（跳转系统设置）。
+pub fn row_link(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: &str,
+    badge: Option<(&str, Color32, Color32)>,
+    bottom_sep: bool,
+) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width(), crate::layout::row::H_LINK),
+        Sense::click(),
+    );
+    let p = ui.painter();
+
+    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_link_medium(), theme::text());
+    p.galley(
+        pos2(
+            rect.min.x + ROW_PAD,
+            rect.min.y + crate::layout::row::LINK_TITLE_DY - title_galley.size().y / 2.0,
+        ),
+        title_galley.clone(),
+        theme::text(),
+    );
+
+    if let Some((text, fg, bg)) = badge {
+        let g = p.layout_no_wrap(text.to_owned(), theme::text_tiny(), fg);
+        // 左右各 10：真机徽章宽 41（文字 ink 29 + 2×6 的视觉内边距），
+        // 用 12 会宽出 2px。
+        let w = g.size().x + 10.0;
+        let h = 17.0;
+        let brect = Rect::from_min_size(
+            pos2(
+                rect.min.x + ROW_PAD + title_galley.size().x + 8.0,
+                // 中心比标题 ink 中心再高 1px：徽章是实心块，视觉重心比文字低。
+                rect.min.y + crate::layout::row::LINK_TITLE_DY - 1.0 - h / 2.0,
+            ),
+            vec2(w, h),
+        );
+        p.rect_filled(brect, cr(4), bg);
+        p.text(brect.center(), Align2::CENTER_CENTER, text, theme::text_tiny(), fg);
+    }
+
+    p.text(
+        pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY),
+        Align2::LEFT_CENTER,
+        subtitle,
+        theme::text_link_sub(),
+        theme::text_dim(),
+    );
+
+    // 右侧 ">"：两条短线。颜色比正文暗一档，用 mix 从主题派生，换肤自动跟随。
+    let c = pos2(
+        rect.max.x - crate::layout::row::LINK_CHEVRON_RIGHT,
+        rect.min.y + 34.0,
+    );
+    let col = theme::mix(theme::text_dim(), theme::content_panel(), 0.45);
+    let st = Stroke::new(1.5, col);
+    p.line_segment([pos2(c.x - 3.0, c.y - 4.5), pos2(c.x, c.y)], st);
+    p.line_segment([pos2(c.x, c.y), pos2(c.x - 3.0, c.y + 4.5)], st);
+
+    // 通栏分隔线（不缩进，真机实测 x 与卡片同宽）。画在行底边上，不额外占高——
+    // 用 `widgets::sep` 会多占 1px，三行下来卡片高会被撑到 188（真机 186）。
+    if bottom_sep {
+        p.line_segment(
+            [pos2(rect.min.x, rect.max.y), pos2(rect.max.x, rect.max.y)],
+            Stroke::new(1.0, theme::link_sep()),
+        );
+    }
+
+    resp
 }

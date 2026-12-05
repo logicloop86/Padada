@@ -15,8 +15,10 @@
 //! **装配点改一行**，`api/`、`portable/`、`storage/`、`app/`、`ui/` 全部零改动。
 
 mod fonts;
+mod permission;
 
 pub use fonts::StubFonts;
+pub use permission::StubPermission;
 
 use crate::api::{
     closed_hotkey_channel, AutoStartBackend, Capability, HotkeyBackend, PathsBackend,
