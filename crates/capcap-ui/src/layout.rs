@@ -103,8 +103,8 @@ pub mod content {
     /// 大面板左右内距（标题/卡片 x=272 = 250 + 22；卡片右 724 = 746 - 22，两侧对称）
     pub const PANEL_PAD: f32 = 22.0;
 
-    /// 滚动条宽（实测 handle x 732..743，12px）
-    pub const SCROLLBAR_W: f32 = 12.0;
+    /// 滚动条宽（实测 handle/track x 732..742，11px）
+    pub const SCROLLBAR_W: f32 = 11.0;
     /// 滚动条右边缘距面板右描边（面板右 746、条右沿 743）
     pub const SCROLLBAR_INSET: f32 = 3.0;
     /// 滚动条最小高度（按比例算，实测 handle 165 / 视口 444 正好是内容比例，不再额外抬）
