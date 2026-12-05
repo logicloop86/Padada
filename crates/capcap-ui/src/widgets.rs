@@ -619,7 +619,7 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     let bg = if resp.hovered() {
         theme::control_bg_hover()
     } else {
-        theme::control_bg()
+        theme::select_bg()
     };
     paint_popup_face(ui.painter(), rect, &label(current), bg, theme::text(), theme::text_dim());
 
