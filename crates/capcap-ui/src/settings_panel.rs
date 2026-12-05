@@ -137,6 +137,14 @@ pub struct ToolbarDrag {
     pub target: Option<(capcap_core::toolbar::Section, usize)>,
 }
 
+/// 右键工具格弹出的菜单状态（由 app 层持有，UI 层只读）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToolbarMenu {
+    pub item: capcap_core::toolbar::ToolbarItem,
+    /// 右键落点（屏幕坐标）：菜单以它为锚弹出
+    pub at: egui::Pos2,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsAction {
     Close,
@@ -163,6 +171,13 @@ pub enum SettingsAction {
     ToolbarShortcutRecord(capcap_core::toolbar::ToolbarItem),
     /// 清除某个工具的快捷键
     ToolbarShortcutClear(capcap_core::toolbar::ToolbarItem),
+    /// 右键某个工具格：请求弹出上下文菜单
+    ToolbarMenuOpen {
+        item: capcap_core::toolbar::ToolbarItem,
+        at: egui::Pos2,
+    },
+    /// 关掉上下文菜单（点别处 / Esc）
+    ToolbarMenuClose,
 }
 
 pub struct SettingsView<'a> {
@@ -180,6 +195,8 @@ pub struct SettingsView<'a> {
     pub scroll_init: &'a mut Option<f32>,
     /// 工具栏页正在拖拽的项目（app 层持有）
     pub toolbar_drag: &'a mut Option<ToolbarDrag>,
+    /// 工具栏页右键菜单（app 层持有）
+    pub toolbar_menu: Option<ToolbarMenu>,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -349,6 +366,33 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         sc.content_size.y,
         sc.inner_rect.height(),
     );
+
+    // 右键菜单必须画在最后（Foreground 层），否则会被滚动区与卡片压住
+    if let Some(menu) = view.toolbar_menu {
+        let labels = [
+            tr(lang, "录制快捷键", "Record Shortcut"),
+            tr(lang, "清除快捷键", "Clear Shortcut"),
+        ];
+        match crate::context_menu::show(
+            ui.ctx(),
+            ui.scope_id().with("toolbar-context-menu"),
+            menu.at,
+            &labels,
+            full,
+        ) {
+            crate::context_menu::Outcome::Chosen(0) => {
+                actions.push(SettingsAction::ToolbarShortcutRecord(menu.item));
+            }
+            crate::context_menu::Outcome::Chosen(1) => {
+                actions.push(SettingsAction::ToolbarShortcutClear(menu.item));
+            }
+            crate::context_menu::Outcome::Dismissed => {
+                actions.push(SettingsAction::ToolbarMenuClose);
+            }
+            crate::context_menu::Outcome::Open
+            | crate::context_menu::Outcome::Chosen(_) => {}
+        }
+    }
 
     actions
 }
@@ -787,7 +831,9 @@ fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
             actions.push(SettingsAction::ToolbarShortcutRecord(item));
         }
         if let Some(item) = resp.secondary_clicked {
-            actions.push(SettingsAction::ToolbarShortcutClear(item));
+            if let Some(at) = ui.ctx().pointer_interact_pos() {
+                actions.push(SettingsAction::ToolbarMenuOpen { item, at });
+            }
         }
         segments.push((section, resp.rect, resp.columns, layout.bucket(section).len()));
         if let Some(item) = resp.dragged {

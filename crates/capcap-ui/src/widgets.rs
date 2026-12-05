@@ -66,6 +66,26 @@ pub fn text_ink_centered(
     p.galley(pos, galley, color);
 }
 
+/// 左对齐 + **按墨迹**垂直居中。
+///
+/// `Align2::LEFT_CENTER` 居中的是**行盒**，中文字体的行盒上下留白不对称，
+/// 用它在 24px 行盒里会整体偏上 2~3px（真机菜单第一行 425.5 / 我们 423 就是这么来的）。
+pub fn text_ink_left(
+    p: &Painter,
+    rect: Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    wrap_w: f32,
+) {
+    let galley = p
+        .ctx()
+        .fonts_mut(|f| f.layout(text.to_owned(), font, color, wrap_w));
+    let ink = galley.mesh_bounds;
+    let pos = egui::pos2(rect.min.x - ink.min.x, rect.center().y - ink.center().y);
+    p.galley(pos, galley, color);
+}
+
 pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, stroke: Option<Color32>) {
     painter.rect_filled(rect, cr(radius), fill);
     if let Some(c) = stroke {

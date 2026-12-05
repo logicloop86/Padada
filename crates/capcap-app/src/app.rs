@@ -76,6 +76,8 @@ pub struct App {
     pub(crate) recording_tool: Option<capcap_core::toolbar::ToolbarItem>,
     /// 工具栏页正在拖拽的格子（拖拽期间的瞬态，不落盘）
     pub(crate) toolbar_drag: Option<capcap_ui::settings_panel::ToolbarDrag>,
+    /// 工具栏页右键菜单（None = 没打开）
+    pub(crate) toolbar_menu: Option<capcap_ui::settings_panel::ToolbarMenu>,
     /// 首帧设置内容区滚动偏移（`--scroll=`，用掉即清空）
     pub(crate) scroll_init: Option<f32>,
 
@@ -137,6 +139,7 @@ impl App {
             recording: None,
             recording_tool: None,
             toolbar_drag: None,
+            toolbar_menu: None,
             scroll_init,
             pins: Vec::new(),
             pin_counter: 0,

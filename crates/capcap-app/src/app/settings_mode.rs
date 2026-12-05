@@ -33,6 +33,7 @@ impl App {
                 recording_tool: self.recording_tool,
                 scroll_init: &mut self.scroll_init,
                 toolbar_drag: &mut self.toolbar_drag,
+                toolbar_menu: self.toolbar_menu,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -115,11 +116,20 @@ impl App {
                     self.recording_tool = None;
                     self.persist_settings();
                 }
+                SettingsAction::ToolbarMenuOpen { item, at } => {
+                    self.toolbar_menu = Some(capcap_ui::settings_panel::ToolbarMenu { item, at });
+                    ctx.request_repaint();
+                }
+                SettingsAction::ToolbarMenuClose => {
+                    self.toolbar_menu = None;
+                }
                 SettingsAction::ToolbarShortcutRecord(item) => {
+                    self.toolbar_menu = None;
                     self.recording = None;
                     self.recording_tool = Some(item);
                 }
                 SettingsAction::ToolbarShortcutClear(item) => {
+                    self.toolbar_menu = None;
                     // 空串 = 显式清除；删键会回落默认，所以不能删
                     self.settings
                         .tool_shortcuts
@@ -189,7 +199,11 @@ impl App {
             ctx.request_repaint();
         }
 
-        if self.recording.is_none() && self.recording_tool.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {            self.persist_settings();
+        if self.recording.is_none()
+            && self.recording_tool.is_none()
+            && self.toolbar_menu.is_none()
+            && ctx.input(|i| i.key_pressed(Key::Escape))
+        {            self.persist_settings();
             self.go_hidden(&ctx);
         }
     }

@@ -3,6 +3,7 @@
 //! 只做「呈现 + 交互映射」：state 由 app 层持有，这里通过 view 结构体只读传入，
 //! 通过 action 枚举把用户意图回传，UI 不直接改业务数据。
 
+pub mod context_menu;
 pub mod editor;
 pub mod icons;
 pub mod keymap;
