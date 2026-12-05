@@ -408,15 +408,14 @@ pub fn paint_icon_chip(p: &Painter, center: Pos2, selected: bool, hovered: bool)
     use crate::layout::side;
     let chip = Rect::from_center_size(center, Vec2::splat(side::ICON_CHIP));
     let radius = CornerRadius::from(side::ICON_CHIP_RADIUS);
+    // 选中态底衬是**垂直渐变**（真机实测：上 124,155,226 → 下 84,124,218），
+    // 不是白色叠加、更不是单色方块。渐变用 mesh 铺满，四角再用胶囊底色削圆
+    // —— egui::Mesh 自己不支持圆角，这是全项目统一的折角办法。
     if selected {
-        p.rect_filled(chip, radius, theme::icon_chip_on());
+        paint_vertical_gradient(p, chip, theme::icon_chip_top(), theme::icon_chip_bottom());
+        paint_corner_arcs(p, chip, side::ICON_CHIP_RADIUS as f32, theme::nav_selected());
     } else {
-        let bg = if hovered {
-            theme::tile_hover()
-        } else {
-            theme::icon_chip()
-        };
-        p.rect_filled(chip, radius, bg);
+        p.rect_filled(chip, radius, theme::icon_chip_solid(false, hovered));
         p.rect_stroke(
             chip,
             radius,

@@ -80,6 +80,16 @@ impl<'a> Icon<'a> {
         );
     }
 
+    /// 半透明填充的圆角矩形（真机里"高亮块""遮罩块"这类图标是淡填充 + 描边）。
+    fn rect_fill_soft(&self, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, alpha: f32) {
+        let r = Rect::from_min_max(self.p(x0, y0), self.p(x1, y1));
+        self.painter.rect_filled(
+            r,
+            egui::CornerRadius::same((self.s(radius) as u8).max(1)),
+            self.color.gamma_multiply(alpha),
+        );
+    }
+
     /// 三角形填充（箭头头部、图钉尖、光标）。
     fn tri(&self, a: (f32, f32), b: (f32, f32), c: (f32, f32)) {
         self.painter.add(Shape::convex_polygon(
@@ -148,9 +158,9 @@ const W: f32 = 1.3;
 fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
     use ToolbarItem::*;
     match item {
-        Rectangle => i.rect(0.2, 0.6, 15.8, 15.4, 2.4),
+        Rectangle => i.rect(0.2, 0.6, 15.8, 15.4, 1.6),
         Ellipse => i.circle((8.0, 8.0), 6.2),
-        Line => i.line((2.8, 13.2), (13.2, 2.8)),
+        Line => i.line((2.4, 13.6), (13.6, 2.4)),
         Arrow => {
             i.line((3.0, 13.0), (12.6, 3.4));
             i.poly(&[(12.9, 3.1), (12.9, 8.2)], false);
@@ -158,9 +168,9 @@ fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
         }
         Pen => {
             // 笔尖：顶点 + 两条斜边 + 底部横线的 A 形
-            i.poly(&[(8.0, 2.6), (3.6, 13.0)], false);
-            i.poly(&[(8.0, 2.6), (12.4, 13.0)], false);
-            i.line((5.6, 9.4), (10.4, 9.4));
+            i.poly(&[(8.0, 2.4), (4.2, 13.2)], false);
+            i.poly(&[(8.0, 2.4), (11.8, 13.2)], false);
+            i.line((5.9, 9.2), (10.1, 9.2));
         }
         Marker => {
             // 荧光笔：笔身斜置 + 笔尖 + 下方一道横线
@@ -169,23 +179,23 @@ fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
             i.line((2.4, 15.0), (13.6, 15.0));
         }
         Spotlight => {
-            // 外框 + 内实心块（"聚焦一个区域"）
-            i.rect(1.5, 3.5, 14.5, 12.5, 2.5);
-            i.rect_fill(3.6, 5.6, 12.4, 10.4, 1.4);
+            // 真机是"扁的淡填充块 + 细描边"，不是双层空心框
+            i.rect_fill_soft(1.0, 3.4, 15.0, 12.6, 1.6, 0.50);
+            i.rect(1.0, 3.4, 15.0, 12.6, 1.6);
         }
         Mosaic => {
             for row in 0..3 {
-                for col in 0..3 {
-                    let x = 3.0 + col as f32 * 5.0;
-                    let y = 3.0 + row as f32 * 5.0;
-                    i.circle((x, y), 1.7);
+                for col in 0..4 {
+                    let x = 2.9 + col as f32 * 3.4;
+                    let y = 3.4 + row as f32 * 4.4;
+                    i.circle((x, y), 1.3);
                 }
             }
         }
         Eraser => {
             // 斜置的橡皮块 + 分界线
-            i.poly(&[(2.4, 10.4), (9.2, 3.6), (13.6, 8.0), (6.8, 14.8)], true);
-            i.line((6.0, 6.8), (10.4, 11.2));
+            i.poly(&[(2.2, 9.4), (9.2, 3.0), (13.8, 7.6), (6.8, 14.0)], true);
+            i.line((6.4, 6.0), (10.8, 10.4));
         }
         Numbered => {
             i.circle((8.0, 8.0), 6.4);

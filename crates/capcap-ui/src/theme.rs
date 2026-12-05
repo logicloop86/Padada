@@ -97,7 +97,7 @@ pub struct Palette {
 
 impl Palette {
     /// 默认皮肤：近黑冷灰（对齐 capcap 观感）。
-    pub fn dark() -> Self {
+pub fn dark() -> Self {
         Self {
             accent: Color32::from_rgb(0x32, 0xD7, 0x4B),
             accent_dim: Color32::from_rgba_premultiplied(0x1B, 0x6B, 0x26, 0xFF),
@@ -136,7 +136,9 @@ impl Palette {
             // 选中项底衬 = 胶囊底上叠 22% 白（实测 122,153,226 在 84,124,218 上）
             icon_chip_on: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x38),
             nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
-            nav_selected: Color32::from_rgb(0x54, 0x7C, 0xDA),
+            // 真机实测 2026-12-05：(143,169,230)；原来配成 #547CDA 深了一档，
+            // 导致「选中项是个深蓝块」，和真机的亮蓝胶囊完全不是一个观感。
+            nav_selected: Color32::from_rgb(0x8F, 0xA9, 0xE6),
             content_panel: Color32::from_rgb(0x26, 0x2A, 0x33),
             block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
@@ -633,4 +635,58 @@ mod skin_tests {
         set_palette(Palette::dark());
         assert_eq!(text(), before);
     }
+}
+
+/// 图标底衬（26×26 圆角方块）**叠在侧栏上之后的实际颜色**。
+///
+/// 为什么需要它：底衬是半透明白，画在侧栏底色上；有些图标要用"挖空"的方式
+/// 抠出内部图形（例：图床的云里那个向上箭头），拿不到最终混合色就只能用
+/// 近似值糊，换肤后会露馅。这里统一做一次 alpha 预混，成为全项目唯一真源。
+pub fn icon_chip_solid(selected: bool, hovered: bool) -> Color32 {
+    if selected {
+        // 选中态底衬是**垂直渐变**（真机实测：上 (124,155,226) → 下 (84,124,218)），
+        // 单色近似取中间值，只给需要"挖空"的图标当背景用。
+        return Color32::from_rgb(0x68, 0x8C, 0xDE);
+    }
+    let base = panel_side();
+    let over = if hovered {
+        tile_hover()
+    } else {
+        icon_chip()
+    };
+    blend_over(base, over)
+}
+
+/// `over` 按自身 alpha 叠到 `base` 上。
+fn blend_over(base: Color32, over: Color32) -> Color32 {
+    // Color32 内部是**预乘**存储，`over.r()` 拿到的已经是乘过 alpha 的值；
+    // 必须走 `to_srgba_unmultiplied()`，否则会再乘一次 alpha —— 白 0x38 直接变黑，
+    // 表现为"选中项的胶囊底漆黑"。这个坑踩过一次，别改回去。
+    let [or_, og, ob, oa] = over.to_srgba_unmultiplied();
+    let a = oa as f32 / 255.0;
+    let f = |b: u8, o: u8| (b as f32 * (1.0 - a) + o as f32 * a).round() as u8;
+    Color32::from_rgb(f(base.r(), or_), f(base.g(), og), f(base.b(), ob))
+}
+
+/// 选中态图标底衬渐变的上端（真机实测）。
+pub fn icon_chip_top() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x7C, 0x9B, 0xE2)
+    } else {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    }
+}
+
+/// 选中态图标底衬渐变的下端（真机实测）。
+pub fn icon_chip_bottom() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x6C, 0x8A, 0xD8)
+    } else {
+        Color32::from_rgb(0xE6, 0xEA, 0xF4)
+    }
+}
+
+/// 当前是深色皮肤吗（以面板底色的亮度判断，不额外维护一份状态）。
+pub fn is_dark() -> bool {
+    palette().panel.r() < 128
 }
