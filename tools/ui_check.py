@@ -442,6 +442,72 @@ def check_tab(tab, skin):
     return fails
 
 
+# ---------------------------------------------------------------------------
+# 静态规则：这类错误截图看不出来，只能靠扫描
+# ---------------------------------------------------------------------------
+#
+# 起因（2026-12-05）：设置界面每个页面都卡，`--bench` 量出来 cpu p50=21.6ms/帧、
+# fps 37；把权限查询换成常量后 cpu 0.10ms、fps 82——21.5ms 全是主线程每帧
+# 同步 XPC 到 tccd 问三项授权状态。绘制代码一点都不慢（0.1ms）。
+#
+# 这种错误的可怕之处：界面只是"有点卡"，截图完全正常，肉眼验收必然漏过。
+# 所以把"谁可以在帧里调系统"写成静态断言。
+
+STATIC_SCAN_DIRS = ["crates/capcap-app/src", "crates/capcap-ui/src"]
+
+# (正则, 允许的文件名片段, 违规说明)
+STATIC_FORBIDDEN = [
+    (
+        r"\b(?:permission_states|permission_state)\s*\(",
+        {"permission_watch.rs"},
+        "授权查询是同步 XPC（实测 21.5ms/次），只许后台线程调，禁止进 UI 帧",
+    ),
+    (
+        r"\b(?:AXIsProcessTrusted|CGPreflightScreenCaptureAccess|AVCaptureDevice)\b",
+        set(),
+        "系统授权 API 只许固定在 macos/permission.rs，且只能经 PermissionWatch 调用",
+    ),
+    (
+        r"\bstd::thread::sleep\b",
+        set(),
+        "UI 帧内 sleep 会直接冻结窗口",
+    ),
+]
+
+
+def check_static_rules():
+    """扫描源码里的「帧内系统调用」。返回失败项名字列表。"""
+    import glob
+    import re as _re
+
+    fails = []
+    print("\n=== 静态规则 / 帧内禁止系统调用 ===")
+    for pat, ok_files, why in STATIC_FORBIDDEN:
+        rx = _re.compile(pat)
+        hits = []
+        for d in STATIC_SCAN_DIRS:
+            for f in glob.glob(os.path.join(ROOT, d, "**", "*.rs"), recursive=True):
+                base = os.path.basename(f)
+                if any(x in f for x in ok_files):
+                    continue
+                try:
+                    for i, line in enumerate(open(f, encoding="utf-8"), 1):
+                        # 注解掉 `//` 之后的部分：注释里点名这些 API 解释
+                        # "为什么不能这么写"是正当的，不许因此报错。
+                        code = line.split("//", 1)[0]
+                        if rx.search(code):
+                            hits.append(f"{os.path.relpath(f, ROOT)}:{i}")
+                except OSError:
+                    pass
+        name = why.split("（")[0][:20]
+        if hits:
+            fails.append(name)
+            print(f"  [FAIL] {name:22s} {'、'.join(hits[:4])}  ← {why}")
+        else:
+            print(f"  [PASS] {name:22s} 0 处")
+    return fails
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skin", default=None)
@@ -453,8 +519,9 @@ def main():
     if sh(["pgrep", "-f", "ccwin"]).returncode == 0:
         kill_app()
 
+    fails = check_static_rules()
+
     tabs = ["general", "shortcuts", "toolbar"]
-    fails = []
     for t in tabs:
         fails += check_tab(t, a.skin)
 

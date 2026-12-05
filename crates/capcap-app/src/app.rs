@@ -97,6 +97,12 @@ pub struct App {
 
     /// 帧时间探针（`--bench`）。只统计，不改变任何业务行为。
     pub(crate) bench: Option<Bench>,
+
+    /// 系统授权状态（后台线程查、主线程只读缓存）。
+    ///
+    /// 绝不能改成每帧直接 `permission_states()`：那是三次同步 XPC 到 tccd，
+    /// 实测 21.5ms/帧，会把整窗帧率从 82 拖到 37。详见 `permission_watch.rs`。
+    pub(crate) perm: capcap_platform::PermissionWatch,
 }
 
 impl App {
@@ -155,6 +161,7 @@ impl App {
             data_dir: storage::data_dir(),
             pending_initial: initial,
             bench: std::env::args().any(|a| a == "--bench").then(Bench::default),
+            perm: capcap_platform::PermissionWatch::spawn(),
         }
     }
 }
