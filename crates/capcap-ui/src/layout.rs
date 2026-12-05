@@ -209,7 +209,9 @@ pub mod tool_grid {
     /// 图标中心距格顶（实测 13.5）
     pub const ICON_CENTER_DY: f32 = 14.0;
     /// 图标绘制区边长（SF Symbols 15pt 的视觉框 ≈16）
-    pub const ICON_SIZE: f32 = 16.0;
+    /// 真机 SF Symbol 的**墨迹**实测：最宽 18px（矩形、聚光）、最窄 11px（箭头、A 笔），
+    /// 说明真机实际渲染画布约 18–20px，不是 16px。定 16 会让所有图标系统性地小一圈。
+    pub const ICON_SIZE: f32 = 18.0;
 
     // ---- 页面排版（来自源码：stack spacing 8 / 卡片内距 16 / 卡片间距 14）----
     /// 卡片内距
