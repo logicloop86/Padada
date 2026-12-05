@@ -213,7 +213,7 @@ pub fn row_block(ui: &mut Ui, height: f32, gap: f32, add: impl FnOnce(&mut Ui, R
         rect,
         BLOCK_RADIUS,
         theme::block_bg(),
-        Some(theme::stroke_subtle()),
+        Some(theme::block_stroke()),
     );
     add(ui, rect);
     rect
