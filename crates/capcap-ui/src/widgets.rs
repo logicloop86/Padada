@@ -552,8 +552,11 @@ fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
     // 真机是上下两个独立的小 V（实测 ink 6 宽 × 9 高，上 V 顶点 114、臂末 117；
     // 下 V 顶点 122、臂末 119，两 V 之间空 1px）。dx/dy/arm 三个数都是从这段
     // ink 反推的，不要凭感觉改——早先 dy=3.4/arm=0.2 会把两个 V 糊成一坨菱形。
-    let dx = 2.2;
-    let dy = 3.6;
+    // 复量（真机录制页下拉，x 695..700 / y 114..122）：上 V 顶点 (697.5,114)、
+    // 臂末 (695,117)/(700,117)；下 V 顶点 (698,122)、臂末 y=119；两 V 中间空 1 行。
+    // 即 dx=2.5、顶点 ±4.0、臂末 ±1.0。
+    let dx = 2.3;
+    let dy = 3.5;
     let arm = 1.0;
     let stroke = Stroke::new(1.2, color);
     for dir in [-1.0_f32, 1.0] {
@@ -594,7 +597,7 @@ pub fn paint_popup_face(
     );
     // chevron 中心比按钮几何中心低 0.5：真机 ink 114..122（中心 118），
     // 按钮 108..127（中心 117.5）——同样是 AppKit 的光学居中。
-    paint_chevrons(p, pos2(rect.max.x - 11.5, rect.center().y + 0.5), chevron);
+    paint_chevrons(p, pos2(rect.max.x - 12.0, rect.center().y + 1.0), chevron);
 }
 
 /// **禁用**的弹出按钮：只显示当前值，点不开、无 hover。
@@ -635,7 +638,9 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     } else {
         theme::select_bg()
     };
-    paint_popup_face(ui.painter(), rect, &label(current), bg, theme::text(), theme::text_dim());
+    // 箭头也用前景白：真机箭头最亮像素 (219,219,220)，与下拉文字 (226,226,227) 同级，
+    // 用 text_dim 会暗一大截（看起来像禁用）。
+    paint_popup_face(ui.painter(), rect, &label(current), bg, theme::text(), theme::text());
 
     // 菜单用 Area 手绘：`egui::Popup::menu` 的子 Ui 实测画不出文字（底色能画、label 全丢），
     // 换成 Foreground 层的 Area 后完全正常，且宽度/位置完全可控。
