@@ -306,10 +306,17 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 选中的 tab 若不在可见区，列表要滚过去——否则 `--tab=permission` 打开时
     // 高亮的「权限」压根看不见，只有标题变了（真机是滑过去露出来的）。
     // 只在 tab 变化的那一帧滚，用户手动滚列表不会被拽回去。
-    let nav_scan_key = ui.scope_id().with("nav-last-tab");
-    let last_tab: Option<usize> = ui.ctx().data(|d| d.get_temp(nav_scan_key));
+    // 用**全局固定 id**，不要从 `ui.scope_id()` 派生：侧栏一旦被包进别的 scope，
+    // 派生 id 就会跟着变，`last_tab` 读到 None，同样退化成"每帧 reveal"。
+    let nav_scan_key = egui::Id::unique("ccwin-settings-nav-last-tab");
+    // **类型必须对齐**：下面 `insert_temp` 存的是 `Option<usize>`，这里读也必须是
+    // `Option<usize>`。之前写成 `let last: Option<usize> = get_temp(..)`，等于向
+    // 类型表要 `usize`，而存进去的是 `Option<usize>`，取不到就永远返回 None ——
+    // 于是每一帧都判定成"换了 tab"，每帧都 `scroll_to_me`。
+    // 表现：左侧菜单鼠标滚轮一滚，下一帧立刻被拽回选中项，一直在跳。
+    let last_tab: Option<Option<usize>> = ui.ctx().data(|d| d.get_temp(nav_scan_key));
     let cur_tab = SettingsTab::ALL.iter().position(|t| *t == *view.tab);
-    let need_reveal = last_tab != cur_tab;
+    let need_reveal = last_tab.flatten() != cur_tab;
 
     ui.scope_builder(
         UiBuilder::new()
