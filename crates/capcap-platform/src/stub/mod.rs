@@ -17,10 +17,12 @@
 mod clock;
 mod fonts;
 mod permission;
+mod pointer;
 
 pub use clock::StubClock;
 pub use fonts::StubFonts;
 pub use permission::StubPermission;
+pub use pointer::StubPointer;
 
 use crate::api::{
     closed_hotkey_channel, AutoStartBackend, Capability, HotkeyBackend, PathsBackend,

@@ -19,8 +19,8 @@ mod types;
 
 pub use error::{Capability, PlatformError};
 pub use types::{
-    monitor_at, window_at, CivilTime, MonitorInfo, PermissionKind, PermissionState, Snapshot,
-    WindowInfo,
+    monitor_at, window_at, BoundsUnit, CivilTime, MonitorInfo, PermissionKind, PermissionState,
+    Snapshot, WindowInfo,
 };
 
 use std::path::PathBuf;
@@ -30,7 +30,18 @@ use std::sync::mpsc::channel;
 
 use image::RgbaImage;
 
-/// 屏幕采集与多显示器几何。坐标一律物理像素。
+/// 屏幕采集与多显示器几何。
+///
+/// # 坐标单位：一律逻辑点
+///
+/// [`MonitorInfo::bounds`] 与 [`Snapshot::bounds`] 都是逻辑点，与 egui 的
+/// 几何同一单位。**上层不需要也不允许再用 `pixels_per_point` 换算一次**——
+/// 曾经这么做，导致虚拟桌面 3360×1080 被除成 1680×540，框选窗口只盖住半个屏。
+///
+/// 各平台原生 API 的单位并不一致（macOS 给 points、Windows 给物理像素），
+/// 所以每个后端在**构造时**用 [`BoundsUnit`] 自报单位并在内部归一；
+/// 归一之后 trait 的调用方再也看不到这个差异。抓图返回的图像是物理像素，
+/// 与几何之间的倍率由 [`Snapshot::image_scale`] 与图像尺寸本身承载。
 pub trait ScreenBackend: Send + Sync {
     fn monitors(&self) -> Vec<MonitorInfo>;
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError>;
@@ -46,6 +57,31 @@ pub trait WindowBackend: Send + Sync {
 pub trait ClipboardBackend: Send + Sync {
     fn copy_image(&self, img: &RgbaImage) -> Result<(), PlatformError>;
     fn copy_text(&self, text: &str) -> Result<(), PlatformError>;
+}
+
+/// 鼠标指针当前在哪块屏上。
+///
+/// # 为什么这件事必须由平台层回答
+///
+/// 框选窗口只能覆盖**一块**屏，不能覆盖整个虚拟桌面：
+///
+/// - macOS 的窗口在某个方向上大于单块屏时，AppKit 会把 frame 拽回可见区域
+///   （实测：3360×1080 的窗口请求摆在 `(-1440,0)`，落地成 `(0,180)`；
+///   同样位置放 400×300 的小窗则纹丝不动）。也就是说 `VirtualBounds`
+///   这种"跨屏大窗"在 macOS 上**根本摆不出来**。
+/// - Windows 允许负坐标与大窗口，但多屏不同 DPI 时"逻辑坐标"本身不唯一。
+///
+/// 所以统一口径：**框选窗口铺满指针所在的那块屏**，冻结帧按该屏裁剪显示。
+/// 单屏时与整屏框选完全等价（真机基准就是单屏）。
+///
+/// "指针位置怎么读、怎么换算"属于平台细节（`CGEventGetLocation` 给点，
+/// `GetCursorPos` 给像素），一律封在平台层，接口只暴露"哪块屏"。
+pub trait PointerBackend: Send + Sync {
+    /// 指针所在的显示器；指针读不到时返回 `None`，调用方回退到主屏。
+    ///
+    /// `monitors` 由调用方传入（平台层内部已有归一好的列表，避免二次查询
+    /// 与两套 monitor 列表不一致）。
+    fn pointer_monitor(&self, monitors: &[MonitorInfo]) -> Option<MonitorInfo>;
 }
 
 /// 全局触发（默认是双击 Ctrl）。

@@ -17,6 +17,7 @@ mod fonts;
 mod hotkey;
 mod paths;
 mod permission;
+mod pointer;
 
 pub use autostart::MacAutoStart;
 pub use clock::MacClock;
@@ -24,3 +25,4 @@ pub use fonts::MacFonts;
 pub use hotkey::MacHotkey;
 pub use paths::MacPaths;
 pub use permission::MacPermission;
+pub use pointer::MacPointer;
