@@ -49,3 +49,28 @@ pub fn window_at(windows: &[WindowInfo], p: capcap_core::Pt) -> Option<&WindowIn
 
 // 授权项与状态是纯数据，定义在 `capcap-core`，这里只为方便 `use crate::api::...` 再导出。
 pub use capcap_core::{PermissionKind, PermissionState};
+
+/// 本地日历时间（墙上时钟）。文件名模板的 `{date}` / `{time}` 用它。
+///
+/// 不含时区信息：跨平台各取各的本地时间语义，不为"UTC 一致性"牺牲用户预期。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CivilTime {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+}
+
+impl CivilTime {
+    /// `yymmdd`（真机 `{date}` 就是这个形状：261205）
+    pub fn date_stamp(&self) -> String {
+        format!("{:02}{:02}{:02}", self.year % 100, self.month, self.day)
+    }
+
+    /// `hhmmss`（真机 `{time}`）
+    pub fn time_stamp(&self) -> String {
+        format!("{:02}{:02}{:02}", self.hour, self.minute, self.second)
+    }
+}

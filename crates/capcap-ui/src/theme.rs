@@ -212,7 +212,7 @@ pub fn dark() -> Self {
             tool_rec_stroke: Color32::from_rgb(0x60, 0xD1, 0x75),
             tool_rec_badge: Color32::from_rgb(0x4B, 0x6B, 0x56),
             // 真机上下文菜单实测：底 (41,42,47)，无描边无分隔线，文字近白
-            popup_bg: Color32::from_rgb(0x29, 0x2A, 0x2F),
+            popup_bg: Color32::from_rgb(0x22, 0x24, 0x28),
             popup_hover: Color32::from_rgb(0x35, 0x37, 0x3D),
             slider_track_tick: Color32::from_rgb(0x50, 0x51, 0x57),
             slider_track: Color32::from_rgb(0x44, 0x46, 0x4C),
@@ -466,6 +466,21 @@ pub fn text_sub() -> FontId {
 }
 pub fn text_tiny() -> FontId {
     font(size::TINY)
+}
+
+/// 等宽字体（输入框模板、预览文件名都用它，真机是 monospacedSystemFont）。
+pub fn text_mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+/// 弹出菜单里当前选中行的底色（真机实测 #558ADF）。
+pub fn menu_selected() -> Color32 {
+    Color32::from_rgb(85, 138, 223)
+}
+
+/// 输入框底色。真机实测就是中性灰 (36,36,36)：比卡底更暗，且不带卡底的蓝调。
+pub fn field_bg() -> Color32 {
+    Color32::from_rgb(36, 36, 36)
 }
 
 /// 工具格角标：8pt 等宽（原版 monospacedSystemFont 8 semibold）。

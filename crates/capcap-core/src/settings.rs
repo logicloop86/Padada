@@ -18,6 +18,58 @@ impl OutputQuality {
     pub const ALL: [Self; 2] = [Self::Original, Self::Compressed];
 }
 
+/// 文件名预设。真机下拉是这六项，「恢复默认」等价于「简短」。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum NamePreset {
+    /// 自定义：模板被人改过，不对应任何预设
+    Custom,
+    /// 简短：`capcap-{date}-{time}`
+    Short,
+    /// 超短链接：`c-{date}-{time}`
+    ShortLink,
+    /// 防重名：`capcap-{date}-{time}-{rand:3}`
+    Unique,
+    /// 每日计数：`capcap-{date}-{daily:3}`
+    DailyCount,
+}
+
+impl NamePreset {
+    /// 下拉里可选项的顺序（「恢复默认」是动作，不在这里）
+    pub const ALL: [Self; 5] = [
+        Self::Custom,
+        Self::Short,
+        Self::ShortLink,
+        Self::Unique,
+        Self::DailyCount,
+    ];
+
+    /// 该预设对应的（图片模板, 录制模板）。`Custom` 没有固定模板。
+    pub fn templates(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Custom => None,
+            Self::Short => Some(("capcap-{date}-{time}", "capcap-rec-{date}-{time}")),
+            Self::ShortLink => Some(("c-{date}-{time}", "r-{date}-{time}")),
+            Self::Unique => Some((
+                "capcap-{date}-{time}-{rand:3}",
+                "capcap-rec-{date}-{time}-{rand:3}",
+            )),
+            Self::DailyCount => Some(("capcap-{date}-{daily:3}", "capcap-rec-{date}-{daily:3}")),
+        }
+    }
+
+    /// 按当前两个模板反推预设；对不上任何预设即「自定义」。
+    pub fn detect(image: &str, record: &str) -> Self {
+        for p in Self::ALL {
+            if let Some((i, r)) = p.templates() {
+                if i == image && r == record {
+                    return p;
+                }
+            }
+        }
+        Self::Custom
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -50,6 +102,12 @@ pub struct Settings {
     pub quality_save: OutputQuality,
     /// 复制到剪贴板时的图片质量
     pub quality_clipboard: OutputQuality,
+    /// 文件名预设（改模板后自动变 Custom）
+    pub name_preset: NamePreset,
+    /// 图片文件名模板（不含扩展名）
+    pub image_template: String,
+    /// 录制文件名模板（不含扩展名）
+    pub record_template: String,
     /// 开机自启
     pub auto_start: bool,
     /// 默认线宽
@@ -100,6 +158,9 @@ impl Default for Settings {
             quality_upload: OutputQuality::Original,
             quality_save: OutputQuality::Original,
             quality_clipboard: OutputQuality::Original,
+            name_preset: NamePreset::Short,
+            image_template: "capcap-{date}-{time}".into(),
+            record_template: "capcap-rec-{date}-{time}".into(),
             auto_start: false,
             default_width: 4.0,
             default_color: [255, 59, 48, 255],

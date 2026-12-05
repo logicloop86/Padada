@@ -20,7 +20,7 @@ use image::RgbaImage;
 
 use crate::api::{
     monitor_at, window_at, AutoStartBackend, Capability, ClipboardBackend, FontsBackend,
-    HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
+    ClockBackend, HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, ScreenBackend, Snapshot,
     WindowBackend, WindowInfo,
 };
@@ -38,6 +38,7 @@ struct Backend {
     paths: Box<dyn PathsBackend>,
     fonts: Box<dyn FontsBackend>,
     permission: Box<dyn PermissionBackend>,
+    clock: Box<dyn ClockBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -51,30 +52,33 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission) = (
+    let (hotkey, autostart, paths, fonts, permission, clock) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
         Box::new(crate::win::WinFonts) as Box<dyn FontsBackend>,
         Box::new(crate::win::WinPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::win::WinClock) as Box<dyn ClockBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission) = (
+    let (hotkey, autostart, paths, fonts, permission, clock) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
         Box::new(crate::macos::MacFonts) as Box<dyn FontsBackend>,
         Box::new(crate::macos::MacPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::macos::MacClock) as Box<dyn ClockBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission) = (
+    let (hotkey, autostart, paths, fonts, permission, clock) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
         Box::new(crate::stub::StubFonts) as Box<dyn FontsBackend>,
         Box::new(crate::stub::StubPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::stub::StubClock) as Box<dyn ClockBackend>,
     );
 
     Backend {
@@ -86,7 +90,15 @@ fn assemble() -> Backend {
         paths,
         fonts,
         permission,
+        clock,
     }
+}
+
+// ===================== 时间 =====================
+
+/// 本地墙上时钟（文件名模板的 `{date}` / `{time}` 用它）。
+pub fn local_now() -> crate::api::CivilTime {
+    backend().clock.local_now()
 }
 
 // ===================== 屏幕 =====================

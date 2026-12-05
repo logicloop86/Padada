@@ -80,6 +80,10 @@ pub struct App {
     pub(crate) toolbar_menu: Option<capcap_ui::settings_panel::ToolbarMenu>,
     /// 首帧设置内容区滚动偏移（`--scroll=`，用掉即清空）
     pub(crate) scroll_init: Option<f32>,
+    /// 文件名「变量」按钮当前插入目标：0 = 图片模板，1 = 录制模板（跨帧记住）
+    pub(crate) naming_target: u8,
+    /// 最近一次截图的像素尺寸（文件名预览里 `{width}x{height}` 用它）
+    pub(crate) last_capture_size: Option<(u32, u32)>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -141,6 +145,8 @@ impl App {
             toolbar_drag: None,
             toolbar_menu: None,
             scroll_init,
+            naming_target: 0,
+            last_capture_size: None,
             pins: Vec::new(),
             pin_counter: 0,
             data_dir: storage::data_dir(),

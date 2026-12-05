@@ -37,12 +37,12 @@ mod stub;
 pub mod storage;
 
 pub use api::{
-    Capability, FontFile, MonitorInfo, PermissionKind, PermissionState, PlatformError, Snapshot,
+    Capability, CivilTime, FontFile, MonitorInfo, PermissionKind, PermissionState, PlatformError, Snapshot,
     WindowInfo,
 };
 pub use assembly::{
     auto_start_supported, capability_available, capture_virtual_screen, cjk_bold_font,
-    cjk_font, data_dir, double_ctrl_supported, list_top_windows, monitor_at_point, monitors,
+    cjk_font, data_dir, double_ctrl_supported, list_top_windows, local_now, monitor_at_point, monitors,
     save_dir, set_auto_start, spawn_double_ctrl, symbol_font, virtual_bounds, window_at_point,
 };
 

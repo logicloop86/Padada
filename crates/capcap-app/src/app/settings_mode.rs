@@ -38,6 +38,19 @@ impl App {
                 .unwrap_or_else(default_record_dir),
         );
 
+        // 文件名预览要「现在几点」与「上次截图多大」：时间来自平台时钟，
+        // 尺寸取最近一次抓屏（还没抓过就按屏幕分辨率给个合理值）。
+        let now = capcap_platform::local_now();
+        let (pw, ph) = self.last_capture_size.unwrap_or((1920, 1080));
+        let naming = capcap_core::naming::ExpandCtx {
+            date: now.date_stamp(),
+            time: now.time_stamp(),
+            daily: 1,
+            seed: (now.second as u64) * 977 + now.minute as u64,
+            width: pw,
+            height: ph,
+        };
+
         let actions = {
             let mut view = SettingsView {
                 settings: &mut self.settings,
@@ -58,6 +71,8 @@ impl App {
                 // 缩成 `~/…` 与真机一致（真机就显示 `~/Documents/screenshots`）。
                 save_dir_label: &save_dir_label,
                 record_dir_label: &record_dir_label,
+                naming: &naming,
+                naming_target: &mut self.naming_target,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -96,7 +111,8 @@ impl App {
                     let _ = std::fs::create_dir_all(&dir);
                     let _ = std::process::Command::new("open").arg(&dir).spawn();
                 }
-                SettingsAction::QualityUpload(_)
+                SettingsAction::FileNaming
+                | SettingsAction::QualityUpload(_)
                 | SettingsAction::QualitySave(_)
                 | SettingsAction::QualityClipboard(_)
                 | SettingsAction::ShowInFinder(_)

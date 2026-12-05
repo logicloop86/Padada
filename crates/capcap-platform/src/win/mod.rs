@@ -7,12 +7,14 @@
 //! `portable/` 共用，**此处不重复实现**。
 
 mod autostart;
+mod clock;
 mod fonts;
 mod hotkey;
 mod paths;
 mod permission;
 
 pub use autostart::WinAutoStart;
+pub use clock::WinClock;
 pub use fonts::WinFonts;
 pub use hotkey::WinHotkey;
 pub use paths::WinPaths;
