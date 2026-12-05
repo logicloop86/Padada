@@ -20,9 +20,17 @@ pub struct Palette {
     pub danger: Color32,
 
     pub window_bg: Color32,
+    /// 自绘顶栏底色：比窗口底**暗**一档，真机靠这层压出"标题栏"的层次。
+    /// 是**横向渐变**（左上 (35,42,55) → 右上 (28,34,46)），不是单色。
+    pub titlebar_bg: Color32,
+    pub titlebar_bg_right: Color32,
     pub panel: Color32,
-    pub panel_side: Color32,
+    /// 侧栏面板的**纵向渐变**上端（真机是 vibrancy 材质，上亮下暗；单色一定不像）
+    pub panel_side_top: Color32,
+    pub panel_side_bottom: Color32,
     pub card_bg: Color32,
+    /// 卡片 1px 描边（比 stroke_subtle 亮，真机实测 (63,64,73)）
+    pub card_stroke: Color32,
     pub control_bg: Color32,
     pub control_bg_hover: Color32,
     pub control_disabled: Color32,
@@ -124,11 +132,17 @@ pub fn dark() -> Self {
             accent_dim: Color32::from_rgba_premultiplied(0x1B, 0x6B, 0x26, 0xFF),
             danger: Color32::from_rgb(0xFF, 0x45, 0x3A),
 
-            window_bg: Color32::from_rgb(0x20, 0x23, 0x2A),
+            window_bg: Color32::from_rgb(0x23, 0x2B, 0x38),
+            titlebar_bg: Color32::from_rgb(0x23, 0x2A, 0x37),
+            titlebar_bg_right: Color32::from_rgb(0x1C, 0x22, 0x2E),
             panel: Color32::from_rgb(0x1F, 0x22, 0x29),
-            panel_side: Color32::from_rgb(0x28, 0x2C, 0x34),
+            // 实测（capcap 1.7.27 暗色）：左上 (41,56,78) → 右下 (35,49,69)，
+            // 带蓝调的纵向渐变。写成单色会让整块侧栏"发灰"，与真机一眼可辨。
+            panel_side_top: Color32::from_rgb(0x29, 0x38, 0x4E),
+            panel_side_bottom: Color32::from_rgb(0x23, 0x31, 0x45),
             // 卡片只比内容面板亮 5 个点：原版是"面板里嵌卡片"，不是卡中卡。
-            card_bg: Color32::from_rgb(0x2A, 0x2E, 0x37),
+            card_bg: Color32::from_rgb(0x31, 0x33, 0x3C),
+            card_stroke: Color32::from_rgb(0x3F, 0x40, 0x49),
             control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
             control_disabled: Color32::from_rgb(0x4A, 0x4A, 0x4E),
@@ -159,7 +173,8 @@ pub fn dark() -> Self {
             nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
             // 真机实测 2026-12-05：(143,169,230)；原来配成 #547CDA 深了一档，
             // 导致「选中项是个深蓝块」，和真机的亮蓝胶囊完全不是一个观感。
-            nav_selected: Color32::from_rgb(0x8F, 0xA9, 0xE6),
+            // 真机实测胶囊底：纯色 (84,124,218)，选中项内部不再叠渐变
+            nav_selected: Color32::from_rgb(0x54, 0x7C, 0xDA),
             content_panel: Color32::from_rgb(0x26, 0x2A, 0x33),
             block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
@@ -204,9 +219,13 @@ pub fn dark() -> Self {
             danger: Color32::from_rgb(0xD7, 0x00, 0x15),
 
             window_bg: Color32::from_rgb(0xEC, 0xED, 0xF0),
+            titlebar_bg: Color32::from_rgb(0xE6, 0xE9, 0xEF),
+            titlebar_bg_right: Color32::from_rgb(0xDC, 0xE0, 0xE8),
             panel: Color32::from_rgb(0xE4, 0xE6, 0xEA),
-            panel_side: Color32::from_rgb(0xDE, 0xE1, 0xE7),
+            panel_side_top: Color32::from_rgb(0xE4, 0xE8, 0xEF),
+            panel_side_bottom: Color32::from_rgb(0xD7, 0xDC, 0xE6),
             card_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            card_stroke: Color32::from_rgb(0xDA, 0xDD, 0xE3),
             control_bg: Color32::from_rgb(0xF1, 0xF2, 0xF5),
             control_bg_hover: Color32::from_rgb(0xE6, 0xE8, 0xED),
             control_disabled: Color32::from_rgb(0xC7, 0xC9, 0xCE),
@@ -540,7 +559,8 @@ macro_rules! color_getters {
 }
 
 color_getters!(
-    accent, accent_dim, danger, window_bg, panel, panel_side, card_bg, control_bg,
+    accent, accent_dim, danger, window_bg, titlebar_bg, titlebar_bg_right, panel, panel_side_top, panel_side_bottom,
+    card_bg, card_stroke, control_bg,
     control_bg_hover, control_disabled, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
     text, text_dim, select_blue, switch_on, toggle_off, toolbar_bg, toolbar_bg_solid,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
@@ -586,8 +606,14 @@ impl Palette {
             "accent_dim" => &mut self.accent_dim,
             "danger" => &mut self.danger,
             "window_bg" => &mut self.window_bg,
+            "titlebar_bg" => &mut self.titlebar_bg,
+            "titlebar_bg_right" => &mut self.titlebar_bg_right,
             "panel" => &mut self.panel,
-            "panel_side" => &mut self.panel_side,
+            // 旧皮肤文件写的是单色 panel_side：映射到渐变上端，下端按上端自动压暗
+            "panel_side" => &mut self.panel_side_top,
+            "panel_side_top" => &mut self.panel_side_top,
+            "panel_side_bottom" => &mut self.panel_side_bottom,
+            "card_stroke" => &mut self.card_stroke,
             "card_bg" => &mut self.card_bg,
             "control_bg" => &mut self.control_bg,
             "control_bg_hover" => &mut self.control_bg_hover,
@@ -726,13 +752,22 @@ pub fn icon_chip_solid(selected: bool, hovered: bool) -> Color32 {
         // 单色近似取中间值，只给需要"挖空"的图标当背景用。
         return Color32::from_rgb(0x68, 0x8C, 0xDE);
     }
-    let base = panel_side();
+    // 侧栏现在是渐变：预混用一个代表色（上下端中值），保证"挖空"图标不会跳色。
+    let base = mix(panel_side_top(), panel_side_bottom(), 0.5);
     let over = if hovered {
         tile_hover()
     } else {
         icon_chip()
     };
     blend_over(base, over)
+}
+
+/// 两色线性插值（t=0 取 a，t=1 取 b）。
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let [ar, ag, ab, aa] = a.to_srgba_unmultiplied();
+    let [br, bg, bb, ba] = b.to_srgba_unmultiplied();
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_unmultiplied(f(ar, br), f(ag, bg), f(ab, bb), f(aa, ba))
 }
 
 /// `over` 按自身 alpha 叠到 `base` 上。
