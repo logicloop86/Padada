@@ -12,6 +12,7 @@ mod fonts;
 mod hotkey;
 mod paths;
 mod permission;
+mod pointer;
 
 pub use autostart::WinAutoStart;
 pub use clock::WinClock;
@@ -19,3 +20,4 @@ pub use fonts::WinFonts;
 pub use hotkey::WinHotkey;
 pub use paths::WinPaths;
 pub use permission::WinPermission;
+pub use pointer::WinPointer;

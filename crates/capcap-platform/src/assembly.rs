@@ -19,9 +19,9 @@ use capcap_core::Rect;
 use image::RgbaImage;
 
 use crate::api::{
-    monitor_at, window_at, AutoStartBackend, Capability, ClipboardBackend, FontsBackend,
+    monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
     ClockBackend, HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
-    PermissionState, PlatformError, ScreenBackend, Snapshot,
+    PermissionState, PlatformError, PointerBackend, ScreenBackend, Snapshot,
     WindowBackend, WindowInfo,
 };
 use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
@@ -39,6 +39,7 @@ struct Backend {
     fonts: Box<dyn FontsBackend>,
     permission: Box<dyn PermissionBackend>,
     clock: Box<dyn ClockBackend>,
+    pointer: Box<dyn PointerBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -52,37 +53,40 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission, clock) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
         Box::new(crate::win::WinFonts) as Box<dyn FontsBackend>,
         Box::new(crate::win::WinPermission) as Box<dyn PermissionBackend>,
         Box::new(crate::win::WinClock) as Box<dyn ClockBackend>,
+        Box::new(crate::win::WinPointer) as Box<dyn PointerBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission, clock) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
         Box::new(crate::macos::MacFonts) as Box<dyn FontsBackend>,
         Box::new(crate::macos::MacPermission) as Box<dyn PermissionBackend>,
         Box::new(crate::macos::MacClock) as Box<dyn ClockBackend>,
+        Box::new(crate::macos::MacPointer) as Box<dyn PointerBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission, clock) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
         Box::new(crate::stub::StubFonts) as Box<dyn FontsBackend>,
         Box::new(crate::stub::StubPermission) as Box<dyn PermissionBackend>,
         Box::new(crate::stub::StubClock) as Box<dyn ClockBackend>,
+        Box::new(crate::stub::StubPointer) as Box<dyn PointerBackend>,
     );
 
     Backend {
-        screen: Box::new(PortableScreen),
+        screen: Box::new(PortableScreen::new(screen_bounds_unit())),
         window: Box::new(PortableWindow),
         clipboard: Box::new(PortableClipboard),
         hotkey,
@@ -91,6 +95,29 @@ fn assemble() -> Backend {
         fonts,
         permission,
         clock,
+        pointer,
+    }
+}
+
+/// 屏幕后端原生给出的显示器矩形是什么单位。
+///
+/// | 平台 | 原生来源 | 单位 |
+/// |---|---|---|
+/// | macOS | `CGDisplayBounds` | **逻辑点** |
+/// | Windows | `DEVMODE.dmPelsWidth` | **物理像素** |
+/// | Linux | X11/Wayland 逻辑尺寸 | 逻辑点 |
+///
+/// 这一行是整个坐标体系的地基。写错的后果不是"差几个像素"，而是
+/// 虚拟桌面 3360×1080 被上层再除一次、框选窗口只盖住半屏。
+/// 新增平台时**必须**在这里显式声明，不许靠默认值蒙。
+fn screen_bounds_unit() -> BoundsUnit {
+    #[cfg(windows)]
+    {
+        BoundsUnit::Pixels
+    }
+    #[cfg(not(windows))]
+    {
+        BoundsUnit::Points
     }
 }
 
@@ -109,6 +136,21 @@ pub fn monitors() -> Vec<MonitorInfo> {
 
 pub fn capture_virtual_screen() -> Result<Snapshot, PlatformError> {
     backend().screen.capture_virtual()
+}
+
+/// 抓一块屏（原分辨率）。框选窗口只铺一块屏，正常路径走这里。
+pub fn capture_screen(bounds: Rect) -> Result<Snapshot, PlatformError> {
+    backend().screen.capture_monitor(bounds)
+}
+
+/// 指针所在的那块屏。框选窗口只能铺满一块屏（见 [`PointerBackend`] 文档），
+/// 所以这是"这一次截图要铺在哪"的唯一依据。
+pub fn monitor_under_pointer() -> Option<MonitorInfo> {
+    let list = monitors();
+    backend()
+        .pointer
+        .pointer_monitor(&list)
+        .or_else(|| list.iter().find(|m| m.primary).cloned())
 }
 
 /// 屏幕坐标点所在的显示器。

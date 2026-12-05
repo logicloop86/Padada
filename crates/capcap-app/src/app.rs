@@ -43,7 +43,13 @@ pub struct App {
     // 框选态
     pub(crate) frozen: Option<image::RgbaImage>,
     pub(crate) frozen_tex: Option<TextureHandle>,
+    /// 冻结帧在桌面上的逻辑点外接矩形。
     pub(crate) screen_bounds: Rect,
+    /// 冻结帧每逻辑点占多少像素（= image 尺寸 / bounds 尺寸）。
+    ///
+    /// 三者是三个坐标空间，换算必须走这个值，不许凭 `pixels_per_point` 猜：
+    /// 桌面逻辑点（`screen_bounds` / 窗口枚举）→ 冻结帧像素（`selection`）。
+    pub(crate) screen_scale: f32,
     pub(crate) selection: Option<Rect>,
     pub(crate) drag: Drag,
     pub(crate) hover_window: Option<(Rect, String)>,
@@ -133,6 +139,7 @@ impl App {
             frozen: None,
             frozen_tex: None,
             screen_bounds: Rect::ZERO,
+            screen_scale: 1.0,
             selection: None,
             drag: Drag::None,
             hover_window: None,
