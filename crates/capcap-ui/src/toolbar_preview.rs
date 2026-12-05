@@ -11,8 +11,9 @@ use capcap_core::toolbar::{IconRole, ToolbarItem, ToolbarLayout};
 use egui::{pos2, vec2, Color32, Painter, Rect, Shape, Stroke, Ui};
 
 use crate::layout::tool_grid::{
-    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD, PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM,
-    SEL_LEFT, SEL_RIGHT, SEL_TOP,
+    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD, MOCK_BLOCK_X1, MOCK_H, MOCK_PILL_DY,
+    MOCK_PILL_H, MOCK_PILL_X0, MOCK_PILL_X1, PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM, SEL_LEFT,
+    SEL_RIGHT, SEL_TOP, SIDE_MIN_H,
 };
 use crate::theme::{self, cr};
 use crate::tool_icons;
@@ -42,8 +43,11 @@ pub fn show(ui: &mut Ui, rect: Rect, layout: &ToolbarLayout) {
         paint_selection(&p, sel);
     }
 
-    paint_primary(&p, rect, sel, &layout.primary);
-    paint_side(&p, rect, sel, &layout.side);
+    // 工具条只画在"截图区"里：真机的截图区在 `MOCK_H` 处截断，主条因此只露 9px。
+    let mock = mock_rect(rect);
+    let mp = p.with_clip_rect(mock.intersect(p.clip_rect()));
+    paint_primary(&mp, rect, sel, &layout.primary);
+    paint_side(&mp, rect, sel, &layout.side);
 }
 
 /// 背景：湖蓝竖向渐变 + 圆角。
@@ -54,6 +58,30 @@ pub fn show(ui: &mut Ui, rect: Rect, layout: &ToolbarLayout) {
 fn paint_backdrop(p: &Painter, rect: Rect) {
     crate::widgets::paint_vertical_gradient(p, rect, theme::preview_top(), theme::preview_bottom());
     crate::widgets::paint_corner_arcs(p, rect, PREVIEW_RADIUS as f32, theme::tool_card_bg());
+
+    // 示例图底部的两块浅色：真机预览图里就有，缺了它们下半部会显得空荡，
+    // 而且用户圈出来的那一条正好压在它们上面（实测位置见 `layout::tool_grid::MOCK_PILL_*`）。
+    let pill = Rect::from_min_size(
+        pos2(rect.min.x + MOCK_PILL_X0, rect.min.y + MOCK_PILL_DY),
+        vec2(MOCK_PILL_X1 - MOCK_PILL_X0, MOCK_PILL_H),
+    );
+    p.rect_filled(pill, cr(5), theme::preview_mock_pill());
+    let block = Rect::from_min_max(
+        pos2(pill.max.x, pill.min.y),
+        pos2(rect.min.x + MOCK_BLOCK_X1, pill.max.y + 1.0),
+    );
+    p.rect_filled(block, cr(3), theme::preview_mock_block());
+}
+
+/// 「截图区」：预览图里真正画截图内容的那块。真机在这里把工具条裁掉，
+/// 所以主工具条只露出 9px（条本身 27 高）。见 `layout::tool_grid::MOCK_H` 的注释。
+fn mock_rect(preview: Rect) -> Rect {
+    // +1：真机主条实测占 275..283、图标残影落在 284 那一行（抗锯齿行），
+    // 裁到 284 会少一行，条底和残影整体上移 1px。
+    Rect::from_min_max(
+        preview.min,
+        pos2(preview.max.x, (preview.min.y + MOCK_H + 1.0).min(preview.max.y)),
+    )
 }
 
 /// 选区：绿色虚线框 + 8 个手柄圆点。
@@ -122,9 +150,12 @@ fn paint_side(p: &Painter, preview: Rect, sel: Rect, items: &[ToolbarItem]) {
         return;
     }
     let run = capsule_run(items.len());
-    let height = run.min(sel.height().max(bar_thickness()));
+    // 真机侧条：**顶对齐选区顶边**、高度有最小值 154（7 个按钮只占 135，
+    // 底下留 19px 空），不是早先实现的"贴着选区底边往上排"。
+    // 实测 130..283，正好是 选区顶 129.5 + 154。
+    let height = run.max(SIDE_MIN_H).min(preview.height());
     let bar = Rect::from_min_size(
-        pos2(sel.max.x + MINI_OFFSET, sel.max.y - height),
+        pos2(sel.max.x + MINI_OFFSET, sel.min.y),
         vec2(bar_thickness(), height),
     );
     let _ = preview;
@@ -137,7 +168,9 @@ fn paint_side(p: &Painter, preview: Rect, sel: Rect, items: &[ToolbarItem]) {
 /// 与原版「可横向/纵向滚动、默认停在起点」的表现一致。
 fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, run: f32) {
     let clip = p.with_clip_rect(bar.intersect(p.clip_rect()));
-    clip.rect_filled(bar, cr(7), theme::preview_bar());
+    clip.rect_filled(bar, cr(5), theme::preview_bar());
+    // **不画按钮分隔线**：真机预览里这个尺寸下看不到竖线（实测条内是纯色 + 图标残影），
+    // 我方早先每格画一条 1px 竖线，进到 9px 高的可见区后变成一排亮 tick，比真机脏。
 
     // 相邻按钮之间的 1px 分隔（原版条上每个按钮之间有暗缝）
     for (index, item) in items.iter().enumerate() {
@@ -164,20 +197,6 @@ fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, ru
         let icon_rect = Rect::from_center_size(slot.center(), vec2(MINI_BTN - 4.0, MINI_BTN - 4.0));
         tool_icons::paint(&clip, icon_rect, *item, color, theme::preview_bar());
 
-        if index + 1 < items.len() {
-            let sep = if vertical {
-                Rect::from_min_size(
-                    pos2(bar.min.x + MINI_PAD, slot.max.y + MINI_GAP / 2.0),
-                    vec2(MINI_BTN, 1.0),
-                )
-            } else {
-                Rect::from_min_size(
-                    pos2(slot.max.x + MINI_GAP / 2.0, bar.min.y + MINI_PAD),
-                    vec2(1.0, MINI_BTN),
-                )
-            };
-            clip.rect_filled(sep, cr(0), theme::preview_bar_sep());
-        }
     }
     let _ = run;
 }

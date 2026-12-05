@@ -503,6 +503,17 @@ pub fn text_mono(size: f32) -> FontId {
     FontId::new(size, FontFamily::Monospace)
 }
 
+/// 预览示例图底部的浅色胶囊（实测 (169,190,195)）。这不是控件，是示例图里的
+/// 一个浅色窗口/Dock 状块；用户圈的就是这一块，缺了它预览底部会显得空。
+pub fn preview_mock_pill() -> Color32 {
+    Color32::from_rgb(169, 190, 195)
+}
+
+/// 预览示例图底部右侧的淡色块（实测 (64,110,121)，约等于 8% 白叠在蓝色底上）。
+pub fn preview_mock_block() -> Color32 {
+    Color32::from_rgb(64, 110, 121)
+}
+
 /// 设置窗左上角的「关闭」红点。真机实测 (236,103,101)：不是 macOS 标准的
 /// #FF5F57 —— AppKit 在窗口失焦时会压低一档饱和度。这里照抄实测值。
 pub fn traffic_close() -> Color32 {
