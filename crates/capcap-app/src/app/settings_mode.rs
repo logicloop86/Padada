@@ -73,6 +73,10 @@ impl App {
                 Vec::new()
             };
 
+        // 图床页日志要的是墙上时钟；查时间属平台层职责，UI 只拿字符串。
+        let clock = capcap_platform::local_now();
+        let clock = format!("{:02}:{:02}:{:02}", clock.hour, clock.minute, clock.second);
+
         let actions = {
             let mut view = SettingsView {
                 settings: &mut self.settings,
@@ -97,6 +101,7 @@ impl App {
                 naming_target: &mut self.naming_target,
                 // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
                 mic_devices: &mic_devices,
+                clock: &clock,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -143,6 +148,7 @@ impl App {
                 | SettingsAction::QualitySave(_)
                 | SettingsAction::QualityClipboard(_)
                 | SettingsAction::ShowInFinder(_)
+                | SettingsAction::ImageHostSaved
                 | SettingsAction::AskSavePath(_) => {
                     self.persist_settings();
                 }

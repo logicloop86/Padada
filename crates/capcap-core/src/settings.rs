@@ -165,6 +165,11 @@ pub struct Settings {
     pub mic_device: Option<String>,
     /// 保存/复制后在 Finder 中显示
     pub show_in_finder: bool,
+
+    // ---- 图床页 ----
+    /// 图床配置（Markdown 复制开关 + 各图床的字段）
+    #[serde(default)]
+    pub imagehost: crate::imagehost::ImageHostSettings,
 }
 
 impl Default for Settings {
@@ -204,6 +209,7 @@ impl Default for Settings {
             record_mic: false,
             mic_device: None,
             show_in_finder: true,
+            imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }
 }

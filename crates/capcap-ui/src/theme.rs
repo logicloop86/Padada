@@ -79,6 +79,16 @@ pub struct Palette {
     pub content_panel: Color32,
     /// 独立行块的底（快捷键页那种"每行一块"，比同卡内的卡片再亮一点）
     pub block_bg: Color32,
+    /// 图床页输入框底（真机实测 (35,34,33)）
+    pub input_bg: Color32,
+    /// 图床页输入框描边（(59,62,68)）
+    pub input_stroke: Color32,
+    /// 图床页状态胶囊/日志文字（暗橙 (164,109,61)）
+    pub status_warn: Color32,
+    /// 图床页日志框底（(36,37,42)）
+    pub log_bg: Color32,
+    /// 说明文字（真机图床页 Markdown 行三行说明的灰 (163,165,168)）
+    pub text_desc: Color32,
     /// 行块描边（实测 (64,67,75)；比 block_bg 亮一档，缺了它行块和面板糊在一起）
     pub block_stroke: Color32,
     /// 权限页「已授权」徽章：底色 / 文字色（真机实测 #3C5045 / #68CE67）
@@ -212,6 +222,11 @@ pub fn dark() -> Self {
             // 真机右侧大面板底实测 (39,42,49)（面板内 y=300 多处取样一致）。
             content_panel: Color32::from_rgb(0x27, 0x2A, 0x31),
             block_bg: Color32::from_rgb(0x30, 0x33, 0x3A),
+            input_bg: Color32::from_rgb(35, 34, 33),
+            input_stroke: Color32::from_rgb(59, 62, 68),
+            status_warn: Color32::from_rgb(164, 109, 61),
+            log_bg: Color32::from_rgb(36, 37, 42),
+            text_desc: Color32::from_rgb(163, 165, 168),
             block_stroke: Color32::from_rgb(0x40, 0x43, 0x4B),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
             scroll_track: Color32::from_rgb(0x2F, 0x32, 0x39),
@@ -299,6 +314,11 @@ pub fn dark() -> Self {
             nav_selected: Color32::from_rgb(0x3D, 0x6B, 0xD8),
             content_panel: Color32::from_rgb(0xF3, 0xF4, 0xF7),
             block_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            input_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            input_stroke: Color32::from_rgb(0xD4, 0xD7, 0xDD),
+            status_warn: Color32::from_rgb(0xB4, 0x6A, 0x22),
+            log_bg: Color32::from_rgb(0xF4, 0xF5, 0xF7),
+            text_desc: Color32::from_rgb(0x6A, 0x6D, 0x73),
             block_stroke: Color32::from_rgb(0xE0, 0xE2, 0xE7),
             scroll_thumb: Color32::from_rgb(0x9A, 0x9C, 0xA2),
             scroll_track: Color32::from_rgb(0xE6, 0xE7, 0xEC),
@@ -674,7 +694,7 @@ color_getters!(
     accent, accent_dim, danger, window_bg, titlebar_bg, titlebar_bg_right, panel, panel_side_top, panel_side_bottom,
     card_bg, card_stroke, control_bg,
     control_bg_hover, control_disabled, control_bg_off, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
-    text, text_dim, text_off, text_off_dim, select_blue, switch_on, toggle_off, toggle_knob, select_bg, toolbar_bg, toolbar_bg_solid,
+    text, text_dim, text_off, text_off_dim, select_blue, switch_on, toggle_off, toggle_knob, select_bg, toolbar_bg, toolbar_bg_solid, input_bg, input_stroke, status_warn, log_bg, text_desc,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
     badge_ok_bg, badge_ok_fg, badge_warn_bg, badge_warn_fg, link_sep,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
@@ -745,6 +765,11 @@ impl Palette {
             "toggle_off" => &mut self.toggle_off,
             "toggle_knob" => &mut self.toggle_knob,
             "select_bg" => &mut self.select_bg,
+            "input_bg" => &mut self.input_bg,
+            "input_stroke" => &mut self.input_stroke,
+            "status_warn" => &mut self.status_warn,
+            "log_bg" => &mut self.log_bg,
+            "text_desc" => &mut self.text_desc,
             "toolbar_bg" => &mut self.toolbar_bg,
             "toolbar_bg_solid" => &mut self.toolbar_bg_solid,
             "toolbar_border" => &mut self.toolbar_border,

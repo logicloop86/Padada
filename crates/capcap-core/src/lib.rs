@@ -10,6 +10,7 @@ pub mod document;
 pub mod export;
 pub mod geometry;
 pub mod history;
+pub mod imagehost;
 pub mod i18n;
 pub mod naming;
 pub mod permission;
