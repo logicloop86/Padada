@@ -94,6 +94,10 @@ pub struct Palette {
     /// 预览里的迷你工具条分隔线
     pub preview_bar_sep: Color32,
 
+    /// 录制快捷键时格子外圈的 2px 描边（真机实测 (96,209,117)）
+    pub tool_rec_stroke: Color32,
+    /// 录制快捷键时角标底（真机实测 (75,107,86) = 绿压在深底上）
+    pub tool_rec_badge: Color32,
     /// 右键上下文菜单底（实测真机 #292A2F，比卡片底更暗，是"浮起来的暗块"）
     pub popup_bg: Color32,
     /// 菜单项悬停底
@@ -165,6 +169,8 @@ pub fn dark() -> Self {
             preview_top: Color32::from_rgb(0x35, 0x54, 0x7C),
             preview_bottom: Color32::from_rgb(0x37, 0x69, 0x71),
             preview_bar: Color32::from_rgb(0x20, 0x22, 0x23),
+            tool_rec_stroke: Color32::from_rgb(0x60, 0xD1, 0x75),
+            tool_rec_badge: Color32::from_rgb(0x4B, 0x6B, 0x56),
             // 真机上下文菜单实测：底 (41,42,47)，无描边无分隔线，文字近白
             popup_bg: Color32::from_rgb(0x29, 0x2A, 0x2F),
             popup_hover: Color32::from_rgb(0x35, 0x37, 0x3D),
@@ -231,6 +237,8 @@ pub fn dark() -> Self {
             preview_bottom: Color32::from_rgb(0x37, 0x69, 0x71),
             preview_bar: Color32::from_rgb(0x20, 0x22, 0x23),
             preview_bar_sep: Color32::from_rgb(0x71, 0x72, 0x73),
+            tool_rec_stroke: Color32::from_rgb(0x1F, 0xA8, 0x44),
+            tool_rec_badge: Color32::from_rgb(0xB9, 0xE3, 0xC3),
             popup_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             popup_hover: Color32::from_rgb(0xF1, 0xF2, 0xF4),
         }
@@ -504,7 +512,7 @@ color_getters!(
     scroll_thumb, scroll_track,
     tool_tile_bg, tool_tile_hover, tool_tile_stroke, tool_icon, tool_badge_bg, tool_badge_text,
     tool_slot_dash, tool_card_bg, preview_top, preview_bottom, preview_bar, preview_bar_sep,
-    popup_bg, popup_hover,
+    popup_bg, popup_hover, tool_rec_stroke, tool_rec_badge,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -585,6 +593,8 @@ impl Palette {
             "preview_bottom" => &mut self.preview_bottom,
             "preview_bar" => &mut self.preview_bar,
             "preview_bar_sep" => &mut self.preview_bar_sep,
+            "tool_rec_stroke" => &mut self.tool_rec_stroke,
+            "tool_rec_badge" => &mut self.tool_rec_badge,
             "popup_bg" => &mut self.popup_bg,
             "popup_hover" => &mut self.popup_hover,
             _ => return false,

@@ -96,6 +96,7 @@ pub fn show(
     salt: &str,
     items: &[ToolbarItem],
     shortcut_of: &dyn Fn(ToolbarItem) -> String,
+    recording: Option<ToolbarItem>,
 ) -> GridResponse {
     let width = ui.available_width();
     let columns = columns_for(width);
@@ -143,7 +144,14 @@ pub fn show(
         // 拖动中的那一格不画（视觉上"拿起来了"，由上层在指针处画浮起格）
         let picked_up = out.dragged == Some(*item);
         if !picked_up {
-            paint_tile(ui, slot, *item, hovered, shortcut_of(*item));
+            paint_tile(
+            ui,
+            slot,
+            *item,
+            hovered,
+            shortcut_of(*item),
+            recording == Some(*item),
+        );
         } else {
             paint_empty_slot(ui.painter(), slot.shrink(TILE_INSET));
         }
@@ -159,10 +167,18 @@ pub fn paint_tile(
     item: ToolbarItem,
     hovered: bool,
     shortcut: String,
+    recording: bool,
 ) {
     let p = ui.painter();
     let fill = if hovered { theme::tool_tile_hover() } else { theme::tool_tile_bg() };
-    widgets::paint_surface(p, slot, TILE_RADIUS, fill, Some(theme::tool_tile_stroke()));
+    // 录制态不画 1px 灰描边：否则 2px 绿框外侧会漏出一条灰线（真机是纯绿边）
+    widgets::paint_surface(
+        p,
+        slot,
+        TILE_RADIUS,
+        fill,
+        if recording { None } else { Some(theme::tool_tile_stroke()) },
+    );
 
     // 图标：16×16，中心在「格顶 + 13.5」
     let icon_rect = Rect::from_center_size(
@@ -181,6 +197,26 @@ pub fn paint_tile(
         pos2(slot.min.x + BADGE_INSET, slot.min.y + (TILE_H - BADGE_H - BADGE_BOTTOM)),
         vec2(TILE_W - BADGE_INSET * 2.0, BADGE_H),
     );
+    if recording {
+        // 录制态（真机实测）：角标底换绿、内容换成三个点，格子外圈 2px 绿描边
+        p.rect_filled(badge, cr(BADGE_RADIUS), theme::tool_rec_badge());
+        // 真机是**两个**点（x≈303 / 306，badge 中心 304.5），不是三个
+        let dot_y = badge.center().y;
+        for i in [-0.5_f32, 0.5] {
+            p.circle_filled(
+                pos2(badge.center().x + i * REC_DOT_GAP, dot_y),
+                REC_DOT_R,
+                theme::tool_badge_text(),
+            );
+        }
+        p.rect_stroke(
+            slot,
+            cr(TILE_RADIUS),
+            egui::Stroke::new(2.0, theme::tool_rec_stroke()),
+            egui::StrokeKind::Inside,
+        );
+        return;
+    }
     p.rect_filled(badge, cr(BADGE_RADIUS), theme::tool_badge_bg());
     // 按墨迹居中（`Align2::CENTER_CENTER` 居中行盒，8pt 会偏上 4px）
     widgets::text_ink_centered(
@@ -192,6 +228,10 @@ pub fn paint_tile(
         badge.width() - 4.0,
     );
 }
+
+/// 录制态两个点的间距与半径（真机 x≈303 / 306，直径约 2px）。
+const REC_DOT_GAP: f32 = 3.0;
+const REC_DOT_R: f32 = 1.0;
 
 /// 角标距格底的距离（实测 4px：44 - 13 - 4 = 27 ≈ 距顶 28）。
 const BADGE_BOTTOM: f32 = 4.0;

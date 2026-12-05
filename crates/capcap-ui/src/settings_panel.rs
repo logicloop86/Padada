@@ -823,7 +823,13 @@ fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
             eprintln!("  {:?} grid top {:.1}", section, body.cursor().min.y);
         }
 
-        let resp = crate::tool_grid::show(&mut body, section.key(), layout.bucket(section), &shortcut_of);
+        let resp = crate::tool_grid::show(
+            &mut body,
+            section.key(),
+            layout.bucket(section),
+            &shortcut_of,
+            view.recording_tool,
+        );
         if debug {
             eprintln!("  {:?} grid bottom {:.1}", section, body.cursor().min.y);
         }
