@@ -69,7 +69,7 @@ impl<'a> Icon<'a> {
         let r = Rect::from_min_max(self.p(x0, y0), self.p(x1, y1));
         self.painter.rect_stroke(
             r,
-            egui::CornerRadius::same((self.s(radius) as u8).max(1)),
+            egui::CornerRadius::same((self.s(radius).round() as u8).max(1)),
             self.stroke(),
             StrokeKind::Middle,
         );
@@ -79,7 +79,7 @@ impl<'a> Icon<'a> {
         let r = Rect::from_min_max(self.p(x0, y0), self.p(x1, y1));
         self.painter.rect_filled(
             r,
-            egui::CornerRadius::same((self.s(radius) as u8).max(1)),
+            egui::CornerRadius::same((self.s(radius).round() as u8).max(1)),
             self.color,
         );
     }
@@ -89,7 +89,7 @@ impl<'a> Icon<'a> {
         let r = Rect::from_min_max(self.p(x0, y0), self.p(x1, y1));
         self.painter.rect_filled(
             r,
-            egui::CornerRadius::same((self.s(radius) as u8).max(1)),
+            egui::CornerRadius::same((self.s(radius).round() as u8).max(1)),
             self.color.gamma_multiply(alpha),
         );
     }
@@ -142,7 +142,7 @@ impl<'a> Icon<'a> {
         let r = Rect::from_min_max(self.p(x0, y0), self.p(x1, y1));
         self.painter.rect_stroke(
             r,
-            egui::CornerRadius::same((self.s(radius) as u8).max(1)),
+            egui::CornerRadius::same((self.s(radius).round() as u8).max(1)),
             Stroke::new(self.s(w), self.color),
             egui::StrokeKind::Inside,
         );
@@ -163,6 +163,45 @@ impl<'a> Icon<'a> {
             vec![self.p(a.0, a.1), self.p(b.0, b.1), self.p(c.0, c.1)],
             self.color,
             Stroke::NONE,
+        ));
+    }
+
+    /// 圆角多边形的采样点：每个顶点用二次贝塞尔倒角。
+    ///
+    /// 真机 SF Symbols 里"橡皮、气泡、人物"这类图标全是**圆角多边形**，
+    /// 圆角必须走这**一份**实现，禁止每个图标各写一套手算折线
+    /// （手算折线已经连续两版把橡皮的四个角算成缺口）。
+    fn round_path(&self, pts: &[(f32, f32)], radius: f32, samples: usize) -> Vec<Pos2> {
+        let n = pts.len();
+        let mut out = Vec::with_capacity(n * (samples + 1));
+        for k in 0..n {
+            let prev = pts[(k + n - 1) % n];
+            let cur = pts[k];
+            let next = pts[(k + 1) % n];
+            let d1 = (prev.0 - cur.0, prev.1 - cur.1);
+            let d2 = (next.0 - cur.0, next.1 - cur.1);
+            let l1 = (d1.0 * d1.0 + d1.1 * d1.1).sqrt().max(1e-6);
+            let l2 = (d2.0 * d2.0 + d2.1 * d2.1).sqrt().max(1e-6);
+            let r = radius.min(l1 * 0.45).min(l2 * 0.45);
+            let a = (cur.0 + d1.0 / l1 * r, cur.1 + d1.1 / l1 * r);
+            let b = (cur.0 + d2.0 / l2 * r, cur.1 + d2.1 / l2 * r);
+            for smp in 0..=samples {
+                let t = smp as f32 / samples as f32;
+                let mt = 1.0 - t;
+                out.push(self.p(
+                    mt * mt * a.0 + 2.0 * mt * t * cur.0 + t * t * b.0,
+                    mt * mt * a.1 + 2.0 * mt * t * cur.1 + t * t * b.1,
+                ));
+            }
+        }
+        out
+    }
+
+    /// 圆角闭合折线（配合 `round_path`）。
+    fn round_poly(&self, pts: &[(f32, f32)], radius: f32) {
+        self.painter.add(Shape::closed_line(
+            self.round_path(pts, radius, 4),
+            self.stroke(),
         ));
     }
 
@@ -192,54 +231,81 @@ pub fn paint(painter: &Painter, rect: Rect, item: ToolbarItem, color: Color32, b
 }
 
 /// 笔画宽度（16 网格单位）。1.3 ≈ SF Symbols 的 regular 观感。
-const W: f32 = 1.3;
+const W: f32 = 1.0;
 
 fn paint_shape(i: &Icon<'_>, item: ToolbarItem) {
     use ToolbarItem::*;
     match item {
-        Rectangle => i.rect(0.2, 0.6, 15.8, 15.4, 1.6),
-        Ellipse => i.circle((8.0, 8.0), 6.2),
-        Line => i.line((2.4, 13.6), (13.6, 2.4)),
+        // 真机：14px 圆角方框、圆角 ≈2.6/16，四周留 1.6 边。
+        // 真机 ink 实测 18×15px（含抗锯齿）→ 设计上几乎撑满 16 网格，圆角 ≈4。
+        Rectangle => i.rect(0.2, 1.0, 15.8, 15.0, 1.2),
+        // 真机 17×16 → 直径 15.5，半径 7.2（再大就压到格边）。
+        Ellipse => i.circle((8.0, 8.0), 6.7),
+        // 真机斜线顶到格子两端，且端点是圆头。
+        Line => i.line_cap((3.6, 12.2), (12.9, 2.6), W),
         Arrow => {
-            i.line((3.0, 13.0), (12.6, 3.4));
-            i.poly(&[(12.9, 3.1), (12.9, 8.2)], false);
-            i.poly(&[(12.9, 3.1), (7.8, 3.1)], false);
+            // 真机 ink 网格 3..13 × 2..13，头在右上角、两笔各 5/16。
+            i.line_cap((3.4, 12.6), (10.6, 5.4), W);
+            i.line_cap((12.7, 2.9), (12.7, 7.9), W);
+            i.line_cap((12.7, 2.9), (7.7, 2.9), W);
         }
         Pen => {
-            // 笔尖：顶点 + 两条斜边 + 底部横线的 A 形
-            i.poly(&[(8.0, 2.4), (4.2, 13.2)], false);
-            i.poly(&[(8.0, 2.4), (11.8, 13.2)], false);
-            i.line((5.9, 9.2), (10.1, 9.2));
+            // 真机 A 形更瘦高：底宽 6.0/16（我方原来 7.6，显胖），横杠偏下。
+            // 真机 ink 网格 3..14 × 0.5..14：底宽 11/16（我方原来 8，明显偏瘦）。
+            i.poly(&[(8.0, 1.6), (3.4, 13.6)], false);
+            i.poly(&[(8.0, 1.6), (12.6, 13.6)], false);
+            i.line((5.6, 9.8), (10.4, 9.8));
         }
         Marker => {
-            // 荧光笔：笔身斜置 + 笔尖 + 下方一道横线
-            // 笔身是细长斜矩形（不是方块），笔尖贴在左下尾端
-            i.poly(&[(2.8, 9.6), (9.4, 3.0), (11.9, 5.5), (5.3, 12.1)], true);
-            i.tri((2.8, 9.6), (5.3, 12.1), (1.3, 12.3));
-            i.line_w((1.0, 14.9), (14.2, 14.9), 1.3);
+            // 荧光笔：细长斜笔身 + 三角笔尖 + 下方一道横线。
+            // 真机笔身比格宽窄一档（2.2/16 宽），横线两端各留 1.2。
+            // 真机：细长空心斜笔身（宽 3.6/16）+ 左下三角笔尖 + 底部横线。
+            i.poly(&[(2.6, 9.2), (9.2, 2.6), (12.0, 5.4), (5.4, 12.0)], true);
+            i.tri((2.6, 9.2), (5.4, 12.0), (1.4, 11.2));
+            i.line_cap((1.6, 15.0), (14.4, 15.0), W);
         }
         Spotlight => {
-            // 真机是"扁的淡填充块 + 细描边"，不是双层空心框
-            i.rect_fill_soft(0.9, 3.2, 15.1, 12.8, 1.8, 0.55);
-            i.rect_w(0.9, 3.2, 15.1, 12.8, 1.8, 2.0);
+            // 真机是"几乎撑满的亮块 + 极淡外描边"，内部不是小一号的空心框。
+            // 真机结构是"内部亮块 + 一圈更亮的外描边，两者之间夹一道暗缝"，
+            // 不是同尺寸填充+描边（那样会糊成一个实心块）。
+            i.rect_fill_soft(2.2, 3.0, 13.8, 13.0, 2.0, 0.75);
+            i.rect_w(0.4, 1.2, 15.6, 14.8, 3.0, 0.95);
         }
         Mosaic => {
-            for row in 0..3 {
+            // 真机是 **4×4** 小圆点阵（我方原来 3 行，整体显糊）。
+            // 真机 4×4 圆环：外径 2.6/16、间距 3.6/16，环之间必须留出缝，
+            // 一旦相切就糊成"蜂窝"（上一版就是半径 1.35 + 间距 3.1 糊掉了）。
+            for row in 0..4 {
                 for col in 0..4 {
-                    let x = 3.1 + col as f32 * 3.55;
-                    let y = 3.5 + row as f32 * 4.55;
+                    // 真机 16px 宽排 4 列 → 圆心间距 ≈3.9，不是 3.6；
+                    // 间距一小，相邻圆环就相切、糊成"蜂窝"。
+                    let x = 1.7 + col as f32 * 3.9;
+                    let y = 1.6 + row as f32 * 3.95;
                     i.painter.circle_stroke(
                         i.p(x, y),
-                        i.s(1.55),
-                        Stroke::new(i.s(0.95), i.color),
+                        i.s(0.75),
+                        Stroke::new(i.s(0.85), i.color),
                     );
                 }
             }
         }
         Eraser => {
-            // 斜置的橡皮块 + 分界线
-            i.poly(&[(1.4, 9.2), (8.4, 2.2), (14.6, 8.4), (7.6, 15.4)], true);
-            i.line_w((3.4, 10.4), (8.4, 5.4), 1.4);
+            // 真机是**圆角**斜方块 + 一条平行于左下边的分割线，不是尖角菱形。
+            // 圆角用"每角裁掉 d"的 8 点折线近似（egui 不支持旋转圆角矩形）。
+            // 真机是 45° 的**圆角菱形**（橡皮块）+ 一条平行左下边、指向中心的分割线。
+            // 圆角用"四条圆头线段"拼：每边两端各内缩 `d`，圆头端点自然形成圆角，
+            // 比手算 12 点折线可靠（上一版折线算错，四个角出现缺口）。
+            // 圆角必须走公共 `round_poly`：前两版手算折线都把四个角算成缺口。
+            // 真机是"旋转 45° 的**圆角矩形**（8×11，不是正方形菱形）"，
+            // 正方形菱形会画成四边等长的"方块"，跟真机差半条街。
+            // 四顶点 = 中心 ± 长轴(11/2, 沿 (1,-1)) ± 短轴(8/2, 沿 (1,1))。
+            i.round_poly(
+                &[(14.9, 6.7), (9.3, 1.1), (1.1, 9.3), (6.7, 14.9)],
+                0.9,
+            );
+            // 分割线：垂直于长轴、位于左下 1/3 处的一段短线
+            // （方向沿 (1,1)）；上一版画成了沿 (-1,1)，方向是反的。
+            i.line_cap((4.3, 8.3), (7.6, 11.6), W);
         }
         Numbered => {
             i.circle((8.0, 8.0), 6.4);
