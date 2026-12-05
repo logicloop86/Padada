@@ -169,8 +169,12 @@ pub fn dark() -> Self {
             toolbar_bg_solid: Color32::from_rgb(0x1C, 0x1C, 0x1E),
             toolbar_border: Color32::from_rgba_premultiplied(0x3A, 0x3A, 0x3C, 0xCC),
             tile_chip: Color32::from_rgba_premultiplied(0x0A, 0x0A, 0x0A, 0x0A),
-            tile_hover: Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E),
-            tile_active: Color32::from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x2E),
+            // 侧栏 hover 高亮：真机实测（2026-12-05，鼠标悬停「快捷键」项，
+            // 底 (39,56,76) → 悬停 (50,66,85)，三点反解 alpha≈0.050，即 13/255）。
+            // **必须 unmultiplied**：写成 premultiplied(0xFF,0xFF,0xFF,0x1E) 时
+            // 每通道都已"加满白"，渲染出来是一整块不透明白斑（踩过，见 tests）。
+            tile_hover: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x0D),
+            tile_active: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x14),
 
             // 注意：半透明白必须用 unmultiplied，写成 premultiplied(255,255,255,a)
             // 会被当成不透明白（rgb 已大于 alpha），底衬和分隔线会变成实心白块。
@@ -257,8 +261,8 @@ pub fn dark() -> Self {
             toolbar_bg_solid: Color32::from_rgb(0xF7, 0xF7, 0xF9),
             toolbar_border: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x33),
             tile_chip: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x0A),
-            tile_hover: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x14),
-            tile_active: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x1E),
+            tile_hover: Color32::from_rgba_unmultiplied(0x00, 0x00, 0x00, 0x0D),
+            tile_active: Color32::from_rgba_unmultiplied(0x00, 0x00, 0x00, 0x14),
             icon_chip: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x0A),
             icon_chip_stroke: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x18),
             icon_chip_on: Color32::from_rgb(0xFF, 0xFF, 0xFF),
@@ -602,6 +606,14 @@ macro_rules! color_getters {
         $(
             pub fn $name() -> Color32 { palette().$name }
         )*
+
+        /// 全部色值快照，供测试与换肤校验遍历。
+        ///
+        /// 必须由宏自动生成：手写一份清单迟早会漏掉新加的字段，
+        /// 而漏掉的那个恰好就是出问题的那个。
+        pub fn all_colors() -> Vec<(&'static str, Color32)> {
+            vec![$((stringify!($name), palette().$name)),*]
+        }
     };
 }
 
@@ -855,4 +867,62 @@ pub fn icon_chip_bottom() -> Color32 {
 /// 当前是深色皮肤吗（以面板底色的亮度判断，不额外维护一份状态）。
 pub fn is_dark() -> bool {
     palette().panel.r() < 128
+}
+
+// ===================== 校验 =====================
+//
+// 这几条不变式是"证明"而不是"提醒"：任何一次改色只要破坏它们，
+// `cargo test` 直接红，不需要等到截图被人看出来。
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Color32` 内部是**预乘**存储，任一通道不得超过 alpha。
+    ///
+    /// 为什么必须测：`from_rgba_premultiplied(0xFF, 0xFF, 0xFF, 0x1E)` 这种写法
+    /// 合法编译、看着像"12% 白"，实际含义是"每一通道都加满白"，
+    /// 画到深色底上就是一块**纯白不透明**。侧栏 hover 白底就是这么来的。
+    /// 这类错误肉眼在代码里几乎不可见，只能靠机器兜。
+    #[test]
+    fn premultiplied_channels_never_exceed_alpha() {
+        for (name, c) in all_colors() {
+            let a = c.a();
+            assert!(
+                c.r() <= a && c.g() <= a && c.b() <= a,
+                "色值 `{name}` 的预乘通道超过 alpha：{c:?}（alpha={a}）。\
+                 若想要「a/255 的白色提亮」，用 from_rgba_unmultiplied。"
+            );
+        }
+    }
+
+    /// 半透明色必须真的半透明：全不透明的"hover 高亮"等于盖住底下的内容。
+    #[test]
+    fn hover_layers_are_translucent() {
+        for (name, c) in [
+            ("tile_hover", tile_hover()),
+            ("tile_active", tile_active()),
+            ("tile_chip", tile_chip()),
+            ("icon_chip", icon_chip()),
+        ] {
+            assert!(c.a() < 255, "`{name}` 应当半透明，当前 alpha={}", c.a());
+            assert!(c.a() > 0, "`{name}` 完全透明，等于没有效果");
+        }
+    }
+
+    /// 两套内置皮肤都要满足上面两条（宏只跑当前 palette，故逐个切一遍）。
+    #[test]
+    fn both_skins_satisfy_invariants() {
+        for base in ["dark", "light"] {
+            apply_skin(base).expect("内置皮肤必须可应用");
+            for (name, c) in all_colors() {
+                let a = c.a();
+                assert!(
+                    c.r() <= a && c.g() <= a && c.b() <= a,
+                    "`{base}` 皮肤里 `{name}` 预乘通道超过 alpha：{c:?}"
+                );
+            }
+        }
+        apply_skin("dark").expect("恢复深色");
+    }
 }
