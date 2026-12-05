@@ -105,7 +105,7 @@
 | 61 | 设置窗口外壳 | 760×560 固定、无系统标题栏、左侧 215 宽圆角面板、12 项三组、蓝色选中胶囊、底部固定红色「退出应用」 | ui::settings_panel | ✅ 除窗口圆角/阴影外均一致 |
 | 62 | 通用页 | 语言 / 显示菜单栏图标 / 开机自动启动 / 复制成功后显示提示 | ui::settings_panel::general | ✅ 布局与像素位置已对齐（标题像素行 59–76 与参考完全相同） |
 | 63 | 快捷键页 | **20 条**快捷键 + 逐条录制 + 重置为默认（实测行节奏 59px、胶囊 108×26、录制按钮 60×26） | ui::settings_panel + core::shortcut | ✅ 录制/清空/重置可用 |
-| 64 | 工具栏页 | 实时预览（选区+主条+侧条几何按真机缩放）+ 三个拖放网格（格 34×44、gap 8、9 列自适应）+ 隐藏工具 + 其他编辑操作 + 双重重置 | ui::settings_panel + ui::tool_grid + ui::toolbar_preview + ui::tool_icons + core::toolbar | 🟡 静态版已逐像素对齐（拖拽/右键菜单/录制态待做） |
+| 64 | 工具栏页 | 实时预览（选区+主条+侧条几何按真机缩放）+ 三个拖放网格（格 34×44、gap 8、9 列自适应）+ 隐藏工具 + 其他编辑操作 + 双重重置 + **拖拽重排（同段/跨段/跨进隐藏段）** | ui::settings_panel + ui::tool_grid + ui::toolbar_preview + ui::tool_icons + core::toolbar | 🟡 静态与拖拽已对齐（右键菜单/录制态待做） |
 | 65 | 截图与贴图页 | 倒计时、窗口阴影、投影大小滑块、贴图跨桌面 | ui::settings_panel | ⬜ 页面占位 |
 | 66 | 录制页 | 录制格式、系统音频、麦克风、输入设备 | ui::settings_panel | ⬜ 页面占位 |
 | 67 | 文件与输出页 | 双保存路径、询问位置、Finder 显示、三处质量档、文件名模板与变量 | ui::settings_panel | ⬜ 页面占位 |
@@ -147,3 +147,5 @@
 | D8 | 工具栏页「其他编辑操作」按钮底色 | (60,65,75) | (64,67,74) | /tmp/tb2.png | ⬜ 差 4，待校 |
 | D9 | 编辑器/遮罩里 3 处自绘文字仍用 `Align2::CENTER_CENTER` | 行盒居中（8pt/12pt 会偏 1–4px） | 墨迹居中 | 代码扫描 | ⬜ 待编辑页验收时统一改 `widgets::text_ink_centered` |
 | D10 | 预览缩略图里的迷你图标细节 | 11px 下笔画偏碎、末位图标略微压边 | 真机是矢量等比缩放，轮廓更整 | /tmp/cmp_zoom3.png | ⬜ 随图标精修（D7）一起处理 |
+
+- 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
