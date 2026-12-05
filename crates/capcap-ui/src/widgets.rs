@@ -119,6 +119,73 @@ pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, s
 /// 不用 egui 自带滚动条的原因：它会按 `ui.clip_rect()` 反推位置，
 /// 我们在"窗口内嵌内容面板"这种结构里会被算到侧栏上去（实测画到 x=212）。
 /// 这里自己按 track 绝对矩形画，位置、粗细、颜色都可控，各页共用。
+/// 滑块的几何：绘制与命中判定**共用这一份**。
+///
+/// 以前只有 `paint_scrollbar` 会用这套算式，于是滚动条是"画出来的图片"——
+/// 右键、拖动、点轨道全都没反应（用户实测反馈）。命中区必须由同一函数给出，
+/// 否则画的和点的地方会差几像素。
+pub fn scrollbar_thumb(
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+) -> Option<Rect> {
+    if content_h <= view_h + 0.5 {
+        return None;
+    }
+    let ratio = (view_h / content_h).clamp(0.0, 1.0);
+    let h = (track.height() * ratio).max(crate::layout::content::SCROLLBAR_MIN_H);
+    let travel = (track.height() - h).max(0.0);
+    let max_off = (content_h - view_h).max(1.0);
+    let t = (offset_y / max_off).clamp(0.0, 1.0);
+    let y = track.min.y + travel * t;
+    Some(Rect::from_min_size(pos2(track.min.x, y), vec2(track.width(), h)))
+}
+
+/// 滚动条的鼠标交互：返回"这一帧应该滚到的偏移"。
+///
+/// 规则与 macOS 一致：
+/// ① 按住滑块拖动 → 1:1 跟手（抓取点相对滑块的位置保持不变）
+/// ② 点轨道空白 → 直接跳到点击处（不做翻页动画，省得再引入一条动画状态）
+pub fn scrollbar_interact(
+    ui: &mut Ui,
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+) -> Option<f32> {
+    let thumb = scrollbar_thumb(track, offset_y, content_h, view_h)?;
+    let resp = ui.interact(
+        track,
+        ui.scope_id().with("ccwin-scrollbar"),
+        Sense::click_and_drag(),
+    );
+    if !resp.is_pointer_button_down_on() && !resp.dragged() {
+        return None;
+    }
+    let pos = ui.input(|i| i.pointer.interact_pos())?;
+    let travel = (track.height() - thumb.height()).max(0.0);
+    let max_off = (content_h - view_h).max(1.0);
+    // 抓取点：按住时记一次，之后一直用，避免滑块"跳"到指针中心。
+    let grab_key = egui::Id::unique("ccwin-scrollbar-grab");
+    let grab: f32 = if resp.drag_started() || resp.clicked() {
+        let g = if thumb.contains(pos) {
+            (pos.y - thumb.min.y).clamp(0.0, thumb.height())
+        } else {
+            thumb.height() / 2.0
+        };
+        ui.ctx().data_mut(|d| d.insert_temp(grab_key, g));
+        g
+    } else {
+        ui.ctx()
+            .data(|d| d.get_temp::<f32>(grab_key))
+            .unwrap_or(thumb.height() / 2.0)
+    };
+    let y = (pos.y - grab).clamp(track.min.y, track.min.y + travel);
+    let t = if travel > 0.0 { (y - track.min.y) / travel } else { 0.0 };
+    Some(t * max_off)
+}
+
 pub fn paint_scrollbar(
     painter: &Painter,
     track: Rect,
@@ -139,13 +206,9 @@ pub fn paint_scrollbar(
         cr(crate::layout::content::SCROLLBAR_RADIUS),
         theme::scroll_track(),
     );
-    let ratio = (view_h / content_h).clamp(0.0, 1.0);
-    let h = (track.height() * ratio).max(crate::layout::content::SCROLLBAR_MIN_H);
-    let travel = (track.height() - h).max(0.0);
-    let max_off = (content_h - view_h).max(1.0);
-    let t = (offset_y / max_off).clamp(0.0, 1.0);
-    let y = track.min.y + travel * t;
-    let r = Rect::from_min_size(pos2(track.min.x, y), vec2(track.width(), h));
+    let Some(r) = scrollbar_thumb(track, offset_y, content_h, view_h) else {
+        return;
+    };
     painter.rect_filled(
         r,
         cr(crate::layout::content::SCROLLBAR_RADIUS),
