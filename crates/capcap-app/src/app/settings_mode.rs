@@ -143,6 +143,22 @@ impl App {
                     self.settings.show_menu_bar_icon = enabled;
                     self.persist_settings();
                 }
+                SettingsAction::CountdownSecs(secs) => {
+                    self.settings.countdown_secs = secs.clamp(3, 60);
+                    self.persist_settings();
+                }
+                SettingsAction::WindowShadow(on) => {
+                    self.settings.window_shadow = on;
+                    self.persist_settings();
+                }
+                SettingsAction::ShadowSize(size) => {
+                    self.settings.shadow_size = size.clamp(1, 70);
+                    self.persist_settings();
+                }
+                SettingsAction::PinAllSpaces(on) => {
+                    self.settings.pin_all_spaces = on;
+                    self.persist_settings();
+                }
                 SettingsAction::AutoStart(enabled) => {
                     self.settings.auto_start = enabled;
                     let _ = hotkey::set_auto_start(enabled);

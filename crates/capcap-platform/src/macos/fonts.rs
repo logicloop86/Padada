@@ -34,8 +34,12 @@ const CANDIDATES: &[&str] = &[
     "/System/Library/Fonts/Supplemental/Songti.ttc",
 ];
 
-/// 修饰键字形只在这几个字体里有：Apple Symbols 最全，Menlo 兜底。
+/// 修饰键字形（⌘⌥⇧⌃）只在这几个字体里有。
+///
+/// **顺序很重要**：真机（AppKit）用的是 SF Pro 的修饰键字形，Apple Symbols 的
+/// 同一码位字形偏小、笔画也不一样，肉眼能看出区别 —— 所以 SFNS 必须排第一。
 const SYMBOL_CANDIDATES: &[&str] = &[
+    "/System/Library/Fonts/SFNS.ttf",
     "/System/Library/Fonts/Apple Symbols.ttf",
     "/System/Library/Fonts/Menlo.ttc",
 ];

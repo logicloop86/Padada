@@ -102,6 +102,18 @@ pub struct Palette {
     pub popup_bg: Color32,
     /// 菜单项悬停底
     pub popup_hover: Color32,
+    /// 滑杆：带刻度的那条（NSSlider）轨道色
+    pub slider_track_tick: Color32,
+    /// 滑杆：普通那条的轨道底（未填充部分）
+    pub slider_track: Color32,
+    /// 滑杆：已填充段（SwiftUI accent 蓝）
+    pub slider_fill: Color32,
+    /// 滑杆：圆形把手（普通那条）
+    pub slider_knob: Color32,
+    /// 滑杆：竖胶囊把手（带刻度那条，比圆形略灰）
+    pub slider_knob_dim: Color32,
+    /// 滑杆刻度点
+    pub slider_tick: Color32,
 }
 
 impl Palette {
@@ -126,7 +138,7 @@ pub fn dark() -> Self {
             stroke_subtle: Color32::from_rgb(0x36, 0x3A, 0x43),
 
             text: Color32::from_rgb(0xEC, 0xED, 0xF1),
-            text_dim: Color32::from_rgb(0x9A, 0xA0, 0xAB),
+            text_dim: Color32::from_rgb(0xAA, 0xAB, 0xAE),
             select_blue: Color32::from_rgb(0x4A, 0x86, 0xF7),
             switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
             toggle_off: Color32::from_rgb(0x48, 0x48, 0x4A),
@@ -174,6 +186,12 @@ pub fn dark() -> Self {
             // 真机上下文菜单实测：底 (41,42,47)，无描边无分隔线，文字近白
             popup_bg: Color32::from_rgb(0x29, 0x2A, 0x2F),
             popup_hover: Color32::from_rgb(0x35, 0x37, 0x3D),
+            slider_track_tick: Color32::from_rgb(0x50, 0x51, 0x57),
+            slider_track: Color32::from_rgb(0x44, 0x46, 0x4C),
+            slider_fill: Color32::from_rgb(0x39, 0x7B, 0xF6),
+            slider_knob: Color32::from_rgb(0xE0, 0xE1, 0xE2),
+            slider_knob_dim: Color32::from_rgb(0xC7, 0xC7, 0xC6),
+            slider_tick: Color32::from_rgb(0x64, 0x65, 0x6C),
             preview_bar_sep: Color32::from_rgb(0x71, 0x72, 0x73),
         }
     }
@@ -241,6 +259,12 @@ pub fn dark() -> Self {
             tool_rec_badge: Color32::from_rgb(0xB9, 0xE3, 0xC3),
             popup_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             popup_hover: Color32::from_rgb(0xF1, 0xF2, 0xF4),
+            slider_track_tick: Color32::from_rgb(0xD4, 0xD6, 0xDC),
+            slider_track: Color32::from_rgb(0xD4, 0xD6, 0xDC),
+            slider_fill: Color32::from_rgb(0x2E, 0x74, 0xE8),
+            slider_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            slider_knob_dim: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            slider_tick: Color32::from_rgb(0xB4, 0xB6, 0xBD),
         }
     }
 }
@@ -376,6 +400,10 @@ pub fn text_body_medium() -> FontId {
 pub fn text_body() -> FontId {
     font(size::BODY)
 }
+/// 13pt 中黑：设置页**卡片内的小标题**（真机 13 semibold，14pt 会宽出 8px）。
+pub fn text_label_medium() -> FontId {
+    title_font(size::LABEL)
+}
 pub fn text_label() -> FontId {
     font(size::LABEL)
 }
@@ -408,6 +436,14 @@ pub fn install_fonts(
 ) {
     let mut fonts = egui::FontDefinitions::default();
     let mut order: Vec<String> = Vec::new();
+    if std::env::var("CCWIN_DEBUG_FONTS").is_ok() {
+        eprintln!(
+            "[fonts] cjk={} symbol={} bold={}",
+            cjk.map(|(b, i)| format!("{}B idx{i}", b.len())).unwrap_or_default(),
+            symbol.map(|(b, i)| format!("{}B idx{i}", b.len())).unwrap_or_default(),
+            bold.map(|(b, i)| format!("{}B idx{i}", b.len())).unwrap_or_default(),
+        );
+    }
     // 字体集合（.ttc）里必须带上 index：苹方的 Regular 是 index 3、Medium 是 7，
     // 丢了 index 就等于永远拿第一面（不同的字面/字重）。
     if let Some((bytes, index)) = cjk {
@@ -513,6 +549,7 @@ color_getters!(
     tool_tile_bg, tool_tile_hover, tool_tile_stroke, tool_icon, tool_badge_bg, tool_badge_text,
     tool_slot_dash, tool_card_bg, preview_top, preview_bottom, preview_bar, preview_bar_sep,
     popup_bg, popup_hover, tool_rec_stroke, tool_rec_badge,
+    slider_track_tick, slider_track, slider_fill, slider_knob, slider_knob_dim, slider_tick,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -597,6 +634,12 @@ impl Palette {
             "tool_rec_badge" => &mut self.tool_rec_badge,
             "popup_bg" => &mut self.popup_bg,
             "popup_hover" => &mut self.popup_hover,
+            "slider_track_tick" => &mut self.slider_track_tick,
+            "slider_track" => &mut self.slider_track,
+            "slider_fill" => &mut self.slider_fill,
+            "slider_knob" => &mut self.slider_knob,
+            "slider_knob_dim" => &mut self.slider_knob_dim,
+            "slider_tick" => &mut self.slider_tick,
             _ => return false,
         };
         *slot = c;

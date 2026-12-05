@@ -433,7 +433,7 @@ mod tests {
             });
             let p = egui::Painter::new(
                 ctx.clone(),
-                egui::LayerId::new(egui::Order::Foreground, egui::Id::new("icons")),
+                egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("icons")),
                 Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0)),
             );
             // 画到画布外，避免任何形状被裁剪处理影响

@@ -44,6 +44,16 @@ pub struct Settings {
     /// 编辑器工具快捷键覆盖：工具 id → 绑定文本（"" = 显式无绑定，缺项 = 用默认）
     #[serde(default)]
     pub tool_shortcuts: std::collections::BTreeMap<String, String>,
+
+    // ---- 截图与贴图页 ----
+    /// 倒计时秒数（按住 Option 触发截图前的等待，3 - 60）
+    pub countdown_secs: u32,
+    /// 点选窗口截图时自动裁圆角并加投影
+    pub window_shadow: bool,
+    /// 投影大小（1 - 70）
+    pub shadow_size: u32,
+    /// 新贴图出现在所有桌面与全屏空间
+    pub pin_all_spaces: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +77,10 @@ impl Default for Settings {
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
             tool_shortcuts: std::collections::BTreeMap::new(),
+            countdown_secs: 3,
+            window_shadow: true,
+            shadow_size: 22,
+            pin_all_spaces: false,
         }
     }
 }

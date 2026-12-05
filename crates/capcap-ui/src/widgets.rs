@@ -86,6 +86,26 @@ pub fn text_ink_left(
     p.galley(pos, galley, color);
 }
 
+/// 右对齐 + **按墨迹**垂直居中（`Align2::RIGHT_CENTER` 同样会偏上）。
+pub fn text_ink_right(
+    p: &Painter,
+    rect: Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    wrap_w: f32,
+) {
+    let galley = p
+        .ctx()
+        .fonts_mut(|f| f.layout(text.to_owned(), font, color, wrap_w));
+    let ink = galley.mesh_bounds;
+    let pos = egui::pos2(
+        rect.right() - ink.width() - ink.min.x,
+        rect.center().y - ink.height() / 2.0 - ink.min.y,
+    );
+    p.galley(pos, galley, color);
+}
+
 pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, stroke: Option<Color32>) {
     painter.rect_filled(rect, cr(radius), fill);
     if let Some(c) = stroke {
@@ -178,12 +198,38 @@ pub fn sep(ui: &mut Ui) {
 
 /// 只画开关本体，不处理交互（供行容器复用，保证全应用只有一份开关外观）。
 fn paint_toggle(p: &Painter, rect: Rect, on: bool, t: f32) {
+    paint_toggle_shaped(p, rect, on, t, ToggleShape::Circle)
+}
+
+/// 开关把手的两种形状（对应真机两种 controlSize）：
+/// - `Circle`：常规尺寸（34×20），把手是正圆 ⌀16；
+/// - `Pill`：large 尺寸（42×21），把手是 26×18 的圆角条，**不是圆**。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToggleShape {
+    Circle,
+    Pill,
+}
+
+fn paint_toggle_shaped(p: &Painter, rect: Rect, on: bool, t: f32, shape: ToggleShape) {
     let track = lerp_color(theme::toggle_off(), theme::switch_on(), t);
-    p.rect_filled(rect, cr((TOGGLE_H / 2.0) as u8), track);
-    let r = (TOGGLE_H - 4.0) / 2.0;
-    let travel = rect.width() - 2.0 * r - 4.0;
+    p.rect_filled(rect, cr((rect.height() / 2.0) as u8), track);
+    let kn_h = rect.height() - 4.0;
+    let kn_w = match shape {
+        ToggleShape::Circle => kn_h,
+        ToggleShape::Pill => rect.height() - 2.0 + 6.0,
+    };
+    let r = kn_w / 2.0;
+    let travel = rect.width() - kn_w - 4.0;
     let cx = rect.min.x + 2.0 + r + travel * t;
-    p.circle_filled(pos2(cx, rect.center().y), r, Color32::WHITE);
+    match shape {
+        ToggleShape::Circle => {
+            p.circle_filled(pos2(cx, rect.center().y), kn_h / 2.0, Color32::WHITE);
+        }
+        ToggleShape::Pill => {
+            let kr = Rect::from_center_size(pos2(cx, rect.center().y), vec2(kn_w, kn_h));
+            p.rect_filled(kr, cr((kn_h / 2.0) as u8), Color32::WHITE);
+        }
+    }
     let _ = on;
 }
 
@@ -203,6 +249,29 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     let t = ui.ctx().animate_bool(resp.id, *on);
     paint_toggle(ui.painter(), rect, *on, t);
     resp
+}
+
+/// 指定尺寸的开关（本页 large 尺寸 42×21 用）。外观仍走 `paint_toggle`，不另写一份。
+pub fn toggle_at(ui: &mut Ui, rect: Rect, id: &str, on: &mut bool) -> bool {
+    toggle_at_shaped(ui, rect, id, on, ToggleShape::Pill)
+}
+
+/// 指定把手形状的开关（large 尺寸用 `Pill`）。
+pub fn toggle_at_shaped(
+    ui: &mut Ui,
+    rect: Rect,
+    id: &str,
+    on: &mut bool,
+    shape: ToggleShape,
+) -> bool {
+    let mut resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    paint_toggle_shaped(ui.painter(), rect, *on, t, shape);
+    resp.changed()
 }
 
 /// 整行可点的开关行：左侧主文字 + 可选副标题，右侧胶囊开关。返回是否被改变。

@@ -4,6 +4,7 @@
 //! 通过 action 枚举把用户意图回传，UI 不直接改业务数据。
 
 pub mod context_menu;
+pub mod slider;
 pub mod editor;
 pub mod icons;
 pub mod keymap;
