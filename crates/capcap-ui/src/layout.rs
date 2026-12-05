@@ -63,7 +63,7 @@ pub mod side {
     /// 「退出应用」文字中线（实测 y=512）
     pub const QUIT_CENTER_Y: f32 = 512.0;
     /// 列表底与「退出应用」之间的呼吸位
-    pub const NAV_LIST_GAP: f32 = 6.0;
+    pub const NAV_LIST_GAP: f32 = 13.0;
     /// 图标底衬：正方形（原版是 26×26 带 1px 描边的圆角方块，不是扁矩形）
     pub const ICON_CHIP: f32 = 26.0;
     /// 底衬圆角
