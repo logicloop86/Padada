@@ -658,9 +658,11 @@ fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
 /// 快捷键页的行更高：capcap 实测行节奏 59px（58 + 1px 分隔线）。
 const SC_BLOCK_H: f32 = crate::layout::shortcuts::BLOCK_H;
 const SC_BLOCK_GAP: f32 = crate::layout::shortcuts::BLOCK_GAP;
-const SC_BTN_W: f32 = 60.0;
+const SC_BTN_W: f32 = 44.0;
 const SC_CAP_W: f32 = 108.0;
-const SC_GAP: f32 = 6.0;
+const SC_GAP: f32 = 8.0;
+/// 「录制」按钮右端距卡片右沿（实测按钮 649..692，卡片右 723 → 31；早先按 12 画，按钮宽到 58 且贴到卡边）
+const SC_BTN_RIGHT: f32 = 31.0;
 
 fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
     let lang = view.settings.lang;
@@ -679,12 +681,12 @@ fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>
                 pos2(rect.min.x + widgets::ROW_PAD, cy),
                 Align2::LEFT_CENTER,
                 action.name(lang),
-                theme::text_body(),
+                theme::text_label(),
                 theme::text(),
             );
 
             let btn = Rect::from_center_size(
-                pos2(rect.max.x - 12.0 - SC_BTN_W / 2.0, cy),
+                pos2(rect.max.x - SC_BTN_RIGHT - SC_BTN_W / 2.0, cy),
                 vec2(SC_BTN_W, 26.0),
             );
             let cap = Rect::from_center_size(

@@ -79,6 +79,8 @@ pub struct Palette {
     pub content_panel: Color32,
     /// 独立行块的底（快捷键页那种"每行一块"，比同卡内的卡片再亮一点）
     pub block_bg: Color32,
+    /// 行块描边（实测 (64,67,75)；比 block_bg 亮一档，缺了它行块和面板糊在一起）
+    pub block_stroke: Color32,
     /// 权限页「已授权」徽章：底色 / 文字色（真机实测 #3C5045 / #68CE67）
     pub badge_ok_bg: Color32,
     pub badge_ok_fg: Color32,
@@ -170,7 +172,7 @@ pub fn dark() -> Self {
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
             control_disabled: Color32::from_rgb(0x4A, 0x4A, 0x4E),
             control_bg_off: Color32::from_rgb(0x37, 0x3A, 0x3F),
-            capsule_bg: Color32::from_rgb(0x1F, 0x1F, 0x21),
+            capsule_bg: Color32::from_rgb(0x41, 0x43, 0x4A),
             title_pill_bg: Color32::from_rgb(0x2C, 0x2C, 0x30),
             row_sep: Color32::from_rgb(0x25, 0x28, 0x30),
             stroke_subtle: Color32::from_rgb(0x36, 0x3A, 0x43),
@@ -209,7 +211,8 @@ pub fn dark() -> Self {
             nav_selected: Color32::from_rgb(0x54, 0x7C, 0xDA),
             // 真机右侧大面板底实测 (39,42,49)（面板内 y=300 多处取样一致）。
             content_panel: Color32::from_rgb(0x27, 0x2A, 0x31),
-            block_bg: Color32::from_rgb(0x34, 0x37, 0x41),
+            block_bg: Color32::from_rgb(0x30, 0x33, 0x3A),
+            block_stroke: Color32::from_rgb(0x40, 0x43, 0x4B),
             scroll_thumb: Color32::from_rgb(0xA2, 0xA3, 0xA7),
             scroll_track: Color32::from_rgb(0x2F, 0x32, 0x39),
 
@@ -296,6 +299,7 @@ pub fn dark() -> Self {
             nav_selected: Color32::from_rgb(0x3D, 0x6B, 0xD8),
             content_panel: Color32::from_rgb(0xF3, 0xF4, 0xF7),
             block_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            block_stroke: Color32::from_rgb(0xE0, 0xE2, 0xE7),
             scroll_thumb: Color32::from_rgb(0x9A, 0x9C, 0xA2),
             scroll_track: Color32::from_rgb(0xE6, 0xE7, 0xEC),
 
@@ -676,7 +680,7 @@ color_getters!(
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
     scroll_thumb, scroll_track,
     tool_tile_bg, tool_tile_hover, tool_tile_stroke, tool_icon, tool_badge_bg, tool_badge_text,
-    tool_slot_dash, tool_card_bg, preview_top, preview_bottom, preview_bar, preview_bar_sep,
+    tool_slot_dash, tool_card_bg, preview_top, preview_bottom, preview_bar, preview_bar_sep, block_stroke,
     popup_bg, popup_hover, tool_rec_stroke, tool_rec_badge,
     slider_track_tick, slider_track, slider_fill, slider_knob, slider_knob_dim, slider_tick,
 );
@@ -761,6 +765,7 @@ impl Palette {
             "nav_selected" => &mut self.nav_selected,
             "content_panel" => &mut self.content_panel,
             "block_bg" => &mut self.block_bg,
+            "block_stroke" => &mut self.block_stroke,
             "scroll_thumb" => &mut self.scroll_thumb,
             "scroll_track" => &mut self.scroll_track,
             "tool_tile_bg" => &mut self.tool_tile_bg,
