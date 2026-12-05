@@ -124,6 +124,19 @@ impl SettingsTab {
     }
 }
 
+/// 工具栏页拖拽过程中的瞬态状态（app 层持有，UI 每帧读）。
+///
+/// 只在拖动期间存在，松手即提交 `SettingsAction::ToolbarLayout` 并清空，
+/// 所以它不属于任何落盘设置。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToolbarDrag {
+    pub item: capcap_core::toolbar::ToolbarItem,
+    pub from: capcap_core::toolbar::Section,
+    /// 最后一次有效落点。松手那一帧 egui 已不再报 `dragged()`，
+    /// 所以落点必须逐帧存下来，不能只在拖动帧现算。
+    pub target: Option<(capcap_core::toolbar::Section, usize)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsAction {
     Close,
@@ -165,6 +178,8 @@ pub struct SettingsView<'a> {
     pub recording_tool: Option<capcap_core::toolbar::ToolbarItem>,
     /// 首帧把内容区滚到这个偏移（调试/截图用，用完由调用方清空）
     pub scroll_init: &'a mut Option<f32>,
+    /// 工具栏页正在拖拽的项目（app 层持有）
+    pub toolbar_drag: &'a mut Option<ToolbarDrag>,
 }
 
 pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
@@ -575,7 +590,104 @@ fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>
 /// 版式来源：CapCap `ToolbarSettingsPane`（竖向 stack，spacing 8；
 /// 卡片内距 16；两张卡片间距 14；标题→说明 2；说明→网格 10；网格→下一节 16）。
 /// 所有数字都在 `layout::tool_grid`，本函数只负责顺序与文案。
-fn toolbar_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>) {
+/// 拖拽的视觉反馈与提交（工具栏页专用）。
+///
+/// 三件事：
+/// 1. 在落点画一根 `INDICATOR_W` 宽的插入线 —— 用线而不是"挤开格子"，
+///    避免每帧重排导致行高抖动；
+/// 2. 在指针处画"拿起来的那一格"（Tooltip 层，压在所有内容之上）；
+/// 3. 松手时用最后一帧存下的落点提交布局。
+fn draw_toolbar_drag(
+    ui: &Ui,
+    view: &mut SettingsView,
+    segments: &[(capcap_core::toolbar::Section, Rect, usize, usize)],
+    dragging_item: Option<capcap_core::toolbar::ToolbarItem>,
+    actions: &mut Vec<SettingsAction>,
+) {
+    use capcap_core::toolbar::ToolbarLayout;
+    use crate::layout::tool_grid as g;
+
+    let Some(drag) = *view.toolbar_drag else {
+        return;
+    };
+    // 拖拽被中断（Esc / 窗口失焦 / 指针被别处吃掉）：既没按住也没松手事件，直接丢弃本次拖拽
+    let (down, released) = ui.input(|i| (i.pointer.any_down(), i.pointer.any_released()));
+    if !down && !released {
+        *view.toolbar_drag = None;
+        return;
+    }
+
+    // 插入线
+    if let Some((section, index)) = drag.target {
+        if let Some((_, grid, columns, len)) = segments.iter().find(|(s, _, _, _)| *s == section) {
+            let cols = (*columns).max(1);
+            let x = if *len > 0 && index >= *len {
+                let last = len.saturating_sub(1);
+                let r = crate::tool_grid::slot_rect(last, cols).translate(grid.min.to_vec2());
+                r.max.x + g::GAP * 0.5
+            } else {
+                let r = crate::tool_grid::slot_rect(index, cols).translate(grid.min.to_vec2());
+                r.min.x - g::GAP * 0.5
+            };
+            let line = Rect::from_min_max(
+                egui::pos2(x - INDICATOR_W * 0.5, grid.min.y),
+                egui::pos2(x + INDICATOR_W * 0.5, grid.max.y),
+            );
+            ui.painter()
+                .rect_filled(line, egui::CornerRadius::same(1), theme::accent());
+        }
+    }
+
+    // 浮起格
+    if let Some(item) = dragging_item {
+        if let Some(p) = ui.ctx().pointer_interact_pos() {
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                ui.scope_id().with("toolbar-drag-ghost"),
+            ));
+            let slot = Rect::from_center_size(
+                p,
+                vec2(g::TILE_W, g::TILE_H),
+            );
+            widgets::paint_surface(
+                &painter,
+                slot,
+                g::TILE_RADIUS,
+                theme::tool_tile_hover(),
+                Some(theme::accent()),
+            );
+            let icon_rect = Rect::from_center_size(
+                egui::pos2(slot.center().x, slot.min.y + g::ICON_CENTER_DY),
+                vec2(g::ICON_SIZE, g::ICON_SIZE),
+            );
+            crate::tool_icons::paint(
+                &painter,
+                icon_rect,
+                item,
+                theme::tool_icon(),
+                theme::tool_tile_hover(),
+            );
+        }
+    }
+
+    // 松手提交
+    if ui.input(|i| i.pointer.any_released()) && !ui.input(|i| i.pointer.any_down()) {
+        let target = drag.target;
+        *view.toolbar_drag = None;
+        let Some((section, index)) = target else {
+            return;
+        };
+        let mut next: ToolbarLayout = view.settings.toolbar.clone();
+        if next.move_to(drag.item, section, index) {
+            actions.push(SettingsAction::ToolbarLayout(Box::new(next)));
+        }
+    }
+}
+
+/// 拖拽插入线宽度（2px，与真机的细分隔条同量级）。
+const INDICATOR_W: f32 = 2.0;
+
+fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     use capcap_core::toolbar::{Section, ToolbarItem};
     use crate::layout::tool_grid as g;
 
@@ -654,6 +766,10 @@ fn toolbar_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsActio
     if debug {
         eprintln!("card1 {:.1}..{:.1}  card2 {:.1}..{:.1}", card1.min.y, card1.max.y, card2.min.y, card2.max.y);
     }
+    // 三段网格的实际矩形与列数：跨段落点由指针位置统一判定，
+    // 不能只问"被按住的那一段"——否则永远拖不进别的段。
+    let mut segments: Vec<(Section, Rect, usize, usize)> = Vec::new();
+    let mut dragging_item: Option<ToolbarItem> = None;
     for section in Section::ALL {
         section_heading(&mut body, section.title(lang), g::TITLE_H);
         body.add_space(g::TITLE_GAP);
@@ -673,8 +789,47 @@ fn toolbar_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsActio
         if let Some(item) = resp.secondary_clicked {
             actions.push(SettingsAction::ToolbarShortcutClear(item));
         }
+        segments.push((section, resp.rect, resp.columns, layout.bucket(section).len()));
+        if let Some(item) = resp.dragged {
+            if view.toolbar_drag.is_none() {
+                *view.toolbar_drag = Some(ToolbarDrag {
+                    item,
+                    from: section,
+                    target: None,
+                });
+            }
+            dragging_item = Some(item);
+        }
         body.add_space(if section == Section::Hidden { 15.0 } else { g::SECTION_GAP });
     }
+
+    // 落点：指针落在哪一段就算哪一段的插入位（段内留半行容差，接缝处不会两边都不认）
+    if view.toolbar_drag.is_some() {
+        let hit = ui.ctx().pointer_interact_pos().and_then(|p| {
+            segments
+                .iter()
+                .find(|(_, r, _, _)| {
+                    p.y >= r.min.y - g::GAP * 0.5 && p.y <= r.max.y + g::GAP * 0.5
+                })
+                .map(|seg| (p, *seg))
+        });
+        // 指针不在任何一段内（拖到卡片空白、侧栏或窗口外）：清掉落点 = 松手即取消
+        if let Some((p, (section, rect, columns, len))) = hit {
+            let index = crate::tool_grid::slot_index_at(
+                (p.x - rect.min.x, p.y - rect.min.y),
+                columns,
+                len,
+            );
+            if let Some(d) = view.toolbar_drag.as_mut() {
+                d.target = Some((section, index));
+            }
+        } else if let Some(d) = view.toolbar_drag.as_mut() {
+            d.target = None;
+        }
+    }
+
+    // ---- 拖拽的视觉与提交 ----
+    draw_toolbar_drag(ui, &mut *view, &segments, dragging_item, actions);
 
     // 脚注：两条使用说明（两行之间 22，不是网格那样紧贴）
     section_hint(

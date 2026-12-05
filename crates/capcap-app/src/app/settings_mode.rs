@@ -32,6 +32,7 @@ impl App {
                 recording: self.recording,
                 recording_tool: self.recording_tool,
                 scroll_init: &mut self.scroll_init,
+                toolbar_drag: &mut self.toolbar_drag,
             };
             settings_panel::show(ui, &mut view)
         };

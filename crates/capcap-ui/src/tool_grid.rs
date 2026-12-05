@@ -32,6 +32,8 @@ pub struct GridResponse {
     pub secondary_clicked: Option<ToolbarItem>,
     /// 列数（拖拽换算插入位要用）
     pub columns: usize,
+    /// 本段有格子正在被拖动（只有"被按住的那一格所在的段"会报，跨段落点由上层统一算）
+    pub dragged: Option<ToolbarItem>,
 }
 
 /// 给定可用宽度，能排几列。
@@ -56,6 +58,27 @@ pub fn slot_rect(index: usize, columns: usize) -> Rect {
         ),
         vec2(TILE_W, TILE_H),
     )
+}
+
+/// 指针落在第几个**插入位**（0..=count）。
+///
+/// 拖拽重排唯一使用的落点算法，三个网格共用：
+/// - 先按最近格算出「想插到哪一格前面」，再按指针在该格左半/右半决定插前还是插后；
+/// - 结果夹在 `0..=count`，`count` 表示"拖到最后"；
+/// - 网格外（上方/下方）按 y 夹到首行/末行，拖到底部空白也能落到末尾。
+pub fn slot_index_at(local: (f32, f32), columns: usize, count: usize) -> usize {
+    let cols = columns.max(1);
+    let step_x = TILE_W + GAP;
+    let step_y = TILE_H + GAP;
+    let col = ((local.0 / step_x).floor() as isize).clamp(0, cols as isize - 1) as usize;
+    let row = (local.1 / step_y).floor().max(0.0) as usize;
+    let mut index = row * cols + col;
+    // 落在格子的右半边 → 插到这一格后面
+    let within_x = local.0 - col as f32 * step_x;
+    if within_x > TILE_W * 0.5 {
+        index += 1;
+    }
+    index.min(count)
 }
 
 /// 网格总高度
@@ -94,6 +117,7 @@ pub fn show(
         hovered: None,
         clicked: None,
         secondary_clicked: None,
+        dragged: None,
     };
 
     for (index, item) in items.iter().enumerate() {
@@ -101,7 +125,7 @@ pub fn show(
         let resp = ui.interact(
             slot,
             ui.scope_id().with((salt, index, item.id())),
-            Sense::click(),
+            Sense::click_and_drag(),
         );
         let hovered = resp.hovered();
         if hovered {
@@ -113,7 +137,16 @@ pub fn show(
         if resp.secondary_clicked() {
             out.secondary_clicked = Some(*item);
         }
-        paint_tile(ui, slot, *item, hovered, shortcut_of(*item));
+        if resp.dragged() {
+            out.dragged = Some(*item);
+        }
+        // 拖动中的那一格不画（视觉上"拿起来了"，由上层在指针处画浮起格）
+        let picked_up = out.dragged == Some(*item);
+        if !picked_up {
+            paint_tile(ui, slot, *item, hovered, shortcut_of(*item));
+        } else {
+            paint_empty_slot(ui.painter(), slot.shrink(TILE_INSET));
+        }
     }
 
     out
@@ -227,6 +260,26 @@ mod tests {
         assert_eq!(fitted("N/A", 28.0), "N/A");
         assert_eq!(fitted("⌘Z", 28.0), "⌘Z");
         assert_eq!(fitted("双击 ⌘", 28.0), "双..");
+    }
+
+    #[test]
+    fn 插入位落在格左半算插前右半算插后() {
+        let step_x = TILE_W + GAP; // 42
+        let step_y = TILE_H + GAP; // 52
+        // 第 0 格左半
+        assert_eq!(slot_index_at((2.0, 2.0), 9, 23), 0);
+        // 第 0 格右半 → 插到 1
+        assert_eq!(slot_index_at((TILE_W - 2.0, 2.0), 9, 23), 1);
+        // 第 3 格左半
+        assert_eq!(slot_index_at((3.0 * step_x + 2.0, 2.0), 9, 23), 3);
+        // 第 2 行第 1 格 → 9 + 1
+        assert_eq!(slot_index_at((step_x + 2.0, step_y + 2.0), 9, 23), 10);
+        // 拖出网格右上角 → 夹到最后一格之后
+        assert_eq!(slot_index_at((9999.0, 9999.0), 9, 23), 23);
+        // 拖到左上角外 → 0
+        assert_eq!(slot_index_at((-50.0, -50.0), 9, 23), 0);
+        // 空网格：只有一个插入位
+        assert_eq!(slot_index_at((5.0, 5.0), 9, 0), 0);
     }
 
     #[test]

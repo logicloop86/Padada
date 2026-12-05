@@ -418,6 +418,18 @@ impl ToolbarLayout {
         list.insert(at, item);
     }
 
+    /// 把 `item` 拖到 `target` 分区的第 `index` 位。
+    ///
+    /// `index` 指**移除 item 之后**该分区里的插入位（拖拽落点就是这样算出来的：
+    /// 落点永远相对"少了被拖那一格"的列表，否则同分区往后拖会永久差一位）。
+    ///
+    /// 返回是否真的改变了布局 —— 拖回原位时上层不用写盘、也不用标脏。
+    pub fn move_to(&mut self, item: ToolbarItem, target: Section, index: usize) -> bool {
+        let before = self.clone();
+        self.insert(target, index, item);
+        *self != before
+    }
+
     /// 落盘用的 `{ "primary": [...], "side": [...], "hidden": [...] }`。
     pub fn to_json(&self) -> serde_json::Value {
         let mut map = serde_json::Map::new();
@@ -500,6 +512,45 @@ mod tests {
         // rotate 应该插在 magnifier/crop 附近的 primary 里，而不是丢到末尾
         assert!(fixed.primary.contains(&ToolbarItem::Rotate));
         assert!(fixed.primary.contains(&ToolbarItem::Beautify));
+    }
+
+    #[test]
+    fn 拖拽移动同分区向后拖不差一位() {
+        let mut l = ToolbarLayout::default_layout();
+        // Circle 在 0 号位，拖到 0 号位之后（落点按"移除后"的列表算）
+        let item = l.primary[0];
+        assert!(!l.move_to(item, Section::Primary, 0), "位置没变就不该报成功");
+        assert_eq!(l.primary[0], item, "插回 0 号位应保持原样");
+
+        // 把 0 号拖到第 3 位：移除后列表前 3 个是原 1/2/3
+        let first = l.primary[0];
+        let expect = l.primary[3];
+        assert!(l.move_to(first, Section::Primary, 3));
+        assert_eq!(l.primary[3], first, "应落在第 3 位");
+        assert_eq!(l.primary[2], expect, "原第 3 位前移到第 2 位");
+        assert_eq!(l.primary.len(), 23, "数量不能变");
+    }
+
+    #[test]
+    fn 拖拽移动跨分区且总量守恒() {
+        let mut l = ToolbarLayout::default_layout();
+        let item = l.primary[5];
+        assert!(l.move_to(item, Section::Side, 0));
+        assert_eq!(l.side[0], item);
+        assert_eq!(l.primary.len(), 22);
+        assert_eq!(l.side.len(), 8);
+
+        // 再拖进隐藏区
+        assert!(l.move_to(item, Section::Hidden, 0));
+        assert_eq!(l.hidden, vec![item]);
+        assert!(l.section_of(item) == Some(Section::Hidden));
+
+        // 全量仍然不重不漏
+        let mut all: Vec<ToolbarItem> = Vec::new();
+        for s in Section::ALL {
+            all.extend(l.bucket(s).iter().copied());
+        }
+        assert_eq!(all.len(), ToolbarItem::ALL.len());
     }
 
     #[test]
