@@ -1607,20 +1607,50 @@ pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) 
 }
 
 /// 等宽日志框：深底 + 橙字 + 自动换行（真机展开卡最下面那一块）。
+///
+/// 换行用的是**悬挂缩进**：续行不顶格，而是对齐到时间戳之后那段文字的起点
+/// （真机 `[11:55:59] 缺少必填字段: accessKeyId, secretAccessKey,`
+/// 换行后 `accountId, bucket` 与 `缺少` 左对齐）。早先顶格回绕，续行会跑到
+/// `[` 下面，和真机差一条时间戳的宽度。
 pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
     p.rect_filled(rect, cr(6), theme::log_bg());
+    let inset = 7.0;
+    let avail = rect.width() - 14.0;
     let mut y = rect.min.y + 7.0;
     for line in lines {
-        let galley = p.ctx().fonts_mut(|f| {
+        // `[HH:MM:SS] ` 前缀：悬挂缩进的宽度就是它的墨迹宽度。
+        let (prefix, rest) = match line.find("] ") {
+            Some(i) => line.split_at(i + 2),
+            None => ("", line.as_str()),
+        };
+        let mut x0 = rect.min.x + inset;
+        let mut first_w = avail;
+        if !prefix.is_empty() {
+            let pg = p.ctx().fonts_mut(|f| {
+                f.layout(
+                    prefix.to_owned(),
+                    theme::text_mono(11.0),
+                    theme::status_warn(),
+                    f32::INFINITY,
+                )
+            });
+            let pw = pg.size().x;
+            p.galley(pos2(x0, y), pg, theme::status_warn());
+            x0 += pw;
+            first_w -= pw;
+        }
+        // 整段按「去掉前缀后的可用宽」排版，然后整体画在 x0：
+        // 首行紧跟时间戳，续行左沿也落在 x0 —— 这就是悬挂缩进。
+        let g = p.ctx().fonts_mut(|f| {
             f.layout(
-                line.clone(),
+                rest.to_owned(),
                 theme::text_mono(11.0),
                 theme::status_warn(),
-                rect.width() - 14.0,
+                first_w.max(40.0),
             )
         });
-        p.galley(pos2(rect.min.x + 7.0, y), galley.clone(), theme::status_warn());
-        y += galley.size().y + 2.0;
+        p.galley(pos2(x0, y), g.clone(), theme::status_warn());
+        y += g.size().y + 2.0;
     }
 }
 
