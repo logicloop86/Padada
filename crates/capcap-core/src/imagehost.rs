@@ -360,6 +360,7 @@ impl Field {
 
 /// 单个图床的填写内容。
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct ProviderForm {
     /// 开关是否打开（打开 = 允许上传选它）。**不等于展开**：
     /// 真机把开关关掉后卡不收起，只是状态变成「未测试」。
@@ -409,6 +410,7 @@ impl ProviderForm {
 
 /// 图床页的整体设置。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct ImageHostSettings {
     /// 复制为 Markdown 链接（关 = 复制普通 URL）
     pub markdown_link: bool,
