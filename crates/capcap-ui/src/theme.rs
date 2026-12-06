@@ -87,6 +87,8 @@ pub struct Palette {
     pub input_stroke: Color32,
     /// 图床页状态胶囊/日志文字（暗橙 (164,109,61)）
     pub status_warn: Color32,
+    /// 状态胶囊底色（真机 R0 实测 #4C403C；不是简单的琥珀叠加，蓝色分量比卡底还低，直接写死）
+    pub status_warn_bg: Color32,
     /// 图床页日志框底（(36,37,42)）
     pub log_bg: Color32,
     /// 说明文字（真机图床页 Markdown 行三行说明的灰 (163,165,168)）
@@ -230,7 +232,9 @@ pub fn dark() -> Self {
             block_bg: Color32::from_rgb(0x30, 0x33, 0x3A),
             input_bg: Color32::from_rgb(35, 34, 33),
             input_stroke: Color32::from_rgb(59, 62, 68),
-            status_warn: Color32::from_rgb(164, 109, 61),
+            // 真机实测（R0 状态胶囊文字/圆点）：#F09748
+            status_warn: Color32::from_rgb(0xF0, 0x97, 0x48),
+            status_warn_bg: Color32::from_rgb(0x4C, 0x40, 0x3C),
             log_bg: Color32::from_rgb(36, 37, 42),
             text_desc: Color32::from_rgb(163, 165, 168),
             block_stroke: Color32::from_rgb(0x40, 0x43, 0x4B),
@@ -324,6 +328,7 @@ pub fn dark() -> Self {
             input_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             input_stroke: Color32::from_rgb(0xD4, 0xD7, 0xDD),
             status_warn: Color32::from_rgb(0xB4, 0x6A, 0x22),
+            status_warn_bg: Color32::from_rgb(0xFB, 0xEB, 0xDD),
             log_bg: Color32::from_rgb(0xF4, 0xF5, 0xF7),
             text_desc: Color32::from_rgb(0x6A, 0x6D, 0x73),
             block_stroke: Color32::from_rgb(0xE0, 0xE2, 0xE7),
@@ -706,7 +711,7 @@ color_getters!(
     accent, accent_dim, danger, window_bg, titlebar_bg, titlebar_bg_right, panel, panel_side_top, panel_side_bottom,
     card_bg, card_stroke, control_bg,
     control_bg_hover, control_disabled, control_bg_off, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
-    text, text_dim, text_off, text_off_dim, text_btn_off, select_blue, switch_on, toggle_off, toggle_knob, select_bg, toolbar_bg, toolbar_bg_solid, input_bg, input_stroke, status_warn, log_bg, text_desc,
+    text, text_dim, text_off, text_off_dim, text_btn_off, select_blue, switch_on, toggle_off, toggle_knob, select_bg, toolbar_bg, toolbar_bg_solid, input_bg, input_stroke, status_warn, status_warn_bg, log_bg, text_desc,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
     badge_ok_bg, badge_ok_fg, badge_warn_bg, badge_warn_fg, link_sep,
     icon_chip, icon_chip_stroke, icon_chip_on, nav_sep, nav_selected, content_panel, block_bg,
@@ -781,6 +786,7 @@ impl Palette {
             "input_bg" => &mut self.input_bg,
             "input_stroke" => &mut self.input_stroke,
             "status_warn" => &mut self.status_warn,
+            "status_warn_bg" => &mut self.status_warn_bg,
             "log_bg" => &mut self.log_bg,
             "text_desc" => &mut self.text_desc,
             "toolbar_bg" => &mut self.toolbar_bg,
