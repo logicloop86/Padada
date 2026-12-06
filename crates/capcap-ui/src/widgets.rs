@@ -1623,3 +1623,49 @@ pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
         y += galley.size().y + 2.0;
     }
 }
+
+/// 眼睛图标（显示/隐藏密钥）：**全项目唯一实现**。
+///
+/// 真机是标准 eye 形：两段贝塞尔合成杏仁轮廓 + 中间实心瞳孔。
+/// 早先用"圆环 + 圆点"占位，在 2x 对比里一眼就能看出不是眼睛。
+pub fn paint_eye(p: &egui::Painter, center: Pos2, open: bool) {
+    use egui::epaint::CubicBezierShape;
+    let w = 5.0;
+    let h = 3.4;
+    let color = theme::text_dim();
+    let mk = || egui::epaint::PathStroke::new(1.0, color);
+    let (cx, cy) = (center.x, center.y);
+    // 上弧：左眼尾 → 眼顶 → 右眼尾
+    p.add(CubicBezierShape::from_points_stroke(
+        [
+            pos2(cx - w, cy),
+            pos2(cx - w * 0.45, cy - h),
+            pos2(cx + w * 0.45, cy - h),
+            pos2(cx + w, cy),
+        ],
+        false,
+        egui::Color32::TRANSPARENT,
+        mk(),
+    ));
+    // 下弧：镜像
+    p.add(CubicBezierShape::from_points_stroke(
+        [
+            pos2(cx + w, cy),
+            pos2(cx + w * 0.45, cy + h),
+            pos2(cx - w * 0.45, cy + h),
+            pos2(cx - w, cy),
+        ],
+        false,
+        egui::Color32::TRANSPARENT,
+        mk(),
+    ));
+    if open {
+        p.circle_filled(center, 1.9, color);
+    } else {
+        // 隐藏态：眼上一条斜杠（真机同款遮挡）
+        p.line_segment(
+            [pos2(cx - w, cy + h), pos2(cx + w, cy - h)],
+            egui::Stroke::new(1.0, color),
+        );
+    }
+}

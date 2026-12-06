@@ -2290,9 +2290,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             }
             // 密文字段右侧的眼睛（显示/隐藏）：真机在框内右端 x≈686。
             if f.secret {
-                let eye = Rect::from_center_size(pos2(box_rect.max.x - 9.0, box_rect.center().y), egui::Vec2::splat(12.0));
-                p.circle_stroke(eye.center(), 5.0, Stroke::new(1.0, theme::text_dim()));
-                p.circle_filled(eye.center(), 1.6, theme::text_dim());
+                widgets::paint_eye(&p, pos2(box_rect.max.x - 10.0, box_rect.center().y), true);
             }
         }
 
