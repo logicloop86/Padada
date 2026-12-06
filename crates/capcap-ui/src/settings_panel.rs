@@ -2295,7 +2295,9 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         let valid = form_now.is_valid(prov);
         // 状态行不能写死：S3 是 7 个框、COS 是 6 个，写死 242 会压到最后一个框上。
         // 真机关系是「最后一个框底 + 17」= fields_end + 17（COS 实测 225+17=242）。
-        let sy = r.min.y + fields_end + 17.0;
+        // 真机按钮行底色 465..484（中心 474.5）= 最后一个框底 + 20；
+        // 原先 +17 会让整行比真机高 3px。
+        let sy = r.min.y + fields_end + 20.0;
         // 三态（真机实测）：开关关着 = 灰点「未测试」；开着但必填没满 = 橙点「无效的配置」；
         // 开着且填满 = 正常态。
         let (status_text, status_ok) = if !enabled_now {
