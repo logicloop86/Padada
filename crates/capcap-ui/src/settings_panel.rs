@@ -706,15 +706,21 @@ fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAction>
     // 不是"一张大卡 + 分隔线"——那是通用页的形态。容器原语共用 widgets::row_block。
     for action in Action::ALL.iter() {
         widgets::row_block(ui, SC_BLOCK_H, SC_BLOCK_GAP, |ui, rect| {
-            // 行块内文字垂直居中（实测块 94..141、字形 111..124，中心 117.5）。
-            // 字体 tweak 全局上移 3px（TEXT_INK_DY），这里补回几何中心。
-            let cy = rect.center().y + theme::TEXT_OPTICAL_DY;
-            ui.painter().text(
-                pos2(rect.min.x + widgets::ROW_PAD, cy),
-                Align2::LEFT_CENTER,
+            // 行块内所有元素同一条中线：真机 47 高块里键帽 105..130（中心 117.5），
+            // 块 95..141（中心 118）→ 中线 = 块中心 - 0.5。
+            // 以前这里 +TEXT_OPTICAL_DY(3) 是给 `Align2::LEFT_CENTER` 补行盒偏差的，
+            // 结果整行比真机低 3~4px；现在全部改墨迹居中，不再需要那个补偿。
+            let cy = rect.center().y - 0.5;
+            widgets::text_ink_left(
+                ui.painter(),
+                Rect::from_min_max(
+                    pos2(rect.min.x + widgets::ROW_PAD, cy - 10.0),
+                    pos2(rect.max.x - 160.0, cy + 10.0),
+                ),
                 action.name(lang),
                 theme::text_label(),
                 theme::text(),
+                f32::INFINITY,
             );
 
             let btn = Rect::from_center_size(
