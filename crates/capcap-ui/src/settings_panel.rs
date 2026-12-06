@@ -2631,9 +2631,10 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         let sy = r.min.y + fields_end + 20.0;
         // 三态（真机实测）：开关关着 = 灰点「未测试」；开着但必填没满 = 橙点「无效的配置」；
         // 开着且填满 = 正常态。
-        let (status_text, status_ok) = if !enabled_now {
-            (tr(lang, "未测试", "Not tested"), true)
-        } else if valid {
+        // 真机 R0 反证：COS 的开关是**关**的，状态行照样是「无效的配置」，
+        // 所以状态只看必填是否填满，与开关无关（原先按 enabled 分三态是错的）。
+        let _ = enabled_now;
+        let (status_text, status_ok) = if valid {
             (tr(lang, "有效的配置", "Valid configuration"), true)
         } else {
             (tr(lang, "无效的配置", "Invalid configuration"), false)
