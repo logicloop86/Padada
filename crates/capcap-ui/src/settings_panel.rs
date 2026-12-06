@@ -178,6 +178,8 @@ pub enum SettingsAction {
     RevealRecordDir,
     /// 「在 Finder 中显示」开关
     ShowInFinder(bool),
+    /// 文字识别页：换了 OCR 提供商
+    OcrProvider(capcap_core::ocr::OcrProvider),
     /// 图床页有改动（开关 / 字段 / 保存 / 设为默认）需要立刻落盘
     ImageHostSaved,
     /// 「询问保存位置」开关
@@ -477,7 +479,8 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 SettingsTab::ImageHost => imagehost_tab(ui, view, &mut actions),
                 SettingsTab::About => about(ui, view),
                 SettingsTab::Permission => permission_tab(ui, view, &mut actions),
-                SettingsTab::Ocr | SettingsTab::Translate => widgets::pending_hint(
+                SettingsTab::Ocr => ocr_tab(ui, view, &mut actions),
+                SettingsTab::Translate => widgets::pending_hint(
                     ui,
                     tr(
                         lang,
@@ -1641,6 +1644,101 @@ fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             );
         }
             });
+}
+
+/// 文字识别页（真机 760×560 实测，内容区左 272 / 宽 451，无卡片容器）：
+///
+/// | 元素 | y | 说明 |
+/// |---|---|---|
+/// | 「OCR 提供商」 | ink 106..117 | 组标题，13pt |
+/// | 下拉 | 125..148 | **整行宽 451、高 24**（不是录制页那种 20 高的行内下拉） |
+/// | 说明 ① | ink 168..178 | 「在这台 Mac 上识别文字，无需上传图片」10.8pt / (163,165,168) |
+/// | 说明 ② | ink 198..209 | 「设置自动保存 · 下次识别时生效」 |
+/// | 「提供商文档」 | 227..250 | 宽 89、高 24 |
+///
+/// 全部按**绝对坐标**摆放：这一页没有卡片、元素间距不是统一节奏（19 / 30 / 18），
+/// 用 `add_space` 一层层叠容易累积误差。
+fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    let lang = view.settings.lang;
+    let top = ui.cursor().min;
+    let w = ui.available_width();
+    let (page, _) = ui.allocate_exact_size(vec2(w, 160.0), Sense::hover());
+    let p = ui.painter();
+    let x0 = top.x;
+
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(pos2(x0, top.y + 9.5), pos2(x0 + w, page.min.y + 26.5)),
+        tr(lang, "OCR 提供商", "OCR provider"),
+        theme::text_link_regular(),
+        theme::text(),
+        f32::INFINITY,
+    );
+
+    // 下拉：整行宽、高 24、菜单宽 200（真机菜单比按钮窄，不是 ×1.5）。
+    let dd = Rect::from_min_max(pos2(x0, top.y + 31.0), pos2(x0 + w, top.y + 55.0));
+    let cur = view.settings.ocr_provider;
+    let items = capcap_core::ocr::OcrProvider::all();
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(dd)
+            .layout(Layout::top_down(Align::LEFT)),
+    );
+    if let Some(widgets::Pick::Item(picked)) = widgets::popup_choice_sized(
+        &mut child,
+        "ocr-provider",
+        w,
+        24.0,
+        200.0,
+        &cur,
+        &items,
+        |it| it.label(lang),
+        None,
+    ) {
+        view.settings.ocr_provider = picked;
+        actions.push(SettingsAction::OcrProvider(picked));
+    }
+
+    // 两句说明：本地识别不上传图片；改动自动保存。
+    let note1 = if cur.on_device() {
+        tr(lang, "在这台 Mac 上识别文字，无需上传图片", "Recognized on this Mac; nothing is uploaded")
+    } else {
+        tr(lang, "识别时会把这页图片上传给该提供商", "The image is uploaded to this provider")
+    };
+    for (dy, text) in [(68.0, note1), (98.0, tr(lang, "设置自动保存 · 下次识别时生效", "Saved automatically · applies on next OCR"))]
+    {
+        widgets::text_ink_left(
+            ui.painter(),
+            Rect::from_min_max(pos2(x0, top.y + dy), pos2(x0 + w, top.y + dy + 22.0)),
+            text,
+            theme::text_note(),
+            theme::text_desc(),
+            f32::INFINITY,
+        );
+    }
+
+    // 「提供商文档」：宽 89、高 24，字体 13pt（真机 ink 高 13）。
+    let btn = Rect::from_min_max(pos2(x0, top.y + 133.0), pos2(x0 + 89.0, top.y + 156.0));
+    let resp = ui.interact(btn, ui.scope_id().with("ocr-docs"), Sense::click());
+    let bg = if resp.hovered() {
+        theme::control_disabled()
+    } else {
+        theme::control_bg()
+    };
+    ui.painter().rect_filled(btn, cr(6), bg);
+    widgets::text_ink_centered(
+        ui.painter(),
+        btn,
+        tr(lang, "提供商文档", "Provider docs"),
+        theme::text_label(),
+        theme::text(),
+        240.0,
+    );
+    if resp.clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(
+            "https://github.com/realskyrin/capcap#readme",
+        ));
+    }
 }
 
 fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {

@@ -12,6 +12,7 @@ pub mod geometry;
 pub mod history;
 pub mod imagehost;
 pub mod i18n;
+pub mod ocr;
 pub mod naming;
 pub mod permission;
 pub mod settings;
