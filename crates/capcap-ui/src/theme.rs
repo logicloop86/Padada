@@ -185,7 +185,8 @@ pub fn dark() -> Self {
             card_bg: Color32::from_rgb(0x34, 0x37, 0x40),
             card_bg_end: Color32::from_rgb(0x2E, 0x31, 0x37),
             card_stroke: Color32::from_rgb(0x3F, 0x40, 0x49),
-            control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
+            // 真机「录制」这类小按钮底色 (65,67,73)；原先 #3C414B 偏蓝偏暗。
+            control_bg: Color32::from_rgb(0x41, 0x43, 0x4A),
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
             control_disabled: Color32::from_rgb(0x4A, 0x4A, 0x4E),
             control_bg_off: Color32::from_rgb(0x37, 0x3A, 0x3F),
@@ -194,7 +195,9 @@ pub fn dark() -> Self {
             row_sep: Color32::from_rgb(0x25, 0x28, 0x30),
             stroke_subtle: Color32::from_rgb(0x36, 0x3A, 0x43),
 
-            text: Color32::from_rgb(0xEC, 0xED, 0xF1),
+            // 真机正文峰值实测 243/243/244（图床标题、快捷键行标题同值），
+            // 原先 #ECEDF1 只有 236，整页看着比真机"灰"一档。
+            text: Color32::from_rgb(0xF2, 0xF2, 0xF3),
             text_dim: Color32::from_rgb(0xAA, 0xAB, 0xAE),
             text_off: Color32::from_rgb(0x85, 0x86, 0x8B),
             text_off_dim: Color32::from_rgb(0x69, 0x6B, 0x70),
