@@ -1565,9 +1565,6 @@ pub fn ih_text_field(
 pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
     let resp = ui.interact(rect, ui.scope_id().with(text), Sense::click());
     let hovered = resp.hovered() && enabled;
-    // 禁用态**保留按钮底色**，只把文字降级：真机「设为默认」是"灰字按钮"，
-    // 不是"没底色的文字"（早先 gamma_multiply(0.6) 让底几乎等于卡底，
-    // 看起来像一行裸字）。
     // 真机禁用态**没有底色**：底色采样 (48,52,57) 与卡底 (47,50,57) 相同，
     // 只有字变灰（峰值 78）。旧假设"禁用保留底色"是错的。
     let bg = if !enabled {
@@ -1584,10 +1581,13 @@ pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
         ui.painter(),
         rect,
         text,
-        theme::text_label(),
+        // 真机「清空」墨迹 21×10，13pt 会到 24×13，偏大一档 → NOTE 档（10.8）。
+        theme::text_note(),
         // 真机禁用按钮字最亮 78（≈(75,77,82)），text_dim 172 明显过亮。
         if enabled { theme::text() } else { theme::text_btn_off() },
-        rect.width(),
+        // 按钮文字**永不换行**：真机「设为默认」字宽 43 > 框宽 41，允许左右各溢 1px，
+        // 早期传 rect.width() 会让它折成两行。
+        rect.width().max(240.0),
     );
     enabled && resp.clicked()
 }
