@@ -2443,7 +2443,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             pos2(rect.max.x - 64.0, rect.min.y + L::MD_TITLE_DY + 10.0),
         ),
         tr(lang, "复制为 Markdown 链接", "Copy as Markdown link"),
-        theme::text_body_medium(),
+        theme::text_link_medium(),
         theme::text(),
         f32::INFINITY,
     );
@@ -2508,7 +2508,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
                     pos2(r.max.x - 64.0, r.min.y + L::ROW_TITLE_DY + 10.0),
                 ),
                 prov.title(lang),
-                theme::text_body_medium(),
+                theme::text_link_medium(),
                 theme::text(),
                 f32::INFINITY,
             );
@@ -2549,16 +2549,17 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         widgets::text_ink_left(
             &p,
             Rect::from_min_max(
-                pos2(r.min.x + L::PAD_X, r.min.y + 8.0),
-                pos2(r.max.x - 64.0, r.min.y + 28.0),
+                // 标题墨迹中心 = 卡顶 + 21.5（真机 ink 207..218、卡顶 191）
+                pos2(r.min.x + L::PAD_X, r.min.y + 11.5),
+                pos2(r.max.x - 64.0, r.min.y + 31.5),
             ),
             prov.title(lang),
-            theme::text_body_medium(),
+            theme::text_link_medium(),
             theme::text(),
             f32::INFINITY,
         );
         let tog = Rect::from_center_size(
-            pos2(r.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0, r.min.y + 18.0),
+            pos2(r.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0, r.min.y + 21.5),
             vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
         );
         let toggle_resp = ui.interact(
@@ -2597,7 +2598,8 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
                 &p,
                 ih_label_rect(r, box_rect),
                 f.label(lang),
-                theme::text_label(),
+                // 真机字段标签是 11pt（SecretId 墨迹 42×8），13pt 会宽到 49 且整体偏上 6px
+                theme::text_link_sub(),
                 theme::text_desc(),
                 f32::INFINITY,
             );
