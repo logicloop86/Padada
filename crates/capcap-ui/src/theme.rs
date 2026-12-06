@@ -195,9 +195,12 @@ pub fn dark() -> Self {
             text_off_dim: Color32::from_rgb(0x69, 0x6B, 0x70),
             text_btn_off: Color32::from_rgb(0x4B, 0x4D, 0x52),
             select_blue: Color32::from_rgb(0x4A, 0x86, 0xF7),
-            switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
-            toggle_off: Color32::from_rgb(0x48, 0x48, 0x4A),
-            toggle_knob: Color32::from_rgb(0xE3, 0xE4, 0xE4),
+            // 真机暗色实测（RT2 词典模式/Apple/DeepSeek 三处同色）：
+            // 开启轨道 (57,123,245)、关闭轨道 (65,68,73)、滑块 (227,227,228)。
+            // 原先写的是 #0A84FF，比真机亮一档、偏青，成片看着"晃眼"。
+            switch_on: Color32::from_rgb(0x39, 0x7B, 0xF5),
+            toggle_off: Color32::from_rgb(0x41, 0x44, 0x49),
+            toggle_knob: Color32::from_rgb(0xE3, 0xE3, 0xE4),
             select_bg: Color32::from_rgb(65, 67, 74),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA),
