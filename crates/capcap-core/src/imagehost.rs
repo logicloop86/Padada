@@ -361,8 +361,12 @@ impl Field {
 /// 单个图床的填写内容。
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProviderForm {
-    /// 开关是否打开（打开 = 这一行展开 + 允许上传选它）
+    /// 开关是否打开（打开 = 允许上传选它）。**不等于展开**：
+    /// 真机把开关关掉后卡不收起，只是状态变成「未测试」。
     pub enabled: bool,
+    /// 这一行是否展开（用户点开过就一直是展开，直到再点一次）
+    #[serde(default)]
+    pub expanded: bool,
     /// 字段值：键 = `Field::key`
     #[serde(default)]
     pub values: BTreeMap<String, String>,
@@ -414,6 +418,10 @@ pub struct ImageHostSettings {
     /// 默认图床（键 = `Provider::id`）
     #[serde(default)]
     pub default_provider: Option<String>,
+    /// 日志（键 = `Provider::id`）。真机关掉应用再打开日志还在（时间戳还是上一次的），
+    /// 所以必须落盘，不能只活在运行期内存里。
+    #[serde(default)]
+    pub logs: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for ImageHostSettings {
@@ -426,11 +434,39 @@ impl Default for ImageHostSettings {
             markdown_link: false,
             forms,
             default_provider: None,
+            logs: BTreeMap::new(),
         }
     }
 }
 
+/// 日志最多留多少行：真机日志框能滚，但没必要无限增长。
+pub const LOG_MAX_LINES: usize = 64;
+
 impl ImageHostSettings {
+    /// 往某家图床的日志里追加一行（**全项目唯一实现**，UI 与 app 都走这里）。
+    /// 超过 `LOG_MAX_LINES` 从最旧的开始丢。
+    pub fn push_log(&mut self, provider_id: &str, line: String) {
+        let v = self.logs.entry(provider_id.to_owned()).or_default();
+        v.push(line);
+        if v.len() > LOG_MAX_LINES {
+            let cut = v.len() - LOG_MAX_LINES;
+            v.drain(0..cut);
+        }
+    }
+
+    /// 取某家图床的日志（没有就是空）。
+    pub fn log_of(&self, provider_id: &str) -> &[String] {
+        self.logs
+            .get(provider_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// 清空某家图床的日志。
+    pub fn clear_log(&mut self, provider_id: &str) {
+        self.logs.remove(provider_id);
+    }
+
     /// 取某个图床的表单（没有就 `None`）。
     pub fn form(&self, p: Provider) -> Option<&ProviderForm> {
         self.forms.get(p.id())

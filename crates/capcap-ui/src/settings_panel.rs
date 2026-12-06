@@ -2080,23 +2080,9 @@ fn ih_label_rect(card: Rect, box_rect: Rect) -> Rect {
     )
 }
 
-/// 图床页日志（瞬态，不落盘）：键 = `("ih-log", provider id)`。
-fn ih_log_get(ui: &Ui, id: &str) -> Vec<String> {
-    ui.ctx()
-        .data(|d| d.get_temp(egui::Id::unique(("ih-log", id))))
-        .unwrap_or_default()
-}
-
-fn ih_log_push(ui: &Ui, id: &str, line: String) {
-    let key = egui::Id::unique(("ih-log", id));
-    let mut v: Vec<String> = ui.ctx().data(|d| d.get_temp(key)).unwrap_or_default();
-    v.push(line);
-    ui.ctx().data_mut(|d| d.insert_temp(key, v));
-}
-
-fn ih_log_clear(ui: &Ui, id: &str) {
-    let key = egui::Id::unique(("ih-log", id));
-    ui.ctx().data_mut(|d| d.remove_temp::<Vec<String>>(key));
+/// 图床日志的一行：`[HH:MM:SS] 文案`。全项目唯一拼法。
+fn ih_stamp(clock: &str, text: impl AsRef<str>) -> String {
+    format!("{} {}", capcap_core::imagehost::log_stamp_of(clock), text.as_ref())
 }
 
 /// 图床页：七行「一行一个开关」的卡，打开的那一行原地展开成配置卡。
@@ -2178,7 +2164,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
     // ---- 行 2..7：六个图床 ----
     for prov in Provider::ALL {
         let form = view.settings.imagehost.form_or_default(prov);
-        if !form.enabled {
+        if !form.expanded {
             let (slot, resp) = ui.allocate_exact_size(
                 vec2(full_w, L::ROW_H),
                 Sense::click(),
@@ -2203,15 +2189,14 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             );
             widgets::paint_toggle_shaped(&p, tog, false, 0.0, widgets::ToggleShape::Pill);
             if resp.clicked() {
-                view.settings.imagehost.form_mut(prov).enabled = true;
+                let f = view.settings.imagehost.form_mut(prov);
+                f.expanded = true;
+                f.enabled = true;
                 // 真机一打开就校验一次：必填没填满，日志里立刻出现一行缺字段。
                 if !form.is_valid(prov) {
                     let missing = form.missing(prov);
-                    ih_log_push(ui, prov.id(), format!(
-                        "{} {}",
-                        capcap_core::imagehost::log_stamp_of(&clock),
-                        capcap_core::imagehost::missing_line(lang, &missing)
-                    ));
+                    let line = ih_stamp(&clock, capcap_core::imagehost::missing_line(lang, &missing));
+                    view.settings.imagehost.push_log(prov.id(), line);
                 }
                 actions.push(SettingsAction::ImageHostSaved);
             }
@@ -2252,10 +2237,18 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             ui.scope_id().with(("ih-toggle", prov.id())),
             Sense::click(),
         );
-        let t = ui.ctx().animate_bool(toggle_resp.id, true);
+        // 开关画的是**当前 enabled**，不是恒为 true：关掉后要显示成灰轨道（真机「未测试」态）。
+        let enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
+        let t = ui.ctx().animate_bool(toggle_resp.id, enabled_now);
         widgets::paint_toggle_shaped(&p, tog, true, t, widgets::ToggleShape::Pill);
         if toggle_resp.clicked() {
-            view.settings.imagehost.form_mut(prov).enabled = false;
+            // 真机：关掉开关**不收起卡**，状态变「未测试」，日志补一行「已停用该图床」。
+            {
+                let f = view.settings.imagehost.form_mut(prov);
+                f.enabled = false;
+            }
+            let line = ih_stamp(&clock, tr(lang, "已停用该图床", "Image host disabled"));
+            view.settings.imagehost.push_log(prov.id(), line);
             actions.push(SettingsAction::ImageHostSaved);
         }
 
@@ -2303,17 +2296,16 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         // 状态行不能写死：S3 是 7 个框、COS 是 6 个，写死 242 会压到最后一个框上。
         // 真机关系是「最后一个框底 + 17」= fields_end + 17（COS 实测 225+17=242）。
         let sy = r.min.y + fields_end + 17.0;
-        widgets::status_pill(
-            &p,
-            r.min.x + L::PAD_X,
-            sy,
-            if valid {
-                tr(lang, "有效的配置", "Valid configuration")
-            } else {
-                tr(lang, "无效的配置", "Invalid configuration")
-            },
-            valid,
-        );
+        // 三态（真机实测）：开关关着 = 灰点「未测试」；开着但必填没满 = 橙点「无效的配置」；
+        // 开着且填满 = 正常态。
+        let (status_text, status_ok) = if !enabled_now {
+            (tr(lang, "未测试", "Not tested"), true)
+        } else if valid {
+            (tr(lang, "有效的配置", "Valid configuration"), true)
+        } else {
+            (tr(lang, "无效的配置", "Invalid configuration"), false)
+        };
+        widgets::status_pill(&p, r.min.x + L::PAD_X, sy, status_text, status_ok);
         let bh = 20.0;
         let mut bx = r.max.x - L::FIELD_RIGHT;
         let def_w = 52.0;
@@ -2327,31 +2319,21 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
 
         if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {
             view.settings.imagehost.form_mut(prov).clear();
-            ih_log_clear(ui, prov.id());
-            ih_log_push(ui, prov.id(), format!(
-                "{} {}",
-                capcap_core::imagehost::log_stamp_of(&clock),
-                tr(lang, "已清空配置", "Configuration cleared")
-            ));
+            view.settings.imagehost.clear_log(prov.id());
+            let line = ih_stamp(&clock, tr(lang, "已清空配置", "Configuration cleared"));
+            view.settings.imagehost.push_log(prov.id(), line);
         }
         if widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), true) {
-            let f = view.settings.imagehost.form_mut(prov);
-            let missing = f.missing(prov);
+            let missing = view.settings.imagehost.form_mut(prov).missing(prov);
             if missing.is_empty() {
-                f.is_default = true;
+                view.settings.imagehost.form_mut(prov).is_default = true;
                 view.settings.imagehost.default_provider = Some(prov.id().to_owned());
-                ih_log_push(ui, prov.id(), format!(
-                    "{} {}",
-                    capcap_core::imagehost::log_stamp_of(&clock),
-                    tr(lang, "配置已保存", "Configuration saved")
-                ));
+                let line = ih_stamp(&clock, tr(lang, "配置已保存", "Configuration saved"));
+                view.settings.imagehost.push_log(prov.id(), line);
                 actions.push(SettingsAction::ImageHostSaved);
             } else {
-                ih_log_push(ui, prov.id(), format!(
-                    "{} {}",
-                    capcap_core::imagehost::log_stamp_of(&clock),
-                    capcap_core::imagehost::missing_line(lang, &missing)
-                ));
+                let line = ih_stamp(&clock, capcap_core::imagehost::missing_line(lang, &missing));
+                view.settings.imagehost.push_log(prov.id(), line);
             }
         }
         let is_default = view.settings.imagehost.default_provider.as_deref() == Some(prov.id());
@@ -2374,7 +2356,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
                 r.min.y + fields_end + 37.0 + L::LOG_H,
             ),
         );
-        let log = ih_log_get(ui, prov.id());
+        let log = view.settings.imagehost.log_of(prov.id()).to_vec();
         widgets::log_box(&p, log_rect, &log);
     }
 }
