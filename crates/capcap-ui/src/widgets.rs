@@ -1004,6 +1004,60 @@ pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
     );
 }
 
+/// 关于页左上角的应用图标：圆角青绿渐变方块 + 浅色内块 + 深青 "⌘" 字。
+///
+/// 真机是 AppIcon.icns（46×46 显示），色调实测：外块左上 (112,202,189) →
+/// 右下 (60,128,120)；内块 (200,236,230) → (150,210,200)；字形 (68,127,121)。
+/// 不用原版图标位图，全部矢量重绘，避免把别人的美术资源打进包里。
+pub fn paint_app_icon(p: &Painter, rect: Rect) {
+    let grad = |t: f32, a: (u8, u8, u8), b: (u8, u8, u8)| {
+        let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        Color32::from_rgb(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
+    };
+    const N: usize = 12;
+    let step = rect.height() / N as f32;
+    for i in 0..N {
+        let rect_i = Rect::from_min_max(
+            pos2(rect.min.x, rect.min.y + step * i as f32),
+            pos2(rect.max.x, rect.min.y + step * (i + 1) as f32),
+        );
+        let r = if i == 0 || i == N - 1 { 10 } else { 0 };
+        p.rect_filled(rect_i, cr(r), grad(i as f32 / (N - 1) as f32, (112, 202, 189), (60, 128, 120)));
+    }
+    let inner = rect.shrink(5.0);
+    p.rect_filled(inner, cr(6), grad(0.35, (200, 236, 230), (150, 210, 200)));
+    text_ink_centered(
+        p,
+        inner,
+        "\u{2318}",
+        egui::FontId::proportional(inner.height() * 0.82),
+        Color32::from_rgb(60, 120, 114),
+        inner.width(),
+    );
+}
+
+/// 五角星（关于页 Star 行的 emoji 替身）：10 点凸多边形填充。
+pub fn paint_star(p: &Painter, c: Pos2, r: f32) {
+    let mut pts = Vec::with_capacity(10);
+    for i in 0..10 {
+        let ang = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+        let rad = if i % 2 == 0 { r } else { r * 0.42 };
+        pts.push(pos2(c.x + rad * ang.cos(), c.y + rad * ang.sin()));
+    }
+    p.add(egui::Shape::convex_polygon(
+        pts,
+        Color32::from_rgb(243, 197, 74),
+        Stroke::NONE,
+    ));
+}
+
+/// 行尾「前往」箭头：4 宽 × 8 高的细 `>`（真机 ink 687..690 × 313..320）。
+pub fn paint_link_chevron(p: &Painter, right: f32, cy: f32, color: Color32) {
+    let stroke = Stroke::new(1.0, color);
+    p.line_segment([pos2(right - 3.0, cy - 3.5), pos2(right, cy)], stroke);
+    p.line_segment([pos2(right, cy), pos2(right - 3.0, cy + 3.5)], stroke);
+}
+
 /// 小号次级按钮：高 26、圆角 6、底色 `#3A3A3C`。
 pub fn chip_button(ui: &mut Ui, text: &str, width: f32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
