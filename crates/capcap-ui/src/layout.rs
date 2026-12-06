@@ -555,8 +555,8 @@ pub mod imagehost {
     /// 与标题墨迹对齐，而不是与卡中心对齐）
     pub const ROW_TOGGLE_DY: f32 = 21.5;
 
-    /// 展开卡：字段区顶部相对卡顶（真机首框顶 170、卡顶 133）
-    pub const FIELDS_TOP: f32 = 37.0;
+    /// 展开卡：字段区顶部相对卡顶（真机 COS 首框 233、卡顶 191 → 42）
+    pub const FIELDS_TOP: f32 = 42.0;
     /// 输入框高度
     pub const FIELD_H: f32 = 23.0;
     /// 输入框之间的竖向间距
@@ -566,8 +566,8 @@ pub mod imagehost {
     pub const FIELD_RIGHT: f32 = 15.0;
     /// 输入框宽度（真机 434..695）
     pub const FIELD_W: f32 = 252.0;
-    /// 标签右沿与输入框左沿之间留的空（真机标签止于 430、框起 434）
-    pub const LABEL_GAP: f32 = 4.0;
+    /// 标签右沿与输入框左沿之间留的空（真机标签墨迹止于 428、框起 440）
+    pub const LABEL_GAP: f32 = 11.0;
 
     /// 状态行（胶囊 + 三个按钮）墨迹中心相对卡顶（真机 368..382）
     pub const STATUS_DY: f32 = 242.0; // 仅作 COS(6 框) 的校验值，实际用 fields_end + 17
