@@ -1729,10 +1729,14 @@ fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
     for (idx, prov) in T::providers().iter().enumerate() {
         let mut form = view.settings.translate.form(prov.id);
         let has_fields = !prov.fields.is_empty();
-        let h = match (idx, has_fields && form.expanded) {
-            (0, _) => 64.0,           // Apple Translation（带一行说明）
-            (2, true) => 181.0,       // DeepSeek（3 字段 + 按钮行）
-            _ => 60.0,
+        // 展开高度只由字段数决定：48（标题区）+ 28n（框 23 + 间距 5）+ 21 + 20（按钮）+ 12
+        // = 28n + 96。n=3 → 180，与真机 DeepSeek 卡 339..519 一致；n=2 → 152。
+        let h = if has_fields && form.expanded {
+            28.0 * prov.fields.len() as f32 + 96.0
+        } else if idx == 0 {
+            64.0 // Apple Translation（折叠态带一行说明）
+        } else {
+            60.0
         };
         let (rect, p) = card(ui, h);
         // 标题：带说明的卡靠上（+14.5），纯单行卡竖直居中（+28.5）。

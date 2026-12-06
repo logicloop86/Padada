@@ -9,6 +9,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::{tr, Lang};
+
+const fn default_true() -> bool {
+    true
+}
 use crate::imagehost::Field;
 
 /// 一家翻译提供商。
@@ -54,6 +58,82 @@ const DEEPSEEK_FIELDS: &[Field] = &[
     },
 ];
 
+
+/// OpenAI 的三个字段。字段集来自真机偏好 `translation.openai.config = {apiKey, model, endpoint}`，
+/// 地址占位符取二进制内 `https://api.openai.com/v1/chat/completions`、模型占位符 `e.g. gpt-4o-mini`。
+const OPENAI_FIELDS: &[Field] = &[
+    Field::secret("api_key", "API Key", "API Key", "API Key"),
+    Field::new("model", "模型", "Model", "e.g. gpt-4o-mini", true),
+    Field {
+        key: "base_url",
+        label_zh: "可选接口地址",
+        label_en: "Optional endpoint",
+        placeholder: "https://api.openai.com/v1/chat/completions",
+        required: false,
+        secret: false,
+        eye: false,
+    },
+];
+
+/// DeepL：只有 API Key + 接口地址（无模型）。地址占位符是真机里的
+/// `Auto: api-free.deepl.com for :fx keys`——`:fx` 结尾的 key 会自动走免费域名。
+const DEEPL_FIELDS: &[Field] = &[
+    Field::secret("api_key", "API Key", "API Key", "API Key"),
+    Field {
+        key: "base_url",
+        label_zh: "接口地址",
+        label_en: "Endpoint",
+        placeholder: "Auto: api-free.deepl.com for :fx keys",
+        required: false,
+        secret: false,
+        eye: false,
+    },
+];
+
+/// DeepLX：地址必填、key 可选（`https://api.deeplx.org/{{apiKey}}/translate`）。
+const DEEPLX_FIELDS: &[Field] = &[
+    Field::secret_opt("api_key", "可选 API Key", "Optional API Key", "API Key"),
+    Field {
+        key: "base_url",
+        label_zh: "接口地址",
+        label_en: "Endpoint",
+        placeholder: "https://api.deeplx.org/{{apiKey}}/translate",
+        required: true,
+        secret: false,
+        eye: false,
+    },
+];
+
+/// 自定义 OpenAI 兼容：三字段，地址必填（示例地址来自真机二进制）。
+const CUSTOM_FIELDS: &[Field] = &[
+    Field::secret("api_key", "API Key", "API Key", "API Key"),
+    Field::new("model", "模型", "Model", "e.g. gpt-4o-mini", true),
+    Field {
+        key: "base_url",
+        label_zh: "接口地址",
+        label_en: "Endpoint",
+        placeholder: "https://api.example.com/v1/chat/completions",
+        required: true,
+        secret: false,
+        eye: false,
+    },
+];
+
+/// Claude：三字段，模型占位 `claude-3-5-haiku-latest`，地址可选。
+const CLAUDE_FIELDS: &[Field] = &[
+    Field::secret("api_key", "API Key", "API Key", "API Key"),
+    Field::new("model", "模型", "Model", "claude-3-5-haiku-latest", true),
+    Field {
+        key: "base_url",
+        label_zh: "可选接口地址",
+        label_en: "Optional endpoint",
+        placeholder: "https://api.anthropic.com/v1/messages",
+        required: false,
+        secret: false,
+        eye: false,
+    },
+];
+
 /// 七家提供商（顺序即真机页内顺序）。
 pub fn providers() -> &'static [Provider] {
     &[
@@ -71,7 +151,7 @@ pub fn providers() -> &'static [Provider] {
             title_en: "OpenAI",
             desc_zh: None,
             desc_en: None,
-            fields: &[],
+            fields: OPENAI_FIELDS,
         },
         Provider {
             id: "deepseek",
@@ -87,7 +167,7 @@ pub fn providers() -> &'static [Provider] {
             title_en: "DeepL",
             desc_zh: None,
             desc_en: None,
-            fields: &[],
+            fields: DEEPL_FIELDS,
         },
         Provider {
             id: "deeplx",
@@ -95,7 +175,7 @@ pub fn providers() -> &'static [Provider] {
             title_en: "DeepLX",
             desc_zh: None,
             desc_en: None,
-            fields: &[],
+            fields: DEEPLX_FIELDS,
         },
         Provider {
             id: "custom-openai",
@@ -103,7 +183,7 @@ pub fn providers() -> &'static [Provider] {
             title_en: "Custom OpenAI-compatible",
             desc_zh: None,
             desc_en: None,
-            fields: &[],
+            fields: CUSTOM_FIELDS,
         },
         Provider {
             id: "claude",
@@ -111,7 +191,7 @@ pub fn providers() -> &'static [Provider] {
             title_en: "Claude",
             desc_zh: None,
             desc_en: None,
-            fields: &[],
+            fields: CLAUDE_FIELDS,
         },
     ]
 }
@@ -119,6 +199,9 @@ pub fn providers() -> &'static [Provider] {
 /// 单家提供商的界面状态。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ProviderForm {
+    /// 缺省 false：手写/旧版 settings.json 里只写了 expanded 时不能让整条反序列化失败，
+    /// 否则 serde 会把整个 TranslateSettings 退回默认值（真机踩过：全展开的配置没生效）。
+    #[serde(default)]
     pub enabled: bool,
     /// 与 `enabled` 解耦：关掉开关不会自动收起
     #[serde(default)]
@@ -147,7 +230,9 @@ impl ProviderForm {
 /// 翻译页整体设置。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TranslateSettings {
-    /// 「词典模式」开关（默认开）
+    /// 「词典模式」开关（默认开）。缺省必须为 true——缺这一项会让整条
+    /// TranslateSettings 反序列化失败，进而整个 Settings 退回默认值。
+    #[serde(default = "default_true")]
     pub dictionary_mode: bool,
     #[serde(default)]
     pub forms: BTreeMap<String, ProviderForm>,
