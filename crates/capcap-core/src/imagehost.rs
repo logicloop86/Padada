@@ -268,7 +268,7 @@ pub struct Field {
 
 impl Field {
     /// 普通明文框。
-    const fn new(
+    pub const fn new(
         key: &'static str,
         label_zh: &'static str,
         label_en: &'static str,
@@ -287,7 +287,7 @@ impl Field {
     }
 
     /// 必填密文框 + 眼睛（密钥类字段的标准形态）。
-    const fn secret(
+    pub const fn secret(
         key: &'static str,
         label_zh: &'static str,
         label_en: &'static str,
@@ -305,7 +305,7 @@ impl Field {
     }
 
     /// 可选密文框 + 眼睛（自定义 HTTP 的「请求头（可选）」）。
-    const fn secret_opt(
+    pub const fn secret_opt(
         key: &'static str,
         label_zh: &'static str,
         label_en: &'static str,
@@ -323,7 +323,7 @@ impl Field {
     }
 
     /// 必填密文框、**没有眼睛**（R2 的 Access Key ID）。
-    const fn masked(
+    pub const fn masked(
         key: &'static str,
         label_zh: &'static str,
         label_en: &'static str,
