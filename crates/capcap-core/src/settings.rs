@@ -166,6 +166,11 @@ pub struct Settings {
     /// 保存/复制后在 Finder 中显示
     pub show_in_finder: bool,
 
+    // ---- 文字识别页 ----
+    /// OCR 提供商（真机下拉默认 Apple · 本地识别）
+    #[serde(default)]
+    pub ocr_provider: crate::ocr::OcrProvider,
+
     // ---- 图床页 ----
     /// 图床配置（Markdown 复制开关 + 各图床的字段）
     #[serde(default)]
@@ -209,6 +214,7 @@ impl Default for Settings {
             record_mic: false,
             mic_device: None,
             show_in_finder: true,
+            ocr_provider: crate::ocr::OcrProvider::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }

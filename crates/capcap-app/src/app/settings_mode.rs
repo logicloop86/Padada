@@ -143,6 +143,7 @@ impl App {
                 SettingsAction::RecordFormat(_)
                 | SettingsAction::RecordSystemAudio(_)
                 | SettingsAction::MicDevice(_)
+                | SettingsAction::OcrProvider(_)
                 | SettingsAction::FileNaming
                 | SettingsAction::QualityUpload(_)
                 | SettingsAction::QualitySave(_)

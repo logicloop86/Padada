@@ -694,7 +694,37 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     label: impl Fn(&T) -> String,
     footer: Option<&str>,
 ) -> Option<Pick<T>> {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    popup_choice_sized(
+        ui,
+        id,
+        width,
+        CONTROL_H,
+        (width * 1.5).max(160.0),
+        current,
+        items,
+        label,
+        footer,
+    )
+}
+
+/// `popup_choice` 的可变尺寸版本：`height` 是按钮高、`menu_w` 是弹出菜单宽。
+///
+/// 真机两处实测不同：录制页是行内下拉（宽 149 / 高 20 / 菜单 223 宽），
+/// 文字识别页是整行下拉（宽 451 / **高 24** / 菜单只有 200 宽）。
+/// 其它页面一律走上面的 `popup_choice`，不要各自复制一份绘制。
+#[allow(clippy::too_many_arguments)]
+pub fn popup_choice_sized<T: PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    height: f32,
+    menu_w: f32,
+    current: &T,
+    items: &[T],
+    label: impl Fn(&T) -> String,
+    footer: Option<&str>,
+) -> Option<Pick<T>> {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let bg = if resp.hovered() {
         theme::control_bg_hover()
@@ -724,7 +754,6 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     // 而 layer_painter 是纯 mesh 提交，必画、且 clip 就是整屏，越界自然被窗口裁掉。
     let row_h = 24.0;
     let row_pad = 3.0;
-    let menu_w = (width * 1.5).max(160.0);
     let rows = items.len() + usize::from(footer.is_some());
     let sel_idx = items.iter().position(|it| it == current).unwrap_or(0) as f32;
     let menu_rect = Rect::from_min_size(
@@ -779,8 +808,9 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
                             menu_rect.min.x + 4.0,
                             menu_rect.min.y + row_pad + i as f32 * row_h,
                         ),
-                        // 真机行高亮条**只有按钮宽 −1**，靠左；菜单容器更宽（×1.5）只是容器。
-                        vec2(width - 1.0, row_h),
+                        // 高亮条宽 = min(按钮宽, 菜单宽) − 1：录制页菜单比按钮宽（条 = 按钮宽 −1），
+                        // 文字识别页菜单比按钮窄（条 = 菜单宽 −1），两处都能对上。
+                        vec2(width.min(menu_w) - 1.0, row_h),
                     );
                     let bg = if *selected {
                         theme::menu_selected()
