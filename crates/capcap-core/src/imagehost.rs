@@ -106,30 +106,49 @@ const COS_FIELDS: [Field; 6] = [
     ),
 ];
 
-// 七牛没有「地域」，存储桶叫「存储空间」。
-const QINIU_FIELDS: [Field; 4] = [
-    Field::new("accessKey", "AccessKey", "AccessKey", "", false),
+// 七牛实测（2026-12-06 打开真机「七牛云 Kodo」逐框核对）：
+// AccessKey（密文）/ SecretKey（密文 + 眼睛）/ 存储空间 / 外链域名 /
+// 可选区域 / 可选路径。注意两个坑：存储桶叫「存储空间」，且没有「地域」而是
+// 「可选区域」，外链域名不是「可选自定义域名」。
+const QINIU_FIELDS: [Field; 6] = [
+    Field::secret("accessKey", "AccessKey", "AccessKey", ""),
     Field::secret("secretKey", "SecretKey", "SecretKey", ""),
-    Field::new("bucket", "存储空间", "Bucket", "", true),
+    Field::new("bucket", "存储空间", "Space", "my-bucket", true),
     Field::new(
-        "customUrl",
-        "可选自定义域名",
-        "Optional custom domain",
+        "domain",
+        "外链域名",
+        "Domain",
         "https://cdn.example.com",
+        true,
+    ),
+    Field::new(
+        "region",
+        "可选区域",
+        "Optional region",
+        "z0 / z1 / z2 / na0 / as0 / cn-east-2",
         false,
     ),
+    Field::new("path", "可选路径", "Optional path", "screenshots", false),
 ];
 
+// 阿里云 OSS 实测：AccessKey Id（明文）/ AccessKey Secret（密文 + 眼睛）/
+// 存储桶 / **Endpoint 地域**（不是「地域」）/ 可选路径 / 可选自定义域名。
 const OSS_FIELDS: [Field; 6] = [
-    Field::new("accessKeyId", "AccessKey ID", "AccessKey ID", "", false),
+    Field::new("accessKeyId", "AccessKey Id", "AccessKey Id", "", false),
     Field::secret(
         "accessKeySecret",
         "AccessKey Secret",
         "AccessKey Secret",
         "",
     ),
-    Field::new("bucket", "存储桶", "Bucket", "", true),
-    Field::new("region", "地域", "Region", "oss-cn-hangzhou", true),
+    Field::new("bucket", "存储桶", "Bucket", "my-bucket", true),
+    Field::new(
+        "endpointRegion",
+        "Endpoint 地域",
+        "Endpoint region",
+        "oss-cn-hangzhou",
+        true,
+    ),
     Field::new("path", "可选路径", "Optional path", "screenshots", false),
     Field::new(
         "customUrl",
@@ -415,6 +434,34 @@ mod tests {
         assert_eq!(s.forms.len(), Provider::ALL.len());
         assert!(s.enabled().is_empty());
         assert!(!s.markdown_link);
+    }
+
+    #[test]
+    fn qiniu_and_oss_field_keys_match_the_real_app() {
+        // 真机逐个打开核对过的字段顺序（2026-12-06）：
+        // 七牛 = accessKey / secretKey / bucket / domain / region / path
+        // 阿里云 = accessKeyId / accessKeySecret / bucket / endpointRegion / path / customUrl
+        let keys = |p: Provider| -> Vec<&'static str> {
+            p.fields().iter().map(|f| f.key).collect()
+        };
+        assert_eq!(
+            keys(Provider::QiniuKodo),
+            vec!["accessKey", "secretKey", "bucket", "domain", "region", "path"]
+        );
+        assert_eq!(
+            keys(Provider::AliyunOss),
+            vec![
+                "accessKeyId",
+                "accessKeySecret",
+                "bucket",
+                "endpointRegion",
+                "path",
+                "customUrl"
+            ]
+        );
+        // 七牛的 AccessKey 在真机上是密文（显示为圆点），别写成明文
+        assert!(Provider::QiniuKodo.fields()[0].secret);
+        assert!(!Provider::AliyunOss.fields()[0].secret);
     }
 
     #[test]
