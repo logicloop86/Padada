@@ -114,6 +114,35 @@ pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, s
     }
 }
 
+/// 卡片底：**横向渐变** + 描边（真机卡片左边比右边亮 6 个色阶）。
+///
+/// egui 的圆角填充只支持纯色，所以横向切成 16 条色带，只有最左/最右两条带圆角，
+/// 中间色带是直边——直边正好落在卡片直的上下边上，圆角处不会漏出方角。
+pub fn paint_card(painter: &Painter, rect: Rect, radius: u8) {
+    const STRIPS: usize = 16;
+    let w = rect.width() / STRIPS as f32;
+    let (a, b) = (theme::card_bg(), theme::card_bg_end());
+    for i in 0..STRIPS {
+        let t = i as f32 / (STRIPS - 1) as f32;
+        let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        let c = Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()));
+        let x0 = rect.min.x + w * i as f32;
+        let x1 = if i == STRIPS - 1 { rect.max.x } else { x0 + w };
+        let rr = if i == 0 || i == STRIPS - 1 { radius } else { 0 };
+        painter.rect_filled(
+            Rect::from_min_max(pos2(x0, rect.min.y), pos2(x1, rect.max.y)),
+            cr(rr),
+            c,
+        );
+    }
+    painter.rect_stroke(
+        rect,
+        cr(radius),
+        Stroke::new(1.0, theme::card_stroke()),
+        StrokeKind::Inside,
+    );
+}
+
 /// 滚动条：**全项目唯一实现**。
 ///
 /// 不用 egui 自带滚动条的原因：它会按 `ui.clip_rect()` 反推位置，
@@ -225,7 +254,8 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     // 真机 AppKit 不会。所以凡是用 `card` 的页面，行高/文字 dy 的实测值都是
     // "内容已内缩 1px" 前提下的值，不能直接套真机原始行高。
     egui::Frame::new()
-        .fill(theme::card_bg())
+        // Frame 只能纯色填充，用渐变中值（左 #343740 / 右 #2E3137 的中点）
+        .fill(theme::card_bg_mid())
         .stroke(Stroke::new(1.0, theme::card_stroke()))
         .corner_radius(cr(10))
         .inner_margin(egui::Margin::ZERO)
@@ -248,7 +278,8 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 pub fn card_flat(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let stroke = Stroke::new(1.0, theme::card_stroke());
     let r = egui::Frame::new()
-        .fill(theme::card_bg())
+        // Frame 只能纯色填充，用渐变中值（左 #343740 / 右 #2E3137 的中点）
+        .fill(theme::card_bg_mid())
         .corner_radius(cr(10))
         .inner_margin(egui::Margin { left: 1, right: 1, top: 0, bottom: 0 })
         .show(ui, |ui| {
