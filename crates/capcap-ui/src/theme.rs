@@ -29,6 +29,8 @@ pub struct Palette {
     pub panel_side_top: Color32,
     pub panel_side_bottom: Color32,
     pub card_bg: Color32,
+    /// 卡片底色的**右端**（真机卡片是横向渐变：左 #343740 → 右 #2E3137）
+    pub card_bg_end: Color32,
     /// 卡片 1px 描边（比 stroke_subtle 亮，真机实测 (63,64,73)）
     pub card_stroke: Color32,
     pub control_bg: Color32,
@@ -180,7 +182,8 @@ pub fn dark() -> Self {
             panel_side_top: Color32::from_rgb(0x29, 0x38, 0x4E),
             panel_side_bottom: Color32::from_rgb(0x23, 0x31, 0x45),
             // 卡片只比内容面板亮 5 个点：原版是"面板里嵌卡片"，不是卡中卡。
-            card_bg: Color32::from_rgb(0x33, 0x35, 0x3D),
+            card_bg: Color32::from_rgb(0x34, 0x37, 0x40),
+            card_bg_end: Color32::from_rgb(0x2E, 0x31, 0x37),
             card_stroke: Color32::from_rgb(0x3F, 0x40, 0x49),
             control_bg: Color32::from_rgb(0x3C, 0x41, 0x4B),
             control_bg_hover: Color32::from_rgb(0x45, 0x4B, 0x57),
@@ -291,6 +294,7 @@ pub fn dark() -> Self {
             panel_side_top: Color32::from_rgb(0xE4, 0xE8, 0xEF),
             panel_side_bottom: Color32::from_rgb(0xD7, 0xDC, 0xE6),
             card_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            card_bg_end: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             card_stroke: Color32::from_rgb(0xDA, 0xDD, 0xE3),
             control_bg: Color32::from_rgb(0xF1, 0xF2, 0xF5),
             control_bg_hover: Color32::from_rgb(0xE6, 0xE8, 0xED),
@@ -513,6 +517,13 @@ pub fn text_link_medium() -> FontId {
 pub fn text_link_regular() -> FontId {
     font(size::LINK)
 }
+/// 卡片渐变的中间色（`egui::Frame` 只能纯色填充时用它，误差最小）。
+pub fn card_bg_mid() -> Color32 {
+    let (a, b) = (palette().card_bg, palette().card_bg_end);
+    let f = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
+    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+}
+
 pub fn text_link_sub() -> FontId {
     font(size::LINK_SUB)
 }
@@ -709,7 +720,7 @@ macro_rules! color_getters {
 
 color_getters!(
     accent, accent_dim, danger, window_bg, titlebar_bg, titlebar_bg_right, panel, panel_side_top, panel_side_bottom,
-    card_bg, card_stroke, control_bg,
+    card_bg, card_bg_end, card_stroke, control_bg,
     control_bg_hover, control_disabled, control_bg_off, capsule_bg, title_pill_bg, row_sep, stroke_subtle,
     text, text_dim, text_off, text_off_dim, text_btn_off, select_blue, switch_on, toggle_off, toggle_knob, select_bg, toolbar_bg, toolbar_bg_solid, input_bg, input_stroke, status_warn, status_warn_bg, log_bg, text_desc,
     toolbar_border, tile_chip, tile_hover, tile_active, sel_hint, badge_bg,
@@ -765,6 +776,7 @@ impl Palette {
             "panel_side_bottom" => &mut self.panel_side_bottom,
             "card_stroke" => &mut self.card_stroke,
             "card_bg" => &mut self.card_bg,
+            "card_bg_end" => &mut self.card_bg_end,
             "control_bg" => &mut self.control_bg,
             "control_bg_hover" => &mut self.control_bg_hover,
             "control_disabled" => &mut self.control_disabled,

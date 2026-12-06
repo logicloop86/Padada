@@ -913,13 +913,7 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     // ================= 卡片 1：倒计时秒数 =================
     let card1 = Rect::from_min_size(ui.cursor().min, vec2(card_w, c::C1_H));
     ui.allocate_rect(card1, Sense::hover());
-    widgets::paint_surface(
-        ui.painter(),
-        card1,
-        10,
-        theme::card_bg(),
-        Some(theme::card_stroke()),
-    );
+    widgets::paint_card(ui.painter(), card1, 10);
     let inner = Rect::from_min_max(
         pos2(card1.left() + c::PAD, card1.top()),
         pos2(card1.right() - c::PAD, card1.bottom()),
@@ -987,13 +981,7 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     // ================= 卡片 2：窗口截图阴影 + 投影大小 =================
     let card2 = Rect::from_min_size(ui.cursor().min, vec2(card_w, c::C2_H));
     ui.allocate_rect(card2, Sense::hover());
-    widgets::paint_surface(
-        ui.painter(),
-        card2,
-        10,
-        theme::card_bg(),
-        Some(theme::card_stroke()),
-    );
+    widgets::paint_card(ui.painter(), card2, 10);
     let inner2 = Rect::from_min_max(
         pos2(card2.left() + c::PAD, card2.top()),
         pos2(card2.right() - c::PAD, card2.bottom()),
@@ -1114,13 +1102,7 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
     // ================= 卡片 3：贴图跨桌面显示 =================
     let card3 = Rect::from_min_size(ui.cursor().min, vec2(card_w, c::C3_H));
     ui.allocate_rect(card3, Sense::hover());
-    widgets::paint_surface(
-        ui.painter(),
-        card3,
-        10,
-        theme::card_bg(),
-        Some(theme::card_stroke()),
-    );
+    widgets::paint_card(ui.painter(), card3, 10);
     let inner3 = Rect::from_min_max(
         pos2(card3.left() + c::PAD, card3.top()),
         pos2(card3.right() - c::PAD, card3.bottom()),
@@ -1670,7 +1652,7 @@ fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         let (slot, _) = ui.allocate_exact_size(vec2(full_w, h), Sense::hover());
         let rect = Rect::from_min_size(slot.min, vec2(card_w, h));
         let p = ui.painter().clone();
-        widgets::paint_surface(&p, rect, 10, theme::card_bg(), Some(theme::card_stroke()));
+        widgets::paint_card(&p, rect, 10);
         (rect, p)
     };
 
@@ -2435,7 +2417,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
     );
     let rect = Rect::from_min_size(slot.min, vec2(card_w, L::MARKDOWN_H));
     let p = ui.painter().clone();
-    widgets::paint_surface(&p, rect, 10, theme::card_bg(), Some(theme::card_stroke()));
+    widgets::paint_card(&p, rect, 10);
     widgets::text_ink_left(
         &p,
         Rect::from_min_max(
@@ -2500,7 +2482,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             );
             let r = Rect::from_min_size(slot.min, vec2(card_w, L::ROW_H));
             let p = ui.painter().clone();
-            widgets::paint_surface(&p, r, 10, theme::card_bg(), Some(theme::card_stroke()));
+            widgets::paint_card(&p, r, 10);
             widgets::text_ink_left(
                 &p,
                 Rect::from_min_max(
@@ -2543,7 +2525,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         );
         let r = Rect::from_min_size(slot.min, vec2(card_w, panel_h));
         let p = ui.painter().clone();
-        widgets::paint_surface(&p, r, 10, theme::card_bg(), Some(theme::card_stroke()));
+        widgets::paint_card(&p, r, 10);
 
         // 标题 + 开关（真机标题墨迹中心 = 卡顶 + 18，开关中心同高）
         widgets::text_ink_left(
