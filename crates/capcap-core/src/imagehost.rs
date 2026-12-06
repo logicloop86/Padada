@@ -159,31 +159,27 @@ const OSS_FIELDS: [Field; 6] = [
     ),
 ];
 
-const S3_FIELDS: [Field; 6] = [
-    Field::new("accessKey", "AccessKey", "AccessKey", "", false),
-    Field::secret("secretKey", "SecretKey", "SecretKey", ""),
-    Field::new("bucket", "存储桶", "Bucket", "", true),
-    Field::new("region", "地域", "Region", "us-east-1", true),
-    Field::new("path", "可选路径", "Optional path", "screenshots", false),
+// Amazon S3 实测（2026-12-06 滚到底逐框核对）：
+// Access Key ID（**明文**，占位 AKIAxxxxxxxx）/ Secret Access Key（密 + 眼睛）/
+// 存储桶 / 地域（us-east-1）/ **可选 Endpoint**（minio.example.com）/
+// 可选路径 / 可选自定义域名 —— 共 7 个框，比 COS 多一个「可选 Endpoint」。
+// 必填 = accessKeyId, secretAccessKey, bucket, region（真机日志原文）。
+const S3_FIELDS: [Field; 7] = [
     Field::new(
-        "customUrl",
-        "可选自定义域名",
-        "Optional custom domain",
-        "https://cdn.example.com",
-        false,
+        "accessKeyId",
+        "Access Key ID",
+        "Access Key ID",
+        "AKIAxxxxxxxx",
+        true,
     ),
-];
-
-// R2 用「可选 Endpoint」代替「地域」（Localizable: uploadFieldEndpointOptional）。
-const R2_FIELDS: [Field; 6] = [
-    Field::new("accessKey", "AccessKey", "AccessKey", "", false),
-    Field::secret("secretKey", "SecretKey", "SecretKey", ""),
-    Field::new("bucket", "存储桶", "Bucket", "", true),
+    Field::secret("secretAccessKey", "Secret Access Key", "Secret Access Key", ""),
+    Field::new("bucket", "存储桶", "Bucket", "my-bucket", true),
+    Field::new("region", "地域", "Region", "us-east-1", true),
     Field::new(
         "endpoint",
         "可选 Endpoint",
-        "Optional endpoint",
-        "https://<account>.r2.cloudflarestorage.com",
+        "Optional Endpoint",
+        "minio.example.com",
         false,
     ),
     Field::new("path", "可选路径", "Optional path", "screenshots", false),
@@ -196,15 +192,58 @@ const R2_FIELDS: [Field; 6] = [
     ),
 ];
 
-const CUSTOM_FIELDS: [Field; 2] = [
+// Cloudflare R2 实测：Access Key ID（**密文但没有眼睛**）/ Secret Access Key（密 + 眼睛）/
+// 账户 ID（占位 Cloudflare Account ID）/ 存储桶 / 可选路径 /
+// 可选自定义域名（占位 https://img.example.com，注意不是 cdn）。
+// **没有「可选 Endpoint」**——早先按 S3 类推加的那一项是错的。
+// 必填 = accessKeyId, secretAccessKey, accountId, bucket（真机日志原文）。
+const R2_FIELDS: [Field; 6] = [
+    Field::masked("accessKeyId", "Access Key ID", "Access Key ID"),
+    Field::secret("secretAccessKey", "Secret Access Key", "Secret Access Key", ""),
+    Field::new(
+        "accountId",
+        "账户 ID",
+        "Account ID",
+        "Cloudflare Account ID",
+        true,
+    ),
+    Field::new("bucket", "存储桶", "Bucket", "my-bucket", true),
+    Field::new("path", "可选路径", "Optional path", "screenshots", false),
+    Field::new(
+        "customUrl",
+        "可选自定义域名",
+        "Optional custom domain",
+        "https://img.example.com",
+        false,
+    ),
+];
+
+// 自定义 HTTP 图床实测：上传接口 / 文件字段名 / **请求头（可选）**（密 + 眼睛）/
+// **URL 路径（可选）**（占位 data.url）——共 4 个框。
+// 必填只有 endpoint（真机日志原文「缺少必填字段: endpoint」），
+// 文件字段名留空也能过校验。
+const CUSTOM_FIELDS: [Field; 4] = [
     Field::new(
         "endpoint",
         "上传接口",
         "Upload endpoint",
-        "https://example.com/upload",
+        "https://img.example.com/api/upload",
         true,
     ),
-    Field::new("fileField", "文件字段名", "File field", "file", true),
+    Field::new("fileField", "文件字段名", "File field", "file", false),
+    Field::secret_opt(
+        "headers",
+        "请求头（可选）",
+        "Headers (optional)",
+        "Authorization: Bearer token",
+    ),
+    Field::new(
+        "urlPath",
+        "URL 路径（可选）",
+        "URL path (optional)",
+        "data.url",
+        false,
+    ),
 ];
 
 /// 一个输入框的规格。
@@ -220,11 +259,15 @@ pub struct Field {
     pub placeholder: &'static str,
     /// 必填：空着时「保存」会报缺字段
     pub required: bool,
-    /// 密文：显示为圆点，右侧有眼睛按钮
+    /// 密文：显示为圆点
     pub secret: bool,
+    /// 右侧有没有眼睛按钮。真机上「密文」和「有眼睛」不是一回事：
+    /// Cloudflare R2 的 Access Key ID 是密文，但右端没有眼睛。
+    pub eye: bool,
 }
 
 impl Field {
+    /// 普通明文框。
     const fn new(
         key: &'static str,
         label_zh: &'static str,
@@ -239,9 +282,11 @@ impl Field {
             placeholder,
             required,
             secret: false,
+            eye: false,
         }
     }
 
+    /// 必填密文框 + 眼睛（密钥类字段的标准形态）。
     const fn secret(
         key: &'static str,
         label_zh: &'static str,
@@ -255,6 +300,52 @@ impl Field {
             placeholder,
             required: true,
             secret: true,
+            eye: true,
+        }
+    }
+
+    /// 可选密文框 + 眼睛（自定义 HTTP 的「请求头（可选）」）。
+    const fn secret_opt(
+        key: &'static str,
+        label_zh: &'static str,
+        label_en: &'static str,
+        placeholder: &'static str,
+    ) -> Self {
+        Self {
+            key,
+            label_zh,
+            label_en,
+            placeholder,
+            required: false,
+            secret: true,
+            eye: true,
+        }
+    }
+
+    /// 必填密文框、**没有眼睛**（R2 的 Access Key ID）。
+    const fn masked(
+        key: &'static str,
+        label_zh: &'static str,
+        label_en: &'static str,
+    ) -> Self {
+        Self {
+            key,
+            label_zh,
+            label_en,
+            placeholder: "********",
+            required: true,
+            secret: true,
+            eye: false,
+        }
+    }
+
+    /// 框里的占位提示（真机密文框空着时显示**灰色圆点**，所以密文且没写占位的
+    /// 字段统一回落到 `********`，别让它显示成空框）。
+    pub fn hint(self) -> &'static str {
+        if self.secret && self.placeholder.is_empty() {
+            "********"
+        } else {
+            self.placeholder
         }
     }
 
@@ -434,6 +525,67 @@ mod tests {
         assert_eq!(s.forms.len(), Provider::ALL.len());
         assert!(s.enabled().is_empty());
         assert!(!s.markdown_link);
+    }
+
+    #[test]
+    fn s3_r2_custom_field_keys_match_the_real_app() {
+        // 真机滚到底逐框核对（2026-12-06）：
+        // S3 = 7 框（比 COS 多「可选 Endpoint」）
+        // R2 = 6 框（没有可选 Endpoint，多了「账户 ID」）
+        // 自定义 HTTP = 4 框（只有上传接口必填）
+        let keys = |p: Provider| -> Vec<&'static str> {
+            p.fields().iter().map(|f| f.key).collect()
+        };
+        assert_eq!(
+            keys(Provider::AmazonS3),
+            vec![
+                "accessKeyId",
+                "secretAccessKey",
+                "bucket",
+                "region",
+                "endpoint",
+                "path",
+                "customUrl"
+            ]
+        );
+        assert_eq!(
+            keys(Provider::CloudflareR2),
+            vec![
+                "accessKeyId",
+                "secretAccessKey",
+                "accountId",
+                "bucket",
+                "path",
+                "customUrl"
+            ]
+        );
+        assert_eq!(
+            keys(Provider::CustomHttp),
+            vec!["endpoint", "fileField", "headers", "urlPath"]
+        );
+        // R2 的 Access Key ID 是密文但没眼睛；S3 的是明文。
+        let r2 = Provider::CloudflareR2.fields()[0];
+        assert!(r2.secret && !r2.eye);
+        let s3 = Provider::AmazonS3.fields()[0];
+        assert!(!s3.secret);
+        // 自定义 HTTP 只有上传接口必填
+        let req: Vec<&'static str> = Provider::CustomHttp
+            .fields()
+            .iter()
+            .filter(|f| f.required)
+            .map(|f| f.key)
+            .collect();
+        assert_eq!(req, vec!["endpoint"]);
+        // 必填集合与真机日志一致
+        assert_eq!(
+            Provider::CloudflareR2
+                .fields()
+                .iter()
+                .filter(|f| f.required)
+                .map(|f| f.key)
+                .collect::<Vec<_>>(),
+            vec!["accessKeyId", "secretAccessKey", "accountId", "bucket"]
+        );
     }
 
     #[test]
