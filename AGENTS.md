@@ -1069,3 +1069,25 @@ x=648/664 那两块温差 330 就是它。
 - 同页会画多枚 ∧∨：`chevron_hit` 必须带唯一 key，否则 egui 报 "First use of widget ID" 红条。
 - Apple 卡带一行说明（"使用 Apple 设备端模型，可能需要下载语言数据"），其余卡无说明。
 - 词典模式说明固定两行断点：`…释义、例句` / `和难度`。
+
+### 铁律六十三：翻译字段表怎么抄、设置反序列化怎么防炸（2026-12-06）
+
+- **字段表不许按名字类推**。可核查的四个来源，按可信度：
+  1. 真机偏好 `~/Library/Preferences/cn.skyrin.capcap.plist` 里的
+     `translation.<id>.config`（JSON 字节串），能直接读出该家**有哪些 key**；
+  2. 真机二进制 `strings`：地址、占位符（`e.g. gpt-4o-mini`、`claude-3-5-haiku-latest`、
+     `deepseek-v4-flash`、`Auto: api-free.deepl.com for :fx keys`）；
+  3. `Localizable.strings`：标签文案（`translationApiKey` / `translationEndpointOptional` 等）；
+  4. 真机截图逐框量几何。
+  七家字段集：Apple 无字段；OpenAI / DeepSeek / 自定义 / Claude 三字段（key / 模型 / 地址）；
+  DeepL 两字段（key / 地址）；DeepLX 两字段（可选 key / 地址）。
+- **展开卡高度 = 28n + 96**（48 标题区 + 28n 字段 + 21 间隙 + 20 按钮 + 12 底部），
+  n=3 → 180（真机 DeepSeek 339..519），n=2 → 152。不要再写死 181。
+- **serde 缺省是硬要求**：`ProviderForm.enabled`、`TranslateSettings.dictionary_mode`
+  都必须带 `#[serde(default…)]`。少一个，旧或手写的 settings.json 会让**整个 Settings**
+  静默回默认值（实测：lang / expanded 全不生效，排查了很久）。
+- **`Lang` 序列化值是 `"Zh"` / `"En"`**（变体名），不是 `"zh"` / `"en"`；写测试配置别写错。
+- **`ih_button` 的 id 必须带控件位置**：同页现在有多组「清空 / 保存」，
+  只按文字取 id 会撞车并弹 `First use of widget ID` 红条。
+- 图床页排版（重校后）：卡标题 **12.5pt**、字段标签 **11pt**、`FIELDS_TOP 42`、
+  `LABEL_GAP 11`、展开卡标题墨迹中心 = 卡顶 **+21.5**（开关同高）。
