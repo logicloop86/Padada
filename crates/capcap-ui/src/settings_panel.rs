@@ -446,14 +446,17 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // `--scroll=9999` 的含义是「滚到底」。首帧内容高度还没算出来，直接给 offset
     // 会被夹到 0；而且 `scroll_init` 只用一次，所以要把"贴底"记在 ctx 里逐帧生效。
     let stick_id = egui::Id::unique("settings-stick-bottom");
-    if let Some(offset) = view.scroll_init.take() {
+    // 只 take 一次：早先这里 take 过一次、下面又 take，第二次永远是 None，
+    // 结果 `--scroll=<px>` 完全不生效（只有贴底那条分支还能跑）。
+    let init_offset = view.scroll_init.take();
+    if let Some(offset) = init_offset {
         ui.ctx()
             .data_mut(|d| d.insert_temp(stick_id, offset > 9000.0));
     }
     let stick = ui.ctx().data(|d| d.get_temp::<bool>(stick_id)).unwrap_or(false);
     if stick {
         scroll = scroll.stick_to_bottom(true);
-    } else if let Some(offset) = view.scroll_init.take() {
+    } else if let Some(offset) = init_offset {
         scroll = scroll.vertical_scroll_offset(offset);
     }
     if let Some(target) = sb_target {
