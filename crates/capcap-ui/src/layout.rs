@@ -569,7 +569,7 @@ pub mod imagehost {
     pub const LABEL_GAP: f32 = 4.0;
 
     /// 状态行（胶囊 + 三个按钮）墨迹中心相对卡顶（真机 368..382）
-    pub const STATUS_DY: f32 = 242.0;
+    pub const STATUS_DY: f32 = 242.0; // 仅作 COS(6 框) 的校验值，实际用 fields_end + 17
     /// 日志框顶部相对卡顶（真机约 395）
     pub const LOG_TOP: f32 = 262.0;
     /// 日志框高度（真机 395..517）
