@@ -457,6 +457,8 @@ pub mod size {
     pub const SMALL: f32 = 12.0;
     /// 行副标题
     pub const SUB: f32 = 11.5;
+    /// 图床页多行说明（真机墨迹 11px、行距 14；用 SUB 的 11.5 会高出 3~4px）
+    pub const NOTE: f32 = 10.8;
     /// 极小的角标
     pub const TINY: f32 = 10.5;
     /// 权限页导航行的标题（真机 ink 高 12、单字宽 12.75 → 12.5pt 粗体）
@@ -517,6 +519,9 @@ pub fn text_small() -> FontId {
 }
 pub fn text_sub() -> FontId {
     font(size::SUB)
+}
+pub fn text_note() -> FontId {
+    font(size::NOTE)
 }
 pub fn text_tiny() -> FontId {
     font(size::TINY)

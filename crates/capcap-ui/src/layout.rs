@@ -562,9 +562,10 @@ pub mod imagehost {
     /// 输入框之间的竖向间距
     pub const FIELD_GAP: f32 = 10.0;
     /// 输入框右沿相对卡右的内缩（真机框右 695、卡右 706）
-    pub const FIELD_RIGHT: f32 = 11.0;
+    // 真机量：框底色 441..691（宽 250、右缩 15 到卡右 706）。原先 11/261 宽出 8px。
+    pub const FIELD_RIGHT: f32 = 15.0;
     /// 输入框宽度（真机 434..695）
-    pub const FIELD_W: f32 = 261.0;
+    pub const FIELD_W: f32 = 252.0;
     /// 标签右沿与输入框左沿之间留的空（真机标签止于 430、框起 434）
     pub const LABEL_GAP: f32 = 4.0;
 
