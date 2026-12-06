@@ -2308,15 +2308,17 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
             (tr(lang, "无效的配置", "Invalid configuration"), false)
         };
         widgets::status_pill(&p, r.min.x + L::PAD_X, sy, status_text, status_ok);
+        // 三按钮几何（真机实测，均相对卡右 706 量）：清空底色 529..570、保存 579..620、
+        // 「设为默认」无底色仅灰字 640..681；间隙 9 / 20，右缩 25。
         let bh = 20.0;
-        let mut bx = r.max.x - L::FIELD_RIGHT;
-        let def_w = 52.0;
+        let mut bx = r.max.x - 25.0;
+        let def_w = 41.0;
         let def_rect = Rect::from_min_size(pos2(bx - def_w, sy - bh / 2.0), vec2(def_w, bh));
-        bx -= def_w + 14.0;
-        let save_w = 46.0;
+        bx -= def_w + 20.0;
+        let save_w = 42.0;
         let save_rect = Rect::from_min_size(pos2(bx - save_w, sy - bh / 2.0), vec2(save_w, bh));
-        bx -= save_w + 14.0;
-        let clear_w = 40.0;
+        bx -= save_w + 9.0;
+        let clear_w = 42.0;
         let clear_rect = Rect::from_min_size(pos2(bx - clear_w, sy - bh / 2.0), vec2(clear_w, bh));
 
         if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {
