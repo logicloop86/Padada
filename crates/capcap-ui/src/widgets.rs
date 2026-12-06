@@ -1618,7 +1618,12 @@ pub fn ih_text_field(
 ///
 /// 与 `chip_button` 的区别只有高度：那一个是 26，真机这三个是 20。
 pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
-    let resp = ui.interact(rect, ui.scope_id().with(text), Sense::click());
+    // id 必须带位置：同一页现在有多张卡各有一组「清空 / 保存」，
+    // 只按文字取 id 会撞车，egui 直接弹 "First use of widget ID" 红条。
+    let id = ui
+        .scope_id()
+        .with((text, rect.min.x as i32, rect.min.y as i32));
+    let resp = ui.interact(rect, id, Sense::click());
     let hovered = resp.hovered() && enabled;
     // 真机禁用态**没有底色**：底色采样 (48,52,57) 与卡底 (47,50,57) 相同，
     // 只有字变灰（峰值 78）。旧假设"禁用保留底色"是错的。
