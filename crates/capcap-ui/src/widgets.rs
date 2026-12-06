@@ -1579,13 +1579,10 @@ pub fn ih_text_field(
     secret: bool,
 ) -> egui::Response {
     let p = ui.painter();
+    // 真机输入框**没有描边**，只有一块 23 高的圆角底（R0 实测：233..255 全是 (35,34,33)，
+    // 上下都没有亮线）。我方以前多画了一圈 `input_stroke`，上下各吃掉 1px，
+    // 于是框看起来矮 2px、还多出一道边。
     p.rect_filled(rect, cr(crate::layout::control::RADIUS), theme::input_bg());
-    p.rect_stroke(
-        rect,
-        cr(crate::layout::control::RADIUS),
-        Stroke::new(1.0, theme::input_stroke()),
-        StrokeKind::Inside,
-    );
 
     let inner = Rect::from_min_max(
         pos2(rect.min.x + 6.0, rect.min.y + 1.0),

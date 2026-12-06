@@ -556,7 +556,7 @@ pub mod imagehost {
     pub const ROW_TOGGLE_DY: f32 = 21.5;
 
     /// 展开卡：字段区顶部相对卡顶（真机 COS 首框 233、卡顶 191 → 42）
-    pub const FIELDS_TOP: f32 = 42.0;
+    pub const FIELDS_TOP: f32 = 43.0;
     /// 输入框高度
     pub const FIELD_H: f32 = 23.0;
     /// 输入框之间的竖向间距
