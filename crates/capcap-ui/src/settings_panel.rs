@@ -2140,7 +2140,7 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
                 pos2(rect.max.x - L::PAD_X, rect.min.y + L::MD_SUB_DY[i] + 8.0),
             ),
             line,
-            theme::text_sub(),
+            theme::text_note(),
             theme::text_desc(),
             f32::INFINITY,
         );
