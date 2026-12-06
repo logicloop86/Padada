@@ -2282,14 +2282,14 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
                 box_rect,
                 egui::Id::unique(("ih-field", prov.id(), f.key)),
                 &mut val,
-                f.placeholder,
+                f.hint(),
                 f.secret,
             );
             if resp.changed() {
                 view.settings.imagehost.form_mut(prov).set(f.key, val);
             }
             // 密文字段右侧的眼睛（显示/隐藏）：真机在框内右端 x≈686。
-            if f.secret {
+            if f.eye {
                 widgets::paint_eye(&p, pos2(box_rect.max.x - 10.0, box_rect.center().y), true);
             }
         }
@@ -2297,7 +2297,9 @@ fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Setting
         // 状态行：胶囊 + 清空 / 保存 / 设为默认
         let form_now = view.settings.imagehost.form_or_default(prov);
         let valid = form_now.is_valid(prov);
-        let sy = r.min.y + L::STATUS_DY;
+        // 状态行不能写死：S3 是 7 个框、COS 是 6 个，写死 242 会压到最后一个框上。
+        // 真机关系是「最后一个框底 + 17」= fields_end + 17（COS 实测 225+17=242）。
+        let sy = r.min.y + fields_end + 17.0;
         widgets::status_pill(
             &p,
             r.min.x + L::PAD_X,
