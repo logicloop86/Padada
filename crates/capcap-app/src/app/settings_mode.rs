@@ -144,6 +144,7 @@ impl App {
                 | SettingsAction::RecordSystemAudio(_)
                 | SettingsAction::MicDevice(_)
                 | SettingsAction::OcrProvider(_)
+                | SettingsAction::TranslateChanged
                 | SettingsAction::FileNaming
                 | SettingsAction::QualityUpload(_)
                 | SettingsAction::QualitySave(_)

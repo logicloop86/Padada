@@ -171,6 +171,11 @@ pub struct Settings {
     #[serde(default)]
     pub ocr_provider: crate::ocr::OcrProvider,
 
+    // ---- 翻译页 ----
+    /// 翻译提供商与词典模式
+    #[serde(default)]
+    pub translate: crate::translate::TranslateSettings,
+
     // ---- 图床页 ----
     /// 图床配置（Markdown 复制开关 + 各图床的字段）
     #[serde(default)]
@@ -214,6 +219,7 @@ impl Default for Settings {
             record_mic: false,
             mic_device: None,
             show_in_finder: true,
+            translate: crate::translate::TranslateSettings::default(),
             ocr_provider: crate::ocr::OcrProvider::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }

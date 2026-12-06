@@ -629,6 +629,29 @@ fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
     }
 }
 
+
+/// 卡片右上角的一枚「展开 / 收起」箭头（真机翻译页每卡两枚：∧ 收起、∨ 展开）。
+///
+/// 几何与下拉右侧的 ⇕ 同源（同一份 `paint_chevrons` 常数），这里只画一半。
+pub fn chevron_hit(ui: &mut Ui, center: Pos2, up: bool, key: &str) -> bool {
+    let rect = Rect::from_center_size(center, vec2(16.0, 16.0));
+    let resp = ui.interact(rect, ui.scope_id().with(("chev", key, up)), Sense::click());
+    let color = if resp.hovered() {
+        theme::text()
+    } else {
+        theme::text_dim()
+    };
+    let dx = 2.3;
+    let dy = 3.5;
+    let arm = 1.0;
+    let dir = if up { -1.0_f32 } else { 1.0 };
+    let tip = pos2(center.x, center.y + dir * dy);
+    let stroke = Stroke::new(1.2, color);
+    ui.painter().line_segment([pos2(center.x - dx, center.y + dir * arm), tip], stroke);
+    ui.painter().line_segment([tip, pos2(center.x + dx, center.y + dir * arm)], stroke);
+    resp.clicked()
+}
+
 /// 弹出按钮的**外观**（底 + 文字 + 右侧 ⇕），全项目唯一实现。
 /// 正常态、禁用态只是换色，几何一律走这里，避免两套圆角/内边距。
 pub fn paint_popup_face(
@@ -1577,12 +1600,14 @@ pub fn ih_text_field(
         .id(id)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .font(theme::text_body())
+        // 真机设置页所有输入框内文字都是 11pt（3x 放大实测 ink 高 11），
+        // 14pt 会让长 URL 提前省略（翻译页 base_url 被截成 chat/complet…）。
+        .font(theme::text_link_sub())
         .text_color(theme::text())
         .password(secret)
         .hint_text(
             egui::RichText::new(placeholder)
-                .font(theme::text_body())
+                .font(theme::text_link_sub())
                 .color(theme::text_dim()),
         )
         .desired_width(inner.width());
