@@ -198,6 +198,7 @@ pub fn providers() -> &'static [Provider] {
 
 /// 单家提供商的界面状态。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ProviderForm {
     /// 缺省 false：手写/旧版 settings.json 里只写了 expanded 时不能让整条反序列化失败，
     /// 否则 serde 会把整个 TranslateSettings 退回默认值（真机踩过：全展开的配置没生效）。
@@ -229,6 +230,7 @@ impl ProviderForm {
 
 /// 翻译页整体设置。
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TranslateSettings {
     /// 「词典模式」开关（默认开）。缺省必须为 true——缺这一项会让整条
     /// TranslateSettings 反序列化失败，进而整个 Settings 退回默认值。

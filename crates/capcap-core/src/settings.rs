@@ -283,4 +283,21 @@ mod tests {
         let back: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(back.aspect_lock, Some(1.0));
     }
+    #[test]
+    fn 嵌套设置缺字段不会让整份配置失效() {
+        // 实测踩过：imagehost 少了 markdown_link 一个键，整份 Settings 反序列化失败，
+        // 层层 unwrap_or_default 之后**所有**设置（语言、图床展开态、翻译配置）静默回默认值。
+        let s: Settings = serde_json::from_str(
+            r#"{"lang":"En","imagehost":{"forms":{"tencent-cos":{"expanded":true}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.lang, crate::i18n::Lang::En);
+        assert!(!s.imagehost.markdown_link);
+        assert!(s.imagehost.forms["tencent-cos"].expanded);
+
+        let t: Settings =
+            serde_json::from_str(r#"{"translate":{"forms":{"deepseek":{"expanded":true}}}}"#).unwrap();
+        assert!(t.translate.forms["deepseek"].expanded);
+        assert!(t.translate.dictionary_mode);
+    }
 }
