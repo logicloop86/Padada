@@ -1659,16 +1659,38 @@ pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) 
     } else {
         theme::status_warn()
     };
-    let dot = 6.0;
-    let dot_rect = Rect::from_center_size(pos2(left + dot / 2.0 + 1.0, center_y), Vec2::splat(dot));
-    p.rect_filled(dot_rect, CornerRadius::from(3), color);
-    p.text(
-        pos2(left + dot + 7.0, center_y),
-        Align2::LEFT_CENTER,
-        text,
-        theme::text_small(),
-        color,
+    // 真机状态行是**一颗胶囊**（R0 实测：底 (76,64,59)、左 287、y 432..449、圆角 9、
+    // 圆点 ⌀6 起于 +7、文字起于 +20、右内边距 9），不是"圆点 + 裸文字"。
+    // 底色 = 前景色 14% 叠在卡底上（(76,64,59) 正好是 (240,151,72) 的 14%）。
+    let galley = p
+        .ctx()
+        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_link_sub(), color, f32::INFINITY));
+    let ink = galley.mesh_bounds;
+    let (pad_l, dot, gap, pad_r, h) = (7.0, 6.0, 3.0, 7.0, 18.0);
+    let w = pad_l + dot + gap + ink.width() + pad_r;
+    let rect = Rect::from_min_size(pos2(left, center_y - h / 2.0), vec2(w, h));
+    // 注意 egui 的 Color32 是**预乘**的：不能先造带 alpha 的颜色再混，
+    // 那样 alpha 会被乘两次（实测底变成 47,48,54，比卡底还暗）。直接 lerp 分量。
+    let bg = if ok {
+        blend_over(color, theme::card_bg(), 0.13)
+    } else {
+        theme::status_warn_bg()
+    };
+    p.rect_filled(rect, cr(9), bg);
+    let dot_rect = Rect::from_center_size(
+        pos2(left + pad_l + dot / 2.0, center_y),
+        Vec2::splat(dot),
     );
+    p.rect_filled(dot_rect, CornerRadius::from(3), color);
+    // 按**墨迹**居中（`galley.size()` 含行距，直接用会整体偏上 3px）
+    let text_pos = pos2(left + pad_l + dot + gap - ink.min.x, center_y - ink.center().y);
+    p.galley(text_pos, galley, color);
+}
+
+/// 把带 alpha 的颜色叠到不透明底色上，得到不透明结果。
+fn blend_over(fg: Color32, bg: Color32, a: f32) -> Color32 {
+    let f = |x: u8, y: u8| (x as f32 * a + y as f32 * (1.0 - a)).round() as u8;
+    Color32::from_rgb(f(fg.r(), bg.r()), f(fg.g(), bg.g()), f(fg.b(), bg.b()))
 }
 
 /// 等宽日志框：深底 + 橙字 + 自动换行（真机展开卡最下面那一块）。
