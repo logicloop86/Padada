@@ -649,10 +649,15 @@ fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
     // 复量（真机录制页下拉，x 695..700 / y 114..122）：上 V 顶点 (697.5,114)、
     // 臂末 (695,117)/(700,117)；下 V 顶点 (698,122)、臂末 y=119；两 V 中间空 1 行。
     // 即 dx=2.5、顶点 ±4.0、臂末 ±1.0。
-    let dx = 2.3;
-    let dy = 3.5;
+    // 复量真机（x 695..700 / y 114..122，中心 118）：上 V 顶点 (697.5,114)、臂末 y=117；
+    // 下 V 顶点 y=122、臂末 y=119。即顶点距中线 4、臂末距中线 1
+    // （`arm` 是臂末到中线的距离，不是臂长；写成 3 会把 V 压成一条横线）。
+    // 逐像素对齐过：真机 ink 695..700 × 114..122（上 V 114/115/116，空 117，
+    // 下 V 119..122），笔画 1px、峰值亮度 219；我方 1.2 宽 + dx2.5 会外扩到 694..701。
+    let dx = 2.0;
+    let dy = 4.0;
     let arm = 1.0;
-    let stroke = Stroke::new(1.2, color);
+    let stroke = Stroke::new(1.0, color);
     for dir in [-1.0_f32, 1.0] {
         let tip = pos2(c.x, c.y + dir * dy);
         painter.line_segment([pos2(c.x - dx, c.y + dir * arm), tip], stroke);
@@ -714,7 +719,12 @@ pub fn paint_popup_face(
     );
     // chevron 中心比按钮几何中心低 0.5：真机 ink 114..122（中心 118），
     // 按钮 108..127（中心 117.5）——同样是 AppKit 的光学居中。
-    paint_chevrons(p, pos2(rect.max.x - 12.0, rect.center().y + 1.0), chevron);
+    // 箭头峰值真机 219，比下拉文字 226 略暗：直接给 text() 会到 242。
+    paint_chevrons(
+        p,
+        pos2(rect.max.x - 12.0, rect.center().y + 1.0),
+        chevron.gamma_multiply(0.9),
+    );
 }
 
 /// **禁用**的弹出按钮：只显示当前值，点不开、无 hover。
