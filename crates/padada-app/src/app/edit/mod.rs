@@ -123,6 +123,15 @@ impl App {
             None
         };
 
+        // 区域类标注（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）的角手柄缩放。
+        let shape_resize = if pressed && text_resize.is_none() {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.shape_resize_start(&map, p))
+        } else {
+            None
+        };
+
         // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
         // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
         let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
@@ -171,7 +180,15 @@ impl App {
                         let ip = map.to_image(p);
                         match tool {
                             Tool::Select => {
-                                if let Some((id, font0, fixed, start_dist)) = text_resize {
+                                if let Some((id, handle, original)) = shape_resize {
+                                    doc.snapshot();
+                                    self.selected = Some(id);
+                                    self.drag = Drag::ResizingShape {
+                                        id,
+                                        handle,
+                                        original,
+                                    };
+                                } else if let Some((id, font0, fixed, start_dist)) = text_resize {
                                     doc.snapshot();
                                     self.selected = Some(id);
                                     self.drag = Drag::ResizingText {
@@ -274,6 +291,21 @@ impl App {
                             // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
                             dirty = true;
                         }
+                        Drag::ResizingShape {
+                            id,
+                            handle,
+                            original,
+                        } => {
+                            let bounds = doc.bounds();
+                            if let Some(new) =
+                                padada_core::geometry::resize_by_handle(original, handle, ip, bounds, None)
+                            {
+                                if let Some(a) = doc.get_mut(id) {
+                                    a.set_bounds(new);
+                                }
+                                dirty = true;
+                            }
+                        }
                         Drag::ResizingText {
                             id,
                             font0,
@@ -329,7 +361,9 @@ impl App {
                 if self.active_id.is_some()
                     || matches!(
                         self.drag,
-                        Drag::MovingAnnotation { .. } | Drag::ResizingText { .. }
+                        Drag::MovingAnnotation { .. }
+                            | Drag::ResizingText { .. }
+                            | Drag::ResizingShape { .. }
                     )
                 {
                     dirty = true;
@@ -552,6 +586,22 @@ impl App {
 
     /// 选中的文字标注：指针落在选中框四角手柄上（7 屏幕点内）时，
     /// 返回 (id, 当前字号, 对角定点, 按下时两角距离)，用于开始缩放拖拽。
+    fn shape_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, usize, Rect)> {
+        let id = self.selected?;
+        let doc = self.doc.as_ref()?;
+        let a = doc.get(id)?;
+        if !a.kind.is_area() {
+            return None;
+        }
+        let bounds = a.bounds();
+        let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
+        let idx = handles
+            .iter()
+            .position(|h| h.distance(screen) <= 7.0)?;
+        // 4 个角对应 resize_by_handle 的 0/2/4/6。
+        Some((id, [0, 2, 4, 6][idx], bounds))
+    }
+
     fn text_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, f32, Pt, f32)> {
         let id = self.selected?;
         let a = self.doc.as_ref()?.get(id)?;
