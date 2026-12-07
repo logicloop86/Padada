@@ -23,6 +23,8 @@ pub enum TrayAction {
     Upload,
     /// 开始/停止录制
     Record,
+    /// 把剪贴板图片作为编辑源
+    ClipboardImage,
     /// 打开设置窗口
     Settings,
     /// 退出进程
@@ -38,6 +40,7 @@ pub struct TrayLabels {
     pub qrcode: String,
     pub upload: String,
     pub record: String,
+    pub clipboard_image: String,
     pub settings: String,
     pub quit: String,
 }
