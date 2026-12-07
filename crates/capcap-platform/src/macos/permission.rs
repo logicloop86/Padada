@@ -111,7 +111,7 @@ impl PermissionBackend for MacPermission {
         };
         if matches!(kind, PermissionKind::ScreenCapture) {
             // 未授权时先走一次正式请求，系统会把本进程列入清单并弹窗，
-            // 用户之后在设置里能直接看到 ccWin 这一条。
+            // 用户之后在设置里能直接看到 Padada 这一条。
             unsafe {
                 CGRequestScreenCaptureAccess();
             }

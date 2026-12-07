@@ -14,7 +14,7 @@ use super::{SettingsAction, SettingsView, ToolbarDrag};
 
 /// 工具栏页：预览卡 + 分区卡（三段网格 + 脚注 + 其他编辑操作）+ footer。
 ///
-/// 版式来源：CapCap `ToolbarSettingsPane`（竖向 stack，spacing 8；
+/// 版式来源：原版 `ToolbarSettingsPane`（竖向 stack，spacing 8；
 /// 卡片内距 16；两张卡片间距 14；标题→说明 2；说明→网格 10；网格→下一节 16）。
 /// 所有数字都在 `layout::tool_grid`，本函数只负责顺序与文案。
 /// 拖拽的视觉反馈与提交（工具栏页专用）。

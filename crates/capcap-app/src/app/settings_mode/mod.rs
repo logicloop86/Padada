@@ -128,7 +128,9 @@ impl App {
                         .map(std::path::PathBuf::from)
                         .unwrap_or_else(storage::default_save_dir);
                     let _ = std::fs::create_dir_all(&dir);
-                    let _ = std::process::Command::new("open").arg(&dir).spawn();
+                    if let Err(e) = capcap_platform::shell::open_in_file_manager(&dir) {
+                        self.toast(format!("{e}"));
+                    }
                 }
                 SettingsAction::RevealRecordDir => {
                     let dir = self
@@ -138,7 +140,9 @@ impl App {
                         .map(std::path::PathBuf::from)
                         .unwrap_or_else(default_record_dir);
                     let _ = std::fs::create_dir_all(&dir);
-                    let _ = std::process::Command::new("open").arg(&dir).spawn();
+                    if let Err(e) = capcap_platform::shell::open_in_file_manager(&dir) {
+                        self.toast(format!("{e}"));
+                    }
                 }
                 SettingsAction::RecordFormat(_)
                 | SettingsAction::RecordSystemAudio(_)
@@ -209,7 +213,9 @@ impl App {
                         .map(std::path::PathBuf::from)
                         .unwrap_or_else(storage::default_save_dir);
                     let _ = std::fs::create_dir_all(&dir);
-                    let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                    if let Err(e) = capcap_platform::shell::open_in_file_manager(&dir) {
+                        self.toast(format!("{e}"));
+                    }
                 }
                 SettingsAction::Lang(l) => {
                     self.settings.lang = l;

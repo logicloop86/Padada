@@ -137,12 +137,12 @@ mod tests {
 
     #[test]
     fn short_preset() {
-        assert_eq!(expand("capcap-{date}-{time}", &ctx()), "capcap-261205-121641");
+        assert_eq!(expand("padada-{date}-{time}", &ctx()), "padada-261205-121641");
     }
 
     #[test]
     fn daily_is_padded() {
-        assert_eq!(expand("capcap-{date}-{daily:3}", &ctx()), "capcap-261205-001");
+        assert_eq!(expand("padada-{date}-{daily:3}", &ctx()), "padada-261205-001");
     }
 
     #[test]

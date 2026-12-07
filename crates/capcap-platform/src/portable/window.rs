@@ -51,5 +51,6 @@ impl WindowBackend for PortableWindow {
 
 /// 过滤本程序自己的窗口，避免框选时吸附到自己。
 fn is_self_window(app: &str, title: &str) -> bool {
-    app.to_ascii_lowercase().contains("ccwin") || title == "ccWin"
+    app.to_ascii_lowercase().contains(&capcap_core::brand::NAME.to_ascii_lowercase())
+        || title == capcap_core::brand::NAME
 }

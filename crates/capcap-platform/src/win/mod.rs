@@ -14,6 +14,7 @@ mod hotkey;
 mod paths;
 mod permission;
 mod pointer;
+mod shell;
 mod tray;
 
 pub use audio::WinAudio;
@@ -24,4 +25,5 @@ pub use hotkey::WinHotkey;
 pub use paths::WinPaths;
 pub use permission::WinPermission;
 pub use pointer::WinPointer;
+pub use shell::WinShell;
 pub use tray::WinTray;

@@ -37,7 +37,7 @@ pub fn scrollbar_interact(
     let thumb = scrollbar_thumb(track, offset_y, content_h, view_h)?;
     let resp = ui.interact(
         track,
-        ui.scope_id().with("ccwin-scrollbar"),
+        ui.scope_id().with("padada-scrollbar"),
         Sense::click_and_drag(),
     );
     // **点轨道要能跳**：单击是「按下 + 抬起」两个事件，抬起那一帧
@@ -58,7 +58,7 @@ pub fn scrollbar_interact(
     let travel = (track.height() - thumb.height()).max(0.0);
     let max_off = (content_h - view_h).max(1.0);
     // 抓取点：按住时记一次，之后一直用，避免滑块"跳"到指针中心。
-    let grab_key = egui::Id::unique("ccwin-scrollbar-grab");
+    let grab_key = egui::Id::unique("padada-scrollbar-grab");
     let grab: f32 = if resp.drag_started() || resp.clicked() {
         let g = if thumb.contains(pos) {
             (pos.y - thumb.min.y).clamp(0.0, thumb.height())

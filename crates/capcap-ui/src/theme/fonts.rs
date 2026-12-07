@@ -10,7 +10,7 @@ pub fn font(size: f32) -> FontId {
 /// 需要真 semibold 时按 `docs/FEATURES.md` 的「标题字重」条目补粗体字面。
 // ---- 粗体字面 ----
 /// 粗体字体族名。装不上粗体字面时为 `None`，`title_font` 自动退回常规字重。
-const BOLD_FAMILY: &str = "ccwin-bold";
+const BOLD_FAMILY: &str = "padada-bold";
 static HAS_BOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// 标题字体（页面标题、版本号等）。

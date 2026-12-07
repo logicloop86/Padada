@@ -107,7 +107,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 只在 tab 变化的那一帧滚，用户手动滚列表不会被拽回去。
     // 用**全局固定 id**，不要从 `ui.scope_id()` 派生：侧栏一旦被包进别的 scope，
     // 派生 id 就会跟着变，`last_tab` 读到 None，同样退化成"每帧 reveal"。
-    let nav_scan_key = egui::Id::unique("ccwin-settings-nav-last-tab");
+    let nav_scan_key = egui::Id::unique("padada-settings-nav-last-tab");
     // **类型必须对齐**：下面 `insert_temp` 存的是 `Option<usize>`，这里读也必须是
     // `Option<usize>`。之前写成 `let last: Option<usize> = get_temp(..)`，等于向
     // 类型表要 `usize`，而存进去的是 `Option<usize>`，取不到就永远返回 None ——
@@ -231,7 +231,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 滚动条拖拽产生的目标偏移（上一帧按下时算出，下一帧生效）。
     // ScrollArea 的 `State.offset` 在 egui 0.37 里是私有字段，不能直接改，
     // 只能用构建器每帧喂一个值，所以必须先把目标存在 ctx 里。
-    let sb_drag_id = egui::Id::unique("ccwin-scrollbar-drag");
+    let sb_drag_id = egui::Id::unique("padada-scrollbar-drag");
     let sb_target: Option<f32> = ui.ctx().data(|d| d.get_temp(sb_drag_id));
 
     let mut scroll = egui::ScrollArea::vertical()

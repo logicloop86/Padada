@@ -8,7 +8,7 @@
 //! # 度量来源
 //!
 //! 全部来自 `layout::tool_grid`（唯一定义），本文件不出现裸数字。
-//! 规范：CapCap 1.7.27 实测 —— 格 34×44、间距 8、9 列自适应、角标距格顶 28。
+//! 规范：原版 1.7.27 实测 —— 格 34×44、间距 8、9 列自适应、角标距格顶 28。
 
 use capcap_core::toolbar::ToolbarItem;
 use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};

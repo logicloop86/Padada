@@ -1,7 +1,7 @@
 //! 目录约定（Windows 实现）。
 //!
-//! `%LOCALAPPDATA%\ccWin` 放配置与历史；
-//! `%USERPROFILE%\Pictures\ccWin` 为默认截图保存目录。
+//! `%LOCALAPPDATA%\padada` 放配置与历史；
+//! `%USERPROFILE%\Documents\screenshots` 为默认截图保存目录。
 
 use std::path::PathBuf;
 

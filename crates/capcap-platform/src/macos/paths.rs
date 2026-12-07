@@ -1,7 +1,7 @@
 //! 目录约定（macOS 实现）。
 //!
-//! `~/Library/Application Support/ccWin` 放配置与历史；
-//! `~/Pictures/ccWin` 为默认截图保存目录。
+//! `~/Library/Application Support/padada` 放配置与历史；
+//! `~/Pictures/padada` 为默认截图保存目录。
 //!
 //! 这两个位置是 macOS 的平台规则，与 Windows 不同，因此必须分平台实现。
 
@@ -16,7 +16,7 @@ impl PathsBackend for MacPaths {
     fn data_dir(&self) -> PathBuf {
         let base = home().join("Library").join("Application Support");
         let cur = base.join(capcap_core::brand::NAME);
-        // 老名字 ccWin 的数据（设置、历史、皮肤）不能丢：首启动时整体搬过来。
+        // 旧项目名的数据（设置、历史、皮肤）不能丢：首启动时整体搬过来。
         crate::storage::adopt_legacy_dir(&base.join("ccWin"), &cur);
         cur
     }

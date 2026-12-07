@@ -190,9 +190,9 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
     // 菜单用 Area 手绘：`egui::Popup::menu` 的子 Ui 实测画不出文字（底色能画、label 全丢），
     // 换成 Foreground 层的 Area 后完全正常，且宽度/位置完全可控。
     // 用**字符串定值 id**：`ui.make_persistent_id` 依赖 ui.id，行内 scope 变化时会丢状态。
-    let open_id = egui::Id::unique(("ccwin-popup-open", id));
+    let open_id = egui::Id::unique(("padada-popup-open", id));
     let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-    let menu_id = egui::Id::unique(("ccwin-popup-menu", id));
+    let menu_id = egui::Id::unique(("padada-popup-menu", id));
     if resp.clicked() {
         open = !open;
     }

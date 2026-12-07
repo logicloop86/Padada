@@ -119,7 +119,7 @@ pub fn push_history(img: &RgbaImage, limit: usize) -> Result<HistoryEntry> {
 
     let mut list = list_history();
     list.insert(0, entry.clone());
-    let limit = limit.clamp(5, 100);
+    let limit = limit.clamp(10, 200);
     while list.len() > limit {
         if let Some(dropped) = list.pop() {
             let _ = std::fs::remove_file(image_path(&dropped));
@@ -144,7 +144,7 @@ pub fn clear_history() {
 
 /// 默认截图保存目录（由平台层提供）。
 ///
-/// Windows 为 `%USERPROFILE%\Pictures\ccWin`，macOS 为 `~/Pictures/ccWin`。
+/// Windows 与 macOS 都是 `~/Documents/screenshots`。
 pub fn default_save_dir() -> PathBuf {
     crate::save_dir()
 }

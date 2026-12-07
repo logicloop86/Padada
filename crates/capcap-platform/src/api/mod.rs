@@ -15,10 +15,12 @@
 //! 3. 不会「为了用一个方法被迫实现一整套」。
 
 mod error;
+pub(crate) mod shell;
 pub(crate) mod tray;
 mod types;
 
 pub use error::{Capability, PlatformError};
+pub use shell::ShellBackend;
 pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{
     monitor_at, window_at, BoundsUnit, CivilTime, MonitorInfo, PermissionKind, PermissionState,
@@ -72,6 +74,11 @@ pub trait WindowBackend: Send + Sync {
 pub trait ClipboardBackend: Send + Sync {
     fn copy_image(&self, img: &RgbaImage) -> Result<(), PlatformError>;
     fn copy_text(&self, text: &str) -> Result<(), PlatformError>;
+
+    /// 读取剪贴板图片。剪贴板里没有图片时返回 Ok(None)（不是错误）。
+    fn read_image(&self) -> Result<Option<RgbaImage>, PlatformError>;
+    /// 读取剪贴板文本。没有文本时返回 Ok(None)。
+    fn read_text(&self) -> Result<Option<String>, PlatformError>;
 }
 
 /// 鼠标指针当前在哪块屏上。

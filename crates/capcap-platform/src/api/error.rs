@@ -18,6 +18,8 @@ pub enum Capability {
     Permission,
     /// 菜单栏 / 托盘图标。
     MenuBar,
+    /// 文件管理器集成（打开目录 / 定位文件）。
+    Shell,
 }
 
 impl Capability {
@@ -32,6 +34,7 @@ impl Capability {
             Self::TextRender => "文字渲染",
             Self::Permission => "授权状态",
             Self::MenuBar => "菜单栏图标",
+            Self::Shell => "文件管理器",
         }
     }
 }

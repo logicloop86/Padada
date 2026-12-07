@@ -7,6 +7,7 @@ pub mod annotation;
 pub mod brand;
 pub mod aspect;
 pub mod document;
+pub mod encode;
 pub mod export;
 pub mod geometry;
 pub mod history;

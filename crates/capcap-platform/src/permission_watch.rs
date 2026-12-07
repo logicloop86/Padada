@@ -46,7 +46,7 @@ impl PermissionWatch {
 
         // 线程名带上前缀，`sample` / Instruments 里一眼能认出是谁在问 tccd。
         let spawned = std::thread::Builder::new()
-            .name("ccwin-permission".into())
+            .name("padada-permission".into())
             .spawn(move || {
                 while req_rx.recv().is_ok() {
                     let states = crate::permission::permission_states();

@@ -1,4 +1,4 @@
-//! ccWin 平台层：全项目唯一的操作系统边界。
+//! Padada 平台层：全项目唯一的操作系统边界。
 //!
 //! # 分层
 //!
@@ -45,10 +45,11 @@ pub use api::{
     WindowInfo,
 };
 pub use assembly::{
-    auto_start_supported, capability_available, capture_screen, capture_virtual_screen, input_devices, cjk_bold_font,
-    cjk_font, data_dir, double_ctrl_supported, list_top_windows, local_now, monitor_at_point, monitor_under_pointer, monitors,
-    save_dir, set_auto_start, spawn_double_ctrl, symbol_font, virtual_bounds, window_at_point,
-    window_controls_on_left,
+    auto_start_supported, capability_available, capture_screen, capture_virtual_screen, cjk_bold_font,
+    cjk_font, data_dir, double_ctrl_supported, input_devices, list_top_windows, local_now,
+    monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager,
+    reveal_in_file_manager, save_dir, set_auto_start, spawn_double_ctrl, symbol_font,
+    virtual_bounds, window_at_point, window_controls_on_left,
 };
 
 /// 窗口能力。保留模块路径是为了让调用方读起来更明确。
@@ -67,12 +68,17 @@ pub mod permission {
 
 /// 剪贴板能力。
 pub mod clipboard {
-    pub use crate::assembly::{copy_image, copy_text};
+    pub use crate::assembly::{copy_image, copy_text, read_clipboard_image, read_clipboard_text};
 }
 
 /// 全局按键与开机自启。
 pub mod hotkey {
     pub use crate::assembly::{double_ctrl_supported, set_auto_start, spawn_double_ctrl};
+}
+
+/// 文件管理器：打开目录 / 定位文件。
+pub mod shell {
+    pub use crate::assembly::{open_in_file_manager, reveal_in_file_manager};
 }
 
 /// 菜单栏 / 托盘。

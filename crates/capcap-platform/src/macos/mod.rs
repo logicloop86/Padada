@@ -4,7 +4,7 @@
 //! 开机自启。屏幕采集 / 窗口枚举 / 剪贴板走 `portable/`，共用同一份代码。
 //!
 //! 当前状态：
-//! - 目录约定：已实现（`~/Library/Application Support/ccWin`）
+//! - 目录约定：已实现（`~/Library/Application Support/padada`）
 //! - 屏幕采集 / 窗口枚举 / 剪贴板：走 `portable/`，开箱可用，
 //!   但屏幕采集需要用户在「系统设置 → 隐私与安全性 → 屏幕录制」授权
 //! - 全局按键：占位（待接 `CGEventTap`）
@@ -19,6 +19,7 @@ mod hotkey;
 mod paths;
 mod permission;
 mod pointer;
+mod shell;
 mod tray;
 
 pub use audio::MacAudio;
@@ -29,4 +30,5 @@ pub use hotkey::MacHotkey;
 pub use paths::MacPaths;
 pub use permission::MacPermission;
 pub use pointer::MacPointer;
+pub use shell::MacShell;
 pub use tray::MacTray;

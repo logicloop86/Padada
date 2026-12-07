@@ -22,7 +22,7 @@ use crate::api::{
     AudioBackend,
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
     ClockBackend, HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
-    PermissionState, PlatformError, PointerBackend, ScreenBackend, Snapshot,
+    PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
     WindowBackend, WindowInfo,
 };
 use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
@@ -42,6 +42,7 @@ struct Backend {
     clock: Box<dyn ClockBackend>,
     audio: Box<dyn AudioBackend>,
     pointer: Box<dyn PointerBackend>,
+    shell: Box<dyn ShellBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -55,7 +56,7 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
@@ -64,10 +65,11 @@ fn assemble() -> Backend {
         Box::new(crate::win::WinClock) as Box<dyn ClockBackend>,
         Box::new(crate::win::WinPointer) as Box<dyn PointerBackend>,
         Box::new(crate::win::WinAudio) as Box<dyn AudioBackend>,
+        Box::new(crate::win::WinShell) as Box<dyn ShellBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
@@ -76,10 +78,11 @@ fn assemble() -> Backend {
         Box::new(crate::macos::MacClock) as Box<dyn ClockBackend>,
         Box::new(crate::macos::MacPointer) as Box<dyn PointerBackend>,
         Box::new(crate::macos::MacAudio) as Box<dyn AudioBackend>,
+        Box::new(crate::macos::MacShell) as Box<dyn ShellBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
@@ -88,6 +91,7 @@ fn assemble() -> Backend {
         Box::new(crate::stub::StubClock) as Box<dyn ClockBackend>,
         Box::new(crate::stub::StubPointer) as Box<dyn PointerBackend>,
         Box::new(crate::stub::StubAudio) as Box<dyn AudioBackend>,
+        Box::new(crate::stub::StubShell) as Box<dyn ShellBackend>,
     );
 
     Backend {
@@ -102,6 +106,7 @@ fn assemble() -> Backend {
         clock,
         pointer,
         audio,
+        shell,
     }
 }
 
@@ -133,6 +138,16 @@ fn screen_bounds_unit() -> BoundsUnit {
 /// 自己不写平台判断（铁律五）。
 pub fn window_controls_on_left() -> bool {
     cfg!(target_os = "macos")
+}
+
+// ===================== 文件管理器 =====================
+
+pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {
+    backend().shell.open_path(path)
+}
+
+pub fn reveal_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {
+    backend().shell.reveal_path(path)
 }
 
 // ===================== 时间 =====================
@@ -207,6 +222,14 @@ pub fn copy_text(text: &str) -> Result<(), PlatformError> {
     backend().clipboard.copy_text(text)
 }
 
+pub fn read_clipboard_image() -> Result<Option<RgbaImage>, PlatformError> {
+    backend().clipboard.read_image()
+}
+
+pub fn read_clipboard_text() -> Result<Option<String>, PlatformError> {
+    backend().clipboard.read_text()
+}
+
 // ===================== 全局按键 =====================
 
 /// 本系统是否支持双击 Ctrl。UI 据此置灰设置项，而不是弹错误。
@@ -263,6 +286,7 @@ pub fn capability_available(cap: Capability) -> bool {
         // 以下能力在全部目标平台上由 portable 层提供
         Capability::ScreenCapture | Capability::WindowEnum | Capability::Clipboard => true,
         Capability::TextRender => true,
+        Capability::Shell => true,
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),

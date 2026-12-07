@@ -47,13 +47,13 @@ impl RecordFormat {
 pub enum NamePreset {
     /// 自定义：模板被人改过，不对应任何预设
     Custom,
-    /// 简短：`capcap-{date}-{time}`
+    /// 简短：`padada-{date}-{time}`
     Short,
     /// 超短链接：`c-{date}-{time}`
     ShortLink,
-    /// 防重名：`capcap-{date}-{time}-{rand:3}`
+    /// 防重名：`padada-{date}-{time}-{rand:3}`
     Unique,
-    /// 每日计数：`capcap-{date}-{daily:3}`
+    /// 每日计数：`padada-{date}-{daily:3}`
     DailyCount,
 }
 
@@ -71,13 +71,13 @@ impl NamePreset {
     pub fn templates(self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Custom => None,
-            Self::Short => Some(("capcap-{date}-{time}", "capcap-rec-{date}-{time}")),
+            Self::Short => Some(("padada-{date}-{time}", "padada-rec-{date}-{time}")),
             Self::ShortLink => Some(("c-{date}-{time}", "r-{date}-{time}")),
             Self::Unique => Some((
-                "capcap-{date}-{time}-{rand:3}",
-                "capcap-rec-{date}-{time}-{rand:3}",
+                "padada-{date}-{time}-{rand:3}",
+                "padada-rec-{date}-{time}-{rand:3}",
             )),
-            Self::DailyCount => Some(("capcap-{date}-{daily:3}", "capcap-rec-{date}-{daily:3}")),
+            Self::DailyCount => Some(("padada-{date}-{daily:3}", "padada-rec-{date}-{daily:3}")),
         }
     }
 
@@ -212,8 +212,8 @@ impl Default for Settings {
             quality_save: OutputQuality::Original,
             quality_clipboard: OutputQuality::Original,
             name_preset: NamePreset::Short,
-            image_template: "capcap-{date}-{time}".into(),
-            record_template: "capcap-rec-{date}-{time}".into(),
+            image_template: "padada-{date}-{time}".into(),
+            record_template: "padada-rec-{date}-{time}".into(),
             auto_start: false,
             default_width: 4.0,
             default_color: [255, 59, 48, 255],
@@ -240,6 +240,16 @@ impl Default for Settings {
 impl Settings {
     /// 历史保留数量收敛到合法范围。
     pub fn clamp(&mut self) {
+        // 项目改名之前落盘的文件名模板仍是旧前缀：启动时静默换成本项目名，
+        // 不让用户在保存对话框里看到别的项目名。
+        for t in [&mut self.image_template, &mut self.record_template] {
+            if let Some(rest) = t.strip_prefix("capcap-rec-") {
+                *t = format!("padada-rec-{rest}");
+            } else if let Some(rest) = t.strip_prefix("capcap-") {
+                *t = format!("padada-{rest}");
+            }
+        }
+        self.name_preset = NamePreset::detect(&self.image_template, &self.record_template);
         self.history_limit = self.history_limit.clamp(10, 200);
         self.history_text_limit = self.history_text_limit.clamp(10, 800);
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
@@ -253,6 +263,19 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_filename_prefix_is_migrated_to_current_brand() {
+        let mut s = Settings {
+            image_template: "capcap-{date}-{time}".into(),
+            record_template: "capcap-rec-{date}-{time}".into(),
+            ..Default::default()
+        };
+        s.clamp();
+        assert_eq!(s.image_template, "padada-{date}-{time}");
+        assert_eq!(s.record_template, "padada-rec-{date}-{time}");
+        assert_eq!(s.name_preset, NamePreset::Short);
+    }
 
     #[test]
     fn aspect_lock_rejects_invalid_values() {

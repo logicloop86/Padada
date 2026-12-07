@@ -17,7 +17,7 @@ impl Default for ToolbarLayout {
 }
 
 impl ToolbarLayout {
-    /// CapCap 1.7.27 的出厂布局（实测：主 23 个、侧 7 个、隐藏 0 个）。
+    /// 原版 1.7.27 的出厂布局（实测：主 23 个、侧 7 个、隐藏 0 个）。
     pub fn default_layout() -> Self {
         use ToolbarItem::*;
         Self {
