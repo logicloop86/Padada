@@ -4,7 +4,7 @@ use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform,
 };
 
-use crate::annotation::{Annotation, AnnotationKind};
+use crate::annotation::{spotlight_radius, Annotation, AnnotationKind, SPOTLIGHT_DIM_ALPHA};
 
 use super::effects::{blur_region, pixelate};
 use super::text::{draw_badge, draw_text};
@@ -120,6 +120,11 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                 blur_region(pixmap, r, (a.block * 0.6).max(2.0));
             }
         }
+        AnnotationKind::Spotlight => {
+            if let Some(r) = a.bounds_rect() {
+                draw_spotlight(pixmap, r);
+            }
+        }
         AnnotationKind::Text(text) => {
             if let Some(anchor) = a.points.first() {
                 draw_text(pixmap, text, *anchor, a.font_size, a.color);
@@ -153,6 +158,38 @@ fn rect_path(a: &Annotation) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();
     pb.push_rect(tiny_skia::Rect::from_xywh(r.x, r.y, r.w, r.h)?);
     pb.finish()
+}
+
+/// 聚光灯：整张压暗，亮区用 EvenOdd 挖出一个圆角矩形洞。
+fn draw_spotlight(pixmap: &mut Pixmap, r: crate::geometry::Rect) {
+    let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+    let Some(full) = tiny_skia::Rect::from_ltrb(0.0, 0.0, w, h) else {
+        return;
+    };
+    let mut pb = PathBuilder::new();
+    pb.push_rect(full);
+    let radius = spotlight_radius(r).min(r.w * 0.5).min(r.h * 0.5);
+    push_round_rect(&mut pb, r.x, r.y, r.w, r.h, radius);
+    let Some(path) = pb.finish() else {
+        return;
+    };
+    let dim = paint_of([0, 0, 0, SPOTLIGHT_DIM_ALPHA]);
+    pixmap.fill_path(&path, &dim, FillRule::EvenOdd, Transform::identity(), None);
+}
+
+/// 圆角矩形子路径（tiny-skia 0.11 没有 `push_round_rect`）。
+fn push_round_rect(pb: &mut PathBuilder, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    let (x1, y1) = (x + w, y + h);
+    pb.move_to(x + r, y);
+    pb.line_to(x1 - r, y);
+    pb.quad_to(x1, y, x1, y + r);
+    pb.line_to(x1, y1 - r);
+    pb.quad_to(x1, y1, x1 - r, y1);
+    pb.line_to(x + r, y1);
+    pb.quad_to(x, y1, x, y1 - r);
+    pb.line_to(x, y + r);
+    pb.quad_to(x, y, x + r, y);
+    pb.close();
 }
 
 fn ellipse_geom(a: &Annotation) -> Option<(f32, f32, f32, f32)> {
@@ -224,5 +261,44 @@ pub(super) fn clamp_rect(r: crate::geometry::Rect, w: u32, h: u32) -> Option<(u3
         None
     } else {
         Some((x0, y0, x1, y1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::annotation::SPOTLIGHT_DIM_ALPHA;
+    use crate::document::Doc;
+    use crate::geometry::Pt;
+
+    fn spotlight_doc() -> Doc {
+        let img = image::RgbaImage::from_pixel(100, 80, image::Rgba([128, 128, 128, 255]));
+        let mut doc = Doc::new(img);
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Spotlight,
+            vec![Pt::new(20.0, 20.0), Pt::new(80.0, 60.0)],
+        );
+        a.width = 4.0;
+        doc.annotations.push(a);
+        doc
+    }
+
+    #[test]
+    fn spotlight_dims_outside_and_keeps_inside() {
+        let out = crate::export::render(&spotlight_doc());
+        let inside = out.get_pixel(50, 40).0;
+        assert_eq!(
+            &inside[..3],
+            &[128, 128, 128],
+            "亮区内部应保持原样，实际 {inside:?}"
+        );
+        let outside = out.get_pixel(5, 5).0;
+        let expected = (128.0 * (1.0 - SPOTLIGHT_DIM_ALPHA as f32 / 255.0)).round() as i32;
+        assert!(
+            (outside[0] as i32 - expected).abs() <= 2,
+            "亮区外应被压暗到约 {expected}，实际 {}",
+            outside[0]
+        );
     }
 }

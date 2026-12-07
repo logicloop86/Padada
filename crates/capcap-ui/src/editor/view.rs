@@ -74,7 +74,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     // ---------- 草稿标注 ----------
     if let Some(a) = view.drafting {
-        paint_annotation(&painter, a, &to_screen, spx, view.color);
+        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
     }
 
     // ---------- 工具栏布局 ----------
@@ -324,6 +324,7 @@ fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
         Pen => Tool::Pen,
         Marker => Tool::Highlighter,
         Mosaic => Tool::Mosaic,
+        Spotlight => Tool::Spotlight,
         Eraser => Tool::Eraser,
         Numbered => Tool::Number,
         Text => Tool::Text,
@@ -343,6 +344,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Pen
             | Marker
             | Mosaic
+            | Spotlight
             | Eraser
             | Numbered
             | Text

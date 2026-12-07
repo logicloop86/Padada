@@ -96,6 +96,7 @@ impl Doc {
             Tool::Highlighter => AnnotationKind::Highlighter,
             Tool::Mosaic => AnnotationKind::Mosaic,
             Tool::Blur => AnnotationKind::Blur,
+            Tool::Spotlight => AnnotationKind::Spotlight,
             Tool::Text => AnnotationKind::Text(String::new()),
             Tool::Number => {
                 let n = self.next_number();

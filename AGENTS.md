@@ -53,7 +53,7 @@
   | 选区宽高比约束、预设循环 | `capcap-core::aspect` |
   | 标注模型、命中测试 | `capcap-core::annotation` |
   | 文档 + 撤销快照 | `capcap-core::document` |
-  | 导出光栅化（文字、马赛克、模糊） | `capcap-core::export` |
+  | 导出光栅化（文字、马赛克、模糊、聚光灯） | `capcap-core::export` |
   | 中英文案 | `capcap-core::i18n` |
   | 设置模型与边界钳制 | `capcap-core::settings` |
   | 快捷键动作表、绑定序列化、默认绑定 | `capcap-core::shortcut` |

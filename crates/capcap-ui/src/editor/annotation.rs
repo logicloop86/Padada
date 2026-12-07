@@ -1,8 +1,8 @@
 //! 标注绘制：工具名、单条标注光栅化、选中态高亮框。
 
 use capcap_core::i18n::tr;
-use capcap_core::{Annotation, AnnotationKind, Lang, Pt, Rect, Tool};
-use egui::{pos2, vec2, Align2, Color32, FontId, Rect as ERect, Stroke};
+use capcap_core::{Annotation, AnnotationKind, Lang, Pt, Rect, Tool, SPOTLIGHT_DIM_ALPHA};
+use egui::{pos2, vec2, Align2, Color32, FontId, Rect as ERect, Shape, Stroke};
 
 use crate::theme::{self, cr};
 
@@ -17,6 +17,7 @@ pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
         Tool::Highlighter => tr(lang, "高亮笔", "Highlighter"),
         Tool::Mosaic => tr(lang, "马赛克", "Mosaic"),
         Tool::Blur => tr(lang, "模糊", "Blur"),
+        Tool::Spotlight => tr(lang, "聚光灯", "Spotlight"),
         Tool::Text => tr(lang, "文字", "Text"),
         Tool::Number => tr(lang, "序号", "Number"),
         Tool::Eraser => tr(lang, "橡皮擦", "Eraser"),
@@ -24,12 +25,15 @@ pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
 }
 
 /// 把一条标注画到屏幕上（草稿 / 选中态预览都用它）。
+///
+/// `image_rect` 是整张图在屏幕上的矩形：聚光灯需要把「亮区之外」的整张图压暗。
 pub fn paint_annotation(
     painter: &egui::Painter,
     a: &Annotation,
     to_screen: &impl Fn(Pt) -> egui::Pos2,
     spx: f32,
     color_hint: Color32,
+    image_rect: ERect,
 ) {
     let color = theme::to_color(a.color);
     let _ = color_hint;
@@ -128,6 +132,17 @@ pub fn paint_annotation(
                 }
             }
         }
+        AnnotationKind::Spotlight => {
+            if a.points.len() >= 2 {
+                let hole = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
+                // 圆角半径与导出同一算式（图片像素 → 屏幕点）。
+                let radius = a
+                    .bounds_rect()
+                    .map(|r| capcap_core::annotation::spotlight_radius(r) * spx)
+                    .unwrap_or(0.0);
+                paint_spotlight_preview(painter, image_rect, hole, radius);
+            }
+        }
         AnnotationKind::Text(t) => {
             if let Some(anchor) = a.points.first() {
                 let pos = to_screen(*anchor);
@@ -159,8 +174,73 @@ pub fn paint_annotation(
     let _ = br;
 }
 
+/// 聚光灯预览：整图压暗，亮区按圆角矩形挖空。
+///
+/// egui 没有「带洞的矩形」，用四条外环色带 + 亮区四角的圆角补丁拼出来；
+/// 半径与导出同一算式（`capcap_core::annotation::spotlight_radius`，按图片像素算再乘 spx 上屏）。
+fn paint_spotlight_preview(painter: &egui::Painter, image: ERect, hole: ERect, radius: f32) {
+    let dim = Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA);
+    let h = hole.intersect(image);
+    if h.width() <= 0.0 || h.height() <= 0.0 {
+        painter.rect_filled(image, cr(0), dim);
+        return;
+    }
+
+    // 亮区之外的四条色带（上 / 下 / 左 / 右）。
+    painter.rect_filled(
+        ERect::from_min_max(image.min, pos2(image.max.x, h.min.y)),
+        cr(0),
+        dim,
+    );
+    painter.rect_filled(
+        ERect::from_min_max(pos2(image.min.x, h.max.y), image.max),
+        cr(0),
+        dim,
+    );
+    painter.rect_filled(
+        ERect::from_min_max(pos2(image.min.x, h.min.y), pos2(h.min.x, h.max.y)),
+        cr(0),
+        dim,
+    );
+    painter.rect_filled(
+        ERect::from_min_max(pos2(h.max.x, h.min.y), pos2(image.max.x, h.max.y)),
+        cr(0),
+        dim,
+    );
+
+    // 亮区四个圆角外部补暗（半径由调用方按导出同一算式给出）。
+    let radius = radius.min(h.width() * 0.5).min(h.height() * 0.5);
+    if radius <= 0.5 {
+        return;
+    }
+    let half_pi = std::f32::consts::FRAC_PI_2;
+    // (圆心, 起始角, 结束角)；角度按屏幕坐标（y 向下）。
+    let corners = [
+        (pos2(h.min.x + radius, h.min.y + radius), 3.0 * half_pi, 2.0 * half_pi),
+        (pos2(h.max.x - radius, h.min.y + radius), 3.0 * half_pi, 4.0 * half_pi),
+        (pos2(h.max.x - radius, h.max.y - radius), 0.0, half_pi),
+        (pos2(h.min.x + radius, h.max.y - radius), half_pi, 2.0 * half_pi),
+    ];
+    let corner_of = [h.left_top(), h.right_top(), h.right_bottom(), h.left_bottom()];
+    for (i, (o, a0, a1)) in corners.iter().enumerate() {
+        const STEPS: usize = 8;
+        let mut pts = Vec::with_capacity(STEPS + 2);
+        pts.push(corner_of[i]);
+        for k in 0..=STEPS {
+            let t = k as f32 / STEPS as f32;
+            let ang = a0 + (a1 - a0) * t;
+            pts.push(pos2(o.x + radius * ang.cos(), o.y + radius * ang.sin()));
+        }
+        painter.add(Shape::convex_polygon(pts, dim, Stroke::NONE));
+    }
+}
+
 /// 选中标注的高亮框（单独暴露，避免影响普通绘制路径）。
-pub fn paint_selection_box(painter: &egui::Painter, bounds: Rect, to_screen: &impl Fn(Pt) -> egui::Pos2) {
+pub fn paint_selection_box(
+    painter: &egui::Painter,
+    bounds: Rect,
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+) {
     let r = ERect::from_min_max(
         to_screen(Pt::new(bounds.x, bounds.y)),
         to_screen(Pt::new(bounds.right(), bounds.bottom())),
