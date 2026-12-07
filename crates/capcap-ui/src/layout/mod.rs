@@ -28,6 +28,7 @@ pub const WINDOW_RADIUS: u8 = 10;
 
 
 pub mod side;
+pub mod editor;
 pub mod content;
 pub mod row;
 pub mod recording;
