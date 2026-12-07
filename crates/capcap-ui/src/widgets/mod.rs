@@ -9,7 +9,7 @@
 // 尺寸不在本文件定义：全部来自 `layout`（唯一真源）。
 pub use crate::layout::control::H as CONTROL_H;
 pub use crate::layout::control::TOGGLE_H;
-pub use crate::layout::control::{SUB_TOGGLE_H, SUB_TOGGLE_W, TOGGLE_W};
+pub use crate::layout::control::TOGGLE_W;
 pub use crate::layout::row::H as ROW_H;
 pub use crate::layout::row::H_SUB as ROW_H_SUB;
 pub use crate::layout::row::FIRST_EXTRA as ROW_FIRST_EXTRA;

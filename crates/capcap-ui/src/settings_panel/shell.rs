@@ -63,7 +63,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
-    // 窗口控制按钮按平台摆放：macOS 左下角三个圆点（关闭为红），
+    // 窗口控制按钮按平台摆放：macOS 左上角三个圆点（关闭为红），
     // Windows 右上角一枚关闭钮（悬停变红）。见 `platform::window_controls_on_left`。
     if view.window_controls_left {
         paint_title_pill(ui, full);

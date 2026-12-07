@@ -20,7 +20,7 @@ use super::{SettingsAction, SettingsView};
 /// 卡右边界 706（比其它页窄 17），字段框 x 406..692、高 23、间距 5，
 /// 标签右端止于框左 −10，眼睛中心 x≈682。
 pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
-    use crate::widgets::SUB_TOGGLE_H;
+    use crate::widgets::{TOGGLE_H, TOGGLE_W};
     use capcap_core::translate as T;
 
     let lang = view.settings.lang;
@@ -81,7 +81,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         }
         let trect = Rect::from_center_size(
             pos2(rect.max.x - 14.0 - 22.0, rect.center().y),
-            vec2(44.0, SUB_TOGGLE_H),
+            vec2(TOGGLE_W, TOGGLE_H),
         );
         let mut dict_on = on;
         if widgets::toggle_at(ui, trect, "tr-dict", &mut dict_on) {
@@ -164,7 +164,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
 
         let trect = Rect::from_center_size(
             pos2(rect.max.x - 14.0 - 22.0, ch_y),
-            vec2(44.0, SUB_TOGGLE_H),
+            vec2(TOGGLE_W, TOGGLE_H),
         );
         let mut en = form.enabled;
         if widgets::toggle_at(ui, trect, prov.id, &mut en) {

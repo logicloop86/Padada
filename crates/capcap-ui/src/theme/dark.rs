@@ -119,7 +119,7 @@ pub fn dark() -> Self {
             slider_track_tick: Color32::from_rgb(0x50, 0x51, 0x57),
             slider_track: Color32::from_rgb(0x44, 0x46, 0x4C),
             // SwiftUI 滑杆（截图页「投影大小」）的填充是**强调蓝**（真机实测蓝填充），
-            // 之前写成了灰色 #616367，滑块左侧看着像"没填"。
+            // 之前写成灰色 #616367，滑块左侧看着像"没填"。
             slider_fill: Color32::from_rgb(0x39, 0x7B, 0xF5),
             slider_knob: Color32::from_rgb(0xE0, 0xE1, 0xE2),
             slider_knob_dim: Color32::from_rgb(0xD3, 0xD3, 0xD2),

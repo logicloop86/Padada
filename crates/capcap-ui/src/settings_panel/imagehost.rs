@@ -31,7 +31,7 @@ fn ih_stamp(clock: &str, text: impl AsRef<str>) -> String {
 /// 七行 = 复制为 Markdown 链接 + 六个图床（真机顺序，实测滚到底确认过）。
 pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     use crate::layout::imagehost as L;
-    use crate::widgets::{SUB_TOGGLE_H, SUB_TOGGLE_W};
+    use crate::widgets::{TOGGLE_H, TOGGLE_W};
     use capcap_core::imagehost::Provider;
 
     let lang = view.settings.lang;
@@ -88,15 +88,15 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     }
     let trect = Rect::from_center_size(
         pos2(
-            rect.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0,
+            rect.max.x - L::PAD_X - TOGGLE_W / 2.0,
             // 多行卡里的开关是**整卡竖直居中**（真机滑块 128..143、卡 94..178），
             // 不是跟标题对齐 —— 这里跟单行卡不是同一套规则。
             rect.center().y,
         ),
-        vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+        vec2(TOGGLE_W, TOGGLE_H),
     );
     let t = ui.ctx().animate_bool(resp.id, md_on);
-    widgets::paint_toggle_shaped(&p, trect, md_on, t, widgets::ToggleShape::Pill);
+    widgets::paint_toggle(&p, trect, t);
     if resp.clicked() {
         view.settings.imagehost.markdown_link = !md_on;
         actions.push(SettingsAction::ImageHostSaved);
@@ -125,10 +125,10 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 f32::INFINITY,
             );
             let tog = Rect::from_center_size(
-                pos2(r.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
-                vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+                pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
+                vec2(TOGGLE_W, TOGGLE_H),
             );
-            widgets::paint_toggle_shaped(&p, tog, false, 0.0, widgets::ToggleShape::Pill);
+            widgets::paint_toggle(&p, tog, 0.0);
             if resp.clicked() {
                 let f = view.settings.imagehost.form_mut(prov);
                 f.expanded = true;
@@ -171,8 +171,8 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             f32::INFINITY,
         );
         let tog = Rect::from_center_size(
-            pos2(r.max.x - L::PAD_X - SUB_TOGGLE_W / 2.0, r.min.y + 21.5),
-            vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+            pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + 21.5),
+            vec2(TOGGLE_W, TOGGLE_H),
         );
         let toggle_resp = ui.interact(
             tog,
@@ -182,7 +182,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         // 开关画的是**当前 enabled**，不是恒为 true：关掉后要显示成灰轨道（真机「未测试」态）。
         let enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
         let t = ui.ctx().animate_bool(toggle_resp.id, enabled_now);
-        widgets::paint_toggle_shaped(&p, tog, true, t, widgets::ToggleShape::Pill);
+        widgets::paint_toggle(&p, tog, t);
         if toggle_resp.clicked() {
             // 真机：关掉开关**不收起卡**，状态变「未测试」，日志补一行「已停用该图床」。
             {

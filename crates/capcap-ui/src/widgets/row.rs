@@ -5,10 +5,8 @@ use egui::{pos2, vec2, Align, Align2, Color32, Layout, Painter, Rect, Sense, Str
 use crate::layout::shortcuts::BLOCK_RADIUS;
 use crate::theme;
 
-use super::{paint_surface, paint_toggle_shaped, text_ink_left, text_ink_right, ToggleShape};
-use super::{
-    CONTROL_H, ROW_H, ROW_H_SUB, ROW_PAD, SUB_TOGGLE_H, SUB_TOGGLE_W, TOGGLE_H, TOGGLE_W,
-};
+use super::{paint_surface, paint_toggle, text_ink_left, text_ink_right};
+use super::{CONTROL_H, ROW_H, ROW_H_SUB, ROW_PAD, TOGGLE_H, TOGGLE_W};
 
 /// 独立行块（每行自己一块底，行与行之间留 `gap`，不画内部分隔线）。
 ///
@@ -122,14 +120,8 @@ pub fn row_toggle_h(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    // 行高 ≥50 的是「大号」开关（文件与输出页 57.5 行）：把手是 26×16 的圆角条、
-    // 颜色 (227,228,228)；矮行（通用页 37）是 ⌀16 的纯白圆。放大 6 倍一眼可辨。
-    let shape = if h >= 50.0 {
-        ToggleShape::Pill
-    } else {
-        ToggleShape::Circle
-    };
-    paint_toggle_shaped(p, trect, *on, t, shape);
+    // 全项目统一一种开关（44×20、圆把手）：不按行高/页面切换形状。
+    paint_toggle(p, trect, t);
     changed
 }
 
@@ -178,12 +170,7 @@ pub fn row_toggle_h2(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y + TOGGLE_DY),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    let shape = if h >= 50.0 {
-        ToggleShape::Pill
-    } else {
-        ToggleShape::Circle
-    };
-    paint_toggle_shaped(p, trect, *on, t, shape);
+    paint_toggle(p, trect, t);
     changed
 }
 
@@ -297,16 +284,13 @@ pub fn row_toggle_sub(
     let t = ui.ctx().animate_bool(resp.id, *on);
     let p = ui.painter();
     paint_row_two_lines(p, rect, title, subtitle, title_dy, text_dy);
-    // 双行开关行用的是**大号**开关：真机轨道 666..709（44×20）、滑块 668..693
-    // （26×16）、滑块色 (227,228,228)——不是 16 的纯白圆点。圆形和胶囊在缩略图上
-    // 看不出、放大 2x 一眼就不同，是逐像素对比最容易漏的一处。
+    // 双行开关行也用同一套开关（44×20、圆把手）；不再有"大号胶囊把手"变体。
     let trect = Rect::from_center_size(
-        // 中心再上提 0.5：真机滑块 ink 171..186 而轨道中心在 179.5，
-        // AppKit 的大号开关是光学居中（不是几何居中），差这半像素滑块就整体低 1px。
-        pos2(rect.max.x - ROW_PAD - SUB_TOGGLE_W / 2.0, rect.center().y - 0.5),
-        vec2(SUB_TOGGLE_W, SUB_TOGGLE_H),
+        // 中心再上提 0.5：真机滑块 ink 与轨道中心差半像素（AppKit 是光学居中）。
+        pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y - 0.5),
+        vec2(TOGGLE_W, TOGGLE_H),
     );
-    paint_toggle_shaped(p, trect, *on, t, ToggleShape::Pill);
+    paint_toggle(p, trect, t);
     changed
 }
 

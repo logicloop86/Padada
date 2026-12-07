@@ -73,6 +73,7 @@
   | 设置侧栏 12 个彩色导航图标 + 各自色值 | `capcap-ui::nav_icons`（`NavIcon::tint()` 是图标色唯一来源） |
   | 图标矢量绘制 | `capcap-ui::icons` |
 | 侧栏图标位图（SF Symbols 预渲染） | `capcap-ui/assets/symbols/*.png` + `capcap-ui::nav_icons`（生成：`tools/gen_symbols.py`） |
+  | 品牌应用图标位图 | `capcap-ui/assets/brand/app-icon.png` + `widgets::paint_app_icon`（生成：`tools/gen_app_icon.py`） |
   | 图片 → egui 纹理 | `capcap-ui::tex` |
   | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |
   | 框选遮罩绘制 | `capcap-ui::overlay` |
@@ -1141,3 +1142,14 @@ x=648/664 那两块温差 330 就是它。
 - **下拉右侧 ⇕ 箭头**：两枚扁平 V，顶点距中线 4、臂末距中线 1、dx 2、笔画 1px、
   颜色 `text().gamma_multiply(0.9)`（真机峰值 219，直接给 text 会到 242）。
   写成 arm=3 会把 V 压成一条横线，arm=2 + 1.2px 笔画会糊成菱形。
+
+## 错误 86～87（2026-12-07：控件一致性）
+
+**错误 86 · 同一控件按"页面 / 行高"换形状**：开关按行高 ≥50 用胶囊把手、否则圆把手，
+同一页里就能看到两种形状，用户直接问"怎么形状各异"。**教训**：一个控件只有一个外观，
+差异只允许来自"状态"（开 / 关 / hover），不能来自它被放在哪一页、多高的行里。
+现由 `widgets::toggle`（唯一实现，44×20 + ⌀16 圆把手）兜住。
+
+**错误 87 · 开关「开」态用灰色，看起来像没开**：`switch_on` 抄了参考图里**窗口失焦**
+时的石墨灰 #4C4E53；真机聚焦态实测是 #397BF5。**教训**：参考图若是非前台窗口截的，
+控件强调色会整体降饱和——取色前先确认窗口处于聚焦态，或直接用实测聚焦值。

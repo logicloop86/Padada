@@ -117,8 +117,8 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         inner2.width(),
     );
     let sw2 = Rect::from_center_size(
-        pos2(inner2.right() - c::TOGGLE_W / 2.0, card2.top() + c::TOGGLE_DY),
-        vec2(c::TOGGLE_W, c::TOGGLE_H),
+        pos2(inner2.right() - crate::widgets::TOGGLE_W / 2.0, card2.top() + c::TOGGLE_DY),
+        vec2(crate::widgets::TOGGLE_W, crate::widgets::TOGGLE_H),
     );
     if widgets::toggle_at(ui, sw2, "window-shadow", &mut view.settings.window_shadow) {
         actions.push(SettingsAction::WindowShadow(view.settings.window_shadow));
@@ -236,8 +236,8 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         inner3.width(),
     );
     let sw3 = Rect::from_center_size(
-        pos2(inner3.right() - c::TOGGLE_W / 2.0, card3.top() + c::TOGGLE_DY),
-        vec2(c::TOGGLE_W, c::TOGGLE_H),
+        pos2(inner3.right() - crate::widgets::TOGGLE_W / 2.0, card3.top() + c::TOGGLE_DY),
+        vec2(crate::widgets::TOGGLE_W, crate::widgets::TOGGLE_H),
     );
     if widgets::toggle_at(ui, sw3, "pin-all-spaces", &mut view.settings.pin_all_spaces) {
         actions.push(SettingsAction::PinAllSpaces(view.settings.pin_all_spaces));
