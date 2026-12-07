@@ -22,6 +22,7 @@ pub enum HistoryPanelAction {
     Edit(String),
     OpenSettings,
     Move(i32),
+    Select(usize),
 }
 
 pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
@@ -327,8 +328,10 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                         f32::INFINITY,
                     );
                     if resp.double_clicked() {
+                        actions.push(HistoryPanelAction::Select(index));
                         actions.push(HistoryPanelAction::Edit(entry.id.clone()));
                     } else if resp.clicked() {
+                        actions.push(HistoryPanelAction::Select(index));
                         actions.push(HistoryPanelAction::Copy(entry.id.clone()));
                     }
                 }

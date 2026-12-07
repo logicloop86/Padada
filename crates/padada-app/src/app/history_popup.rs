@@ -102,12 +102,24 @@ impl App {
                     self.history_popup = false;
                     ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
                 }
-                HistoryPanelAction::Copy(id) => self.copy_history(&id),
+                HistoryPanelAction::Copy(id) => {
+                    self.copy_history(&id);
+                    self.history_popup_cursor = 0;
+                    cursor.store(0, std::sync::atomic::Ordering::Relaxed);
+                    ctx.request_repaint();
+                }
                 HistoryPanelAction::Edit(id) => {
                     self.persist_settings();
                     self.open_history_doc(ctx, &id);
                     self.history_popup = false;
                     ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                }
+                HistoryPanelAction::Select(index) => {
+                    if index < self.history.len() {
+                        self.history_popup_cursor = index;
+                        cursor.store(index, std::sync::atomic::Ordering::Relaxed);
+                        ctx.request_repaint();
+                    }
                 }
                 HistoryPanelAction::Move(delta) => {
                     let len = self.history.len();
