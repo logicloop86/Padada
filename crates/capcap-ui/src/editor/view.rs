@@ -10,11 +10,16 @@ use crate::theme::{self, cr};
 
 use super::{paint_annotation, EditorAction, EditorFrame, EditorView};
 
-const TILE: f32 = 34.0;
-const GAP: f32 = 4.0;
-const PAD: f32 = 6.0;
-/// 工具图标绘制边长（与设置页工具格一致：真机 ink 最宽 18px）
-const TOOL_ICON: f32 = 18.0;
+// 浮动工具栏度量（实测自 capcap editor.png @2x）：
+// 列距 76px=38pt、工具栏高 80px=40pt、图标墨迹高 31px≈16pt、圆角 ≈16px=8pt。
+// 反解：tile 32 + 间隙 6 = 38；上下内边距 4 → 高 40。
+const TILE: f32 = 32.0;
+const GAP: f32 = 6.0;
+const PAD: f32 = 4.0;
+/// 工具图标绘制边长（真机编辑器工具条墨迹 15.5pt，取 16）
+const TOOL_ICON: f32 = 16.0;
+/// 工具栏与选区边缘的间距（真机 13px ≈ 6.5pt，取 7）
+const BAR_GAP: f32 = 7.0;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
@@ -84,8 +89,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let bar_w = PAD * 2.0 + primary.len() as f32 * (TILE + GAP);
     let bar_h = TILE + PAD * 2.0;
 
-    let above_y = image_rect.min.y - bar_h - 12.0;
-    let below_y = image_rect.max.y + 12.0;
+    let above_y = image_rect.min.y - bar_h - BAR_GAP;
+    let below_y = image_rect.max.y + BAR_GAP;
     // capcap 的浮动工具栏默认贴在选区**下方**，下方放不下才翻到上方。
     let bar_y = if below_y + bar_h < full.max.y - 8.0 {
         below_y
@@ -94,13 +99,14 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     } else {
         (full.max.y - bar_h - 8.0).max(full.min.y + 8.0)
     };
-    let bar = ERect::from_min_size(
-        pos2((full.center().x - bar_w / 2.0).max(full.min.x + 8.0), bar_y),
-        vec2(bar_w, bar_h),
-    );
+    // 水平夹取：默认与选区同宽居中；屏幕放不下时整体推回屏内，避免左端跑出屏幕。
+    let margin = 8.0;
+    let bar_x = (full.center().x - bar_w / 2.0)
+        .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
+    let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
 
-    painter.rect_filled(bar, cr(12), theme::toolbar_bg());
-    painter.rect_stroke(bar, cr(12), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+    painter.rect_filled(bar, cr(8), theme::toolbar_bg());
+    painter.rect_stroke(bar, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
     let mut x = bar.min.x + PAD;
     let y = bar.min.y + PAD;
@@ -195,8 +201,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let side_h = 2.0 * (TILE + GAP) + PAD * 2.0;
     let side_x = (image_rect.min.x - side_w - 12.0).max(full.min.x + 8.0);
     let side = ERect::from_min_size(pos2(side_x, image_rect.min.y), vec2(side_w, side_h));
-    painter.rect_filled(side, cr(12), theme::toolbar_bg());
-    painter.rect_stroke(side, cr(12), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+    painter.rect_filled(side, cr(9), theme::toolbar_bg());
+    painter.rect_stroke(side, cr(9), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
     let mut sy2 = side.min.y + PAD;
     let sx2 = side.min.x + PAD;
@@ -351,6 +357,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | ColorPicker
             | Undo
             | Redo
+            | Rotate
             | MoveSelection
             | Save
             | Pin
@@ -382,6 +389,7 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
         ToolbarItem::ColorPicker => Some(EditorAction::ToggleEyedropper),
         ToolbarItem::Undo => Some(EditorAction::Undo),
         ToolbarItem::Redo => Some(EditorAction::Redo),
+        ToolbarItem::Rotate => Some(EditorAction::Rotate),
         ToolbarItem::Save => Some(EditorAction::Save),
         ToolbarItem::Pin => Some(EditorAction::Pin),
         ToolbarItem::Close => Some(EditorAction::Cancel),
