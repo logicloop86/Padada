@@ -101,7 +101,7 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
     );
     if resp.clicked() {
         ui.ctx().open_url(egui::OpenUrl::new_tab(
-            "https://github.com/realskyrin/capcap#readme",
+            "https://support.apple.com/guide/mac-help/welcome/mac",
         ));
     }
 }
