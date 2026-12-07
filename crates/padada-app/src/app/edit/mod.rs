@@ -124,8 +124,17 @@ impl App {
             None
         };
 
+        // 多选包围盒四角缩放（优先于单标注手柄）。
+        let group_resize = if pressed && self.multi.len() > 1 {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.group_resize_start(&map, p))
+        } else {
+            None
+        };
+
         // 区域类标注（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）的角手柄缩放。
-        let shape_resize = if pressed && text_resize.is_none() {
+        let shape_resize = if pressed && text_resize.is_none() && group_resize.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.shape_resize_start(&map, p))
@@ -181,7 +190,14 @@ impl App {
                         let ip = map.to_image(p);
                         match tool {
                             Tool::Select => {
-                                if let Some((id, handle, original)) = shape_resize {
+                                if let Some((handle, original, originals)) = group_resize {
+                                    doc.snapshot();
+                                    self.drag = Drag::ResizingGroup {
+                                        handle,
+                                        original,
+                                        originals,
+                                    };
+                                } else if let Some((id, handle, original)) = shape_resize {
                                     doc.snapshot();
                                     self.selected = Some(id);
                                     self.drag = Drag::ResizingShape {
@@ -344,6 +360,40 @@ impl App {
                             // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
                             dirty = true;
                         }
+                        Drag::ResizingGroup {
+                            handle,
+                            original,
+                            originals,
+                        } => {
+                            let bounds = doc.bounds();
+                            if let Some(new) =
+                                padada_core::geometry::resize_by_handle(original, handle, ip, bounds, None)
+                            {
+                                let sx = new.w / original.w.max(0.001);
+                                let sy = new.h / original.h.max(0.001);
+                                for (id, pts, font) in &originals {
+                                    if let Some(a) = doc.get_mut(*id) {
+                                        a.points = pts
+                                            .iter()
+                                            .map(|p| {
+                                                padada_core::Pt::new(
+                                                    new.x + (p.x - original.x) * sx,
+                                                    new.y + (p.y - original.y) * sy,
+                                                )
+                                            })
+                                            .collect();
+                                        if matches!(
+                                            a.kind,
+                                            AnnotationKind::Text(_) | AnnotationKind::Number(_)
+                                        ) {
+                                            a.font_size =
+                                                (font * ((sx + sy) / 2.0)).clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+                                        }
+                                    }
+                                }
+                                dirty = true;
+                            }
+                        }
                         Drag::ResizingShape {
                             id,
                             handle,
@@ -457,6 +507,7 @@ impl App {
                         Drag::MovingAnnotations { .. }
                             | Drag::ResizingText { .. }
                             | Drag::ResizingShape { .. }
+                            | Drag::ResizingGroup { .. }
                     )
                 {
                     dirty = true;
@@ -751,6 +802,50 @@ impl App {
 
     /// 选中的文字标注：指针落在选中框四角手柄上（7 屏幕点内）时，
     /// 返回 (id, 当前字号, 对角定点, 按下时两角距离)，用于开始缩放拖拽。
+    fn multi_bounds(&self, doc: &padada_core::Doc) -> Option<Rect> {
+        let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+        let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        let mut any = false;
+        for id in &self.multi {
+            if let Some(a) = doc.get(*id) {
+                let b = a.bounds();
+                min.x = min.x.min(b.x);
+                min.y = min.y.min(b.y);
+                max.x = max.x.max(b.right());
+                max.y = max.y.max(b.bottom());
+                any = true;
+            }
+        }
+        if any {
+            Some(Rect::from_points(min, max))
+        } else {
+            None
+        }
+    }
+
+    fn group_resize_start(
+        &self,
+        map: &ImageMap,
+        screen: egui::Pos2,
+    ) -> Option<(usize, Rect, Vec<(u64, Vec<Pt>, f32)>)> {
+        let doc = self.doc.as_ref()?;
+        let bounds = self.multi_bounds(doc)?;
+        if bounds.w < 2.0 || bounds.h < 2.0 {
+            return None;
+        }
+        let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
+        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        let originals = self
+            .multi
+            .iter()
+            .filter_map(|id| {
+                doc.get(*id)
+                    .map(|a| (*id, a.points.clone(), a.font_size))
+            })
+            .collect();
+        Some(([0, 2, 4, 6][idx], bounds, originals))
+    }
+
     fn shape_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, usize, Rect)> {
         let id = self.selected?;
         let doc = self.doc.as_ref()?;
@@ -909,11 +1004,31 @@ impl App {
         // 这里只画「没有在输入时」的选中框。
         if !selected_frames.is_empty() {
             let map = ImageMap::new(frame.image_rect.min, frame.spx);
-            for (id, b) in &selected_frames {
-                if Some(*id) == self.selected {
-                    editor::paint_selection_box(ui.painter(), *b, &|p| map.to_screen(p));
-                } else {
+            let group = if selected_frames.len() > 1 {
+                let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+                let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+                for (_, b) in &selected_frames {
+                    min.x = min.x.min(b.x);
+                    min.y = min.y.min(b.y);
+                    max.x = max.x.max(b.right());
+                    max.y = max.y.max(b.bottom());
+                }
+                Some(Rect::from_points(min, max))
+            } else {
+                None
+            };
+            if let Some(g) = group {
+                for (_, b) in &selected_frames {
                     editor::paint_selection_frame(ui.painter(), *b, &|p| map.to_screen(p));
+                }
+                editor::paint_selection_box(ui.painter(), g, &|p| map.to_screen(p));
+            } else {
+                for (id, b) in &selected_frames {
+                    if Some(*id) == self.selected {
+                        editor::paint_selection_box(ui.painter(), *b, &|p| map.to_screen(p));
+                    } else {
+                        editor::paint_selection_frame(ui.painter(), *b, &|p| map.to_screen(p));
+                    }
                 }
             }
         }
