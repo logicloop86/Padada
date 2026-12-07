@@ -6,6 +6,15 @@ use std::path::PathBuf;
 
 use super::PlatformError;
 
+/// 录制区域（虚拟桌面物理像素）。
+#[derive(Clone, Copy, Debug)]
+pub struct RecordRegion {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Clone, Debug)]
 pub struct RecordRequest {
     /// 最终输出路径（.mp4 或 .gif）。
@@ -15,6 +24,8 @@ pub struct RecordRequest {
     pub gif: bool,
     /// 麦克风设备名；None = 不录麦克风。
     pub mic: Option<String>,
+    /// 只录这块区域；None = 整屏。
+    pub region: Option<RecordRegion>,
 }
 
 pub trait Recorder: Send {

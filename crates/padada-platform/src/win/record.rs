@@ -30,9 +30,18 @@ impl RecorderBackend for WinRecorder {
             "gdigrab".into(),
             "-framerate".into(),
             req.fps.clamp(10, 60).to_string(),
-            "-i".into(),
-            "desktop".into(),
         ];
+        if let Some(r) = req.region {
+            args.extend([
+                "-offset_x".into(),
+                r.x.to_string(),
+                "-offset_y".into(),
+                r.y.to_string(),
+                "-video_size".into(),
+                format!("{}x{}", r.width.max(2), r.height.max(2)),
+            ]);
+        }
+        args.extend(["-i".into(), "desktop".into()]);
         if let Some(mic) = &req.mic {
             args.push("-f".into());
             args.push("dshow".into());

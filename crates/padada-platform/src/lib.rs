@@ -84,7 +84,7 @@ pub mod ocr {
 
 /// 屏幕录制。
 pub mod record {
-    pub use crate::api::{RecordRequest, Recorder};
+    pub use crate::api::{RecordRegion, RecordRequest, Recorder};
     pub use crate::assembly::{record_supported, start_recording};
 }
 
