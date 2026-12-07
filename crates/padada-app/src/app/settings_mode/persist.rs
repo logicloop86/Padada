@@ -31,6 +31,9 @@ impl App {
             if self.thumbs.contains_key(&entry.id) {
                 continue;
             }
+            if entry.thumb.is_empty() {
+                continue;
+            }
             if let Ok(img) = image::open(storage::thumb_path(entry)) {
                 let rgba = img.to_rgba8();
                 let handle = tex::upload(ctx, format!("thumb-{}", entry.id), &rgba);

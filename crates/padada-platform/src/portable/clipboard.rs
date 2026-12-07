@@ -56,6 +56,21 @@ impl ClipboardBackend for PortableClipboard {
             Err(e) => Err(wrap(e)),
         }
     }
+
+    fn read_files(&self) -> Result<Vec<std::path::PathBuf>, PlatformError> {
+        let mut cb = arboard::Clipboard::new().map_err(wrap)?;
+        match cb.get().file_list() {
+            Ok(files) => Ok(files),
+            Err(arboard::Error::ContentNotAvailable) => Ok(Vec::new()),
+            Err(e) => Err(wrap(e)),
+        }
+    }
+
+    fn copy_files(&self, files: &[std::path::PathBuf]) -> Result<(), PlatformError> {
+        let mut cb = arboard::Clipboard::new().map_err(wrap)?;
+        cb.set().file_list(files).map_err(wrap)?;
+        Ok(())
+    }
 }
 
 fn wrap(e: arboard::Error) -> PlatformError {

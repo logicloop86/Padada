@@ -137,6 +137,7 @@ pub fn push_history_kind(
         starred: false,
         used_at: created_at,
         kind,
+        path: None,
     };
 
     let mut list = list_history();
@@ -157,6 +158,57 @@ pub fn push_history_kind(
 
 pub fn load_history_image(entry: &HistoryEntry) -> Option<RgbaImage> {
     image::open(image_path(entry)).ok().map(|i| i.to_rgba8())
+}
+
+/// 新增一条文件引用历史；同一路径已存在时只提序，不重复记录。
+pub fn push_file_history(path: &std::path::Path, limit: usize) -> Result<HistoryEntry> {
+    let path_str = path.to_string_lossy().to_string();
+    let mut list = list_history();
+    if let Some(pos) = list
+        .iter()
+        .position(|e| e.kind == HistoryKind::File && e.path.as_deref() == Some(path_str.as_str()))
+    {
+        let mut entry = list.remove(pos);
+        entry.used_at = now_secs();
+        list.insert(0, entry.clone());
+        let _ = write_index(&list);
+        return Ok(entry);
+    }
+    let created_at = now_secs();
+    let entry = HistoryEntry {
+        id: format!("file-{created_at}-{}", list.len()),
+        created_at,
+        width: 0,
+        height: 0,
+        image: String::new(),
+        thumb: String::new(),
+        starred: false,
+        used_at: created_at,
+        kind: HistoryKind::File,
+        path: Some(path_str),
+    };
+    list.insert(0, entry.clone());
+    while list.len() > limit.clamp(1, 800) {
+        let Some(pos) = list.iter().rposition(|e| !e.starred) else {
+            break;
+        };
+        let dropped = list.remove(pos);
+        if !dropped.image.is_empty() {
+            let _ = std::fs::remove_file(image_path(&dropped));
+        }
+        if !dropped.thumb.is_empty() {
+            let _ = std::fs::remove_file(thumb_path(&dropped));
+        }
+    }
+    write_index(&list)?;
+    Ok(entry)
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// 复制/使用后把条目提到最前，返回更新后的条目。
@@ -185,8 +237,12 @@ pub fn toggle_history_star(id: &str) -> Option<bool> {
 
 /// 删除单条历史（图片 + 缩略图 + 索引）。
 pub fn delete_history(entry: &HistoryEntry) {
-    let _ = std::fs::remove_file(image_path(entry));
-    let _ = std::fs::remove_file(thumb_path(entry));
+    if !entry.image.is_empty() {
+        let _ = std::fs::remove_file(image_path(entry));
+    }
+    if !entry.thumb.is_empty() {
+        let _ = std::fs::remove_file(thumb_path(entry));
+    }
     let mut list = list_history();
     list.retain(|e| e.id != entry.id);
     let _ = write_index(&list);

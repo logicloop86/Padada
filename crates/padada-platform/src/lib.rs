@@ -68,7 +68,9 @@ pub mod permission {
 
 /// 剪贴板能力。
 pub mod clipboard {
-    pub use crate::assembly::{copy_image, copy_text, read_clipboard_image, read_clipboard_text};
+    pub use crate::assembly::{
+        copy_files, copy_image, copy_text, read_clipboard_image, read_clipboard_text, read_files,
+    };
 }
 
 /// 全局按键与开机自启。

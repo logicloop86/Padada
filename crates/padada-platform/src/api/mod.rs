@@ -90,6 +90,10 @@ pub trait ClipboardBackend: Send + Sync {
     fn read_image(&self) -> Result<Option<RgbaImage>, PlatformError>;
     /// 读取剪贴板文本。没有文本时返回 Ok(None)。
     fn read_text(&self) -> Result<Option<String>, PlatformError>;
+    /// 读取剪贴板文件列表。没有文件时返回空。
+    fn read_files(&self) -> Result<Vec<std::path::PathBuf>, PlatformError>;
+    /// 把文件列表写入剪贴板（资源管理器可粘贴）。
+    fn copy_files(&self, files: &[std::path::PathBuf]) -> Result<(), PlatformError>;
 }
 
 /// 鼠标指针当前在哪块屏上。

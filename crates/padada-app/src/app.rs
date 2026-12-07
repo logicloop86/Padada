@@ -41,6 +41,12 @@ use egui::{Color32, TextureHandle};
 
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// 剪贴板后台线程送给主线程的事件。
+pub(crate) enum ClipboardEvent {
+    Text(String),
+    Files(Vec<PathBuf>),
+}
+
 pub struct App {
     /// 全局快捷键：控制端用于设置变更后重注册，事件端每帧非阻塞轮询。
     pub(crate) hotkey_control: HotkeyControl,
@@ -155,7 +161,7 @@ pub struct App {
     pub(crate) record_manual: bool,
     pub(crate) record_default_name: Option<String>,
     /// 剪贴板文本变化（后台线程轮询，主线程只收结果）。
-    pub(crate) clipboard_rx: Receiver<String>,
+    pub(crate) clipboard_rx: Receiver<ClipboardEvent>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
     pub(crate) current_history: Option<String>,
 
@@ -205,13 +211,25 @@ impl App {
         // 剪贴板文本监听：系统调用放在后台线程，UI 帧内只做非阻塞收包。
         let (clipboard_tx, clipboard_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let mut last = String::new();
+            let mut last_text = String::new();
+            let mut last_files: Vec<PathBuf> = Vec::new();
             loop {
                 std::thread::sleep(Duration::from_millis(900));
+                if let Ok(files) = padada_platform::clipboard::read_files() {
+                    if !files.is_empty() {
+                        if files != last_files {
+                            last_files = files.clone();
+                            let _ = clipboard_tx.send(ClipboardEvent::Files(files));
+                        }
+                        last_text.clear();
+                        continue;
+                    }
+                    last_files.clear();
+                }
                 if let Ok(Some(text)) = padada_platform::clipboard::read_clipboard_text() {
-                    if !text.trim().is_empty() && text != last {
-                        last = text.clone();
-                        let _ = clipboard_tx.send(text);
+                    if !text.trim().is_empty() && text != last_text {
+                        last_text = text.clone();
+                        let _ = clipboard_tx.send(ClipboardEvent::Text(text));
                     }
                 }
             }
@@ -347,8 +365,11 @@ impl eframe::App for App {
         self.poll_upload(&ctx);
         self.poll_record(&ctx);
         self.poll_pin_commands(&ctx);
-        while let Ok(text) = self.clipboard_rx.try_recv() {
-            self.record_clipboard_text(&ctx, &text);
+        while let Ok(ev) = self.clipboard_rx.try_recv() {
+            match ev {
+                ClipboardEvent::Text(text) => self.record_clipboard_text(&ctx, &text),
+                ClipboardEvent::Files(files) => self.record_clipboard_files(&ctx, &files),
+            }
         }
         self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。

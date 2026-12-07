@@ -32,6 +32,9 @@ pub struct HistoryEntry {
     /// 来源类型；旧索引默认截图。
     #[serde(default)]
     pub kind: HistoryKind,
+    /// 文件历史的原始路径（仅 HistoryKind::File）。
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 impl HistoryEntry {
