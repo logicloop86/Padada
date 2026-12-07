@@ -48,6 +48,7 @@ pub use assembly::{
     auto_start_supported, capability_available, capture_screen, capture_virtual_screen, input_devices, cjk_bold_font,
     cjk_font, data_dir, double_ctrl_supported, list_top_windows, local_now, monitor_at_point, monitor_under_pointer, monitors,
     save_dir, set_auto_start, spawn_double_ctrl, symbol_font, virtual_bounds, window_at_point,
+    window_controls_on_left,
 };
 
 /// 窗口能力。保留模块路径是为了让调用方读起来更明确。

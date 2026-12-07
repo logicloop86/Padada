@@ -74,72 +74,33 @@ pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
     );
 }
 
-/// 关于页左上角的应用图标：橙色圆角方块 + 白色裁切框四角 + 白色 P + 右上星光。
+/// 关于页左上角的应用图标：直接使用品牌图位图资源（裁切 + 透明圆角后的 PNG，全平台共用）。
 ///
-/// 形状与色值取自品牌图：橙色底上亮下暗（实测上端 (245,109,5) → 下端 (174,49,1)），
-/// 元素全部为白色。全部矢量重绘，不使用位图。
-/// `bg` 是图标身后的底色（卡片底）：圆角靠把四角补成 `bg` 来"削"出来。
-pub fn paint_app_icon(p: &Painter, rect: Rect, bg: Color32) {
-    let s = rect.width();
-    let x = |t: f32| rect.min.x + s * t;
-    let y = |t: f32| rect.min.y + s * t;
-
-    // 底：公共渐变实现铺满 + 四角补底色削圆角（不允许再写第二套折角）。
-    paint_vertical_gradient(p, rect, theme::app_icon_top(), theme::app_icon_bottom());
-    paint_corner_arcs(p, rect, 10.0, bg);
-
-    let ink = theme::app_icon_ink();
-    let bar = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        let r = Rect::from_min_max(
-            pos2(x(x0.min(x1)), y(y0.min(y1))),
-            pos2(x(x0.max(x1)), y(y0.max(y1))),
+/// 品牌图提供后不再矢量手绘近似：位图按 1:1 反映品牌图（含裁切框四角、P、星光与
+/// 边缘阴影），换肤只影响它身后的卡片底色。纹理只在首帧解码上传一次，之后缓存复用。
+pub fn paint_app_icon(p: &Painter, rect: Rect) {
+    let id = egui::Id::unique("padada-app-icon-texture");
+    if let Some(tex) = p.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        p.image(
+            tex.id(),
+            rect,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
         );
-        p.rect_filled(r, cr(1), ink);
+        return;
+    }
+    // 资源是编译期嵌入的 PNG；解码失败（理论不可达）就跳过绘制，不 panic。
+    let Ok(img) = image::load_from_memory(include_bytes!("../../assets/brand/app-icon.png")) else {
+        return;
     };
-
-    // 白色裁切框：四角各一个 L，外框 0.137..0.827 × 0.200..0.855，线宽 0.036、臂长 0.165。
-    const W: f32 = 0.036;
-    const L: f32 = 0.165;
-    let (xl, xr, yt, yb) = (0.137, 0.827, 0.200, 0.855);
-    for (cx, sx) in [(xl, 1.0_f32), (xr, -1.0)] {
-        for (cy, sy) in [(yt, 1.0_f32), (yb, -1.0)] {
-            bar(cx, cy - W / 2.0, cx + sx * L, cy + W / 2.0);
-            bar(cx - W / 2.0, cy, cx + W / 2.0, cy + sy * L);
-        }
-    }
-
-    // 字母 P：竖杆（圆头）+ 右侧圆环；圆环左半被竖杆盖住，露出的是"D"形碗。
-    let stem_w = 0.090;
-    let stem = Rect::from_min_max(
-        pos2(x(0.310 - stem_w / 2.0), y(0.300)),
-        pos2(x(0.310 + stem_w / 2.0), y(0.830)),
+    let tex = crate::tex::upload(p.ctx(), "padada-app-icon", &img.to_rgba8());
+    p.ctx().data_mut(|d| d.insert_temp(id, tex.clone()));
+    p.image(
+        tex.id(),
+        rect,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
     );
-    p.rect_filled(stem, cr(2), ink);
-    p.circle_stroke(
-        pos2(x(0.5075), y(0.5025)),
-        s * 0.1725,
-        Stroke::new(s * stem_w, ink),
-    );
-
-    // 右上四角星光：竖向 + 横向两枚瘦菱形叠成。
-    let star = pos2(x(0.812), y(0.180));
-    let (long, waist) = (s * 0.072, s * 0.019);
-    for pts in [
-        [
-            pos2(star.x, star.y - long),
-            pos2(star.x + waist, star.y),
-            pos2(star.x, star.y + long),
-            pos2(star.x - waist, star.y),
-        ],
-        [
-            pos2(star.x - long, star.y),
-            pos2(star.x, star.y + waist),
-            pos2(star.x + long, star.y),
-            pos2(star.x, star.y - waist),
-        ],
-    ] {
-        p.add(egui::Shape::convex_polygon(pts.to_vec(), ink, Stroke::NONE));
-    }
 }
 
 /// 行尾「前往」箭头：4 宽 × 8 高的细 `>`（真机 ink 687..690 × 313..320）。

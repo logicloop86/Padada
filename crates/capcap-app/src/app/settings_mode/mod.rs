@@ -101,6 +101,7 @@ impl App {
                 // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
                 mic_devices: &mic_devices,
                 clock: &clock,
+                window_controls_left: capcap_platform::window_controls_on_left(),
             };
             settings_panel::show(ui, &mut view)
         };
