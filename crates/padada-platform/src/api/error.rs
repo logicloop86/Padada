@@ -22,6 +22,8 @@ pub enum Capability {
     Shell,
     /// 本机文字识别。
     Ocr,
+    /// 在线翻译。
+    Translate,
 }
 
 impl Capability {
@@ -38,6 +40,7 @@ impl Capability {
             Self::MenuBar => "菜单栏图标",
             Self::Shell => "文件管理器",
             Self::Ocr => "文字识别",
+            Self::Translate => "翻译",
         }
     }
 }

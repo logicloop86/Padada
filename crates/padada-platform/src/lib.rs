@@ -82,6 +82,12 @@ pub mod ocr {
     pub use crate::assembly::{ocr_supported, recognize_text};
 }
 
+/// 在线翻译。
+pub mod translate {
+    pub use crate::api::TranslateRequest;
+    pub use crate::assembly::translate_text;
+}
+
 /// 文件管理器：打开目录 / 定位文件。
 pub mod shell {
     pub use crate::assembly::{open_in_file_manager, reveal_in_file_manager};

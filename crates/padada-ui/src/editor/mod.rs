@@ -37,6 +37,8 @@ pub enum EditorAction {
     Emoji(String),
     /// 识别当前画布里的文字（后台线程跑，结果回主线程复制）。
     Ocr,
+    /// 截图翻译：OCR 后交给设置页启用的翻译提供商。
+    ScreenshotTranslate,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,
