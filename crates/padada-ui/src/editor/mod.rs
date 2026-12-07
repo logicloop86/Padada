@@ -12,7 +12,7 @@ use egui::{Color32, Rect as ERect};
 mod annotation;
 mod view;
 
-pub use annotation::{paint_annotation, paint_selection_box, paint_selection_frame, selection_handles, tool_name};
+pub use annotation::{paint_annotation, paint_hover_frame, paint_selection_box, paint_selection_frame, selection_handles, tool_name};
 pub use view::{show, toolbar_action};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +70,8 @@ pub struct EditorView<'a> {
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,
     pub selected: Option<u64>,
+    /// 鼠标悬停标注的包围盒（只画淡框）。
+    pub hover_bounds: Option<padada_core::Rect>,
     /// 裁剪工具拖拽中的矩形（图片坐标）。
     pub crop_draft: Option<padada_core::Rect>,
     /// 当前选中的表情（表情工具高亮它）。

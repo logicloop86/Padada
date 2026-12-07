@@ -81,6 +81,8 @@ pub struct App {
     pub(crate) filled: bool,
     pub(crate) active_id: Option<u64>,
     pub(crate) selected: Option<u64>,
+    /// 鼠标悬停的标注 id（只用于悬停高亮）。
+    pub(crate) hover: Option<u64>,
     /// 多选集合；始终包含 selected（primary），Shift 点击扩展。
     pub(crate) multi: BTreeSet<u64>,
     /// 历史页批量选择。
@@ -244,6 +246,7 @@ impl App {
             preview_dirty: false,
             active_id: None,
             selected: None,
+            hover: None,
             multi: BTreeSet::new(),
             history_selected: BTreeSet::new(),
             history_query: String::new(),
