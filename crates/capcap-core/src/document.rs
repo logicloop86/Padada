@@ -192,6 +192,7 @@ impl Doc {
             Tool::Mosaic => AnnotationKind::Mosaic,
             Tool::Blur => AnnotationKind::Blur,
             Tool::Spotlight => AnnotationKind::Spotlight,
+            Tool::Magnifier => AnnotationKind::Magnifier,
             Tool::Text => AnnotationKind::Text(String::new()),
             Tool::Number => {
                 let n = self.next_number();
@@ -342,6 +343,28 @@ mod tests {
         let on_rect = Pt::new(40.0, 40.0);
         assert_eq!(doc.hit_test(on_rect, 2.0), Some(rect_id));
         assert_eq!(doc.hit_test_text(on_rect, 2.0), None);
+    }
+
+    #[test]
+    fn magnifier_draws_ring_and_keeps_center() {
+        let mut doc = Doc::new(image::RgbaImage::from_pixel(60, 60, image::Rgba([0, 0, 0, 255])));
+        doc.snapshot();
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Magnifier,
+            vec![Pt::new(15.0, 15.0), Pt::new(45.0, 45.0)],
+        );
+        a.color = [255, 0, 0, 255];
+        a.width = 3.0;
+        doc.annotations.push(a);
+
+        let out = crate::export::render(&doc);
+        // 镜片中轴（源图黑）仍是黑的。
+        let c = out.get_pixel(30, 30);
+        assert!(c[0] < 30, "中心不该被描边涂红: {:?}", c);
+        // 镜片左边缘应被描边染红。
+        let ring = out.get_pixel(16, 30);
+        assert!(ring[0] > 100, "外圈应可见: {:?}", ring);
     }
 
     #[test]

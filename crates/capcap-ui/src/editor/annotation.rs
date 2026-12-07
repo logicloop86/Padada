@@ -22,6 +22,7 @@ pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
         Tool::Number => tr(lang, "序号", "Number"),
         Tool::Eraser => tr(lang, "橡皮擦", "Eraser"),
         Tool::Crop => tr(lang, "裁剪", "Crop"),
+        Tool::Magnifier => tr(lang, "放大镜", "Magnifier"),
     }
 }
 
@@ -131,6 +132,18 @@ pub fn paint_annotation(
                     painter.rect_filled(r, cr(0), Color32::from_white_alpha(20));
                     painter.rect_stroke(r, cr(0), Stroke::new(1.0, color.gamma_multiply(0.8)), egui::StrokeKind::Inside);
                 }
+            }
+        }
+        AnnotationKind::Magnifier => {
+            if a.points.len() >= 2 {
+                let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
+                let radius = r.width().min(r.height()) / 2.0;
+                painter.circle_filled(
+                    r.center(),
+                    radius,
+                    Color32::from_white_alpha(12),
+                );
+                painter.circle_stroke(r.center(), radius, Stroke::new(width, color));
             }
         }
         AnnotationKind::Image => {

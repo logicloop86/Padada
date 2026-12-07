@@ -29,6 +29,8 @@ pub enum Tool {
     Eraser,
     /// 裁剪：拖一个矩形，松手把底图裁到该区域（整图操作，不进标注列表）。
     Crop,
+    /// 放大镜贴片：拖一个区域，区域内内容按 zoom 放大。
+    Magnifier,
 }
 
 impl Tool {
@@ -43,6 +45,7 @@ impl Tool {
                 | Tool::Blur
                 | Tool::Mosaic
                 | Tool::Spotlight
+                | Tool::Magnifier
         )
     }
 
@@ -83,6 +86,8 @@ pub enum AnnotationKind {
     Number(u32),
     /// 插入的图片：像素数据放在 Annotation::image 里，points 是目标矩形。
     Image,
+    /// 放大镜贴片：points 是区域，zoom 是倍率。
+    Magnifier,
 }
 
 /// 聚光灯外部压暗的 alpha（导出与编辑器预览共用）。
@@ -108,6 +113,7 @@ impl AnnotationKind {
                 | AnnotationKind::Blur
                 | AnnotationKind::Spotlight
                 | AnnotationKind::Image
+                | AnnotationKind::Magnifier
         )
     }
 }
@@ -131,6 +137,9 @@ pub struct Annotation {
     pub font_size: f32,
     /// 马赛克块尺寸
     pub block: f32,
+    /// 放大镜倍率（只有 AnnotationKind::Magnifier 使用）。
+    #[serde(default)]
+    pub zoom: f32,
     /// 插入图片的像素（只有 AnnotationKind::Image 使用）。
     /// 不进序列化：截图文档本身不落盘，撤销栈用 Arc 共享，复制成本是一次引用计数。
     #[serde(skip)]
@@ -148,6 +157,7 @@ impl Annotation {
             filled: false,
             font_size: 20.0,
             block: 10.0,
+            zoom: 2.5,
             image: None,
         }
     }
@@ -208,7 +218,8 @@ impl Annotation {
             | AnnotationKind::Mosaic
             | AnnotationKind::Blur
             | AnnotationKind::Spotlight
-            | AnnotationKind::Image => self.bounds().expand(tolerance).contains(p),
+            | AnnotationKind::Image
+            | AnnotationKind::Magnifier => self.bounds().expand(tolerance).contains(p),
             AnnotationKind::Ellipse => {
                 let b = self.bounds();
                 if b.w <= 0.0 || b.h <= 0.0 {
