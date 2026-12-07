@@ -48,6 +48,7 @@ impl App {
             .with_title(padada_core::i18n::tr(lang, "历史", "History"))
             .with_resizable(!notch)
             .with_decorations(false)
+            .with_always_on_top()
             .with_taskbar(false);
         if notch {
             let pos = *self.history_popup_pos.get_or_insert_with(compute_notch_pos);
