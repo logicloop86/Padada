@@ -141,6 +141,7 @@ pub enum SettingsAction {
     HistoryCursor(String),
     HistoryMove(i32),
     HistoryActivate,
+    SetHistoryKind(Option<padada_core::history::HistoryKind>),
     ChooseSaveDir,
     ResetSaveDir,
     OpenSaveDir,
@@ -221,6 +222,8 @@ pub struct SettingsView<'a> {
     pub history_query: &'a mut String,
     /// 历史键盘光标。
     pub history_cursor: Option<&'a str>,
+    /// 历史来源筛选；None = 全部。
+    pub history_kind: Option<padada_core::history::HistoryKind>,
     pub tab: &'a mut SettingsTab,
     pub version: &'a str,
     pub data_dir: &'a str,

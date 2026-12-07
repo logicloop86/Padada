@@ -2,6 +2,17 @@
 
 use serde::{Deserialize, Serialize};
 
+/// 历史来源类型。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryKind {
+    #[default]
+    Screenshot,
+    Text,
+    Recording,
+    File,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub id: String,
@@ -18,6 +29,9 @@ pub struct HistoryEntry {
     /// 最近一次使用时间（复制/提序）；旧数据为 0 时回退到 created_at。
     #[serde(default)]
     pub used_at: u64,
+    /// 来源类型；旧索引默认截图。
+    #[serde(default)]
+    pub kind: HistoryKind,
 }
 
 impl HistoryEntry {

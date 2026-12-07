@@ -731,9 +731,10 @@ impl App {
             trimmed.to_owned()
         };
         let img = padada_core::export::text_card(&short);
-        if let Ok(entry) = padada_platform::storage::push_history_with_limit(
+        if let Ok(entry) = padada_platform::storage::push_history_kind(
             &img,
             self.settings.history_text_limit,
+            padada_core::history::HistoryKind::Text,
         ) {
             self.history.insert(0, entry);
             self.load_thumbs(ctx);
