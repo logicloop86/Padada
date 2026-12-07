@@ -3,11 +3,14 @@
 use capcap_core::i18n::tr;
 use capcap_core::AnnotationKind;
 use capcap_ui::editor::EditorFrame;
+use capcap_ui::layout::editor as EL;
 use capcap_ui::map::ImageMap;
 use capcap_ui::theme;
-use egui::{Color32, Context, Id, Key, Order};
+use egui::{pos2, Color32, Context, Id, Key, Order};
 
 use crate::app::App;
+
+const FIELD_FONT: f32 = 14.0;
 
 impl App {
     pub(crate) fn text_editor_ui(&mut self, ctx: &Context, frame: &EditorFrame) {
@@ -21,8 +24,40 @@ impl App {
         let Some(anchor) = ann.points.first().copied() else { return };
 
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
-        let pos = map.to_screen(anchor);
+        let anchor = map.to_screen(anchor);
         let id = editor.id;
+        let field_id = Id::unique(("text-editor-field", id));
+        let focused = ctx.memory(|m| m.has_focus(field_id));
+
+        // 宽度随内容增长（贴着正在输入的文字走），空框按占位提示的宽度起步。
+        let measure = if editor.buffer.is_empty() {
+            tr(lang, "输入文字", "Text").to_string()
+        } else {
+            editor.buffer.clone()
+        };
+        let text_w = ctx.fonts_mut(|f| {
+            f.layout_no_wrap(
+                measure,
+                egui::FontId::proportional(FIELD_FONT),
+                theme::text(),
+            )
+            .size()
+            .x
+        });
+        let field_w = (text_w + 24.0).clamp(EL::TEXT_FIELD_MIN_W, EL::TEXT_FIELD_MAX_W);
+
+        // 浮层整体宽度已知，先夹进屏幕，别让靠边的文字把输入框推出窗口。
+        let total_w = EL::TEXT_PAD as f32 * 2.0 + field_w + EL::TEXT_GAP + EL::TEXT_BTN_W;
+        let screen = ctx.content_rect();
+        let pos = pos2(
+            anchor
+                .x
+                .clamp(screen.min.x + 8.0, (screen.max.x - total_w - 8.0).max(screen.min.x + 8.0)),
+            anchor
+                .y
+                .clamp(screen.min.y + 8.0, (screen.max.y - 40.0).max(screen.min.y + 8.0)),
+        );
+
         let mut commit = false;
         let mut cancel = false;
 
@@ -31,32 +66,44 @@ impl App {
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(0x1C, 0x1C, 0x1E))
-                    .corner_radius(egui::CornerRadius::same(6))
-                    .stroke(egui::Stroke::new(1.0_f32, theme::toolbar_border()))
-                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .fill(theme::toolbar_bg())
+                    .corner_radius(theme::cr(EL::TEXT_RADIUS))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        if focused { theme::accent() } else { theme::toolbar_border() },
+                    ))
+                    .inner_margin(egui::Margin::symmetric(EL::TEXT_PAD, EL::TEXT_PAD_Y))
                     .show(ui, |ui| {
                         let pointer_down = ui.input(|i| i.pointer.any_down());
                         let esc = ui.input(|i| i.key_pressed(Key::Escape));
                         let enter = ui.input(|i| i.key_pressed(Key::Enter));
                         let resp = ui
                             .horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = EL::TEXT_GAP;
+                                // 去掉 egui 自带的输入框边框，整块底由外层 Frame 提供，
+                                // 焦点态换成强调色描边，和工具栏同一套视觉。
                                 let resp = ui.add_sized(
-                                    [150.0, 24.0],
+                                    [field_w, EL::TEXT_FIELD_H],
                                     egui::TextEdit::singleline(&mut editor.buffer)
+                                        .id(field_id)
                                         .hint_text(tr(lang, "输入文字", "Text"))
-                                        .font(egui::FontId::proportional(14.0)),
+                                        .font(egui::FontId::proportional(FIELD_FONT))
+                                        .text_color(theme::text())
+                                        .frame(egui::Frame::NONE)
+                                        .margin(egui::Margin::symmetric(2, 3)),
                                 );
                                 // Windows 的输入法会把回车标成 VK_PROCESSKEY 过滤掉
                                 // （egui-winit 的既有行为），回车不一定能到达 UI，
                                 // 所以给一个「完成」按钮兜底。
-                                if ui
-                                    .add_sized(
-                                        [44.0, 24.0],
-                                        egui::Button::new(tr(lang, "完成", "Done")),
-                                    )
-                                    .clicked()
-                                {
+                                let btn = egui::Button::new(
+                                    egui::RichText::new(tr(lang, "完成", "Done"))
+                                        .size(13.0)
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(theme::accent())
+                                .corner_radius(theme::cr(6))
+                                .min_size(egui::vec2(EL::TEXT_BTN_W, EL::TEXT_FIELD_H));
+                                if ui.add(btn).clicked() {
                                     commit = true;
                                 }
                                 resp
