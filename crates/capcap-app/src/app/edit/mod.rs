@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use capcap_core::{AnnotationKind, Rect, Tool};
+use capcap_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
+use capcap_core::{AnnotationKind, Pt, Rect, Tool};
 use capcap_platform::clipboard;
 use capcap_ui::editor::{self, EditorAction, EditorFrame, EditorView};
 use capcap_ui::map::ImageMap;
@@ -15,9 +16,11 @@ use super::{App, Drag};
 pub(crate) struct TextEditor {
     pub(crate) id: u64,
     pub(crate) buffer: String,
+    /// 重编辑前的原文：编辑期间画布上的文字被临时清空，Esc 取消要能恢复。
+    pub(crate) original: String,
     /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
     pub(crate) got_focus: bool,
-    /// 输入框上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
+    /// 输入层上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
     pub(crate) rect: Option<egui::Rect>,
     /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。
     pub(crate) is_new: bool,
@@ -54,32 +57,43 @@ impl App {
         let mut dirty = false;
         let mut sample: Option<[u8; 3]> = None;
 
-        // 输入框开着时：点框内这一帧交给输入框处理（放光标），不许在框下新建标注；
-        // 点框外先提交当前文字，再继续处理这次点击。
-        if pressed {
-            if let Some(p) = pointer {
-                let in_box = self
-                    .text_editor
-                    .as_ref()
-                    .and_then(|e| e.rect)
-                    .is_some_and(|r| r.contains(p));
-                if in_box {
-                    return;
-                }
-                if self.text_editor.is_some() {
+        // 输入框开着时，画布输入全部让位给浮层：
+        // 点框内交给 TextEdit 定位光标；点框外 = 提交，并且这一次点击**不再落到画布**，
+        // 否则「点空白提交」会顺手又新建一条空文字。
+        if self.text_editor.is_some() {
+            if pressed {
+                let in_box = pointer.is_some_and(|p| {
+                    self.text_editor
+                        .as_ref()
+                        .and_then(|e| e.rect)
+                        .is_some_and(|r| r.contains(p))
+                });
+                if !in_box {
                     self.commit_text_buffer();
                 }
             }
+            return;
         }
+
+        // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
+        // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
+        // 只要按中的是当前选中文字的手柄，就优先进入缩放。
+        let text_resize = if pressed {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.text_resize_start(&map, p))
+        } else {
+            None
+        };
 
         // 双击已有文字：重新打开输入框编辑（capcap 的「双击改字」）。
         // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
         let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-        if double && tool == Tool::Select {
+        if double && matches!(tool, Tool::Select | Tool::Text) {
             let reopen = pointer.and_then(|p| {
                 let ip = map.to_image(p);
                 let doc = self.doc.as_ref()?;
-                let id = doc.hit_test(ip, 4.0 / map.scale)?;
+                let id = doc.hit_test_text(ip, 4.0 / map.scale)?;
                 let ann = doc.get(id)?;
                 if let AnnotationKind::Text(t) = &ann.kind {
                     Some((id, t.clone()))
@@ -88,8 +102,17 @@ impl App {
                 }
             });
             if let Some((id, buffer)) = reopen {
+                // 就地编辑：先清空画布上的旧文字，避免预览与输入层重复绘制；
+                // 原文留在 `original` 里，Esc 取消时恢复。
+                if let Some(a) = self.doc.as_mut().and_then(|d| d.get_mut(id)) {
+                    if let AnnotationKind::Text(t) = &mut a.kind {
+                        *t = String::new();
+                    }
+                }
+                self.preview_dirty = true;
                 self.text_editor = Some(TextEditor {
                     id,
+                    original: buffer.clone(),
                     buffer,
                     got_focus: false,
                     rect: None,
@@ -111,11 +134,22 @@ impl App {
                         let ip = map.to_image(p);
                         match tool {
                             Tool::Select => {
-                                let hit = doc.hit_test(ip, 4.0 / map.scale);
-                                self.selected = hit;
-                                if let Some(id) = hit {
+                                if let Some((id, font0, fixed, start_dist)) = text_resize {
                                     doc.snapshot();
-                                    self.drag = Drag::MovingAnnotation { id, last: ip };
+                                    self.selected = Some(id);
+                                    self.drag = Drag::ResizingText {
+                                        id,
+                                        font0,
+                                        fixed,
+                                        start_dist,
+                                    };
+                                } else {
+                                    let hit = doc.hit_test(ip, 4.0 / map.scale);
+                                    self.selected = hit;
+                                    if let Some(id) = hit {
+                                        doc.snapshot();
+                                        self.drag = Drag::MovingAnnotation { id, last: ip };
+                                    }
                                 }
                             }
                             Tool::Eraser => {
@@ -128,12 +162,25 @@ impl App {
                             }
                             Tool::Text => {
                                 doc.snapshot();
-                                if let Some(id) =
+                                if let Some((id, font0, fixed, start_dist)) = text_resize {
+                                    self.selected = Some(id);
+                                    self.drag = Drag::ResizingText {
+                                        id,
+                                        font0,
+                                        fixed,
+                                        start_dist,
+                                    };
+                                } else if let Some(id) = doc.hit_test_text(ip, 4.0 / map.scale) {
+                                    // 点在已有文字上：选中并可拖动；双击（松开帧）进编辑。
+                                    self.selected = Some(id);
+                                    self.drag = Drag::MovingAnnotation { id, last: ip };
+                                } else if let Some(id) =
                                     doc.create(Tool::Text, vec![ip], color, width, font_size)
                                 {
                                     self.text_editor = Some(TextEditor {
                                         id,
                                         buffer: String::new(),
+                                        original: String::new(),
                                         got_focus: false,
                                         rect: None,
                                         is_new: true,
@@ -169,6 +216,23 @@ impl App {
                                 a.translate(ip.x - last.x, ip.y - last.y);
                             }
                             self.drag = Drag::MovingAnnotation { id, last: ip };
+                            // 拖动期间逐帧重烘焙：否则预览里的字形停在原地，
+                            // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
+                            dirty = true;
+                        }
+                        Drag::ResizingText {
+                            id,
+                            font0,
+                            fixed,
+                            start_dist,
+                        } => {
+                            let d = ip.distance(fixed).max(1.0);
+                            let font = (font0 * d / start_dist).clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+                            if let Some(a) = doc.get_mut(id) {
+                                a.font_size = font;
+                            }
+                            self.font_size = font;
+                            dirty = true;
                         }
                         Drag::Erasing => {
                             if image_rect.contains(p) {
@@ -208,7 +272,12 @@ impl App {
             }
 
             if released {
-                if self.active_id.is_some() || matches!(self.drag, Drag::MovingAnnotation { .. }) {
+                if self.active_id.is_some()
+                    || matches!(
+                        self.drag,
+                        Drag::MovingAnnotation { .. } | Drag::ResizingText { .. }
+                    )
+                {
                     dirty = true;
                 }
                 self.active_id = None;
@@ -324,6 +393,10 @@ impl App {
             return;
         };
         if let Some(doc) = self.doc.as_mut() {
+            // 重编辑已有文字：先把旧内容记进撤销栈（新建那一步已经快照过）。
+            if !ed.is_new {
+                doc.snapshot();
+            }
             if ed.buffer.trim().is_empty() {
                 doc.remove(ed.id);
             } else if let Some(a) = doc.get_mut(ed.id) {
@@ -344,6 +417,32 @@ impl App {
             f(a);
             self.preview_dirty = true;
         }
+    }
+
+    /// 选中的文字标注：指针落在选中框四角手柄上（7 屏幕点内）时，
+    /// 返回 (id, 当前字号, 对角定点, 按下时两角距离)，用于开始缩放拖拽。
+    fn text_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, f32, Pt, f32)> {
+        let id = self.selected?;
+        let a = self.doc.as_ref()?.get(id)?;
+        if !matches!(a.kind, AnnotationKind::Text(_)) {
+            return None;
+        }
+        let b = a.bounds();
+        if b.w < 1.0 || b.h < 1.0 {
+            return None;
+        }
+        // 手柄几何与 `paint_selection_box` 共用同一实现，画在哪就能按在哪。
+        let handles = editor::selection_handles(b, &|p| map.to_screen(p));
+        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        let corners = [
+            Pt::new(b.x, b.y),
+            Pt::new(b.right(), b.y),
+            Pt::new(b.right(), b.bottom()),
+            Pt::new(b.x, b.bottom()),
+        ];
+        let fixed = corners[(idx + 2) % 4];
+        let start_dist = corners[idx].distance(fixed).max(1.0);
+        Some((id, a.font_size, fixed, start_dist))
     }
 }
 
@@ -368,10 +467,16 @@ impl App {
             .active_id
             .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
             .cloned();
-        let selected_bounds = self
-            .selected
-            .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
-            .map(|a| a.bounds());
+        // 文字就地编辑时框不画在标注上：编辑期间标注文字被临时清空，
+        // `bounds()` 会塌成 0。改由输入层的屏幕矩形反算图像坐标（见下），
+        // 绿框因此会跟着输入内容变宽，而不是消失。
+        let selected_bounds = if self.text_editor.is_some() {
+            None
+        } else {
+            self.selected
+                .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
+                .map(|a| a.bounds())
+        };
         let can_undo = self.doc.as_ref().map(|d| d.can_undo()).unwrap_or(false);
         let can_redo = self.doc.as_ref().map(|d| d.can_redo()).unwrap_or(false);
 
@@ -424,6 +529,8 @@ impl App {
         };
         let frame = editor::show(ui, &view);
 
+        // 文字就地编辑的绿框由 `text_editor_ui` 在同一帧内自己画（框要包住光标），
+        // 这里只画「没有在输入时」的选中框。
         if let Some(b) = selected_bounds {
             let map = ImageMap::new(frame.image_rect.min, frame.spx);
             editor::paint_selection_box(ui.painter(), b, &|p| map.to_screen(p));

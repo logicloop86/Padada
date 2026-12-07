@@ -35,5 +35,14 @@ pub enum Drag {
         id: u64,
         last: Pt,
     },
+    /// 拖文字标注的选中框手柄：以对角为定点缩放手柄（字号随距离等比变化）。
+    ResizingText {
+        id: u64,
+        font0: f32,
+        /// 对角（图片坐标），拖拽期间保持不动
+        fixed: Pt,
+        /// 按下时"手柄到定点"的距离，用于求缩放比
+        start_dist: f32,
+    },
     Erasing,
 }
