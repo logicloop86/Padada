@@ -168,7 +168,12 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         let boldable = view.tool.is_text_like();
         let roundable = view.tool == Tool::Rect;
         let outlineable = view.tool.is_text_like();
-        let extra = fillable as u8 + boldable as u8 + roundable as u8 + outlineable as u8;
+        let sketchable = view.tool == Tool::Pen;
+        let extra = fillable as u8
+            + boldable as u8
+            + roundable as u8
+            + outlineable as u8
+            + sketchable as u8;
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
@@ -347,6 +352,36 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 painter.rect_stroke(inner, cr(4), Stroke::new(1.5, fg), egui::StrokeKind::Inside);
                 if resp.clicked() {
                     actions.push(EditorAction::Rounded(!view.rounded));
+                }
+            }
+
+            if sketchable {
+                let rect = ERect::from_min_size(
+                    pos2(style_bar.max.x - PAD - 24.0, style_bar.center().y - 12.0),
+                    vec2(24.0, 24.0),
+                );
+                let resp = ui
+                    .interact(rect, Id::unique("sketch-toggle"), Sense::click())
+                    .on_hover_text(tr(view.lang, "手绘笔触", "Sketch stroke"));
+                if view.sketch {
+                    painter.rect_filled(rect, cr(5), theme::accent());
+                } else if resp.hovered() {
+                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                }
+                crate::widgets::text_ink_centered(
+                    &painter,
+                    rect,
+                    "S",
+                    theme::title_font(13.0),
+                    if view.sketch {
+                        egui::Color32::WHITE
+                    } else {
+                        theme::text()
+                    },
+                    20.0,
+                );
+                if resp.clicked() {
+                    actions.push(EditorAction::Sketch(!view.sketch));
                 }
             }
 

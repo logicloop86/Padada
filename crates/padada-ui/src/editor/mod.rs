@@ -41,6 +41,8 @@ pub enum EditorAction {
     Rounded(bool),
     /// 切换文字描边。
     Outline(bool),
+    /// 切换画笔手绘风格。
+    Sketch(bool),
     /// 选中一个表情。
     Emoji(String),
     /// 识别当前画布里的文字（后台线程跑，结果回主线程复制）。
@@ -78,6 +80,8 @@ pub struct EditorView<'a> {
     pub rounded: bool,
     /// 文字是否描边。
     pub outline: bool,
+    /// 画笔是否手绘风格。
+    pub sketch: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,
