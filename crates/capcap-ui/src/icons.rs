@@ -28,6 +28,9 @@ pub enum Icon {
     Settings,
     Magnifier,
     Move,
+    Scroll,
+    Upload,
+    Record,
 }
 
 pub fn paint(p: &Painter, icon: Icon, rect: Rect, color: Color32) {
@@ -213,6 +216,30 @@ pub fn paint(p: &Painter, icon: Icon, rect: Rect, color: Color32) {
                     Stroke::NONE,
                 ));
             }
+        }
+        Icon::Scroll => {
+            // 长截图：左侧上下双箭头 + 右侧三横线（SF: arrow.up.and.down.text.horizontal）
+            l((0.24, 0.16), (0.24, 0.84));
+            l((0.24, 0.16), (0.14, 0.28));
+            l((0.24, 0.16), (0.34, 0.28));
+            l((0.24, 0.84), (0.14, 0.72));
+            l((0.24, 0.84), (0.34, 0.72));
+            l((0.44, 0.22), (0.88, 0.22));
+            l((0.44, 0.50), (0.88, 0.50));
+            l((0.44, 0.78), (0.88, 0.78));
+        }
+        Icon::Upload => {
+            // 图床上传：云体 + 上箭头
+            p.circle_stroke(map(0.36, 0.42), r.width() * 0.16, s);
+            p.circle_stroke(map(0.56, 0.38), r.width() * 0.20, s);
+            l((0.22, 0.60), (0.80, 0.60));
+            l((0.50, 0.86), (0.50, 0.62));
+            l((0.50, 0.62), (0.39, 0.73));
+            l((0.50, 0.62), (0.61, 0.73));
+        }
+        Icon::Record => {
+            p.circle_stroke(r.center(), r.width() * 0.42, s);
+            p.circle_filled(r.center(), r.width() * 0.16, color);
         }
     }
 }
