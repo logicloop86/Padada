@@ -650,30 +650,45 @@ impl App {
             return;
         };
         let provider_id = provider.id().to_owned();
-        let mut bytes = Vec::new();
-        {
-            let mut cursor = std::io::Cursor::new(&mut bytes);
-            if image::DynamicImage::ImageRgba8(img.clone())
-                .write_to(&mut cursor, image::ImageFormat::Png)
-                .is_err()
-            {
-                self.toast("编码 PNG 失败");
-                return;
+        let compressed = matches!(
+            self.settings.quality_upload,
+            padada_core::settings::OutputQuality::Compressed
+        );
+        let (bytes, content_type, ext) = if compressed {
+            match padada_core::encode::jpeg_bytes(&img, padada_core::encode::JPEG_QUALITY) {
+                Ok(bytes) => (bytes, "image/jpeg", "jpg"),
+                Err(e) => {
+                    self.toast(format!("编码 JPEG 失败：{e}"));
+                    return;
+                }
             }
-        }
+        } else {
+            let mut bytes = Vec::new();
+            {
+                let mut cursor = std::io::Cursor::new(&mut bytes);
+                if image::DynamicImage::ImageRgba8(img.clone())
+                    .write_to(&mut cursor, image::ImageFormat::Png)
+                    .is_err()
+                {
+                    self.toast("编码 PNG 失败");
+                    return;
+                }
+            }
+            (bytes, "image/png", "png")
+        };
         let dir = self
             .settings
             .save_dir
             .as_ref()
             .map(std::path::PathBuf::from)
             .unwrap_or_else(padada_platform::storage::default_save_dir);
-        let file_name = format!("{}.png", self.expanded_image_name(&dir, &img));
+        let file_name = format!("{}.{}", self.expanded_image_name(&dir, &img), ext);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let req = padada_platform::upload::UploadRequest {
                 provider: provider_id,
                 file_name,
-                content_type: "image/png".to_owned(),
+                content_type: content_type.to_owned(),
                 bytes,
                 values,
             };
