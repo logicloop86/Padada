@@ -16,7 +16,7 @@
 | 双击修饰键触发 | ✅ | ✅ | ❌ | ❌ | 同上 |
 | 开机自启 | ✅ HKCU Run | ✅ | ❌ 未接 LaunchAgent | ❌ | 开关可落盘，不生效；不弹错误 |
 | 托盘/菜单栏 | ✅ 通知区域 | ✅ | ❌ 未接 NSStatusItem | ❌ | 开关可落盘，不出现图标 |
-| 系统授权查询 | ➖ 不需要 | ➖ | ✅ 辅助功能/录屏/麦克风 | ➖ | mac 引导去系统设置 |
+| 系统授权查询 | ➖ 不适用（返回 Unsupported） | ➖ 不适用（返回 Unsupported） | ✅ 辅助功能/录屏/麦克风 | ❌ 未接 Portal | mac 引导去系统设置；Win/Linux 显示「不适用」 |
 | 字体定位（含字面索引） | ✅ | ✅ | ✅ | ✅ 候选路径 | 字体缺失退回 egui 内置字体 |
 | 本机 OCR | ✅ 需系统语言包 | ✅ 需语言包 | ❌ 未接 Vision | ❌ | toast「当前系统不支持本机文字识别」 |
 | 在线翻译（OpenAI/DeepSeek/DeepL/DeepLX/自定义/Claude） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
@@ -65,6 +65,15 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | 屏幕录制 | ✅ 但依赖 ffmpeg | ffmpeg 不在 PATH 时启动失败 |
 | 系统声音 | ❌ | 需要回环/虚拟声卡 |
 
+### Windows 11
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 贴图跨虚拟桌面 | ✅ | 24H2+ 走原生 `IVirtualDesktopPinnedApps`；低于 24H2 自动退回 Windows 10 的跟随方案 |
+| 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
+| 屏幕录制 | ✅ 但依赖 ffmpeg | ffmpeg 不在 PATH 时启动失败 |
+| 系统声音 | ❌ | 需要回环/虚拟声卡 |
+
 ### Linux（stub）
 
 | 能力 | 状态 | 后续实现位置 | 备注 |
@@ -76,16 +85,59 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | 屏幕录制 | ❌ | `linux/record.rs` | 可接 ffmpeg x11grab/pipewire |
 | 贴图跨桌面 | ❌ | `linux/window_pin.rs` | 取决于桌面环境 |
 | 麦克风枚举 | ❌ | `linux/audio.rs` | ALSA `snd_device_name_hint` |
+| 系统授权查询 | ❌ | `linux/permission.rs` | 未接 `org.freedesktop.portal.ScreenCast`；`StubPermission` 返回 Unsupported |
+| 文件管理器定位 | ⚠️ 部分 | `linux/shell.rs` | `xdg-open` 可打开目录；“选中文件”退化为打开父目录 |
 | 系统声音 | ❌ | — | 需 PipeWire 回环 |
 
-## 3. 运行时降级约定
+## 3. 跨桌面贴图的两种实现（Windows）
+
+同一个入口 `window_pin::set_window_pinned(title, pinned)`，内部按系统能力自动选择：
+
+1. **原生 pin（Windows 11 24H2+）**
+   - 走未公开的 `IVirtualDesktopPinnedApps::PinView`（Rust 封装 `winvd`）。
+   - 窗口被系统标记为“所有桌面”，切换无延迟、无搬运、Task View 里也是所有桌面状态。
+   - 缺点：未公开接口，Windows 大版本更新可能失效，需要升级 `winvd`。
+
+2. **跟随当前桌面（Windows 10 / 旧版 Windows 11）**
+   - 只用公开的 `IVirtualDesktopManager`：每 400ms 读前台窗口所在桌面，把贴图 `MoveWindowToDesktop` 搬过去。
+   - 优点：接口公开、稳定，Windows 10/11 通用。
+   - 缺点：不是原生“同时显示”，切换后有最多约 400ms 延迟；依赖前台窗口落到新桌面；某些窗口可能拒绝迁移；Task View 里仍只属于一个桌面。
+
+**不建议把 Windows 11 也强制统一成跟随方案**：原生 pin 严格更好；统一成跟随等于主动降级。
+如果确实需要统一行为（例如原生接口在某个 Windows 11 版本上失效），可设
+`PADADA_FORCE_VD_FOLLOW=1` 强制走公开接口；代码只有一个入口，两种策略不会分叉。
+
+## 4. 代码中的 Unsupported / 降级对照
+
+| 返回点 | 平台 | 能力 | 行为 |
+|---|---|---|---|
+| `macos/autostart.rs` | macOS | 开机自启 | `Unsupported(AutoStart)` |
+| `macos/hotkey.rs` | macOS | 全局快捷键/双击修饰键 | `supported()=false`，返回关闭的服务（不抢键、不报错） |
+| `macos/tray.rs` | macOS | 菜单栏图标 | `unsupported_tray()` |
+| `macos/ocr.rs` | macOS | 本机 OCR | `Unsupported(Ocr)` |
+| `macos/record.rs` | macOS | 屏幕录制 | `Unsupported(Record)` |
+| `macos/window_pin.rs` | macOS | 跨桌面贴图 | `Unsupported(WindowPin)` |
+| `stub/mod.rs` | Linux/兜底 | 开机自启 | `Unsupported(AutoStart)` |
+| `stub/ocr.rs` | Linux/兜底 | 本机 OCR | `Unsupported(Ocr)` |
+| `stub/permission.rs` | Linux/兜底 | 授权查询 | `PermissionState::Unsupported` |
+| `stub/record.rs` | Linux/兜底 | 屏幕录制 | `Unsupported(Record)` |
+| `stub/shell.rs` | Linux/兜底 | 文件管理器“选中” | `xdg-open` 打开父目录；定位能力降级 |
+| `stub/tray.rs` | Linux/兜底 | 托盘 | `unsupported_tray()` |
+| `stub/window_pin.rs` | Linux/兜底 | 跨桌面贴图 | `Unsupported(WindowPin)` |
+| `stub/audio.rs` | Linux/兜底 | 麦克风枚举 | 返回空列表（不是 Unsupported） |
+| `win/permission.rs` | Windows | 授权查询 | 按设计返回 `Unsupported`；UI 显示「不适用」 |
+| `win/window_pin.rs` | Windows 7 / 无虚拟桌面 | 跨桌面贴图 | `Unsupported(WindowPin)`；贴图仍置顶 |
+| `portable/translate.rs` | 全平台 | Apple 端侧翻译 | 未知提供商 → `Unsupported(Translate)` |
+| `portable/upload.rs` | 全平台 | 未知图床 | 未知提供商 → `Unsupported(Upload)` |
+
+## 5. 运行时降级约定
 
 - 平台返回 `PlatformError::Unsupported(capability)` 时，UI 必须**置灰或提示**，不能弹错误框、不能 panic。
 - 需要授权的平台（macOS 屏幕录制/辅助功能/麦克风）返回 `PermissionDenied`，UI 引导去系统设置，并提示授权后重启进程。
 - 网络能力（翻译/图床）失败属于 `Failed`，用 toast 显示可读原因，不改变本地设置。
 - 未实现的能力**不许**在 UI 上假装成功；开关可以落盘，但必须能在这里查到它没有生效。
 
-## 4. 维护规则
+## 6. 维护规则
 
 1. 新增/修改一个平台能力，先改本表，再改实现。
 2. 任何 `Unsupported` 分支都必须出现在本表；CI/评审时按本表核对。
