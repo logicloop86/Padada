@@ -1,4 +1,4 @@
-//! 按钮与装饰件：宽按钮、胶囊按钮、快捷键帽、应用图标、五角星、箭头、图标底衬。
+//! 按钮与装饰件：宽按钮、胶囊按钮、快捷键帽、应用图标、箭头、图标底衬。
 
 use egui::{
     pos2, vec2, Align2, Color32, CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke,
@@ -74,12 +74,12 @@ pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
     );
 }
 
-/// 关于页左上角的应用图标：圆角青绿渐变方块 + 浅色内块 + 深青 "⌘" 字。
+/// 关于页左上角的应用图标：圆角青绿渐变方块 + 浅色内块 + 产品字标。
 ///
-/// 真机是 AppIcon.icns（46×46 显示），色调实测：外块左上 (112,202,189) →
+/// 真机是 AppIcon.icns（46×46 显示），方块的色调实测：外块左上 (112,202,189) →
 /// 右下 (60,128,120)；内块 (200,236,230) → (150,210,200)；字形 (68,127,121)。
-/// 不用原版图标位图，全部矢量重绘，避免把别人的美术资源打进包里。
-pub fn paint_app_icon(p: &Painter, rect: Rect) {
+/// 不用原版图标位图，全部矢量重绘；字标由调用方给（拍嗒取产品名首字符）。
+pub fn paint_app_icon(p: &Painter, rect: Rect, glyph: &str) {
     let grad = |t: f32, a: (u8, u8, u8), b: (u8, u8, u8)| {
         let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
         Color32::from_rgb(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
@@ -99,26 +99,11 @@ pub fn paint_app_icon(p: &Painter, rect: Rect) {
     text_ink_centered(
         p,
         inner,
-        "\u{2318}",
+        glyph,
         egui::FontId::proportional(inner.height() * 0.82),
         Color32::from_rgb(60, 120, 114),
         inner.width(),
     );
-}
-
-/// 五角星（关于页 Star 行的 emoji 替身）：10 点凸多边形填充。
-pub fn paint_star(p: &Painter, c: Pos2, r: f32) {
-    let mut pts = Vec::with_capacity(10);
-    for i in 0..10 {
-        let ang = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
-        let rad = if i % 2 == 0 { r } else { r * 0.42 };
-        pts.push(pos2(c.x + rad * ang.cos(), c.y + rad * ang.sin()));
-    }
-    p.add(egui::Shape::convex_polygon(
-        pts,
-        Color32::from_rgb(243, 197, 74),
-        Stroke::NONE,
-    ));
 }
 
 /// 行尾「前往」箭头：4 宽 × 8 高的细 `>`（真机 ink 687..690 × 313..320）。
