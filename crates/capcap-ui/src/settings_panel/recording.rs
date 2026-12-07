@@ -1,0 +1,148 @@
+//! 录制页：格式 / 系统音频 / 麦克风 / 输入设备。
+
+use capcap_core::i18n::tr;
+use egui::Ui;
+
+use crate::widgets;
+
+use super::{SettingsAction, SettingsView};
+
+/// 录制页（设置第 4 项）。
+///
+/// 真机结构（capcap 1.7.27，760×560 实测）：**一张卡**，四行，分隔线在 140 / 217 / 294。
+///   行1 46 高：录制格式 + 宽 153 的下拉
+///   行2 77 高：录制系统音频 + 说明 + 开关
+///   行3 77 高：录制麦克风 + 说明 + 开关
+///   行4 46 高：麦克风输入设备 + 宽 153 的下拉（**麦克风关着时整行禁用**）
+/// 行高与文字偏移全走 `layout::recording`，与「文件与输出」页的 41 / 57.5 不通用。
+pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    use capcap_core::settings::RecordFormat;
+    use crate::layout::recording as rl;
+    let lang = view.settings.lang;
+    let fmt_label = |f: &RecordFormat| -> String {
+        match f {
+            RecordFormat::Manual => tr(lang, "手动选择", "Choose when saving").to_owned(),
+            RecordFormat::Mp4 => "MP4".to_owned(),
+            RecordFormat::Gif => "GIF".to_owned(),
+        }
+    };
+
+    // 用 `card_flat`：本页按真机原始坐标摆（内容从 94 起、行高 46/77/77/46），
+    // 用 `card` 会因描边内缩整体 +1px，导致开关/下拉这些居中控件偏低。
+    widgets::card_flat(ui, |ui| {
+        // ---- 行1：录制格式 ----
+        let f = view.settings.record_format;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "录制格式", "Format"),
+            rl::SELECT_W,
+            rl::ROW_H1,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "rec-format",
+                    rl::SELECT_W,
+                    &f,
+                    &RecordFormat::ALL,
+                    fmt_label,
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        ) {
+            view.settings.record_format = next;
+            actions.push(SettingsAction::RecordFormat(next));
+        }
+        widgets::sep_at(ui, -1.0);
+
+        // ---- 行2：录制系统音频 ----
+        if widgets::row_toggle_sub(
+            ui,
+            tr(lang, "录制系统音频", "Record system audio"),
+            tr(
+                lang,
+                "录屏时捕获应用和系统声音，下次录制生效",
+                "Capture app and system sound; applies to the next recording",
+            ),
+            rl::ROW_H2,
+            rl::SUB_TITLE_DY,
+            rl::SUB_TEXT_DY,
+            &mut view.settings.record_system_audio,
+        ) {
+            actions.push(SettingsAction::RecordSystemAudio(
+                view.settings.record_system_audio,
+            ));
+        }
+        widgets::sep_at(ui, -1.0);
+
+        // ---- 行3：录制麦克风 ----
+        if widgets::row_toggle_sub(
+            ui,
+            tr(lang, "录制麦克风", "Record microphone"),
+            tr(
+                lang,
+                "录屏时捕获你的声音，下次录制生效",
+                "Capture your voice; applies to the next recording",
+            ),
+            rl::ROW_H3,
+            rl::SUB_TITLE_DY,
+            rl::SUB_TEXT_DY,
+            &mut view.settings.record_mic,
+        ) {
+            actions.push(SettingsAction::RecordMic(view.settings.record_mic));
+        }
+        widgets::sep(ui);
+
+        // ---- 行4：麦克风输入设备（麦克风关着时整行禁用）----
+        let mic_on = view.settings.record_mic;
+        let cur = view.settings.mic_device.clone();
+        let cur_label = match &cur {
+            None => tr(lang, "系统默认", "System default").to_owned(),
+            Some(name) => name.clone(),
+        };
+        if mic_on {
+            // 可选设备由 app 层注入（平台层枚举）；「系统默认」永远在第一项。
+            let mut items: Vec<Option<String>> = vec![None];
+            items.extend(view.mic_devices.iter().cloned().map(Some));
+            let picked = widgets::row_widget_h(
+                ui,
+                tr(lang, "麦克风输入设备", "Microphone input"),
+                rl::SELECT_W,
+                rl::ROW_H4,
+                |ui| {
+                    widgets::popup_choice(
+                        ui,
+                        "rec-mic-device",
+                        rl::SELECT_W,
+                        &cur,
+                        &items,
+                        |o| match o {
+                            None => tr(lang, "系统默认", "System default").to_owned(),
+                            Some(n) => n.clone(),
+                        },
+                        None,
+                    )
+                    .and_then(|p| match p {
+                        widgets::Pick::Item(v) => Some(v),
+                        widgets::Pick::Footer => None,
+                    })
+                },
+            );
+            if let Some(next) = picked {
+                view.settings.mic_device = next.clone();
+                actions.push(SettingsAction::MicDevice(next));
+            }
+        } else {
+            widgets::row_widget_off(
+                ui,
+                tr(lang, "麦克风输入设备", "Microphone input"),
+                rl::SELECT_W,
+                rl::ROW_H4,
+                |ui| widgets::popup_choice_off(ui, rl::SELECT_W, &cur_label),
+            );
+        }
+            });
+}
