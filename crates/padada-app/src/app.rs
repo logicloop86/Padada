@@ -17,6 +17,7 @@ mod history_popup;
 mod mode;
 mod output;
 mod pin;
+mod recording;
 mod settings_mode;
 mod toast;
 mod tray;
@@ -164,6 +165,7 @@ pub struct App {
     pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
     pub(crate) record_started: Option<Instant>,
+    pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
     pub(crate) record_output: Option<PathBuf>,
     /// 录制格式为「手动选择」：先录到临时 MP4，停止后再弹保存/格式选择。
@@ -324,6 +326,7 @@ impl App {
             scroll: None,
             recorder: None,
             record_started: None,
+            pending_record: None,
             record_rx: None,
             record_output: None,
             record_manual: false,

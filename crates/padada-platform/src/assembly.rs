@@ -225,6 +225,10 @@ pub fn start_recording(
     backend().recorder.start(req)
 }
 
+pub fn record_needs_ffmpeg(request: &crate::api::RecordRequest) -> bool {
+    backend().recorder.needs_ffmpeg(request)
+}
+
 /// 解析 ffmpeg 路径：显式设置 → PADADA_FFMPEG → 程序目录 → 数据目录 → PATH。
 pub fn locate_ffmpeg(explicit: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     backend().recorder.locate_ffmpeg(explicit)

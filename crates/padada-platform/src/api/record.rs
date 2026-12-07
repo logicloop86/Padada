@@ -39,6 +39,11 @@ pub trait RecorderBackend: Send + Sync {
     fn supported(&self) -> bool;
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError>;
 
+    /// 当前请求是否仍需旧录制后端。
+    fn needs_ffmpeg(&self, _request: &RecordRequest) -> bool {
+        false
+    }
+
     /// 解析 ffmpeg 可执行文件：显式路径 → 环境变量 → 程序目录 → PATH。
     /// 非 Windows 平台默认没有 ffmpeg 录屏实现，返回 None。
     fn locate_ffmpeg(&self, _explicit: Option<&Path>) -> Option<PathBuf> {
