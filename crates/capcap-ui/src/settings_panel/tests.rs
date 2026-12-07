@@ -3,31 +3,30 @@
 use super::SettingsTab;
 
 #[test]
-fn 侧栏只列出已经能用的页面() {
+fn 侧栏十二项与_capcap_顺序一致() {
+    assert_eq!(SettingsTab::ALL.len(), 12);
     assert_eq!(
-        SettingsTab::MENU,
+        SettingsTab::ALL,
         [
             SettingsTab::General,
             SettingsTab::Shortcuts,
             SettingsTab::Toolbar,
             SettingsTab::Capture,
+            SettingsTab::Recording,
             SettingsTab::History,
             SettingsTab::Files,
+            SettingsTab::ImageHost,
+            SettingsTab::Ocr,
+            SettingsTab::Translate,
+            SettingsTab::Permission,
             SettingsTab::About,
         ]
     );
-    for hidden in [
-        SettingsTab::Recording,
-        SettingsTab::ImageHost,
-        SettingsTab::Ocr,
-        SettingsTab::Translate,
-        SettingsTab::Permission,
-    ] {
-        assert!(!SettingsTab::MENU.contains(&hidden));
-    }
     assert!(SettingsTab::Capture.starts_group());
     assert!(SettingsTab::About.starts_group());
+    assert!(!SettingsTab::Recording.starts_group());
     assert!(!SettingsTab::ImageHost.starts_group());
+    assert!(!SettingsTab::Permission.starts_group());
 }
 
 #[test]

@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     );
     widgets::paint_corner_arcs(ui.painter(), panel, 14.0, theme::window_bg());
 
-    // 侧栏只列已实现的页面，一屏放得下；滚动区仍留着，项数变多时不用再改结构。
+    // 侧栏与 capcap 一致列 12 项，一屏放不下：能滚，选中项会自动露出来。
     // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
     // 文字互相压住（这是上次改坏的地方——看着像"文字只显示半截"）。
     let list_rect = Rect::from_min_max(
@@ -114,7 +114,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 于是每一帧都判定成"换了 tab"，每帧都 `scroll_to_me`。
     // 表现：左侧菜单鼠标滚轮一滚，下一帧立刻被拽回选中项，一直在跳。
     let last_tab: Option<Option<usize>> = ui.ctx().data(|d| d.get_temp(nav_scan_key));
-    let cur_tab = SettingsTab::MENU.iter().position(|t| *t == *view.tab);
+    let cur_tab = SettingsTab::ALL.iter().position(|t| *t == *view.tab);
     let need_reveal = last_tab.flatten() != cur_tab;
 
     ui.scope_builder(
@@ -125,13 +125,13 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             egui::ScrollArea::vertical()
                 .id_salt("settings-nav")
-                // 侧栏 12 项永远放得下，原版没有滚动条；不显式隐藏会跟着全局
-                // "常显滚动条"露出一条竖条，看起来像贴错位置。
+                // capcap 的菜单本身没有可见滚动条（12 项靠滚轮/自动露出）；
+                // 不显式隐藏会跟着全局"常显滚动条"露出一条竖条。
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    for (i, tab) in SettingsTab::MENU.iter().enumerate() {
+                    for (i, tab) in SettingsTab::ALL.iter().enumerate() {
                         if i > 0 {
                             ui.add_space(if tab.starts_group() { GROUP_GAP } else { ITEM_GAP });
                         }
