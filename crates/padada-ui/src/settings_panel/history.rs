@@ -116,8 +116,21 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 
     // ================= 卡 3：最近截图列表 =================
     ui.add_space(12.0);
-    let rows = view.history.len();
+    let total = view.history.len();
+    let query = view.history_query.trim().to_lowercase();
+    let filtered: Vec<&padada_core::HistoryEntry> = view
+        .history
+        .iter()
+        .filter(|e| {
+            query.is_empty()
+                || e.time_label().to_lowercase().contains(&query)
+                || format!("{}x{}", e.width, e.height).contains(&query)
+                || format!("{} × {}", e.width, e.height).contains(&query)
+        })
+        .collect();
+    let rows = filtered.len();
     let list_h = h::LIST_HEADER_H
+        + h::LIST_SEARCH_OFFSET
         + if rows == 0 {
             h::LIST_EMPTY_H
         } else {
@@ -127,6 +140,37 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let card3 = Rect::from_min_size(ui.cursor().min, vec2(card_w, list_h));
     ui.allocate_rect(card3, Sense::hover());
     widgets::paint_card(ui.painter(), card3, crate::layout::tool_grid::CARD_RADIUS);
+    let search = Rect::from_min_size(
+        pos2(card3.left() + h::LIST_PAD, card3.top() + h::LIST_SEARCH_DY),
+        vec2(
+            card3.width() - h::LIST_PAD * 2.0,
+            h::LIST_SEARCH_H,
+        ),
+    );
+    ui.painter().rect_filled(
+        search,
+        egui::CornerRadius::from(6),
+        theme::control_bg(),
+    );
+    ui.painter().rect_stroke(
+        search,
+        egui::CornerRadius::from(6),
+        egui::Stroke::new(1.0, theme::row_sep()),
+        egui::StrokeKind::Inside,
+    );
+    {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new().max_rect(search.shrink2(vec2(8.0, 3.0))),
+        );
+        child.add(
+            egui::TextEdit::singleline(view.history_query)
+                .frame(egui::Frame::NONE)
+                .hint_text(tr(lang, "搜索时间 / 尺寸…", "Search time / size…"))
+                .text_color(theme::text())
+                .font(egui::FontId::proportional(11.5))
+                .desired_width(f32::INFINITY),
+        );
+    }
     let p = ui.painter();
 
     widgets::text_ink_left(
@@ -146,7 +190,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             pos2(card3.left() + h::LIST_PAD, card3.top() + 30.0),
             pos2(card3.right() - 236.0, card3.top() + 46.0),
         ),
-        &format!("{} {}", rows, tr(lang, "条", "items")),
+        &format!(
+            "{} / {} {}",
+            rows,
+            total,
+            tr(lang, "条", "items")
+        ),
         theme::text_note(),
         theme::text_dim(),
         f32::INFINITY,
@@ -209,21 +258,25 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         widgets::text_ink_left(
             p,
             Rect::from_min_max(
-                pos2(card3.left() + h::LIST_PAD, card3.top() + h::LIST_HEADER_H),
-                pos2(card3.right() - h::LIST_PAD, card3.top() + h::LIST_HEADER_H + h::LIST_EMPTY_H),
+                pos2(card3.left() + h::LIST_PAD, card3.top() + h::LIST_HEADER_H + h::LIST_SEARCH_OFFSET),
+                pos2(card3.right() - h::LIST_PAD, card3.top() + h::LIST_HEADER_H + h::LIST_SEARCH_OFFSET + h::LIST_EMPTY_H),
             ),
-            tr(lang, "还没有截图历史", "No captures yet"),
+            if query.is_empty() {
+                tr(lang, "还没有截图历史", "No captures yet")
+            } else {
+                tr(lang, "没有匹配的历史", "No matching captures")
+            },
             theme::text_label(),
             theme::text_dim(),
             f32::INFINITY,
         );
     }
 
-    for (i, entry) in view.history.iter().enumerate() {
+    for (i, entry) in filtered.iter().enumerate() {
         let row = Rect::from_min_size(
             pos2(
                 card3.left() + h::LIST_PAD,
-                card3.top() + h::LIST_HEADER_H + i as f32 * h::LIST_ROW_H,
+                card3.top() + h::LIST_HEADER_H + h::LIST_SEARCH_OFFSET + i as f32 * h::LIST_ROW_H,
             ),
             vec2(card3.width() - h::LIST_PAD * 2.0, h::LIST_ROW_H),
         );

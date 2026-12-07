@@ -70,3 +70,7 @@ pub const LIST_PAD: f32 = 14.0;
 pub const LIST_BTN_W: f32 = 52.0;
 pub const LIST_BTN_H: f32 = 24.0;
 pub const LIST_EMPTY_H: f32 = 56.0;
+/// 搜索框：顶部偏移 44，高 26，列表整体再下移 32。
+pub const LIST_SEARCH_DY: f32 = 44.0;
+pub const LIST_SEARCH_H: f32 = 26.0;
+pub const LIST_SEARCH_OFFSET: f32 = 32.0;

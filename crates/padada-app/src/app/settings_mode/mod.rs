@@ -85,6 +85,7 @@ impl App {
                 history: &self.history,
                 thumbs: &self.thumbs,
                 history_selected: &self.history_selected,
+                history_query: &mut self.history_query,
                 tab: &mut self.settings_tab,
                 version: APP_VERSION,
                 data_dir: &data_dir,
