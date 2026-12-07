@@ -201,6 +201,11 @@ impl App {
                                     let hit = doc.hit_test(ip, 4.0 / map.scale);
                                     self.selected = hit;
                                     if let Some(id) = hit {
+                                        if let Some(a) = doc.get(id) {
+                                            if a.kind.is_area() {
+                                                self.filled = a.filled;
+                                            }
+                                        }
                                         doc.snapshot();
                                         self.drag = Drag::MovingAnnotation { id, last: ip };
                                     }
@@ -271,6 +276,11 @@ impl App {
                             _ => {
                                 doc.snapshot();
                                 let id = doc.create(tool, vec![ip, ip], color, width, font_size);
+                                if matches!(tool, Tool::Rect | Tool::Ellipse) {
+                                    if let Some(a) = id.and_then(|id| doc.get_mut(id)) {
+                                        a.filled = self.filled;
+                                    }
+                                }
                                 self.active_id = id;
                             }
                         }
@@ -422,6 +432,10 @@ impl App {
                 EditorAction::FontSize(f) => {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
+                }
+                EditorAction::Filled(f) => {
+                    self.filled = f;
+                    self.restyle_selected(|a| a.filled = f);
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
@@ -699,6 +713,7 @@ impl App {
             color: self.color,
             width: self.width,
             font_size: self.font_size,
+            filled: self.filled,
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),

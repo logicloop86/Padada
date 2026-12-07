@@ -164,10 +164,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         let style_h = 36.0;
         const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
         let emoji_mode = view.tool == Tool::Emoji;
+        let fillable = matches!(view.tool, Tool::Rect | Tool::Ellipse);
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
-            8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0
+            8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + if fillable { 30.0 } else { 0.0 }
         };
         // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
         // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
@@ -261,6 +262,33 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                     [pos2(sx + 92.0, cy), pos2(sx + 116.0, cy)],
                     Stroke::new(view.width, view.color),
                 );
+            }
+
+            if fillable {
+                let rect = ERect::from_min_size(
+                    pos2(style_bar.max.x - PAD - 24.0, style_bar.center().y - 12.0),
+                    vec2(24.0, 24.0),
+                );
+                let resp = ui
+                    .interact(rect, Id::unique("fill-toggle"), Sense::click())
+                    .on_hover_text(tr(view.lang, "填充", "Fill"));
+                if resp.hovered() {
+                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                }
+                let inner = rect.shrink(5.0);
+                if view.filled {
+                    painter.rect_filled(inner, cr(2), view.color);
+                } else {
+                    painter.rect_stroke(
+                        inner,
+                        cr(2),
+                        Stroke::new(1.5, view.color),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if resp.clicked() {
+                    actions.push(EditorAction::Filled(!view.filled));
+                }
             }
         }
     }
