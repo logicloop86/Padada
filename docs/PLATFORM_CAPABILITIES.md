@@ -165,7 +165,34 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 
 长期替代：用 Windows Graphics Capture + Media Foundation 自研录制，可去掉 ffmpeg 依赖；当前未实现，按「未实现能力」登记，不作为短期方案。
 
-## 7. 维护规则
+## 7. 后续大项：Windows 原生录制（用户指定最后做）
+
+状态：⬜ 未开始。当前先用 ffmpeg 路径，功能可用；本项是**最后阶段**的替代实现。
+
+目标：不依赖外部 ffmpeg，用 Windows 原生栈完成 MP4/GIF 录制，并补上系统声音。
+
+技术方案：
+
+| 环节 | Windows 10/11 | Windows 7 |
+|---|---|---|
+| 屏幕采集 | Windows Graphics Capture（WGC） | 无 WGC；DXGI Desktop Duplication（Win8+）或 GDI |
+| 视频编码/封装 | Media Foundation Sink Writer（H.264/AAC） | Media Foundation 可用，实现更复杂 |
+| 系统声音 | WASAPI Loopback | WASAPI Loopback |
+| 麦克风 | WASAPI Capture | WASAPI Capture |
+| GIF | WIC/自写编码器 | 同上 |
+
+范围与验收：
+
+1. 选区/整屏录制，MP4 H.264；GIF 由同一份帧导出；
+2. 系统声音 + 麦克风混音，音画同步在 ±100ms 内；
+3. 暂停/恢复、真实时长、停止后落盘；
+4. Windows 10/11 真机跑通；Windows 7 若实现 DXGI/GDI 路径需单独验证，否则明确标为不支持；
+5. ffmpeg 保留为 fallback（设置或自动），原生失败时仍能录；
+6. 性能：1080p30 录制时 UI 帧率不低于 30fps，CPU 占用不高于 ffmpeg 路径的 1.5 倍。
+
+优先级：低（用户 2026-12-07 明确要求记录，放到最后做）。当前 ffmpeg 方案已能交付 MP4/GIF/选区/麦克风。
+
+## 8. 维护规则
 
 1. 新增/修改一个平台能力，先改本表，再改实现。
 2. 任何 `Unsupported` 分支都必须出现在本表；CI/评审时按本表核对。
