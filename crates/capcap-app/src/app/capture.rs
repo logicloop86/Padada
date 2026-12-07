@@ -273,37 +273,73 @@ impl App {
 
         if pressed {
             if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
-                let mut hit = None;
-                for (i, h) in widgets::selection_handle_points(frame.image_rect)
-                    .iter()
-                    .enumerate()
-                {
-                    if h.distance(p) <= 7.0 {
-                        hit = Some(i);
-                        break;
-                    }
-                }
-                if let Some(handle) = hit {
-                    self.drag = Drag::ResizingSelection {
-                        handle,
+                // 「移动选区」是 DragHandle：按住手柄拖动整个选区（不是点击态）。
+                if frame.move_grab.is_some_and(|r| r.contains(p)) {
+                    let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                    let ip = map.to_image(p);
+                    self.drag = Drag::MovingCapture {
+                        grab: Pt::new(ip.x + sel.x, ip.y + sel.y),
                         original: sel,
                     };
+                } else {
+                    let mut hit = None;
+                    for (i, h) in widgets::selection_handle_points(frame.image_rect)
+                        .iter()
+                        .enumerate()
+                    {
+                        if h.distance(p) <= 7.0 {
+                            hit = Some(i);
+                            break;
+                        }
+                    }
+                    if let Some(handle) = hit {
+                        self.drag = Drag::ResizingSelection {
+                            handle,
+                            original: sel,
+                        };
+                    }
                 }
             }
         }
 
         if down {
-            if let Drag::ResizingSelection { handle, original } = self.drag {
-                if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
-                    // 指针是文档坐标 → 冻结帧坐标（选区原点加回来）。
-                    let map = ImageMap::new(frame.image_rect.min, frame.spx);
-                    let ip = map.to_image(p);
-                    let fp = Pt::new(ip.x + original.x, ip.y + original.y);
-                    let bounds =
-                        Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
-                    if let Some(new_sel) =
-                        geometry::resize_by_handle(original, handle, fp, bounds, ratio)
-                    {
+            match self.drag {
+                Drag::ResizingSelection { handle, original } => {
+                    if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
+                        // 指针是文档坐标 → 冻结帧坐标（选区原点加回来）。
+                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                        let ip = map.to_image(p);
+                        let fp = Pt::new(ip.x + original.x, ip.y + original.y);
+                        let bounds =
+                            Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
+                        if let Some(new_sel) =
+                            geometry::resize_by_handle(original, handle, fp, bounds, ratio)
+                        {
+                            if Some(new_sel) != self.selection {
+                                let old_min = self
+                                    .selection
+                                    .map(|s| Pt::new(s.x, s.y))
+                                    .unwrap_or(Pt::ZERO);
+                                self.selection = Some(new_sel);
+                                self.recrop_doc(old_min);
+                            }
+                        }
+                    }
+                }
+                Drag::MovingCapture { grab, original } => {
+                    if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
+                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                        let ip = map.to_image(p);
+                        let fp = Pt::new(ip.x + sel.x, ip.y + sel.y);
+                        let bounds =
+                            Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
+                        let new_sel = Rect::new(
+                            original.x + (fp.x - grab.x),
+                            original.y + (fp.y - grab.y),
+                            original.w,
+                            original.h,
+                        )
+                        .clamp_to(bounds);
                         if Some(new_sel) != self.selection {
                             let old_min = self
                                 .selection
@@ -314,10 +350,16 @@ impl App {
                         }
                     }
                 }
+                _ => {}
             }
         }
 
-        if released && matches!(self.drag, Drag::ResizingSelection { .. }) {
+        if released
+            && matches!(
+                self.drag,
+                Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
+            )
+        {
             self.drag = Drag::None;
         }
     }

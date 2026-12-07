@@ -1,17 +1,20 @@
 //! 编辑器主视图：画布布局、浮动工具栏、侧栏与样式条。
 
 use capcap_core::i18n::tr;
+use capcap_core::toolbar::ToolbarItem;
 use capcap_core::{Pt, Tool};
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui};
 
 use crate::icons::{self, Icon};
 use crate::theme::{self, cr};
 
-use super::{paint_annotation, tool_name, EditorAction, EditorFrame, EditorView};
+use super::{paint_annotation, EditorAction, EditorFrame, EditorView};
 
 const TILE: f32 = 34.0;
 const GAP: f32 = 4.0;
 const PAD: f32 = 6.0;
+/// 工具图标绘制边长（与设置页工具格一致：真机 ink 最宽 18px）
+const TOOL_ICON: f32 = 18.0;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
@@ -75,22 +78,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     // ---------- 工具栏布局 ----------
-    let tools = [
-        (Tool::Rect, Icon::Rect),
-        (Tool::Ellipse, Icon::Ellipse),
-        (Tool::Line, Icon::Line),
-        (Tool::Arrow, Icon::Arrow),
-        (Tool::Pen, Icon::Pen),
-        (Tool::Highlighter, Icon::Highlighter),
-        (Tool::Mosaic, Icon::Mosaic),
-        (Tool::Blur, Icon::Blur),
-        (Tool::Text, Icon::Text),
-        (Tool::Number, Icon::Number),
-    ];
-
-    let tool_w = tools.len() as f32 * (TILE + GAP);
-    // 底部工具条 = 工具组 + 分隔线 + 撤销/重做；输出动作在右侧竖栏（capcap 布局）。
-    let bar_w = PAD * 2.0 + tool_w + 16.0 + 2.0 * (TILE + GAP);
+    // capcap 的工具栏就是设置页里配置的那一份（默认主 23 / 侧 7），
+    // 顺序、显隐都跟设置一致；未实现的工具置灰（铁律：能力缺失降级）。
+    let primary = &view.toolbar.primary;
+    let bar_w = PAD * 2.0 + primary.len() as f32 * (TILE + GAP);
     let bar_h = TILE + PAD * 2.0;
 
     let above_y = image_rect.min.y - bar_h - 12.0;
@@ -113,31 +104,22 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     let mut x = bar.min.x + PAD;
     let y = bar.min.y + PAD;
+    let mut move_grab: Option<ERect> = None;
 
-    // ---------- 工具组 ----------
-    for (idx, (tool, icon)) in tools.iter().enumerate() {
+    // ---------- 主工具栏（用户配置的 primary 列表） ----------
+    for (idx, item) in primary.iter().enumerate() {
         let rect = ERect::from_min_size(pos2(x, y), vec2(TILE, TILE));
-        let active = view.tool == *tool;
-        let tip = tool_name(*tool, view.lang);
-        if tile(ui, &painter, rect, *icon, active, true, tip, Id::unique(("tool", idx))) {
-            actions.push(EditorAction::SetTool(*tool));
+        let enabled = item_enabled(*item, view);
+        let tip = item_tip(*item, view, enabled);
+        if tool_tile(ui, &painter, rect, *item, item_active(*item, view), enabled, &tip, Id::unique(("tool", idx))) {
+            if let Some(action) = item_action(*item) {
+                actions.push(action);
+            }
+        }
+        if *item == ToolbarItem::MoveSelection {
+            move_grab = Some(rect);
         }
         x += TILE + GAP;
-    }
-
-    x += 4.0;
-    separator(&painter, x, y, TILE);
-    x += 12.0;
-
-    // ---------- 撤销 / 重做 ----------
-    let undo_rect = ERect::from_min_size(pos2(x, y), vec2(TILE, TILE));
-    if tile(ui, &painter, undo_rect, Icon::Undo, false, view.can_undo, tr(view.lang, "撤销 (Ctrl+Z)", "Undo (Ctrl+Z)"), Id::unique("undo")) {
-        actions.push(EditorAction::Undo);
-    }
-    x += TILE + GAP;
-    let redo_rect = ERect::from_min_size(pos2(x, y), vec2(TILE, TILE));
-    if tile(ui, &painter, redo_rect, Icon::Redo, false, view.can_redo, tr(view.lang, "重做 (Ctrl+Y)", "Redo (Ctrl+Y)"), Id::unique("redo")) {
-        actions.push(EditorAction::Redo);
     }
 
     // ---------- 样式条 ----------
@@ -208,9 +190,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 右侧动作竖栏（capcap：长截图/上传/保存/钉图/录屏/取消/确认） ----------
     paint_action_bar(ui, &painter, view, image_rect, full, &mut actions);
 
-    // ---------- 左侧竖栏 ----------
+    // ---------- 左侧竖栏（capcap 没有这一条；我方保留「选择/设置」两个功能入口） ----------
     let side_w = TILE + PAD * 2.0;
-    let side_h = 4.0 * (TILE + GAP) + PAD * 2.0;
+    let side_h = 2.0 * (TILE + GAP) + PAD * 2.0;
     let side_x = (image_rect.min.x - side_w - 12.0).max(full.min.x + 8.0);
     let side = ERect::from_min_size(pos2(side_x, image_rect.min.y), vec2(side_w, side_h));
     painter.rect_filled(side, cr(12), theme::toolbar_bg());
@@ -218,19 +200,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     let mut sy2 = side.min.y + PAD;
     let sx2 = side.min.x + PAD;
+    // 橡皮擦/取色器已进主工具栏（用户可配置），这里只留「选择（移动标注）」与「设置」。
     let side_buttons = [
         (Icon::Select, tr(view.lang, "选择 / 移动标注", "Select / Move"), view.tool == Tool::Select, Id::unique("side-select"), 0u8),
-        (Icon::Eraser, tr(view.lang, "橡皮擦", "Eraser"), view.tool == Tool::Eraser, Id::unique("side-eraser"), 1u8),
-        (Icon::Eyedropper, tr(view.lang, "取色器", "Color picker"), view.eyedropper, Id::unique("side-pick"), 2u8),
-        (Icon::Settings, tr(view.lang, "设置", "Settings"), false, Id::unique("side-settings"), 3u8),
+        (Icon::Settings, tr(view.lang, "设置", "Settings"), false, Id::unique("side-settings"), 1u8),
     ];
     for (icon, tip, active, id, which) in side_buttons {
         let rect = ERect::from_min_size(pos2(sx2, sy2), vec2(TILE, TILE));
         if tile(ui, &painter, rect, icon, active, true, tip, id) {
             match which {
                 0 => actions.push(EditorAction::SetTool(Tool::Select)),
-                1 => actions.push(EditorAction::SetTool(Tool::Eraser)),
-                2 => actions.push(EditorAction::ToggleEyedropper),
                 _ => actions.push(EditorAction::OpenSettings),
             }
         }
@@ -264,10 +243,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         actions,
         image_rect,
         spx,
+        move_grab,
     }
 }
 
-/// 右侧动作竖栏（capcap `images/editor.png`：长截图/上传/保存/钉图/录屏/取消/确认）。
+/// 右侧动作竖栏：渲染用户配置的 side 列表（默认 7 项，与 capcap 一致）。
 ///
 /// 未实现的动作置灰（铁律五·4：能力缺失降级，不报错）；
 /// 竖栏底沿锚在选区底上方 4pt，右侧与选区留 8.5pt 间隙。
@@ -281,9 +261,18 @@ fn paint_action_bar(
 ) {
     use crate::layout::editor as L;
 
+    let side = &view.toolbar.side;
+    if side.is_empty() {
+        return;
+    }
+    // 侧栏过高（用户把很多工具拖进来）时压缩槽高，保证整条可见。
+    let slot = L::ACTION_SLOT
+        .min((full.height() - 16.0 - L::ACTION_PAD * 2.0) / side.len() as f32)
+        .max(8.0);
+    let bar_h = L::ACTION_PAD * 2.0 + side.len() as f32 * slot;
     let ax = (image_rect.max.x + L::ACTION_GAP).min(full.max.x - L::ACTION_W - 8.0);
-    let ay = (image_rect.max.y - L::ACTION_BOTTOM_INSET - L::ACTION_H).max(full.min.y + 8.0);
-    let bar = ERect::from_min_size(pos2(ax, ay), vec2(L::ACTION_W, L::ACTION_H));
+    let ay = (image_rect.max.y - L::ACTION_BOTTOM_INSET - bar_h).max(full.min.y + 8.0);
+    let bar = ERect::from_min_size(pos2(ax, ay), vec2(L::ACTION_W, bar_h));
     painter.rect_filled(bar, cr(L::ACTION_RADIUS), theme::toolbar_bg());
     painter.rect_stroke(
         bar,
@@ -292,77 +281,163 @@ fn paint_action_bar(
         egui::StrokeKind::Inside,
     );
 
-    let enabled_color = theme::text();
     let disabled_color = theme::text_dim().gamma_multiply(0.55);
-    let items: [(Icon, bool, Color32, &str); 7] = [
-        (
-            Icon::Scroll,
-            false,
-            disabled_color,
-            tr(view.lang, "长截图（暂未支持）", "Scrolling capture (not yet supported)"),
-        ),
-        (
-            Icon::Upload,
-            false,
-            disabled_color,
-            tr(view.lang, "上传到图床（暂未支持）", "Upload to image host (not yet supported)"),
-        ),
-        (
-            Icon::Save,
-            true,
-            enabled_color,
-            tr(view.lang, "保存为 PNG (Ctrl+S)", "Save PNG (Ctrl+S)"),
-        ),
-        (
-            Icon::Pin,
-            true,
-            enabled_color,
-            tr(view.lang, "钉在屏幕上 (Ctrl+P)", "Pin on screen (Ctrl+P)"),
-        ),
-        (
-            Icon::Record,
-            false,
-            disabled_color,
-            tr(view.lang, "录屏（暂未支持）", "Record screen (not yet supported)"),
-        ),
-        (
-            Icon::Close,
-            true,
-            theme::traffic_close(),
-            tr(view.lang, "取消 (Esc)", "Cancel (Esc)"),
-        ),
-        (
-            Icon::Check,
-            true,
-            theme::accent(),
-            tr(view.lang, "复制到剪贴板 (Enter)", "Copy (Enter)"),
-        ),
-    ];
 
-    for (i, (icon, enabled, color, tip)) in items.iter().enumerate() {
-        let cy = bar.min.y + L::ACTION_PAD + L::ACTION_SLOT * (i as f32 + 0.5);
-        let hit = ERect::from_center_size(
-            pos2(bar.center().x, cy),
-            vec2(L::ACTION_SLOT, L::ACTION_SLOT),
-        );
+    for (i, item) in side.iter().enumerate() {
+        let cy = bar.min.y + L::ACTION_PAD + slot * (i as f32 + 0.5);
+        let hit = ERect::from_center_size(pos2(bar.center().x, cy), vec2(slot, slot));
         let resp = ui.interact(hit, Id::unique(("action-bar", i)), Sense::click());
-        if *enabled && resp.hovered() {
+        let enabled = item_enabled(*item, view);
+        if enabled && resp.hovered() {
             painter.rect_filled(hit, cr(8), theme::tile_hover());
         }
+        let color = if !enabled {
+            disabled_color
+        } else {
+            match item.tint_role() {
+                capcap_core::toolbar::IconRole::Danger => theme::traffic_close(),
+                capcap_core::toolbar::IconRole::Accent => theme::accent(),
+                capcap_core::toolbar::IconRole::Normal => theme::text(),
+            }
+        };
         let icon_rect = ERect::from_center_size(
             pos2(bar.center().x, cy),
             vec2(L::ACTION_ICON, L::ACTION_ICON),
         );
-        icons::paint(painter, *icon, icon_rect, *color);
-        if *enabled && resp.on_hover_text(*tip).clicked() {
-            match i {
-                2 => actions.push(EditorAction::Save),
-                3 => actions.push(EditorAction::Pin),
-                5 => actions.push(EditorAction::Cancel),
-                6 => actions.push(EditorAction::Copy),
-                _ => {}
+        crate::tool_icons::paint(painter, icon_rect, *item, color, theme::toolbar_bg());
+        if enabled && resp.on_hover_text(item_tip(*item, view, true)).clicked() {
+            if let Some(action) = item_action(*item) {
+                actions.push(action);
             }
         }
+    }
+}
+
+/// ToolbarItem → 标注工具；尚未实现的返回 None（图标置灰）。
+fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
+    use ToolbarItem::*;
+    Some(match item {
+        Rectangle => Tool::Rect,
+        Ellipse => Tool::Ellipse,
+        Line => Tool::Line,
+        Arrow => Tool::Arrow,
+        Pen => Tool::Pen,
+        Marker => Tool::Highlighter,
+        Mosaic => Tool::Mosaic,
+        Eraser => Tool::Eraser,
+        Numbered => Tool::Number,
+        Text => Tool::Text,
+        _ => return None,
+    })
+}
+
+/// 是否已经有可用行为（未实现的工具置灰，不弹错误）。
+fn item_supported(item: ToolbarItem) -> bool {
+    use ToolbarItem::*;
+    matches!(
+        item,
+        Rectangle
+            | Ellipse
+            | Line
+            | Arrow
+            | Pen
+            | Marker
+            | Mosaic
+            | Eraser
+            | Numbered
+            | Text
+            | ColorPicker
+            | Undo
+            | Redo
+            | MoveSelection
+            | Save
+            | Pin
+            | Close
+            | Confirm
+    )
+}
+
+fn item_enabled(item: ToolbarItem, view: &EditorView) -> bool {
+    match item {
+        ToolbarItem::Undo => view.can_undo,
+        ToolbarItem::Redo => view.can_redo,
+        _ => item_supported(item),
+    }
+}
+
+fn item_active(item: ToolbarItem, view: &EditorView) -> bool {
+    match item {
+        ToolbarItem::ColorPicker => view.eyedropper,
+        _ => tool_for_item(item).is_some_and(|t| view.tool == t),
+    }
+}
+
+fn item_action(item: ToolbarItem) -> Option<EditorAction> {
+    if let Some(tool) = tool_for_item(item) {
+        return Some(EditorAction::SetTool(tool));
+    }
+    match item {
+        ToolbarItem::ColorPicker => Some(EditorAction::ToggleEyedropper),
+        ToolbarItem::Undo => Some(EditorAction::Undo),
+        ToolbarItem::Redo => Some(EditorAction::Redo),
+        ToolbarItem::Save => Some(EditorAction::Save),
+        ToolbarItem::Pin => Some(EditorAction::Pin),
+        ToolbarItem::Close => Some(EditorAction::Cancel),
+        ToolbarItem::Confirm => Some(EditorAction::Copy),
+        _ => None,
+    }
+}
+
+fn item_tip(item: ToolbarItem, view: &EditorView, enabled: bool) -> String {
+    if enabled {
+        item.title(view.lang).to_string()
+    } else {
+        format!(
+            "{} {}",
+            item.title(view.lang),
+            tr(view.lang, "（暂未支持）", "(not yet supported)")
+        )
+    }
+}
+
+/// 工具栏格的统一绘制：用 `tool_icons` 的 30 个工具图形（与设置页工具格同源）。
+fn tool_tile(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    rect: ERect,
+    item: ToolbarItem,
+    active: bool,
+    enabled: bool,
+    tooltip: &str,
+    id: Id,
+) -> bool {
+    let resp = ui.interact(rect, id, Sense::click());
+    let hovered = resp.hovered() && enabled;
+    if active {
+        painter.rect_filled(rect, cr(8), theme::tile_active());
+    } else if hovered {
+        painter.rect_filled(rect, cr(8), theme::tile_hover());
+    }
+    let color = if !enabled {
+        theme::text_dim().gamma_multiply(0.45)
+    } else if active {
+        theme::accent()
+    } else {
+        theme::text()
+    };
+    let icon_rect = ERect::from_center_size(rect.center(), vec2(TOOL_ICON, TOOL_ICON));
+    crate::tool_icons::paint(painter, icon_rect, item, color, theme::toolbar_bg());
+    if active {
+        painter.rect_filled(
+            ERect::from_min_size(pos2(rect.min.x + 1.0, rect.center().y - 7.0), vec2(2.0, 14.0)),
+            cr(1),
+            theme::accent(),
+        );
+    }
+    if enabled {
+        resp.on_hover_text(tooltip).clicked()
+    } else {
+        false
     }
 }
 
