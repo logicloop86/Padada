@@ -90,7 +90,7 @@ pub mod window_pin {
 /// 屏幕录制。
 pub mod record {
     pub use crate::api::{RecordRegion, RecordRequest, Recorder};
-    pub use crate::assembly::{locate_ffmpeg, record_supported, start_recording};
+    pub use crate::assembly::{convert_to_gif, locate_ffmpeg, record_supported, start_recording};
 }
 
 /// 图床上传。

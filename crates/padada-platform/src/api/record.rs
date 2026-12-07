@@ -44,4 +44,14 @@ pub trait RecorderBackend: Send + Sync {
     fn locate_ffmpeg(&self, _explicit: Option<&Path>) -> Option<PathBuf> {
         None
     }
+
+    /// 把已录制的 MP4 转成 GIF（手动保存时用户选 .gif）。
+    fn convert_to_gif(
+        &self,
+        _input: &Path,
+        _output: &Path,
+        _ffmpeg: Option<&Path>,
+    ) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(crate::api::Capability::Record))
+    }
 }

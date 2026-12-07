@@ -214,6 +214,14 @@ pub fn locate_ffmpeg(explicit: Option<&std::path::Path>) -> Option<std::path::Pa
     backend().recorder.locate_ffmpeg(explicit)
 }
 
+pub fn convert_to_gif(
+    input: &std::path::Path,
+    output: &std::path::Path,
+    ffmpeg: Option<&std::path::Path>,
+) -> Result<(), PlatformError> {
+    backend().recorder.convert_to_gif(input, output, ffmpeg)
+}
+
 // ===================== 文件管理器 =====================
 
 pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {
