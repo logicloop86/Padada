@@ -83,7 +83,7 @@ pub struct App {
     /// 多选集合；始终包含 selected（primary），Shift 点击扩展。
     pub(crate) multi: BTreeSet<u64>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
-    pub(crate) annotation_clipboard: Option<Annotation>,
+    pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
     pub(crate) crop_draft: Option<Rect>,
     pub(crate) crop_anchor: Option<Pt>,

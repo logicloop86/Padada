@@ -924,23 +924,47 @@ impl App {
             // 文本输入框开着时已在上面的分支 return，不会抢输入法的复制粘贴。
             let command = ctx.input(|i| i.modifiers.command);
             if command && ctx.input(|i| i.key_pressed(Key::C)) {
-                if let Some(id) = self.selected {
-                    if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)).cloned() {
-                        self.annotation_clipboard = Some(a);
-                        self.toast("已复制标注");
+                let ids: Vec<u64> = if self.multi.is_empty() {
+                    self.selected.into_iter().collect()
+                } else {
+                    self.multi.iter().copied().collect()
+                };
+                let mut group = Vec::new();
+                if let Some(doc) = self.doc.as_ref() {
+                    for id in ids {
+                        if let Some(a) = doc.get(id) {
+                            group.push(a.clone());
+                        }
                     }
+                }
+                if !group.is_empty() {
+                    let n = group.len();
+                    self.annotation_clipboard = Some(group);
+                    self.toast(if n == 1 {
+                        "已复制标注".to_owned()
+                    } else {
+                        format!("已复制 {n} 条标注")
+                    });
                 }
             }
             if command && ctx.input(|i| i.key_pressed(Key::V)) {
-                if let Some(a) = self.annotation_clipboard.clone() {
+                if let Some(group) = self.annotation_clipboard.clone() {
+                    let n = group.len();
                     if let Some(doc) = self.doc.as_mut() {
                         doc.snapshot();
-                        let mut b = a;
-                        b.translate(16.0, 16.0);
-                        let id = doc.insert_annotation(b);
-                        self.selected = Some(id);
+                        let mut ids = Vec::with_capacity(n);
+                        for mut a in group {
+                            a.translate(16.0, 16.0);
+                            ids.push(doc.insert_annotation(a));
+                        }
+                        self.selected = ids.last().copied();
+                        self.multi = ids.into_iter().collect();
                         self.preview_dirty = true;
-                        self.toast("已粘贴标注");
+                        self.toast(if n == 1 {
+                            "已粘贴标注".to_owned()
+                        } else {
+                            format!("已粘贴 {n} 条标注")
+                        });
                     }
                 }
             }
