@@ -122,6 +122,11 @@ pub struct App {
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
+    /// 正在录制时的句柄与开始时间；保存结果走 record_rx。
+    pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
+    pub(crate) record_started: Option<Instant>,
+    pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
+    pub(crate) record_output: Option<PathBuf>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
     pub(crate) current_history: Option<String>,
 
@@ -229,6 +234,10 @@ impl App {
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,
+            recorder: None,
+            record_started: None,
+            record_rx: None,
+            record_output: None,
             current_history: None,
             pins: Vec::new(),
             pin_counter: 0,
@@ -275,6 +284,7 @@ impl eframe::App for App {
         self.poll_ocr(&ctx);
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
+        self.poll_record(&ctx);
         self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
         // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。

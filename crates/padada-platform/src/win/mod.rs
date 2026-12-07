@@ -15,6 +15,7 @@ mod ocr;
 mod paths;
 mod permission;
 mod pointer;
+mod record;
 mod shell;
 mod tray;
 
@@ -27,5 +28,6 @@ pub use paths::WinPaths;
 pub use ocr::WinOcr;
 pub use permission::WinPermission;
 pub use pointer::WinPointer;
+pub use record::WinRecorder;
 pub use shell::WinShell;
 pub use tray::WinTray;

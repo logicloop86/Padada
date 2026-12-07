@@ -392,6 +392,7 @@ impl App {
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
                 EditorAction::Upload => self.start_upload(ctx),
+                EditorAction::Record => self.toggle_recording(ctx),
                 EditorAction::Emoji(e) => {
                     self.emoji = e;
                 }
@@ -653,6 +654,7 @@ impl App {
             selected: self.selected,
             crop_draft: self.crop_draft,
             emoji: &self.emoji,
+            recording: self.recorder.is_some(),
             lang: self.settings.lang,
             eyedropper: self.eyedropper,
             toast: self.toast_text(),

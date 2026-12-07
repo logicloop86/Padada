@@ -111,6 +111,26 @@ impl App {
     /// 时间来自平台层的本地墙上时钟；{daily:N} 用目录里已有的同日文件数 +1，
     /// 这样用户删掉几张后编号仍然接着走，不会覆盖旧文件。
     pub(crate) fn expanded_image_name(&self, dir: &Path, img: &image::RgbaImage) -> String {
+        self.expanded_file_name(
+            dir,
+            &self.settings.image_template,
+            img.width(),
+            img.height(),
+        )
+    }
+
+    /// 录制文件名：与图片共用同一套模板变量，只是模板与尺寸来源不同。
+    pub(crate) fn expanded_record_name(&self, dir: &Path, size: (u32, u32)) -> String {
+        self.expanded_file_name(dir, &self.settings.record_template, size.0, size.1)
+    }
+
+    fn expanded_file_name(
+        &self,
+        dir: &Path,
+        template: &str,
+        width: u32,
+        height: u32,
+    ) -> String {
         let now = padada_platform::local_now();
         let date = now.date_stamp();
         let daily = count_dated_files(dir, &date) + 1;
@@ -119,10 +139,10 @@ impl App {
             time: now.time_stamp(),
             daily,
             seed: (now.second as u64) * 977 + now.minute as u64,
-            width: img.width(),
-            height: img.height(),
+            width,
+            height,
         };
-        let raw = padada_core::naming::expand(&self.settings.image_template, &ctx);
+        let raw = padada_core::naming::expand(template, &ctx);
         let cleaned = sanitize_filename(&raw);
         if cleaned.is_empty() {
             padada_core::brand::NAME.to_string()

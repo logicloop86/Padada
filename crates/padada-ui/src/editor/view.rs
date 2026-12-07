@@ -467,6 +467,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Ocr
             | ScreenshotTranslate
             | Upload
+            | Record
             | ColorPicker
             | Undo
             | Redo
@@ -490,6 +491,7 @@ fn item_enabled(item: ToolbarItem, view: &EditorView) -> bool {
 fn item_active(item: ToolbarItem, view: &EditorView) -> bool {
     match item {
         ToolbarItem::ColorPicker => view.eyedropper,
+        ToolbarItem::Record => view.recording,
         _ => tool_for_item(item).is_some_and(|t| view.tool == t),
     }
 }
@@ -513,6 +515,7 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
         ToolbarItem::Ocr => Some(EditorAction::Ocr),
         ToolbarItem::ScreenshotTranslate => Some(EditorAction::ScreenshotTranslate),
         ToolbarItem::Upload => Some(EditorAction::Upload),
+        ToolbarItem::Record => Some(EditorAction::Record),
         ToolbarItem::Save => Some(EditorAction::Save),
         ToolbarItem::Pin => Some(EditorAction::Pin),
         ToolbarItem::Close => Some(EditorAction::Cancel),
