@@ -93,6 +93,12 @@ impl Doc {
         true
     }
 
+    /// 美化：加留白、圆角与投影，铺在浅色渐变底上（可撤销）。
+    pub fn beautify(&mut self) {
+        let beautified = crate::beautify::beautify(&self.image);
+        self.commit_image(beautified);
+    }
+
     /// 把旧图移进撤销栈、换上新图（唯一入口）。
     fn commit_image(&mut self, new_image: RgbaImage) {
         let old = std::mem::replace(&mut self.image, new_image);

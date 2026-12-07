@@ -29,6 +29,8 @@ pub enum EditorAction {
     FontSize(f32),
     /// 顺时针旋转画布 90°（底图与标注一起转）。
     Rotate,
+    /// 给底图加留白、圆角与投影。
+    Beautify,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,

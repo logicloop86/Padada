@@ -4,6 +4,7 @@
 //! 核心层不认识 egui、不认识 Win32，因此可以被单测直接驱动。
 
 pub mod annotation;
+pub mod beautify;
 pub mod brand;
 pub mod aspect;
 pub mod document;
