@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/capcap-core",
-    "crates/capcap-platform",
-    "crates/capcap-ui",
-    "crates/capcap-app",
+    "crates/padada-core",
+    "crates/padada-platform",
+    "crates/padada-ui",
+    "crates/padada-app",
 ]
 
 [workspace.package]
@@ -14,9 +14,9 @@ rust-version = "1.80"
 license = "MIT"
 
 [workspace.dependencies]
-capcap-core = { path = "crates/capcap-core" }
-capcap-platform = { path = "crates/capcap-platform" }
-capcap-ui = { path = "crates/capcap-ui" }
+padada-core = { path = "crates/padada-core" }
+padada-platform = { path = "crates/padada-platform" }
+padada-ui = { path = "crates/padada-ui" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

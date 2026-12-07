@@ -1,0 +1,417 @@
+//! 装配点：全仓库唯一按平台选择实现的地方。
+//!
+//! # 纪律
+//!
+//! `#[cfg(target_os = ...)]` 在整个项目中**只允许出现在本文件**。
+//! 上层（`app` / `ui`）永远通过本文件导出的自由函数访问系统能力，
+//! 不知道自己在哪个系统上。
+//!
+//! # 为什么组装语句只写一次
+//!
+//! 三个平台各写一遍 `Backend { ... }` 就是重复代码——日后加一个字段
+//! 要改三处，必然漏。这里让「可直接复用的三大件」固定写在一次组装里，
+//! 平台相关部分只挑三个值，靠元组注入。
+
+use std::sync::mpsc::Receiver;
+use std::sync::OnceLock;
+
+use padada_core::Rect;
+use image::RgbaImage;
+
+use crate::api::{
+    AudioBackend,
+    monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
+    ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
+    PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
+    WindowBackend, WindowInfo,
+};
+use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
+
+/// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
+struct Backend {
+    // ---- 跨平台复用（portable/）----
+    screen: Box<dyn ScreenBackend>,
+    window: Box<dyn WindowBackend>,
+    clipboard: Box<dyn ClipboardBackend>,
+    // ---- 平台强绑定（win/ 或 macos/ 或 stub/）----
+    hotkey: Box<dyn HotkeyBackend>,
+    autostart: Box<dyn AutoStartBackend>,
+    paths: Box<dyn PathsBackend>,
+    fonts: Box<dyn FontsBackend>,
+    permission: Box<dyn PermissionBackend>,
+    clock: Box<dyn ClockBackend>,
+    audio: Box<dyn AudioBackend>,
+    pointer: Box<dyn PointerBackend>,
+    shell: Box<dyn ShellBackend>,
+    ocr: Box<dyn OcrBackend>,
+}
+
+/// 全进程唯一的后端实例。
+fn backend() -> &'static Backend {
+    static BACKEND: OnceLock<Backend> = OnceLock::new();
+    BACKEND.get_or_init(assemble)
+}
+
+/// 组装后端。
+///
+/// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
+fn assemble() -> Backend {
+    #[cfg(windows)]
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
+        Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
+        Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
+        Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
+        Box::new(crate::win::WinFonts) as Box<dyn FontsBackend>,
+        Box::new(crate::win::WinPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::win::WinClock) as Box<dyn ClockBackend>,
+        Box::new(crate::win::WinPointer) as Box<dyn PointerBackend>,
+        Box::new(crate::win::WinAudio) as Box<dyn AudioBackend>,
+        Box::new(crate::win::WinShell) as Box<dyn ShellBackend>,
+        Box::new(crate::win::WinOcr) as Box<dyn OcrBackend>,
+    );
+
+    #[cfg(target_os = "macos")]
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
+        Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
+        Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
+        Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
+        Box::new(crate::macos::MacFonts) as Box<dyn FontsBackend>,
+        Box::new(crate::macos::MacPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::macos::MacClock) as Box<dyn ClockBackend>,
+        Box::new(crate::macos::MacPointer) as Box<dyn PointerBackend>,
+        Box::new(crate::macos::MacAudio) as Box<dyn AudioBackend>,
+        Box::new(crate::macos::MacShell) as Box<dyn ShellBackend>,
+        Box::new(crate::macos::MacOcr) as Box<dyn OcrBackend>,
+    );
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
+        Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
+        Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
+        Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
+        Box::new(crate::stub::StubFonts) as Box<dyn FontsBackend>,
+        Box::new(crate::stub::StubPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::stub::StubClock) as Box<dyn ClockBackend>,
+        Box::new(crate::stub::StubPointer) as Box<dyn PointerBackend>,
+        Box::new(crate::stub::StubAudio) as Box<dyn AudioBackend>,
+        Box::new(crate::stub::StubShell) as Box<dyn ShellBackend>,
+        Box::new(crate::stub::StubOcr) as Box<dyn OcrBackend>,
+    );
+
+    Backend {
+        screen: Box::new(PortableScreen::new(screen_bounds_unit())),
+        window: Box::new(PortableWindow),
+        clipboard: Box::new(PortableClipboard),
+        hotkey,
+        autostart,
+        paths,
+        fonts,
+        permission,
+        clock,
+        pointer,
+        audio,
+        shell,
+        ocr,
+    }
+}
+
+/// 屏幕后端原生给出的显示器矩形是什么单位。
+///
+/// | 平台 | 原生来源 | 单位 |
+/// |---|---|---|
+/// | macOS | `CGDisplayBounds` | **逻辑点** |
+/// | Windows | `DEVMODE.dmPelsWidth` | **物理像素** |
+/// | Linux | X11/Wayland 逻辑尺寸 | 逻辑点 |
+///
+/// 这一行是整个坐标体系的地基。写错的后果不是"差几个像素"，而是
+/// 虚拟桌面 3360×1080 被上层再除一次、框选窗口只盖住半屏。
+/// 新增平台时**必须**在这里显式声明，不许靠默认值蒙。
+fn screen_bounds_unit() -> BoundsUnit {
+    #[cfg(windows)]
+    {
+        BoundsUnit::Pixels
+    }
+    #[cfg(not(windows))]
+    {
+        BoundsUnit::Points
+    }
+}
+
+/// 窗口控制按钮（关闭圆点 / 关闭钮）在标题栏的哪一侧。
+///
+/// macOS 的窗口控制惯例在左侧，Windows 在右侧；界面层按这个布尔值摆放，
+/// 自己不写平台判断（铁律五）。
+pub fn window_controls_on_left() -> bool {
+    cfg!(target_os = "macos")
+}
+
+// ===================== 文字识别 =====================
+
+pub fn ocr_supported() -> bool {
+    backend().ocr.supported()
+}
+
+/// 识别文字。调用方必须放到后台线程：这是同步阻塞的。
+pub fn recognize_text(img: &image::RgbaImage) -> Result<String, PlatformError> {
+    backend().ocr.recognize(img)
+}
+
+// ===================== 文件管理器 =====================
+
+pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {
+    backend().shell.open_path(path)
+}
+
+pub fn reveal_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {
+    backend().shell.reveal_path(path)
+}
+
+// ===================== 时间 =====================
+
+/// 本地墙上时钟（文件名模板的 `{date}` / `{time}` 用它）。
+pub fn local_now() -> crate::api::CivilTime {
+    backend().clock.local_now()
+}
+
+// ===================== 屏幕 =====================
+
+pub fn monitors() -> Vec<MonitorInfo> {
+    backend().screen.monitors()
+}
+
+pub fn capture_virtual_screen() -> Result<Snapshot, PlatformError> {
+    backend().screen.capture_virtual()
+}
+
+/// 抓一块屏（原分辨率）。框选窗口只铺一块屏，正常路径走这里。
+pub fn capture_screen(bounds: Rect) -> Result<Snapshot, PlatformError> {
+    backend().screen.capture_monitor(bounds)
+}
+
+/// 输入音频设备名（录制页「麦克风输入设备」下拉用）。
+pub fn input_devices() -> Vec<String> {
+    backend().audio.input_devices()
+}
+
+/// 指针所在的那块屏。框选窗口只能铺满一块屏（见 [`PointerBackend`] 文档），
+/// 所以这是"这一次截图要铺在哪"的唯一依据。
+pub fn monitor_under_pointer() -> Option<MonitorInfo> {
+    let list = monitors();
+    backend()
+        .pointer
+        .pointer_monitor(&list)
+        .or_else(|| list.iter().find(|m| m.primary).cloned())
+}
+
+/// 屏幕坐标点所在的显示器。
+pub fn monitor_at_point(monitors: &[MonitorInfo], p: padada_core::Pt) -> Option<&MonitorInfo> {
+    monitor_at(monitors, p)
+}
+
+/// 默认保存目录（同时用于 UI 展示）。
+pub fn save_dir() -> std::path::PathBuf {
+    backend().paths.save_dir()
+}
+
+/// 应用数据目录。
+pub fn data_dir() -> std::path::PathBuf {
+    backend().paths.data_dir()
+}
+
+// ===================== 窗口 =====================
+
+pub fn list_top_windows() -> Vec<WindowInfo> {
+    backend().window.list_top_windows()
+}
+
+pub fn window_at_point(windows: &[WindowInfo], p: padada_core::Pt) -> Option<&WindowInfo> {
+    window_at(windows, p)
+}
+
+// ===================== 剪贴板 =====================
+
+pub fn copy_image(img: &RgbaImage) -> Result<(), PlatformError> {
+    backend().clipboard.copy_image(img)
+}
+
+pub fn copy_text(text: &str) -> Result<(), PlatformError> {
+    backend().clipboard.copy_text(text)
+}
+
+pub fn read_clipboard_image() -> Result<Option<RgbaImage>, PlatformError> {
+    backend().clipboard.read_image()
+}
+
+pub fn read_clipboard_text() -> Result<Option<String>, PlatformError> {
+    backend().clipboard.read_text()
+}
+
+// ===================== 全局按键 =====================
+
+/// 本系统是否支持全局快捷键。UI 据此置灰设置项，而不是弹错误。
+pub fn hotkey_supported() -> bool {
+    backend().hotkey.supported()
+}
+
+/// 按当前绑定启动全局快捷键监听。
+pub fn spawn_hotkeys(
+    bindings: &std::collections::BTreeMap<String, String>,
+    wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+) -> HotkeyService {
+    backend().hotkey.spawn(bindings, wake)
+}
+
+// ===================== 开机自启 =====================
+
+/// 本系统是否支持开机自启。
+pub fn auto_start_supported() -> bool {
+    backend().autostart.supported()
+}
+
+pub fn set_auto_start(enabled: bool) -> Result<(), PlatformError> {
+    backend().autostart.set_enabled(enabled)
+}
+
+// ===================== 菜单栏 / 托盘 =====================
+
+fn tray_backend() -> Box<dyn crate::api::TrayBackend> {
+    #[cfg(windows)]
+    {
+        Box::new(crate::win::WinTray)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::macos::MacTray)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Box::new(crate::stub::StubTray)
+    }
+}
+
+pub fn tray_supported() -> bool {
+    tray_backend().supported()
+}
+
+pub fn spawn_tray() -> (crate::api::TrayControl, Receiver<crate::api::TrayAction>) {
+    tray_backend().spawn()
+}
+
+/// 能力总览，供设置界面统一查询（避免 UI 到处写平台判断）。
+pub fn capability_available(cap: Capability) -> bool {
+    match cap {
+        Capability::GlobalHotkey => hotkey_supported(),
+        Capability::AutoStart => auto_start_supported(),
+        Capability::MenuBar => tray_supported(),
+        // 以下能力在全部目标平台上由 portable 层提供
+        Capability::ScreenCapture | Capability::WindowEnum | Capability::Clipboard => true,
+        Capability::TextRender => true,
+        Capability::Shell => true,
+        Capability::Ocr => ocr_supported(),
+        // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
+        Capability::Permission => !matches!(
+            permission_state(PermissionKind::ScreenCapture),
+            PermissionState::Unsupported
+        ),
+    }
+}
+
+/// 便于上层做几何计算：虚拟桌面外接矩形。
+pub fn virtual_bounds(monitors: &[MonitorInfo]) -> Option<Rect> {
+    let mut it = monitors.iter();
+    let first = it.next()?.bounds;
+    Some(it.fold(first, |acc, m| acc.union(m.bounds)))
+}
+
+// ===================== 字体 =====================
+
+/// 中文字体原始字节。
+///
+/// 「逐个尝试候选路径、读取、缓存」是通用逻辑，只在这里写一次；
+/// 各平台只提供自己的路径列表。
+/// 全部失败时返回 `None`，界面会退回 egui 内置字体（英文正常、中文显示方块），
+/// 属于能力降级，不 panic。
+pub fn symbol_font() -> Option<(&'static [u8], u32)> {
+    static BYTES: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *BYTES.get_or_init(|| {
+        backend()
+            .fonts
+            .symbol_font_candidates()
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+            .map(|bytes| {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                (leaked, 0u32)
+            })
+    })
+}
+
+/// 表情字体（😀❤）。找不到就返回 None，文字里的表情会缺字，不影响其他功能。
+pub fn emoji_font() -> Option<(&'static [u8], u32)> {
+    static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *FACE.get_or_init(|| {
+        backend()
+            .fonts
+            .emoji_font_candidates()
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+            .map(|bytes| {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                (leaked, 0u32)
+            })
+    })
+}
+
+/// 中文粗体字面。同样「读文件 + 泄漏成 'static + 缓存」只写一次，
+/// 平台层只给「哪个文件、第几个 index」。
+pub fn cjk_bold_font() -> Option<(&'static [u8], u32)> {
+    static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *FACE.get_or_init(|| {
+        let face = backend().fonts.cjk_bold_face()?;
+        let bytes = std::fs::read(face.path).ok()?;
+        let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        Some((leaked, face.index))
+    })
+}
+
+/// CJK 常规字面：`(字节, 字体集合内的 index)`。
+///
+/// 平台层只给「路径 + index」，读文件、找不到就退到下一个候选、缓存，
+/// 全部只在这里写一次——这是全项目唯一的字体加载实现。
+pub fn cjk_font() -> Option<(&'static [u8], u32)> {
+    static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *FACE.get_or_init(|| {
+        let fonts = &backend().fonts;
+        if let Some(face) = fonts.cjk_face() {
+            if let Ok(bytes) = std::fs::read(face.path) {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                return Some((leaked, face.index));
+            }
+        }
+        fonts
+            .cjk_font_candidates()
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+            .map(|bytes| {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                (leaked, 0u32)
+            })
+    })
+}
+
+/// 查询某项系统授权状态。不支持的平台返回 `Unsupported`，不报错。
+pub fn permission_state(kind: PermissionKind) -> PermissionState {
+    backend().permission.state(kind)
+}
+
+/// 打开系统设置里对应的授权面板。
+pub fn open_permission_settings(kind: PermissionKind) -> Result<(), PlatformError> {
+    backend().permission.open_settings(kind)
+}
+
+/// 一次性取三项授权状态（顺序与 `PermissionKind::ALL` 一致）。
+///
+/// 给设置界面用：循环只写这一次，UI 与 app 都不许各自 `for kind in ALL`。
+pub fn permission_states() -> [PermissionState; PermissionKind::ALL.len()] {
+    PermissionKind::ALL.map(permission_state)
+}

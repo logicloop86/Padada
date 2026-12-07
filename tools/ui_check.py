@@ -56,7 +56,7 @@ PANEL_Y = (38, 545)
 SC_ROWS = [111, 170, 229, 288]  # 快捷键页前 4 行文字顶
 SC_TOL = 2
 
-# 工具栏页（真机 capcap 1.7.27 实测）
+# 工具栏页（真机 padada 1.7.27 实测）
 TB_CARD_X = (272, 706)          # 这一页卡片比其它页窄 18
 TB_PREVIEW = (286, 692, 108, 307)  # 预览图 x0..x1, y0..y1
 TB_SEL = (330, 622, 130, 264)   # 预览里的选区
@@ -453,7 +453,7 @@ def check_tab(tab, skin):
 # 这种错误的可怕之处：界面只是"有点卡"，截图完全正常，肉眼验收必然漏过。
 # 所以把"谁可以在帧里调系统"写成静态断言。
 
-STATIC_SCAN_DIRS = ["crates/capcap-app/src", "crates/capcap-ui/src"]
+STATIC_SCAN_DIRS = ["crates/padada-app/src", "crates/padada-ui/src"]
 
 # (正则, 允许的文件名片段, 违规说明)
 STATIC_FORBIDDEN = [

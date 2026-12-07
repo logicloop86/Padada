@@ -1,0 +1,767 @@
+//! 标注编辑用例：指针作图、动作分发、文字输入浮层、编辑器视图。
+
+use std::time::Duration;
+
+use padada_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
+use padada_core::shortcut::{Action, Trigger};
+use padada_core::toolbar::{effective_shortcut, ToolbarItem};
+use padada_core::{AnnotationKind, Pt, Rect, Tool};
+use padada_platform::clipboard;
+use padada_ui::editor::{self, EditorAction, EditorFrame, EditorView};
+use padada_ui::keymap;
+use padada_ui::map::ImageMap;
+use padada_ui::theme;
+use egui::{pos2, Color32, Context, Key, Ui};
+
+use super::{App, Drag};
+
+/// 正在输入的文字标注。
+pub(crate) struct TextEditor {
+    pub(crate) id: u64,
+    pub(crate) buffer: String,
+    /// 重编辑前的原文：编辑期间画布上的文字被临时清空，Esc 取消要能恢复。
+    pub(crate) original: String,
+    /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
+    pub(crate) got_focus: bool,
+    /// 输入层上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
+    pub(crate) rect: Option<egui::Rect>,
+    /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。
+    pub(crate) is_new: bool,
+}
+
+impl App {
+    // ------------------------------------------------------------------
+    // 编辑输入
+    // ------------------------------------------------------------------
+
+    pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
+        // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
+        if matches!(
+            self.drag,
+            Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
+        ) {
+            return;
+        }
+        let map = ImageMap::new(frame.image_rect.min, frame.spx);
+        let image_rect = frame.image_rect;
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let (pressed, down, released) = ctx.input(|i| {
+            (
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.primary_released(),
+            )
+        });
+
+        let tool = self.tool;
+        let color = theme::to_rgba(self.color);
+        let width = self.width;
+        let font_size = self.font_size;
+        let mut dirty = false;
+        let mut sample: Option<[u8; 3]> = None;
+
+        // 输入框开着时，画布输入全部让位给浮层：
+        // 点框内交给 TextEdit 定位光标；点框外 = 提交，并且这一次点击**不再落到画布**，
+        // 否则「点空白提交」会顺手又新建一条空文字。
+        if self.text_editor.is_some() {
+            if pressed {
+                let in_box = pointer.is_some_and(|p| {
+                    self.text_editor
+                        .as_ref()
+                        .and_then(|e| e.rect)
+                        .is_some_and(|r| r.contains(p))
+                });
+                if !in_box {
+                    self.commit_text_buffer();
+                }
+            }
+            return;
+        }
+
+        // 裁剪工具：拖一个矩形，松手把底图裁到该区域。
+        // 它不产生标注，也不走下面的绘图分支，先单独处理并返回。
+        if tool == Tool::Crop {
+            if pressed {
+                if let Some(p) = pointer.filter(|p| image_rect.contains(*p)) {
+                    let ip = map.to_image(p);
+                    self.crop_anchor = Some(ip);
+                    self.crop_draft = Some(Rect::new(ip.x, ip.y, 0.0, 0.0));
+                }
+            }
+            if down {
+                if let (Some(anchor), Some(p)) = (self.crop_anchor, pointer) {
+                    let ip = map.to_image(p);
+                    self.crop_draft = Some(Rect::from_points(anchor, ip));
+                }
+            }
+            if released {
+                let draft = self.crop_draft.take();
+                self.crop_anchor = None;
+                if let Some(r) = draft {
+                    if r.w >= 2.0 && r.h >= 2.0 {
+                        if let Some(doc) = self.doc.as_mut() {
+                            doc.crop(r);
+                        }
+                        self.preview_dirty = true;
+                        self.selected = None;
+                        self.active_id = None;
+                        self.tool = Tool::Select;
+                    }
+                }
+            }
+            return;
+        }
+
+        // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
+        // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
+        // 只要按中的是当前选中文字的手柄，就优先进入缩放。
+        let text_resize = if pressed {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.text_resize_start(&map, p))
+        } else {
+            None
+        };
+
+        // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
+        // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
+        let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+        if double && matches!(tool, Tool::Select | Tool::Text) {
+            let reopen = pointer.and_then(|p| {
+                let ip = map.to_image(p);
+                let doc = self.doc.as_ref()?;
+                let id = doc.hit_test_text(ip, 4.0 / map.scale)?;
+                let ann = doc.get(id)?;
+                if let AnnotationKind::Text(t) = &ann.kind {
+                    Some((id, t.clone()))
+                } else {
+                    None
+                }
+            });
+            if let Some((id, buffer)) = reopen {
+                // 就地编辑：先清空画布上的旧文字，避免预览与输入层重复绘制；
+                // 原文留在 `original` 里，Esc 取消时恢复。
+                if let Some(a) = self.doc.as_mut().and_then(|d| d.get_mut(id)) {
+                    if let AnnotationKind::Text(t) = &mut a.kind {
+                        *t = String::new();
+                    }
+                }
+                self.preview_dirty = true;
+                self.text_editor = Some(TextEditor {
+                    id,
+                    original: buffer.clone(),
+                    buffer,
+                    got_focus: false,
+                    rect: None,
+                    is_new: false,
+                });
+                self.selected = Some(id);
+                self.drag = Drag::None;
+                self.active_id = None;
+                return;
+            }
+        }
+
+        {
+            let Some(doc) = self.doc.as_mut() else { return };
+
+            if pressed {
+                if let Some(p) = pointer {
+                    if image_rect.contains(p) {
+                        let ip = map.to_image(p);
+                        match tool {
+                            Tool::Select => {
+                                if let Some((id, font0, fixed, start_dist)) = text_resize {
+                                    doc.snapshot();
+                                    self.selected = Some(id);
+                                    self.drag = Drag::ResizingText {
+                                        id,
+                                        font0,
+                                        fixed,
+                                        start_dist,
+                                    };
+                                } else {
+                                    let hit = doc.hit_test(ip, 4.0 / map.scale);
+                                    self.selected = hit;
+                                    if let Some(id) = hit {
+                                        doc.snapshot();
+                                        self.drag = Drag::MovingAnnotation { id, last: ip };
+                                    }
+                                }
+                            }
+                            Tool::Eraser => {
+                                doc.snapshot();
+                                self.drag = Drag::Erasing;
+                                if let Some(id) = doc.hit_test(ip, 4.0 / map.scale) {
+                                    doc.remove(id);
+                                    dirty = true;
+                                }
+                            }
+                            Tool::Emoji => {
+                                doc.snapshot();
+                                if let Some(id) = doc.create(
+                                    Tool::Text,
+                                    vec![ip],
+                                    color,
+                                    width,
+                                    self.font_size.max(40.0),
+                                ) {
+                                    if let Some(a) = doc.get_mut(id) {
+                                        a.kind = AnnotationKind::Text(self.emoji.clone());
+                                        a.font_size = self.font_size.max(40.0);
+                                    }
+                                    self.selected = Some(id);
+                                }
+                                dirty = true;
+                            }
+                            Tool::Text => {
+                                doc.snapshot();
+                                if let Some((id, font0, fixed, start_dist)) = text_resize {
+                                    self.selected = Some(id);
+                                    self.drag = Drag::ResizingText {
+                                        id,
+                                        font0,
+                                        fixed,
+                                        start_dist,
+                                    };
+                                } else if let Some(id) = doc.hit_test_text(ip, 4.0 / map.scale) {
+                                    // 点在已有文字上：选中并可拖动；双击（松开帧）进编辑。
+                                    self.selected = Some(id);
+                                    self.drag = Drag::MovingAnnotation { id, last: ip };
+                                } else if let Some(id) =
+                                    doc.create(Tool::Text, vec![ip], color, width, font_size)
+                                {
+                                    self.text_editor = Some(TextEditor {
+                                        id,
+                                        buffer: String::new(),
+                                        original: String::new(),
+                                        got_focus: false,
+                                        rect: None,
+                                        is_new: true,
+                                    });
+                                    self.selected = Some(id);
+                                }
+                            }
+                            Tool::Number => {
+                                doc.snapshot();
+                                doc.create(Tool::Number, vec![ip], color, width, font_size);
+                                dirty = true;
+                            }
+                            Tool::Pen | Tool::Highlighter => {
+                                doc.snapshot();
+                                self.active_id = doc.create(tool, vec![ip], color, width, font_size);
+                            }
+                            _ => {
+                                doc.snapshot();
+                                let id = doc.create(tool, vec![ip, ip], color, width, font_size);
+                                self.active_id = id;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if down {
+                if let Some(p) = pointer {
+                    let ip = map.to_image(p);
+                    match self.drag.clone() {
+                        Drag::MovingAnnotation { id, last } => {
+                            if let Some(a) = doc.get_mut(id) {
+                                a.translate(ip.x - last.x, ip.y - last.y);
+                            }
+                            self.drag = Drag::MovingAnnotation { id, last: ip };
+                            // 拖动期间逐帧重烘焙：否则预览里的字形停在原地，
+                            // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
+                            dirty = true;
+                        }
+                        Drag::ResizingText {
+                            id,
+                            font0,
+                            fixed,
+                            start_dist,
+                        } => {
+                            let d = ip.distance(fixed).max(1.0);
+                            let font = (font0 * d / start_dist).clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+                            if let Some(a) = doc.get_mut(id) {
+                                a.font_size = font;
+                            }
+                            self.font_size = font;
+                            dirty = true;
+                        }
+                        Drag::Erasing => {
+                            if image_rect.contains(p) {
+                                if let Some(id) = doc.hit_test(ip, 4.0 / map.scale) {
+                                    doc.remove(id);
+                                    dirty = true;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+
+                    if let Some(id) = self.active_id {
+                        if let Some(a) = doc.get_mut(id) {
+                            // 自由绘制只追加轨迹点；拖拽形状才把第 2 点拉到当前指针。
+                            // （两者都做会让画笔轨迹每帧覆盖 points[1]，画出来来回折。）
+                            if matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter) {
+                                a.points.push(ip);
+                            } else if a.points.len() >= 2 {
+                                a.points[1] = ip;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if self.eyedropper && pressed {
+                if let Some(p) = pointer {
+                    if image_rect.contains(p) {
+                        let ip = map.to_image(p);
+                        sample = doc
+                            .image
+                            .get_pixel_checked(ip.x.max(0.0) as u32, ip.y.max(0.0) as u32)
+                            .map(|px| [px[0], px[1], px[2]]);
+                    }
+                }
+            }
+
+            if released {
+                if self.active_id.is_some()
+                    || matches!(
+                        self.drag,
+                        Drag::MovingAnnotation { .. } | Drag::ResizingText { .. }
+                    )
+                {
+                    dirty = true;
+                }
+                self.active_id = None;
+                self.drag = Drag::None;
+            }
+        }
+
+        if dirty {
+            self.preview_dirty = true;
+        }
+        if let Some(px) = sample {
+            let hex = format!("#{:02X}{:02X}{:02X}", px[0], px[1], px[2]);
+            match clipboard::copy_text(&hex) {
+                Ok(()) => self.toast_copied(format!("已复制颜色 {hex}")),
+                Err(e) => self.toast(format!("复制失败：{e}")),
+            }
+            self.eyedropper = false;
+        }
+    }
+
+    /// 统一处理界面回传的动作。所有「选中标注就跟着改样式」的规则只写在这里。
+    pub(crate) fn apply_editor_actions(&mut self, ctx: &Context, actions: Vec<EditorAction>) {
+        for action in actions {
+            match action {
+                EditorAction::SetTool(t) => {
+                    self.tool = t;
+                    self.selected = None;
+                    self.eyedropper = false;
+                }
+                EditorAction::Undo => {
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.undo();
+                    }
+                    self.preview_dirty = true;
+                }
+                EditorAction::Redo => {
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.redo();
+                    }
+                    self.preview_dirty = true;
+                }
+                EditorAction::Copy => self.copy_current(ctx),
+                EditorAction::Save => self.save_current(ctx),
+                EditorAction::Pin => self.pin_current(ctx),
+                EditorAction::Cancel => self.go_hidden(ctx),
+                EditorAction::Color(c) => {
+                    self.color = c;
+                    self.restyle_selected(|a| a.color = theme::to_rgba(c));
+                }
+                EditorAction::Width(w) => {
+                    self.width = w;
+                    self.restyle_selected(|a| a.width = w);
+                }
+                EditorAction::FontSize(f) => {
+                    self.font_size = f;
+                    self.restyle_selected(|a| a.font_size = f);
+                }
+                EditorAction::Ocr => self.start_ocr(ctx),
+                EditorAction::Emoji(e) => {
+                    self.emoji = e;
+                }
+                EditorAction::InsertImage => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+                        .pick_file()
+                    {
+                        match image::open(&path) {
+                            Ok(img) => self.insert_image_annotation(&img.to_rgba8()),
+                            Err(e) => self.toast(format!("打开图片失败：{e}")),
+                        }
+                    }
+                }
+                EditorAction::Beautify => {
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.beautify();
+                    }
+                    self.preview_dirty = true;
+                }
+                EditorAction::Rotate => {
+                    // 底图与标注一起顺时针转 90°；浮动画布的屏幕矩形随之宽高互换，
+                    // 保持选区中心不动并夹进冻结帧范围。
+                    if let Some(doc) = self.doc.as_mut() {
+                        let old = doc.size();
+                        doc.rotate_cw();
+                        let new = doc.size();
+                        if let (Some(sel), Some(frozen)) =
+                            (self.selection, self.frozen.as_ref())
+                        {
+                            let spx = if old.0 > 0 {
+                                sel.w / old.0 as f32
+                            } else {
+                                1.0
+                            };
+                            let cx = sel.x + sel.w / 2.0;
+                            let cy = sel.y + sel.h / 2.0;
+                            let bw = frozen.width() as f32;
+                            let bh = frozen.height() as f32;
+                            let w = (new.0 as f32 * spx).min(bw);
+                            let h = (new.1 as f32 * spx).min(bh);
+                            let x = (cx - w / 2.0).clamp(0.0, (bw - w).max(0.0));
+                            let y = (cy - h / 2.0).clamp(0.0, (bh - h).max(0.0));
+                            self.selection = Some(Rect::new(x, y, w, h));
+                        }
+                    }
+                    self.selected = None;
+                    self.active_id = None;
+                    self.text_editor = None;
+                    self.preview_dirty = true;
+                }
+                EditorAction::DeleteSelected => {
+                    if let Some(id) = self.selected {
+                        if let Some(doc) = self.doc.as_mut() {
+                            doc.snapshot();
+                            doc.remove(id);
+                        }
+                        self.selected = None;
+                        self.preview_dirty = true;
+                    }
+                }
+                EditorAction::ToggleEyedropper => {
+                    self.eyedropper = !self.eyedropper;
+                    self.tool = Tool::Select;
+                }
+                EditorAction::OpenSettings => {
+                    self.persist_settings();
+                    self.show_settings_window(ctx);
+                }
+            }
+        }
+    }
+
+    /// 把输入框里的文字写回标注并关闭输入框（点框外 / 换工具时用）。
+    /// 空文字不留空标注。
+    pub(crate) fn commit_text_buffer(&mut self) {
+        let Some(ed) = self.text_editor.take() else {
+            return;
+        };
+        if let Some(doc) = self.doc.as_mut() {
+            // 重编辑已有文字：先把旧内容记进撤销栈（新建那一步已经快照过）。
+            if !ed.is_new {
+                doc.snapshot();
+            }
+            if ed.buffer.trim().is_empty() {
+                doc.remove(ed.id);
+            } else if let Some(a) = doc.get_mut(ed.id) {
+                if let AnnotationKind::Text(t) = &mut a.kind {
+                    *t = ed.buffer;
+                }
+            }
+        }
+        self.preview_dirty = true;
+    }
+
+    /// 本帧是否按下了某个「编辑器内动作」的绑定。
+    ///
+    /// 只在编辑窗口有焦点时调用：这些绑定不注册成系统热键，
+    /// 所以也不会抢别的程序的裸键（逗号/句号）。
+    fn binding_pressed(&self, ctx: &Context, action: Action) -> bool {
+        let Some(text) = self.settings.shortcuts.get(action.id()) else {
+            return false;
+        };
+        let Some(t) = Trigger::parse(text) else {
+            return false;
+        };
+        keymap::pressed(ctx, t)
+    }
+
+    /// 微调选中的标注。每次按键记一步撤销，长按连发也能逐步回退。
+    fn nudge_selected(&mut self, dx: f32, dy: f32) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        doc.snapshot();
+        if let Some(a) = doc.get_mut(id) {
+            a.translate(dx, dy);
+            self.preview_dirty = true;
+        }
+    }
+
+    /// 把一张图片按等比缩进文档中心，作为可编辑的图片标注插入。
+    fn insert_image_annotation(&mut self, img: &image::RgbaImage) {
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        let (dw, dh) = doc.size();
+        let (iw, ih) = (img.width().max(1) as f32, img.height().max(1) as f32);
+        // 最多占画布一半，避免一插入就把整张截图盖住。
+        let scale = ((dw as f32 * 0.5) / iw)
+            .min((dh as f32 * 0.5) / ih)
+            .min(1.0);
+        let w = (iw * scale).max(1.0);
+        let h = (ih * scale).max(1.0);
+        let rect = Rect::new((dw as f32 - w) / 2.0, (dh as f32 - h) / 2.0, w, h);
+        doc.snapshot();
+        let id = doc.add_image(std::sync::Arc::new(img.clone()), rect);
+        self.selected = Some(id);
+        self.tool = Tool::Select;
+        self.preview_dirty = true;
+    }
+
+    /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。
+    fn restyle_selected(&mut self, f: impl FnOnce(&mut padada_core::Annotation)) {
+        let (Some(id), Some(doc)) = (self.selected, self.doc.as_mut()) else {
+            return;
+        };
+        if let Some(a) = doc.get_mut(id) {
+            f(a);
+            self.preview_dirty = true;
+        }
+    }
+
+    /// 选中的文字标注：指针落在选中框四角手柄上（7 屏幕点内）时，
+    /// 返回 (id, 当前字号, 对角定点, 按下时两角距离)，用于开始缩放拖拽。
+    fn text_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, f32, Pt, f32)> {
+        let id = self.selected?;
+        let a = self.doc.as_ref()?.get(id)?;
+        if !matches!(a.kind, AnnotationKind::Text(_)) {
+            return None;
+        }
+        let b = a.bounds();
+        if b.w < 1.0 || b.h < 1.0 {
+            return None;
+        }
+        // 手柄几何与 `paint_selection_box` 共用同一实现，画在哪就能按在哪。
+        let handles = editor::selection_handles(b, &|p| map.to_screen(p));
+        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        let corners = [
+            Pt::new(b.x, b.y),
+            Pt::new(b.right(), b.y),
+            Pt::new(b.right(), b.bottom()),
+            Pt::new(b.x, b.bottom()),
+        ];
+        let fixed = corners[(idx + 2) % 4];
+        let start_dist = corners[idx].distance(fixed).max(1.0);
+        Some((id, a.font_size, fixed, start_dist))
+    }
+}
+
+mod text_editor;
+
+impl App {
+    // ------------------------------------------------------------------
+    // 视图
+    // ------------------------------------------------------------------
+
+    pub(crate) fn view_edit(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let (Some(tex_handle), Some((w, h))) = (
+            self.preview_tex.clone(),
+            self.doc.as_ref().map(|d| d.size()),
+        ) else {
+            self.go_hidden(&ctx);
+            return;
+        };
+
+        let drafting = self
+            .active_id
+            .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
+            .cloned();
+        // 文字就地编辑时框不画在标注上：编辑期间标注文字被临时清空，
+        // `bounds()` 会塌成 0。改由输入层的屏幕矩形反算图像坐标（见下），
+        // 绿框因此会跟着输入内容变宽，而不是消失。
+        let selected_bounds = if self.text_editor.is_some() {
+            None
+        } else {
+            self.selected
+                .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
+                .map(|a| a.bounds())
+        };
+        let can_undo = self.doc.as_ref().map(|d| d.can_undo()).unwrap_or(false);
+        let can_redo = self.doc.as_ref().map(|d| d.can_redo()).unwrap_or(false);
+
+        let full = ui.max_rect();
+        let painter = ui.painter_at(full);
+
+        // 浮动编辑（padada 流程）：画布就地贴在选区上；历史图再编辑没有冻结帧，
+        // 走原来的居中自适应布局。
+        let capture_rect = match (self.frozen_tex.as_ref(), self.frozen.as_ref(), self.selection) {
+            (Some(_), Some(frozen), Some(sel)) => {
+                let map = ImageMap::from_rect(full, (frozen.width(), frozen.height()));
+                Some(map.rect_to_screen(sel))
+            }
+            _ => None,
+        };
+
+        // 背景：冻结帧压暗（无冻结帧时纯黑）。
+        // 注意：**不能**给纹理 tint 传黑色——egui 的纹理会乘以 tint 的 rgb，
+        // 黑色 tint 会把整张冻结帧乘成纯黑（旧实现就是黑屏）。
+        // 正确做法：原色画图，再叠一层半透明黑。
+        if let Some(bg) = &self.frozen_tex {
+            painter.image(
+                bg.id(),
+                full,
+                egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
+        } else {
+            painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_rgb(0x0B, 0x0B, 0x0C));
+        }
+
+        let view = EditorView {
+            texture: &tex_handle,
+            image_size: (w, h),
+            preferred_rect: capture_rect,
+            toolbar: &self.settings.toolbar,
+            tool: self.tool,
+            color: self.color,
+            width: self.width,
+            font_size: self.font_size,
+            can_undo,
+            can_redo,
+            drafting: drafting.as_ref(),
+            selected: self.selected,
+            crop_draft: self.crop_draft,
+            emoji: &self.emoji,
+            lang: self.settings.lang,
+            eyedropper: self.eyedropper,
+            toast: self.toast_text(),
+            scale_hint: None,
+        };
+        let frame = editor::show(ui, &view);
+
+        // 文字就地编辑的绿框由 `text_editor_ui` 在同一帧内自己画（框要包住光标），
+        // 这里只画「没有在输入时」的选中框。
+        if let Some(b) = selected_bounds {
+            let map = ImageMap::new(frame.image_rect.min, frame.spx);
+            editor::paint_selection_box(ui.painter(), b, &|p| map.to_screen(p));
+        }
+
+        // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。
+        self.capture_resize_input(&ctx, &frame);
+
+        let (esc, enter, del) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::Escape),
+                i.key_pressed(Key::Enter),
+                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+            )
+        });
+
+        let mut actions = frame.actions.clone();
+        if self.text_editor.is_none() {
+            if esc {
+                self.go_hidden(&ctx);
+                return;
+            }
+            if enter {
+                actions.push(EditorAction::Copy);
+            }
+            if del {
+                actions.push(EditorAction::DeleteSelected);
+            }
+
+            // 工具栏工具快捷键：与设置页「工具栏」格子上的角标是同一份绑定
+            // （effective_shortcut：覆盖表优先、缺项回落默认、空串表示显式清除）。
+            for item in ToolbarItem::ALL {
+                let Some(t) = effective_shortcut(item, &self.settings.tool_shortcuts) else {
+                    continue;
+                };
+                if keymap::pressed(&ctx, t) {
+                    if let Some(a) = editor::toolbar_action(item) {
+                        actions.push(a);
+                    }
+                }
+            }
+
+            // 编辑器内动作：这些绑定不注册成系统热键（裸逗号/裸句号会抢输入法），
+            // 但编辑窗口有焦点时必须真的生效。
+            if self.binding_pressed(&ctx, Action::CopyToClipboard) {
+                actions.push(EditorAction::Copy);
+            }
+            // Save / Pin 既是工具栏工具、又是快捷键页的动作；两处都绑同一组合时
+            // 只执行一次，避免弹两个保存对话框。
+            if self.binding_pressed(&ctx, Action::SaveToFile) && !actions.contains(&EditorAction::Save) {
+                actions.push(EditorAction::Save);
+            }
+            if self.binding_pressed(&ctx, Action::PinSelectedImage) && !actions.contains(&EditorAction::Pin) {
+                actions.push(EditorAction::Pin);
+            }
+            if self.binding_pressed(&ctx, Action::PrevCapture) {
+                self.cycle_history(&ctx, -1);
+            }
+            if self.binding_pressed(&ctx, Action::NextCapture) {
+                self.cycle_history(&ctx, 1);
+            }
+            if self.binding_pressed(&ctx, Action::Eyedropper) {
+                actions.push(EditorAction::ToggleEyedropper);
+            }
+
+            // 方向键微调：1px；按住 Shift 是 10px。步长按物理像素算，
+            // 与标注坐标系一致，不会因为屏幕缩放而"调不动"。
+            if self.selected.is_some() {
+                let (left, right, up, down, shift) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::ArrowLeft),
+                        i.key_pressed(Key::ArrowRight),
+                        i.key_pressed(Key::ArrowUp),
+                        i.key_pressed(Key::ArrowDown),
+                        i.modifiers.shift,
+                    )
+                });
+                if left || right || up || down {
+                    let step = if shift { 10.0 } else { 1.0 };
+                    let dx = (right as i32 - left as i32) as f32 * step;
+                    let dy = (down as i32 - up as i32) as f32 * step;
+                    self.nudge_selected(dx, dy);
+                }
+            }
+        }
+
+        self.apply_editor_actions(&ctx, actions);
+        self.editor_input(&ctx, &frame);
+        self.text_editor_ui(&ctx, &frame);
+
+        if self.preview_dirty {
+            self.rebuild_preview(&ctx);
+        }
+
+        if self.close_due() {
+            self.go_hidden(&ctx);
+            return;
+        }
+        // 只有「即将自动收起」需要定时再画。其余输入（拖拽、按键、文字光标）
+        // 由 egui 在事件到达时重绘。无条件 16ms 会让全屏编辑窗空转到 60fps。
+        if self.hide_at.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(40));
+        }
+    }
+}
