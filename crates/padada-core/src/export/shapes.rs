@@ -214,7 +214,12 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                 a.color
             };
             if a.points.len() >= 2 {
-                if let Some(path) = polyline_path(&a.points, false) {
+                let pts = if a.sketch && matches!(a.kind, AnnotationKind::Pen) {
+                    a.sketch_points(0.0)
+                } else {
+                    a.points.clone()
+                };
+                if let Some(path) = polyline_path(&pts, false) {
                     let width = if matches!(a.kind, AnnotationKind::Highlighter) {
                         a.width * 4.0
                     } else {

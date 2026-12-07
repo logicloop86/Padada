@@ -270,6 +270,9 @@ impl App {
                                             if matches!(a.kind, AnnotationKind::Rect) {
                                                 self.rounded = a.corner > 0.5;
                                             }
+                                            if matches!(a.kind, AnnotationKind::Pen) {
+                                                self.sketch = a.sketch;
+                                            }
                                         }
                                         if !additive {
                                             doc.snapshot();
@@ -365,6 +368,11 @@ impl App {
                             Tool::Pen | Tool::Highlighter => {
                                 doc.snapshot();
                                 self.active_id = doc.create(tool, vec![ip], color, width, font_size);
+                                if matches!(tool, Tool::Pen) {
+                                    if let Some(a) = self.active_id.and_then(|id| doc.get_mut(id)) {
+                                        a.sketch = self.sketch;
+                                    }
+                                }
                             }
                             _ => {
                                 doc.snapshot();
@@ -636,6 +644,10 @@ impl App {
                 EditorAction::Outline(o) => {
                     self.outline = o;
                     self.restyle_selected(|a| a.outline = o);
+                }
+                EditorAction::Sketch(s) => {
+                    self.sketch = s;
+                    self.restyle_selected(|a| a.sketch = s);
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
@@ -1061,6 +1073,7 @@ impl App {
             bold: self.bold,
             rounded: self.rounded,
             outline: self.outline,
+            sketch: self.sketch,
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),

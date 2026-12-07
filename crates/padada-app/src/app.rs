@@ -92,6 +92,8 @@ pub struct App {
     pub(crate) rounded: bool,
     /// 新文字是否描边。
     pub(crate) outline: bool,
+    /// 新画笔是否手绘风格。
+    pub(crate) sketch: bool,
     pub(crate) active_id: Option<u64>,
     pub(crate) selected: Option<u64>,
     /// 鼠标悬停的标注 id（只用于悬停高亮）。
@@ -260,6 +262,7 @@ impl App {
             bold: false,
             rounded: false,
             outline: false,
+            sketch: false,
             settings,
             mode: Mode::Hidden,
             frozen: None,

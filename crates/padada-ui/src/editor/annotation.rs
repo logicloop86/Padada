@@ -118,7 +118,12 @@ pub fn paint_annotation(
         }
         AnnotationKind::Pen | AnnotationKind::Highlighter => {
             if a.points.len() >= 2 {
-                let pts: Vec<egui::Pos2> = a.points.iter().map(|p| to_screen(*p)).collect();
+                let src = if a.sketch && matches!(a.kind, AnnotationKind::Pen) {
+                    a.sketch_points(0.0)
+                } else {
+                    a.points.clone()
+                };
+                let pts: Vec<egui::Pos2> = src.iter().map(|p| to_screen(*p)).collect();
                 let w = if matches!(a.kind, AnnotationKind::Highlighter) {
                     width * 4.0
                 } else {

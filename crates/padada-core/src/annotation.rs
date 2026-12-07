@@ -144,6 +144,9 @@ pub struct Annotation {
     /// 文字是否描边。
     #[serde(default)]
     pub outline: bool,
+    /// 画笔是否使用手绘抖动笔触。
+    #[serde(default)]
+    pub sketch: bool,
     /// 文字字号 / 序号字号
     pub font_size: f32,
     /// 马赛克块尺寸
@@ -172,6 +175,7 @@ impl Annotation {
             bold: false,
             corner: 0.0,
             outline: false,
+            sketch: false,
             font_size: 20.0,
             block: 10.0,
             zoom: 2.5,
@@ -255,6 +259,20 @@ impl Annotation {
             u * u * a.x + 2.0 * u * t * c.x + t * t * b.x,
             u * u * a.y + 2.0 * u * t * c.y + t * t * b.y,
         ))
+    }
+
+    /// 手绘笔触：按点序号做确定性抖动，预览与导出共用。
+    pub fn sketch_points(&self, phase: f32) -> Vec<Pt> {
+        let amp = (self.width * 0.35).clamp(0.6, 2.2);
+        self.points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let n = (i as f32 * 1.7 + phase).sin();
+                let m = (i as f32 * 2.3 + phase * 1.7).cos();
+                Pt::new(p.x + n * amp, p.y + m * amp)
+            })
+            .collect()
     }
 
     pub fn bounds(&self) -> Rect {
@@ -389,6 +407,24 @@ mod tests {
         let mid = a.curve_point(0.5).unwrap();
         assert!((mid.x - h.x).abs() < 0.01);
         assert!((mid.y - h.y).abs() < 0.01);
+    }
+
+    #[test]
+    fn sketch_points_are_deterministic_and_bounded() {
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Pen,
+            vec![Pt::new(10.0, 10.0), Pt::new(20.0, 10.0), Pt::new(30.0, 20.0)],
+        );
+        a.width = 4.0;
+        let one = a.sketch_points(0.0);
+        let two = a.sketch_points(0.0);
+        assert_eq!(one.len(), 3);
+        assert_eq!(one[0].x, two[0].x);
+        assert_eq!(one[0].y, two[0].y);
+        assert!((one[0].x - 10.0).abs() <= 2.21);
+        assert!((one[0].y - 10.0).abs() <= 2.21);
+        assert!(one[1].x != 20.0 || one[1].y != 10.0);
     }
 
     #[test]
