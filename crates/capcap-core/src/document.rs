@@ -11,13 +11,22 @@ use crate::geometry::{Pt, Rect};
 /// 撤销栈上限，防止极端操作吃内存。
 const UNDO_LIMIT: usize = 120;
 
+/// 一步撤销所需的完整状态。
+///
+/// 普通标注操作 image = None（不复制底图）；裁剪/旋转/美化这类整图操作
+/// 才把旧图移进快照，撤销时再换回来。这样 99% 的操作仍然很轻。
+struct Snapshot {
+    image: Option<RgbaImage>,
+    annotations: Vec<Annotation>,
+}
+
 pub struct Doc {
     /// 底图（已裁到选区），坐标原点 = 图片左上角。
     pub image: RgbaImage,
     pub annotations: Vec<Annotation>,
     next_id: u64,
-    undo: Vec<Vec<Annotation>>,
-    redo: Vec<Vec<Annotation>>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
 }
 
 impl Doc {
@@ -45,9 +54,10 @@ impl Doc {
 
     /// 顺时针旋转 90°：底图与标注一起转（文字/序号仍按水平绘制）。
     ///
-    /// 连续坐标映射 `(x, y) → (H − y, x)`（H 为旋转前高），
-    /// 正好把 `[0,W]×[0,H]` 映射到 `[0,H]×[0,W]`，矩形四角随图走。
-    /// 撤销栈只存标注、不存底图，这里和 `replace_image` 一样清空。
+    /// 连续坐标映射 (x, y) → (H − y, x)（H 为旋转前高），
+    /// 正好把 [0,W]×[0,H] 映射到 [0,H]×[0,W]，矩形四角随图走。
+    /// 旋转会改变画布宽高，app 层还要同步选区；撤销栈不跨坐标系，
+    /// 这里和 replace_image 一样清空。
     pub fn rotate_cw(&mut self) {
         let (_, h) = self.image.dimensions();
         let hf = h as f32;
@@ -63,6 +73,39 @@ impl Doc {
         self.redo.clear();
     }
 
+    /// 裁剪底图到 rect（图片坐标），标注按新原点平移。
+    ///
+    /// 返回 false 表示矩形为空/全在画外。整图操作可撤销。
+    pub fn crop(&mut self, rect: Rect) -> bool {
+        let (w, h) = self.size();
+        let x0 = rect.x.floor().clamp(0.0, w as f32) as u32;
+        let y0 = rect.y.floor().clamp(0.0, h as f32) as u32;
+        let x1 = rect.right().ceil().clamp(0.0, w as f32) as u32;
+        let y1 = rect.bottom().ceil().clamp(0.0, h as f32) as u32;
+        if x1 <= x0 || y1 <= y0 {
+            return false;
+        }
+        let cropped = image::imageops::crop_imm(&self.image, x0, y0, x1 - x0, y1 - y0).to_image();
+        self.commit_image(cropped);
+        for a in &mut self.annotations {
+            a.translate(-(x0 as f32), -(y0 as f32));
+        }
+        true
+    }
+
+    /// 把旧图移进撤销栈、换上新图（唯一入口）。
+    fn commit_image(&mut self, new_image: RgbaImage) {
+        let old = std::mem::replace(&mut self.image, new_image);
+        self.undo.push(Snapshot {
+            image: Some(old),
+            annotations: self.annotations.clone(),
+        });
+        if self.undo.len() > UNDO_LIMIT {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
     pub fn bounds(&self) -> Rect {
         let (w, h) = self.size();
         Rect::new(0.0, 0.0, w as f32, h as f32)
@@ -70,7 +113,10 @@ impl Doc {
 
     /// 修改标注前调用，记录快照。
     pub fn snapshot(&mut self) {
-        self.undo.push(self.annotations.clone());
+        self.undo.push(Snapshot {
+            image: None,
+            annotations: self.annotations.clone(),
+        });
         if self.undo.len() > UNDO_LIMIT {
             self.undo.remove(0);
         }
@@ -86,22 +132,45 @@ impl Doc {
     }
 
     pub fn undo(&mut self) -> bool {
-        if let Some(prev) = self.undo.pop() {
-            let current = std::mem::replace(&mut self.annotations, prev);
-            self.redo.push(current);
-            true
-        } else {
-            false
-        }
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
+        let current = self.take_state(prev.image.is_some());
+        self.restore(prev);
+        self.redo.push(current);
+        true
     }
 
     pub fn redo(&mut self) -> bool {
-        if let Some(next) = self.redo.pop() {
-            self.undo.push(self.annotations.clone());
-            self.annotations = next;
-            true
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        let current = self.take_state(next.image.is_some());
+        self.restore(next);
+        self.undo.push(current);
+        true
+    }
+
+    /// 取出当前完整状态（用于压入另一侧撤销栈）。
+    ///
+    /// 只有当对侧快照里带图时才搬走当前底图，否则保持原位——
+    /// 普通标注撤销不应复制/搬动那张几 MB 的底图。
+    fn take_state(&mut self, include_image: bool) -> Snapshot {
+        let image = if include_image {
+            Some(std::mem::replace(&mut self.image, RgbaImage::new(1, 1)))
         } else {
-            false
+            None
+        };
+        Snapshot {
+            image,
+            annotations: std::mem::take(&mut self.annotations),
+        }
+    }
+
+    fn restore(&mut self, snap: Snapshot) {
+        self.annotations = snap.annotations;
+        if let Some(img) = snap.image {
+            self.image = img;
         }
     }
 
@@ -253,6 +322,31 @@ mod tests {
     }
 
     #[test]
+    fn crop_is_undoable_and_restores_annotation_origin() {
+        let img = image::RgbaImage::from_pixel(20, 10, image::Rgba([5, 6, 7, 255]));
+        let mut doc = Doc::new(img);
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Rect,
+            vec![Pt::new(8.0, 3.0), Pt::new(12.0, 6.0)],
+        );
+        a.width = 1.0;
+        doc.annotations.push(a);
+
+        assert!(doc.crop(Rect::new(5.0, 2.0, 10.0, 6.0)));
+        assert_eq!(doc.size(), (10, 6));
+        assert!((doc.annotations[0].points[0].x - 3.0).abs() < 1e-4);
+        assert!((doc.annotations[0].points[0].y - 1.0).abs() < 1e-4);
+
+        assert!(doc.undo());
+        assert_eq!(doc.size(), (20, 10), "撤销裁剪要恢复原图尺寸");
+        assert!((doc.annotations[0].points[0].x - 8.0).abs() < 1e-4);
+
+        assert!(doc.redo());
+        assert_eq!(doc.size(), (10, 6), "重做裁剪要再次应用");
+    }
+
+     #[test]
     fn rotate_cw_swaps_size_and_moves_points() {
         let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 20, 30, 255]));
         let mut doc = Doc::new(img);
