@@ -284,7 +284,7 @@ impl App {
     }
 
     /// 合并图片：多选文件 → 竖向拼接 → 进编辑器。
-    fn merge_images(&mut self, ctx: &egui::Context) {
+    pub(crate) fn merge_images(&mut self, ctx: &egui::Context) {
         let Some(paths) = rfd::FileDialog::new()
             .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
             .pick_files()
