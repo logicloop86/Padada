@@ -13,7 +13,7 @@ use padada_ui::map::ImageMap;
 use padada_ui::theme;
 use egui::{pos2, Color32, Context, Key, Ui};
 
-use super::{App, Drag};
+use super::{image_picker::ImagePick, App, Drag};
 
 /// 正在输入的文字标注。
 pub(crate) struct TextEditor {
@@ -36,10 +36,7 @@ impl App {
 
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
         // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
-        if matches!(
-            self.drag,
-            Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
-        ) {
+        if self.drag.is_capture_adjustment() || self.hand_tool {
             return;
         }
         self.sync_multi();
@@ -53,6 +50,7 @@ impl App {
                 i.pointer.primary_released(),
             )
         });
+        let over_action_controls = pointer.is_some_and(|p| frame.over_action_controls(p));
 
         let tool = self.tool;
         let color = theme::to_rgba(self.color);
@@ -89,6 +87,9 @@ impl App {
                     self.commit_text_buffer();
                 }
             }
+            return;
+        }
+        if over_action_controls && pressed {
             return;
         }
 
@@ -182,7 +183,7 @@ impl App {
         // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
         // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
         let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-        if double && matches!(tool, Tool::Select | Tool::Text) {
+        if double && !over_action_controls && matches!(tool, Tool::Select | Tool::Text) {
             let reopen = pointer.and_then(|p| {
                 let ip = map.to_image(p);
                 let doc = self.doc.as_ref()?;
@@ -695,8 +696,16 @@ impl App {
             match action {
                 EditorAction::SetTool(t) => {
                     self.tool = t;
+                    self.hand_tool = false;
                     self.selected = None;
                     self.eyedropper = false;
+                }
+                EditorAction::ToggleHandTool => {
+                    self.commit_text_buffer();
+                    self.hand_tool = !self.hand_tool;
+                    self.eyedropper = false;
+                    self.hover = None;
+                    ctx.request_repaint();
                 }
                 EditorAction::Undo => {
                     if let Some(doc) = self.doc.as_mut() {
@@ -759,17 +768,7 @@ impl App {
                 EditorAction::Emoji(e) => {
                     self.emoji = e;
                 }
-                EditorAction::InsertImage => {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-                        .pick_file()
-                    {
-                        match image::open(&path) {
-                            Ok(img) => self.insert_image_annotation(&img.to_rgba8()),
-                            Err(e) => self.toast(format!("打开图片失败：{e}")),
-                        }
-                    }
-                }
+                EditorAction::InsertImage => self.start_image_pick(ctx, ImagePick::Insert),
                 EditorAction::Beautify => {
                     if let Some(doc) = self.doc.as_mut() {
                         doc.beautify();
@@ -826,6 +825,7 @@ impl App {
                     }
                 }
                 EditorAction::ToggleEyedropper => {
+                    self.hand_tool = false;
                     self.eyedropper = !self.eyedropper;
                     self.tool = Tool::Select;
                 }
@@ -900,7 +900,7 @@ impl App {
     }
 
     /// 把一张图片按等比缩进文档中心，作为可编辑的图片标注插入。
-    fn insert_image_annotation(&mut self, img: &image::RgbaImage) {
+    pub(super) fn insert_image_annotation(&mut self, img: image::RgbaImage) {
         let Some(doc) = self.doc.as_mut() else {
             return;
         };
@@ -914,9 +914,14 @@ impl App {
         let h = (ih * scale).max(1.0);
         let rect = Rect::new((dw as f32 - w) / 2.0, (dh as f32 - h) / 2.0, w, h);
         doc.snapshot();
-        let id = doc.add_image(std::sync::Arc::new(img.clone()), rect);
+        let id = doc.add_image(std::sync::Arc::new(img), rect);
         self.selected = Some(id);
+        self.multi.clear();
+        self.multi.insert(id);
+        self.drag = Drag::None;
+        self.active_id = None;
         self.tool = Tool::Select;
+        self.hand_tool = false;
         self.preview_dirty = true;
     }
 
@@ -1154,6 +1159,17 @@ impl App {
 
     pub(crate) fn view_edit(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        let handling_capture_drag = self.drag.is_capture_adjustment();
+        if matches!(self.drag, Drag::ResizingSelection { .. }) && self.text_editor.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.go_hidden(&ctx);
+            return;
+        }
+        let full = ui.max_rect();
+        self.update_canvas_pan(&ctx, full);
+        let capture_pixels = self.frozen.as_ref().map(|frozen| frozen.dimensions());
+        let capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full, pixels));
+        let shifted_capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full.translate(self.canvas_offset), pixels));
+        let drag_original = shifted_capture_map.and_then(|map| self.update_capture_drag(&ctx, map));
         let (Some(tex_handle), Some((w, h))) = (
             self.preview_tex.clone(),
             self.doc.as_ref().map(|d| d.size()),
@@ -1197,17 +1213,30 @@ impl App {
         let can_undo = self.doc.as_ref().map(|d| d.can_undo()).unwrap_or(false);
         let can_redo = self.doc.as_ref().map(|d| d.can_redo()).unwrap_or(false);
 
-        let full = ui.max_rect();
         let painter = ui.painter_at(full);
 
         // 浮动编辑（padada 流程）：画布就地贴在选区上；历史图再编辑没有冻结帧，
         // 走原来的居中自适应布局。
-        let capture_rect = match (self.frozen_tex.as_ref(), self.frozen.as_ref(), self.selection) {
-            (Some(_), Some(frozen), Some(sel)) => {
-                let map = ImageMap::from_rect(full, (frozen.width(), frozen.height()));
-                Some(map.rect_to_screen(sel))
-            }
-            _ => None,
+        let capture_rect = capture_map.zip(self.selection).map(|(map, sel)| map.rect_to_screen(sel));
+        let drag_preview = (|| {
+            let (pixel_w, pixel_h) = capture_pixels?;
+            let selection = self.selection?;
+            let original = drag_original?;
+            let frozen = self.frozen_tex.as_ref()?;
+            let uv = egui::Rect::from_min_max(
+                pos2(selection.x / pixel_w as f32, selection.y / pixel_h as f32),
+                pos2(selection.right() / pixel_w as f32, selection.bottom() / pixel_h as f32),
+            );
+            let original_preview_rect = self.doc.as_ref()
+                .filter(|doc| !doc.annotations.is_empty())
+                .and(shifted_capture_map)
+                .map(|map| map.rect_to_screen(original));
+            Some(editor::CaptureDragPreview { frozen, uv, original_preview_rect })
+        })();
+        let image_size = if let (Some(_), Some(sel)) = (&drag_preview, self.selection) {
+            (sel.w.round() as u32, sel.h.round() as u32)
+        } else {
+            (w, h)
         };
 
         // 背景：冻结帧压暗（无冻结帧时纯黑）。
@@ -1228,7 +1257,10 @@ impl App {
 
         let view = EditorView {
             texture: &tex_handle,
-            image_size: (w, h),
+            image_size,
+            capture_drag: drag_preview,
+            canvas_offset: self.canvas_offset,
+            hand_tool: self.hand_tool,
             preferred_rect: capture_rect,
             toolbar: &self.settings.toolbar,
             tool: self.tool,
@@ -1259,6 +1291,18 @@ impl App {
             scale_hint: None,
         };
         let frame = editor::show(ui, &view);
+
+        if matches!(self.drag, Drag::PanningCanvas { .. }) {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if handling_capture_drag || self.image_picker.is_pending() {
+            return;
+        }
+        if frame.pan_started {
+            self.commit_text_buffer();
+            self.start_canvas_pan(&ctx, frame.image_rect);
+            return;
+        }
 
         if let Drag::Marquee {
             start, current, ..
@@ -1379,7 +1423,9 @@ impl App {
         }
 
         // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。
-        self.capture_resize_input(&ctx, &frame);
+        if capture_map.is_some() {
+            self.capture_resize_input(&ctx, &frame);
+        }
 
         let (esc, enter, del) = ctx.input(|i| {
             (

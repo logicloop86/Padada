@@ -21,3 +21,6 @@ pub const ACTION_COUNT: f32 = 7.0;
 
 /// 竖栏总高（7 个槽 + 上下内边距）
 pub const ACTION_H: f32 = ACTION_PAD * 2.0 + ACTION_COUNT * ACTION_SLOT;
+
+/// Keep a grabbable portion of a canvas visible after panning.
+pub const PAN_VISIBLE_EDGE: f32 = 40.0;

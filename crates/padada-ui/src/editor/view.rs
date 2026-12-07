@@ -48,13 +48,22 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             )
         }
     };
+    let image_rect = image_rect.translate(view.canvas_offset);
+    let mut pan_started = view.hand_tool && ui.interact(
+        image_rect.intersect(full), Id::unique("hand-canvas"), Sense::drag(),
+    ).on_hover_cursor(egui::CursorIcon::Grab).drag_started_by(egui::PointerButton::Primary);
 
-    painter.image(
-        view.texture.id(),
-        image_rect,
-        ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        Color32::WHITE,
-    );
+    let full_uv = ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    if let Some(drag) = &view.capture_drag {
+        painter.image(drag.frozen.id(), image_rect, drag.uv, Color32::WHITE);
+        if let Some(original) = drag.original_preview_rect {
+            painter.with_clip_rect(image_rect).image(
+                view.texture.id(), original, full_uv, Color32::WHITE,
+            );
+        }
+    } else {
+        painter.image(view.texture.id(), image_rect, full_uv, Color32::WHITE);
+    }
     if view.preferred_rect.is_some() {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
         crate::widgets::paint_selection_border(&painter, image_rect);
@@ -121,15 +130,14 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     };
     let placed_above = bar_y < image_rect.min.y;
     // 水平夹取：默认与选区同宽居中；屏幕放不下时整体推回屏内，避免左端跑出屏幕。
-    let bar_x = (full.center().x - bar_w / 2.0)
+    let bar_x = (full.center().x + view.canvas_offset.x - bar_w / 2.0)
         .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
     let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
 
     painter.rect_filled(bar, cr(8), theme::toolbar_bg());
     painter.rect_stroke(bar, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
-    let mut move_grab: Option<ERect> = None;
-
+    let mut hand_button = None;
     // ---------- 主工具栏（用户配置的 primary 列表） ----------
     for (idx, item) in primary.iter().enumerate() {
         let row = idx / per_row;
@@ -149,19 +157,23 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         );
         let enabled = item_enabled(*item, view);
         let tip = item_tip(*item, view, enabled);
-        if tool_tile(ui, &painter, rect, *item, item_active(*item, view), enabled, &tip, Id::unique(("tool", idx))) {
+        let resp = tool_tile(ui, &painter, rect, *item, item_active(*item, view), enabled, &tip, Id::unique(("tool", idx)));
+        if enabled && resp.clicked() {
             if let Some(action) = item_action(*item) {
                 actions.push(action);
             }
         }
         if *item == ToolbarItem::MoveSelection {
-            move_grab = Some(rect);
+            hand_button = Some(rect);
+            pan_started |= resp.drag_started_by(egui::PointerButton::Primary);
         }
     }
 
     // ---------- 样式条 ----------
     // 选中标注时也显示样式条：用标注对应的工具决定填充/字号/圆角等控件。
-    let effective_tool = if view.tool == Tool::Select {
+    let effective_tool = if view.hand_tool {
+        Tool::Select
+    } else if view.tool == Tool::Select {
         view.selected_tool.unwrap_or(Tool::Select)
     } else {
         view.tool
@@ -424,7 +436,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     // ---------- 右侧动作竖栏（padada：长截图/上传/保存/钉图/录屏/取消/确认） ----------
-    paint_action_bar(ui, &painter, view, image_rect, full, &mut actions);
+    let action_bar = paint_action_bar(ui, &painter, view, image_rect, full, &mut actions);
 
     // ---------- 左侧竖栏（padada 没有这一条；我方保留「选择/设置」两个功能入口） ----------
     let side_w = TILE + PAD * 2.0;
@@ -438,7 +450,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let sx2 = side.min.x + PAD;
     // 橡皮擦/取色器已进主工具栏（用户可配置），这里只留「选择（移动标注）」与「设置」。
     let side_buttons = [
-        (Icon::Select, tr(view.lang, "选择 / 移动标注", "Select / Move"), view.tool == Tool::Select, Id::unique("side-select"), 0u8),
+        (Icon::Select, tr(view.lang, "选择 / 移动标注", "Select / Move"), view.tool == Tool::Select && !view.hand_tool, Id::unique("side-select"), 0u8),
         (Icon::Settings, tr(view.lang, "设置", "Settings"), false, Id::unique("side-settings"), 1u8),
     ];
     for (icon, tip, active, id, which) in side_buttons {
@@ -485,7 +497,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         actions,
         image_rect,
         spx,
-        move_grab,
+        pan_started,
+        hand_button,
+        action_bar,
     }
 }
 
@@ -528,12 +542,12 @@ fn paint_action_bar(
     image_rect: ERect,
     full: ERect,
     actions: &mut Vec<EditorAction>,
-) {
+) -> Option<ERect> {
     use crate::layout::editor as L;
 
     let side = &view.toolbar.side;
     if side.is_empty() {
-        return;
+        return None;
     }
     // 侧栏过高（用户把很多工具拖进来）时压缩槽高，保证整条可见。
     let slot = L::ACTION_SLOT
@@ -583,6 +597,7 @@ fn paint_action_bar(
             }
         }
     }
+    Some(bar)
 }
 
 /// ToolbarItem → 标注工具；尚未实现的返回 None（图标置灰）。
@@ -655,9 +670,10 @@ fn item_enabled(item: ToolbarItem, view: &EditorView) -> bool {
 
 fn item_active(item: ToolbarItem, view: &EditorView) -> bool {
     match item {
+        ToolbarItem::MoveSelection => view.hand_tool,
         ToolbarItem::ColorPicker => view.eyedropper,
         ToolbarItem::Record => view.recording,
-        _ => tool_for_item(item).is_some_and(|t| view.tool == t),
+        _ => !view.hand_tool && tool_for_item(item).is_some_and(|t| view.tool == t),
     }
 }
 
@@ -672,6 +688,7 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
     }
     match item {
         ToolbarItem::ColorPicker => Some(EditorAction::ToggleEyedropper),
+        ToolbarItem::MoveSelection => Some(EditorAction::ToggleHandTool),
         ToolbarItem::Undo => Some(EditorAction::Undo),
         ToolbarItem::Redo => Some(EditorAction::Redo),
         ToolbarItem::Rotate => Some(EditorAction::Rotate),
@@ -691,6 +708,9 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
 }
 
 fn item_tip(item: ToolbarItem, view: &EditorView, enabled: bool) -> String {
+    if item == ToolbarItem::MoveSelection {
+        return tr(view.lang, "手形移动 · 点选后拖动画布", "Hand tool · Select, then drag the canvas").into();
+    }
     if enabled {
         item.title(view.lang).to_string()
     } else {
@@ -712,8 +732,12 @@ fn tool_tile(
     enabled: bool,
     tooltip: &str,
     id: Id,
-) -> bool {
-    let resp = ui.interact(rect, id, Sense::click());
+) -> egui::Response {
+    let resp = if item == ToolbarItem::MoveSelection {
+        ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Grab)
+    } else {
+        ui.interact(rect, id, Sense::click())
+    };
     let hovered = resp.hovered() && enabled;
     if active {
         painter.rect_filled(rect, cr(8), theme::tile_active());
@@ -741,12 +765,7 @@ fn tool_tile(
     // 注意不能用 `on_disabled_hover_text`——那要求 response 本身是禁用态，
     // 而这里的格子都是用 `ui.interact` 手绘的，response 永远 enabled；
     // 提示文案已经说明了「暂未支持」，普通 tooltip 足够。
-    if enabled {
-        resp.on_hover_text(tooltip).clicked()
-    } else {
-        resp.on_hover_text(tooltip);
-        false
-    }
+    resp.on_hover_text(tooltip)
 }
 
 fn separator(painter: &egui::Painter, x: f32, y: f32, h: f32) {

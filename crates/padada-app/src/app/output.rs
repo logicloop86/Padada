@@ -1,5 +1,6 @@
 //! 输出用例：预览重建、复制、保存、写历史。所有产物渲染都走 padada_core::export。
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use padada_core::encode;
@@ -18,7 +19,11 @@ impl App {
     /// 标注变更后重建预览纹理。
     pub(crate) fn rebuild_preview(&mut self, ctx: &Context) {
         let Some(doc) = &self.doc else { return };
-        let img = export::render(doc);
+        let img = if doc.annotations.is_empty() {
+            Cow::Borrowed(&doc.image)
+        } else {
+            Cow::Owned(export::render(doc))
+        };
         let fitted = tex::fit_width(&img, PREVIEW_MAX_W);
         self.preview_tex = Some(tex::upload(ctx, "preview", fitted.as_ref()));
         self.preview_dirty = false;
@@ -36,6 +41,7 @@ impl App {
         };
         if let Err(e) = clipboard::copy_image(&img) {
             self.toast(format!("复制失败：{e}"));
+            ctx.request_repaint();
             return;
         }
         self.push_history(&img);

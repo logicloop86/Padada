@@ -156,7 +156,7 @@ fn main() -> eframe::Result<()> {
         _ => ([220.0, 120.0], [-4000.0, -4000.0]),
     };
 
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title(padada_core::brand::NAME)
             .with_inner_size(win_size)
@@ -171,6 +171,11 @@ fn main() -> eframe::Result<()> {
             .with_always_on_top(),
         ..Default::default()
     };
+    // On Windows, the blocking OpenGL swap pushed settings frames 32–47 ms
+    // apart even when app UI work took about 1 ms. Repaint remains event-driven.
+    if cfg!(windows) {
+        options.glow_options.vsync = false;
+    }
 
     eframe::run_native(
         padada_core::brand::NAME,

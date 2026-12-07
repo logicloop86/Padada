@@ -7,7 +7,7 @@
 
 use padada_core::toolbar::ToolbarLayout;
 use padada_core::{Annotation, Lang, Tool};
-use egui::{Color32, Rect as ERect};
+use egui::{Color32, Rect as ERect, Vec2};
 
 mod annotation;
 mod view;
@@ -21,6 +21,7 @@ pub use view::{show, toolbar_action};
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditorAction {
     SetTool(Tool),
+    ToggleHandTool,
     Undo,
     Redo,
     Copy,
@@ -66,6 +67,10 @@ pub enum EditorAction {
 pub struct EditorView<'a> {
     pub texture: &'a egui::TextureHandle,
     pub image_size: (u32, u32),
+    /// Live crop of the frozen screen. The previous preview may be drawn in its original position.
+    pub capture_drag: Option<CaptureDragPreview<'a>>,
+    pub canvas_offset: Vec2,
+    pub hand_tool: bool,
     /// 指定画布在屏幕上的位置（padada 的浮动编辑：图片就地贴在选区上）；
     /// 为 None 时按「居中、最大不超过原尺寸」自动布局（历史图再编辑走这条路）。
     pub preferred_rect: Option<ERect>,
@@ -105,13 +110,29 @@ pub struct EditorView<'a> {
     pub scale_hint: Option<&'a str>,
 }
 
+pub struct CaptureDragPreview<'a> {
+    pub frozen: &'a egui::TextureHandle,
+    pub uv: ERect,
+    pub original_preview_rect: Option<ERect>,
+}
+
 pub struct EditorFrame {
     pub actions: Vec<EditorAction>,
     /// 图片在屏幕上的位置（points）
     pub image_rect: ERect,
     /// points per image pixel
     pub spx: f32,
-    /// 「移动选区」手柄（DragHandle）所在的屏幕矩形；按住拖动它移动整个选区。
-    pub move_grab: Option<ERect>,
+    /// A hand drag started in the canvas or on the toolbar button.
+    pub pan_started: bool,
+    pub hand_button: Option<ERect>,
+    /// Action controls can overlap the selection when it reaches a screen edge.
+    pub action_bar: Option<ERect>,
+}
+
+impl EditorFrame {
+    pub fn over_action_controls(&self, pointer: egui::Pos2) -> bool {
+        self.action_bar.is_some_and(|bar| bar.contains(pointer))
+            || self.hand_button.is_some_and(|button| button.contains(pointer))
+    }
 }
 

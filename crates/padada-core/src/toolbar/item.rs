@@ -210,7 +210,7 @@ impl ToolbarItem {
             ToolbarItem::ScreenshotTranslate => tr(lang, "截图翻译", "Translate"),
             ToolbarItem::Undo => tr(lang, "撤销", "Undo"),
             ToolbarItem::Redo => tr(lang, "重做", "Redo"),
-            ToolbarItem::MoveSelection => tr(lang, "移动选区", "Move selection"),
+            ToolbarItem::MoveSelection => tr(lang, "移动画布", "Move canvas"),
             ToolbarItem::ScrollCapture => tr(lang, "滚动截图", "Scrolling capture"),
             ToolbarItem::Upload => tr(lang, "上传", "Upload"),
             ToolbarItem::Save => tr(lang, "保存", "Save"),

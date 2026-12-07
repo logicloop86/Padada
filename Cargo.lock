@@ -2209,6 +2209,7 @@ dependencies = [
  "padada-core",
  "padada-platform",
  "padada-ui",
+ "pollster 0.3.0",
  "rfd",
 ]
 

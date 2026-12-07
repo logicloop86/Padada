@@ -11,6 +11,7 @@ use padada_ui::tex;
 use egui::{pos2, Key, Ui};
 
 use super::mode::ScrollCapture;
+use super::image_picker::ImagePick;
 use super::{App, Mode};
 
 fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::RgbaImage> {
@@ -72,6 +73,7 @@ impl App {
             Eyedropper => {
                 if self.mode == Mode::Edit {
                     self.tool = padada_core::Tool::Select;
+                    self.hand_tool = false;
                     self.eyedropper = true;
                 } else {
                     self.toast("请先进入编辑");
@@ -208,6 +210,7 @@ impl App {
         };
         self.selection = Some(Rect::new(0.0, 0.0, w, h));
         self.selection_is_window = false;
+        self.reset_canvas_pan();
         self.doc = Some(Doc::new(img));
         self.mode = Mode::Edit;
         self.active_id = None;
@@ -234,16 +237,7 @@ impl App {
     }
 
     fn pick_image_to_edit(&mut self, ctx: &egui::Context) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-            .pick_file()
-        else {
-            return;
-        };
-        match image::open(&path) {
-            Ok(img) => self.open_image_doc(ctx, img.to_rgba8()),
-            Err(e) => self.toast(format!("打开图片失败：{e}")),
-        }
+        self.start_image_pick(ctx, ImagePick::Open);
     }
 
     /// 把一张外部图片放进编辑器（剪贴板 / 文件 / 历史共用）。
@@ -258,6 +252,7 @@ impl App {
         self.screen_bounds = bounds;
         self.selection = None;
         self.selection_is_window = false;
+        self.reset_canvas_pan();
         self.doc = Some(Doc::new(img));
         self.mode = Mode::Edit;
         self.active_id = None;
@@ -283,33 +278,7 @@ impl App {
     }
 
     pub(crate) fn merge_images(&mut self, ctx: &egui::Context) {
-        let Some(paths) = rfd::FileDialog::new()
-            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-            .pick_files()
-        else {
-            return;
-        };
-        if paths.is_empty() {
-            return;
-        }
-        let mut images = Vec::new();
-        for path in &paths {
-            match image::open(path) {
-                Ok(img) => images.push(img.to_rgba8()),
-                Err(e) => {
-                    self.toast(format!("打开 {} 失败：{e}", path.display()));
-                    return;
-                }
-            }
-        }
-        if images.len() == 1 {
-            self.open_image_doc(ctx, images.remove(0));
-            return;
-        }
-        match padada_core::merge::stack_vertical(&images, 12, [255, 255, 255, 255]) {
-            Some(merged) => self.open_image_doc(ctx, merged),
-            None => self.toast("图片过多或尺寸过大，无法合并"),
-        }
+        self.start_image_pick(ctx, ImagePick::Merge);
     }
 
     // ------------------------------------------------------------------
