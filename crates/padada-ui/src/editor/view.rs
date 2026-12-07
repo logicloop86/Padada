@@ -165,9 +165,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
         let emoji_mode = view.tool == Tool::Emoji;
         let fillable = matches!(view.tool, Tool::Rect | Tool::Ellipse);
-        let boldable = view.tool.is_text_like();
+        let boldable = view.tool == Tool::Text;
         let roundable = view.tool == Tool::Rect;
-        let outlineable = view.tool.is_text_like();
+        let outlineable = view.tool == Tool::Text;
         let sketchable = view.tool == Tool::Pen;
         let extra = fillable as u8
             + boldable as u8
