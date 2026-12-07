@@ -20,6 +20,8 @@ const PAD: f32 = 4.0;
 const TOOL_ICON: f32 = 16.0;
 /// 工具栏与选区边缘的间距（真机 13px ≈ 6.5pt，取 7）
 const BAR_GAP: f32 = 7.0;
+/// 换行时两行之间的竖向间隙（比横向 GAP 略紧，避免工具栏显得散）
+const ROW_GAP: f32 = 4.0;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
@@ -85,9 +87,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 工具栏布局 ----------
     // capcap 的工具栏就是设置页里配置的那一份（默认主 23 / 侧 7），
     // 顺序、显隐都跟设置一致；未实现的工具置灰（铁律：能力缺失降级）。
+    //
+    // 换行规则（人体工程学）：单行放不下时**保持工具顺序**换到第二行，
+    // 行内居中；不滚动、不缩小图标（Fitts 定律：按钮尺寸与可预测位置
+    // 比"少占地方"重要）。正常屏幕一行即可，窄屏才会看到两行。
     let primary = &view.toolbar.primary;
-    let bar_w = PAD * 2.0 + primary.len() as f32 * (TILE + GAP);
-    let bar_h = TILE + PAD * 2.0;
+    let n = primary.len();
+    let margin = 8.0;
+    let max_w = (full.width() - margin * 2.0).max(TILE + PAD * 2.0);
+    let (per_row, rows) = toolbar_rows(n, max_w);
+    let bar_w = PAD * 2.0 + per_row as f32 * TILE + per_row.saturating_sub(1) as f32 * GAP;
+    let bar_h = PAD * 2.0 + rows as f32 * TILE + rows.saturating_sub(1) as f32 * ROW_GAP;
 
     let above_y = image_rect.min.y - bar_h - BAR_GAP;
     let below_y = image_rect.max.y + BAR_GAP;
@@ -99,8 +109,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     } else {
         (full.max.y - bar_h - 8.0).max(full.min.y + 8.0)
     };
+    let placed_above = bar_y < image_rect.min.y;
     // 水平夹取：默认与选区同宽居中；屏幕放不下时整体推回屏内，避免左端跑出屏幕。
-    let margin = 8.0;
     let bar_x = (full.center().x - bar_w / 2.0)
         .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
     let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
@@ -108,13 +118,25 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     painter.rect_filled(bar, cr(8), theme::toolbar_bg());
     painter.rect_stroke(bar, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
-    let mut x = bar.min.x + PAD;
-    let y = bar.min.y + PAD;
     let mut move_grab: Option<ERect> = None;
 
     // ---------- 主工具栏（用户配置的 primary 列表） ----------
     for (idx, item) in primary.iter().enumerate() {
-        let rect = ERect::from_min_size(pos2(x, y), vec2(TILE, TILE));
+        let row = idx / per_row;
+        let col = idx % per_row;
+        let row_len = (n - row * per_row).min(per_row);
+        let row_w = row_len as f32 * TILE + row_len.saturating_sub(1) as f32 * GAP;
+        let row_x = bar.center().x - row_w / 2.0;
+        // 工具栏翻到选区上方时，第一行仍贴选区（在 bar 底边），后续行向上叠。
+        let row_y = if placed_above {
+            bar.max.y - PAD - TILE - row as f32 * (TILE + ROW_GAP)
+        } else {
+            bar.min.y + PAD + row as f32 * (TILE + ROW_GAP)
+        };
+        let rect = ERect::from_min_size(
+            pos2(row_x + col as f32 * (TILE + GAP), row_y),
+            vec2(TILE, TILE),
+        );
         let enabled = item_enabled(*item, view);
         let tip = item_tip(*item, view, enabled);
         if tool_tile(ui, &painter, rect, *item, item_active(*item, view), enabled, &tip, Id::unique(("tool", idx))) {
@@ -125,7 +147,6 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         if *item == ToolbarItem::MoveSelection {
             move_grab = Some(rect);
         }
-        x += TILE + GAP;
     }
 
     // ---------- 样式条 ----------
@@ -550,5 +571,43 @@ fn slider_value(ui: &mut Ui, rect: ERect, value: f32, min: f32, max: f32, id: Id
 #[allow(dead_code)]
 fn slider(_ui: &mut Ui, _rect: ERect, _v: &mut f32, _min: f32, _max: f32, _id: Id) -> bool {
     false
+}
+
+/// 工具栏换行：单行放得下返回 `(count, 1)`；否则返回 `(每行个数, 行数)`。
+///
+/// 只做"按屏幕宽度换行"，不滚动、不缩小图标：工具顺序保持不变，
+/// 行内居中，第一行始终最靠近选区。
+fn toolbar_rows(count: usize, available: f32) -> (usize, usize) {
+    let one_row_w = PAD * 2.0 + count as f32 * TILE + count.saturating_sub(1) as f32 * GAP;
+    if one_row_w <= available || count == 0 {
+        return (count.max(1), 1);
+    }
+    let k = (((available - PAD * 2.0 + GAP) / (TILE + GAP)).floor() as usize).max(1);
+    (k, count.div_ceil(k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toolbar_fits_in_one_row_on_wide_screens() {
+        // 23 个工具 × 38pt 列距 ≈ 876pt，1536×960 桌面一行放得下。
+        assert_eq!(toolbar_rows(23, 1520.0), (23, 1));
+        assert_eq!(toolbar_rows(23, 876.0), (23, 1));
+        assert_eq!(toolbar_rows(0, 800.0), (1, 1));
+    }
+
+    #[test]
+    fn toolbar_wraps_preserving_order_when_narrow() {
+        // 800pt：k = floor((800 − 8 + 6) / 38) = 21 → 两行（21 + 2）。
+        assert_eq!(toolbar_rows(23, 800.0), (21, 2));
+        // 600pt：k = floor(598 / 38) = 15 → 两行（15 + 8）。
+        assert_eq!(toolbar_rows(23, 600.0), (15, 2));
+        // 300pt：k = floor(298 / 38) = 7 → 四行（7+7+7+2）。
+        assert_eq!(toolbar_rows(23, 300.0), (7, 4));
+        // 极窄也要至少每行 1 个，不许除零。
+        assert_eq!(toolbar_rows(23, 10.0), (1, 23));
+    }
 }
 

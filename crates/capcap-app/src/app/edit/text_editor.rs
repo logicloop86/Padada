@@ -83,6 +83,10 @@ impl App {
         editor.rect = Some(area.response.rect);
 
         if commit {
+            // 重编辑已有文字：先把旧内容记进撤销栈（新建时创建那一步已经快照过）。
+            if !editor.is_new {
+                doc.snapshot();
+            }
             if editor.buffer.trim().is_empty() {
                 // 空文字不留空标注。
                 doc.remove(id);
@@ -94,8 +98,10 @@ impl App {
             self.preview_dirty = true;
             self.text_editor = None;
         } else if cancel {
-            // Esc 取消输入：这是新建的文字标注，直接丢弃。
-            doc.remove(id);
+            // Esc 取消输入：新建的文字标注直接丢弃；重编辑只放弃修改。
+            if editor.is_new {
+                doc.remove(id);
+            }
             self.preview_dirty = true;
             self.text_editor = None;
         }
