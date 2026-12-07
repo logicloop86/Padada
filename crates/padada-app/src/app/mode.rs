@@ -49,8 +49,8 @@ pub enum Drag {
         grab: Pt,
         original: Rect,
     },
-    MovingAnnotation {
-        id: u64,
+    MovingAnnotations {
+        ids: Vec<u64>,
         last: Pt,
     },
     /// 拖文字标注的选中框手柄：以对角为定点缩放手柄（字号随距离等比变化）。

@@ -289,7 +289,7 @@ fn paint_spotlight_preview(painter: &egui::Painter, image: ERect, hole: ERect, r
 }
 
 /// 选中标注的高亮框（单独暴露，避免影响普通绘制路径）。
-pub fn paint_selection_box(
+pub fn paint_selection_frame(
     painter: &egui::Painter,
     bounds: Rect,
     to_screen: &impl Fn(Pt) -> egui::Pos2,
@@ -305,6 +305,14 @@ pub fn paint_selection_box(
         Stroke::new(1.0, theme::accent().gamma_multiply(0.9)),
         egui::StrokeKind::Outside,
     );
+}
+
+pub fn paint_selection_box(
+    painter: &egui::Painter,
+    bounds: Rect,
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+) {
+    paint_selection_frame(painter, bounds, to_screen);
     for p in selection_handles(bounds, to_screen) {
         painter.rect_filled(ERect::from_center_size(p, vec2(5.0, 5.0)), cr(0), theme::accent());
     }
