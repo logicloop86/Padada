@@ -198,6 +198,13 @@ impl App {
                     self.persist_settings();
                     self.open_history_doc(&ctx, &id);
                 }
+                SettingsAction::DeleteHistory(id) => {
+                    if let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() {
+                        storage::delete_history(&entry);
+                        self.history.retain(|e| e.id != id);
+                        self.thumbs.remove(&id);
+                    }
+                }
                 SettingsAction::ChooseSaveDir => {
                     if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                         self.settings.save_dir = Some(dir.display().to_string());
