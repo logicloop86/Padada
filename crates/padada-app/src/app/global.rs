@@ -756,6 +756,28 @@ impl App {
         }
     }
 
+    /// 剪贴板文件历史：开启时记录文件引用，不复制文件。
+    pub(crate) fn record_clipboard_files(
+        &mut self,
+        ctx: &egui::Context,
+        files: &[std::path::PathBuf],
+    ) {
+        if !self.settings.history_clipboard || self.settings.history_locked {
+            return;
+        }
+        for path in files.iter().take(20) {
+            if let Ok(entry) = padada_platform::storage::push_file_history(
+                path,
+                self.settings.history_text_limit,
+            ) {
+                self.history.retain(|e| e.id != entry.id);
+                self.history.insert(0, entry);
+            }
+        }
+        self.load_thumbs(ctx);
+        ctx.request_repaint();
+    }
+
     /// 把当前画布上传到设置页启用的图床（当前实现：自定义 HTTP）。
     pub(crate) fn start_upload(&mut self, ctx: &egui::Context) {
         if self.upload_rx.is_some() {

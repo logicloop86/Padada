@@ -142,7 +142,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 && (query.is_empty()
                     || e.time_label().to_lowercase().contains(&query)
                     || format!("{}x{}", e.width, e.height).contains(&query)
-                    || format!("{} × {}", e.width, e.height).contains(&query))
+                    || format!("{} × {}", e.width, e.height).contains(&query)
+                    || e.path
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&query))
         })
         .collect();
     let rows = filtered.len();
@@ -160,7 +165,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let search = Rect::from_min_size(
         pos2(card3.left() + h::LIST_PAD, card3.top() + h::LIST_SEARCH_DY),
         vec2(
-            (card3.width() - h::LIST_PAD * 2.0 - 168.0).max(120.0),
+            (card3.width() - h::LIST_PAD * 2.0 - 222.0).max(120.0),
             h::LIST_SEARCH_H,
         ),
     );
@@ -189,7 +194,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         );
     }
     {
-        let filters: [(Option<padada_core::history::HistoryKind>, &str, &str); 3] = [
+        let filters: [(Option<padada_core::history::HistoryKind>, &str, &str); 4] = [
             (None, "全部", "All"),
             (
                 Some(padada_core::history::HistoryKind::Screenshot),
@@ -197,6 +202,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 "Shots",
             ),
             (Some(padada_core::history::HistoryKind::Text), "文本", "Text"),
+            (Some(padada_core::history::HistoryKind::File), "文件", "Files"),
         ];
         let mut x = search.right() + 6.0;
         for (i, (kind, zh, en)) in filters.iter().enumerate() {
@@ -413,11 +419,35 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             actions.push(SettingsAction::ToggleHistorySelected(entry.id.clone()));
         }
 
+        let file_row = entry.kind == padada_core::history::HistoryKind::File;
         let thumb = Rect::from_min_size(
             pos2(row.left() + 24.0, row.center().y - h::LIST_THUMB_H / 2.0),
             vec2(h::LIST_THUMB_W, h::LIST_THUMB_H),
         );
-        if let Some(tex) = view.thumbs.get(&entry.id) {
+        if file_row {
+            let page = thumb.shrink(12.0);
+            p.rect_filled(page, egui::CornerRadius::from(4), theme::tile_hover());
+            p.rect_stroke(
+                page,
+                egui::CornerRadius::from(4),
+                egui::Stroke::new(1.2, theme::text_dim()),
+                egui::StrokeKind::Inside,
+            );
+            p.line_segment(
+                [
+                    pos2(page.min.x + 7.0, page.min.y + 12.0),
+                    pos2(page.max.x - 7.0, page.min.y + 12.0),
+                ],
+                egui::Stroke::new(1.2, theme::text_dim()),
+            );
+            p.line_segment(
+                [
+                    pos2(page.min.x + 7.0, page.min.y + 18.0),
+                    pos2(page.max.x - 12.0, page.min.y + 18.0),
+                ],
+                egui::Stroke::new(1.2, theme::text_dim()),
+            );
+        } else if let Some(tex) = view.thumbs.get(&entry.id) {
             let size = tex.size_vec2();
             let scale = (thumb.width() / size.x.max(1.0))
                 .min(thumb.height() / size.y.max(1.0));
@@ -456,7 +486,16 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 pos2(tx, row.top() + 34.0),
                 pos2(row.right() - 248.0, row.top() + 52.0),
             ),
-            &format!("{} × {}", entry.width, entry.height),
+            &if file_row {
+                entry
+                    .path
+                    .as_deref()
+                    .and_then(|p| std::path::Path::new(p).file_name())
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| tr(lang, "文件", "File").to_owned())
+            } else {
+                format!("{} × {}", entry.width, entry.height)
+            },
             theme::text_note(),
             theme::text_dim(),
             f32::INFINITY,

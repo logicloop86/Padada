@@ -222,7 +222,18 @@ impl App {
                 }
                 SettingsAction::EditHistory(id) => {
                     self.persist_settings();
-                    self.open_history_doc(&ctx, &id);
+                    let file = self.history.iter().find(|e| e.id == id).and_then(|e| {
+                        if e.kind == padada_core::history::HistoryKind::File {
+                            e.path.clone()
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(path) = file {
+                        let _ = padada_platform::shell::open_in_file_manager(std::path::Path::new(&path));
+                    } else {
+                        self.open_history_doc(&ctx, &id);
+                    }
                 }
                 SettingsAction::ToggleHistorySelected(id) => {
                     if !self.history_selected.remove(&id) {
@@ -449,7 +460,17 @@ impl App {
     fn copy_history(&mut self, id: &str) {
         let mut copied = false;
         if let Some(e) = self.history.iter().find(|e| e.id == id) {
-            if let Some(img) = storage::load_history_image(e) {
+            if e.kind == padada_core::history::HistoryKind::File {
+                if let Some(path) = &e.path {
+                    match padada_platform::clipboard::copy_files(&[std::path::PathBuf::from(path)]) {
+                        Ok(()) => {
+                            copied = true;
+                            self.toast_copied("已复制文件引用");
+                        }
+                        Err(e) => self.toast(format!("复制失败：{e}")),
+                    }
+                }
+            } else if let Some(img) = storage::load_history_image(e) {
                 match padada_platform::clipboard::copy_image(&img) {
                     Ok(()) => {
                         copied = true;

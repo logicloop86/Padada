@@ -320,6 +320,14 @@ pub fn copy_text(text: &str) -> Result<(), PlatformError> {
     backend().clipboard.copy_text(text)
 }
 
+pub fn read_files() -> Result<Vec<std::path::PathBuf>, PlatformError> {
+    backend().clipboard.read_files()
+}
+
+pub fn copy_files(files: &[std::path::PathBuf]) -> Result<(), PlatformError> {
+    backend().clipboard.copy_files(files)
+}
+
 pub fn read_clipboard_image() -> Result<Option<RgbaImage>, PlatformError> {
     backend().clipboard.read_image()
 }
