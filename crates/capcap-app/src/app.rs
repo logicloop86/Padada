@@ -161,6 +161,9 @@ impl App {
         theme::apply_style(&cc.egui_ctx);
 
         let settings = storage::load_settings();
+        // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
+        // 用户哪怕直接强杀进程，磁盘上的配置也不会再出现别的项目名。
+        let _ = storage::save_settings(&settings);
         let (tray, tray_events) = capcap_platform::tray::spawn_tray();
         let wake_ctx = cc.egui_ctx.clone();
         let hotkeys = capcap_platform::hotkey::spawn_hotkeys(
