@@ -11,6 +11,7 @@ mod clock;
 mod clipboard;
 mod screen;
 mod translate;
+mod upload;
 mod window;
 
 #[cfg(unix)]
@@ -18,4 +19,5 @@ pub use clock::unix_local_now;
 pub use clipboard::PortableClipboard;
 pub use screen::PortableScreen;
 pub use translate::PortableTranslate;
+pub use upload::PortableUpload;
 pub use window::PortableWindow;

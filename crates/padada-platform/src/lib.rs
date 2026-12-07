@@ -82,6 +82,12 @@ pub mod ocr {
     pub use crate::assembly::{ocr_supported, recognize_text};
 }
 
+/// 图床上传。
+pub mod upload {
+    pub use crate::api::UploadRequest;
+    pub use crate::assembly::upload_image;
+}
+
 /// 在线翻译。
 pub mod translate {
     pub use crate::api::TranslateRequest;

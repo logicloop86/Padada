@@ -39,6 +39,8 @@ pub enum EditorAction {
     Ocr,
     /// 截图翻译：OCR 后交给设置页启用的翻译提供商。
     ScreenshotTranslate,
+    /// 把当前画布上传到设置页启用的图床。
+    Upload,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,

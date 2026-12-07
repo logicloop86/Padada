@@ -391,6 +391,7 @@ impl App {
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
+                EditorAction::Upload => self.start_upload(ctx),
                 EditorAction::Emoji(e) => {
                     self.emoji = e;
                 }

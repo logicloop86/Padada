@@ -23,9 +23,11 @@ use crate::api::{
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
-    TranslateBackend, TranslateRequest, WindowBackend, WindowInfo,
+    TranslateBackend, TranslateRequest, UploadBackend, UploadRequest, WindowBackend, WindowInfo,
 };
-use crate::portable::{PortableClipboard, PortableScreen, PortableTranslate, PortableWindow};
+use crate::portable::{
+    PortableClipboard, PortableScreen, PortableTranslate, PortableUpload, PortableWindow,
+};
 
 /// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
 struct Backend {
@@ -45,6 +47,7 @@ struct Backend {
     shell: Box<dyn ShellBackend>,
     ocr: Box<dyn OcrBackend>,
     translate: Box<dyn TranslateBackend>,
+    upload: Box<dyn UploadBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -114,6 +117,7 @@ fn assemble() -> Backend {
         shell,
         ocr,
         translate: Box::new(PortableTranslate),
+        upload: Box::new(PortableUpload),
     }
 }
 
@@ -161,6 +165,11 @@ pub fn recognize_text(img: &image::RgbaImage) -> Result<String, PlatformError> {
 /// 在线翻译。同步阻塞，调用方必须放到后台线程。
 pub fn translate_text(req: &TranslateRequest) -> Result<String, PlatformError> {
     backend().translate.translate(req)
+}
+
+/// 上传图片到图床。同步阻塞，调用方必须放到后台线程。
+pub fn upload_image(req: &UploadRequest) -> Result<String, PlatformError> {
+    backend().upload.upload(req)
 }
 
 // ===================== 文件管理器 =====================
@@ -316,6 +325,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::Shell => true,
         Capability::Ocr => ocr_supported(),
         Capability::Translate => true,
+        Capability::Upload => true,
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),

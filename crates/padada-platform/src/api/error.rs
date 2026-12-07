@@ -24,6 +24,8 @@ pub enum Capability {
     Ocr,
     /// 在线翻译。
     Translate,
+    /// 图床上传。
+    Upload,
 }
 
 impl Capability {
@@ -41,6 +43,7 @@ impl Capability {
             Self::Shell => "文件管理器",
             Self::Ocr => "文字识别",
             Self::Translate => "翻译",
+            Self::Upload => "图床上传",
         }
     }
 }
