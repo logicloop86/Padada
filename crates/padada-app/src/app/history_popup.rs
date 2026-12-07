@@ -31,7 +31,13 @@ fn compute_notch_pos() -> [f32; 2] {
     ]
 }
 
+
 impl App {
+    pub(crate) fn close_history_popup(&mut self, ctx: &Context) {
+        self.history_popup = false;
+        ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+    }
+
     pub(crate) fn show_history_popup(&mut self, ctx: &Context) {
         if !self.history_popup {
             return;
@@ -100,10 +106,7 @@ impl App {
             .unwrap_or_default();
         for action in acts {
             match action {
-                HistoryPanelAction::Close => {
-                    self.history_popup = false;
-                    ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
-                }
+                HistoryPanelAction::Close => self.close_history_popup(ctx),
                 HistoryPanelAction::Copy(id) => {
                     self.copy_history(&id);
                     self.history_popup_cursor = 0;
@@ -113,8 +116,7 @@ impl App {
                 HistoryPanelAction::Edit(id) => {
                     self.persist_settings();
                     self.open_history_doc(ctx, &id);
-                    self.history_popup = false;
-                    ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                    self.close_history_popup(ctx);
                 }
                 HistoryPanelAction::Select(index) => {
                     if index < self.history.len() {
@@ -136,8 +138,7 @@ impl App {
                     }
                 }
                 HistoryPanelAction::OpenSettings => {
-                    self.history_popup = false;
-                    ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                    self.close_history_popup(ctx);
                     self.settings_tab = padada_ui::settings_panel::SettingsTab::History;
                     self.show_settings_window(ctx);
                 }

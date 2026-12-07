@@ -58,11 +58,15 @@ impl App {
                     }
                 }
                 TrayAction::History => {
-                    self.load_history();
-                    self.load_thumbs(ctx);
-                    self.history_popup_cursor = 0;
-                    self.history_popup_pos = None;
-                    self.history_popup = true;
+                    if self.history_popup {
+                        self.close_history_popup(ctx);
+                    } else {
+                        self.load_history();
+                        self.load_thumbs(ctx);
+                        self.history_popup_cursor = 0;
+                        self.history_popup_pos = None;
+                        self.history_popup = true;
+                    }
                 }
                 TrayAction::ClipboardImage => {
                     match padada_platform::clipboard::read_clipboard_image() {
