@@ -372,6 +372,12 @@ impl App {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
                 }
+                EditorAction::Beautify => {
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.beautify();
+                    }
+                    self.preview_dirty = true;
+                }
                 EditorAction::Rotate => {
                     // 底图与标注一起顺时针转 90°；浮动画布的屏幕矩形随之宽高互换，
                     // 保持选区中心不动并夹进冻结帧范围。
