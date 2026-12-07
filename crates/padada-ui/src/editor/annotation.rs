@@ -41,23 +41,60 @@ pub fn paint_annotation(
     let color = theme::to_color(a.color);
     let _ = color_hint;
     let width = (a.width * spx).max(1.0);
+    let rp = |p: Pt| to_screen(a.rotate_point(p));
 
     match &a.kind {
         AnnotationKind::Rect => {
             if a.points.len() >= 2 {
-                let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
-                let radius = cr((a.corner * spx).clamp(0.0, 32.0) as u8);
-                if a.filled {
-                    painter.rect_filled(r, radius, color);
+                if a.rotation.abs() > 0.001 {
+                    let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
+                    let pts = vec![
+                        a.rotate_point(Pt::new(r.min.x, r.min.y)),
+                        a.rotate_point(Pt::new(r.max.x, r.min.y)),
+                        a.rotate_point(Pt::new(r.max.x, r.max.y)),
+                        a.rotate_point(Pt::new(r.min.x, r.max.y)),
+                    ]
+                    .into_iter()
+                    .map(|p| to_screen(p))
+                    .collect::<Vec<_>>();
+                    if a.filled {
+                        painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+                    } else {
+                        painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
+                    }
                 } else {
-                    painter.rect_stroke(r, radius, Stroke::new(width, color), egui::StrokeKind::Middle);
+                    let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
+                    let radius = cr((a.corner * spx).clamp(0.0, 32.0) as u8);
+                    if a.filled {
+                        painter.rect_filled(r, radius, color);
+                    } else {
+                        painter.rect_stroke(r, radius, Stroke::new(width, color), egui::StrokeKind::Middle);
+                    }
                 }
             }
         }
         AnnotationKind::Ellipse => {
             if a.points.len() >= 2 {
                 let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
-                if a.filled {
+                if a.rotation.abs() > 0.001 {
+                    let c = r.center();
+                    let radii = r.size() / 2.0;
+                    let pts = (0..48)
+                        .map(|i| {
+                            let t = i as f32 / 48.0 * std::f32::consts::TAU;
+                            let p = Pt::new(
+                                c.x + radii.x * t.cos(),
+                                c.y + radii.y * t.sin(),
+                            );
+                            to_screen(a.rotate_point(p))
+                        })
+                        .collect::<Vec<_>>();
+                    if a.filled {
+                        painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+                    } else {
+                        painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
+                    }
+                } else if a.filled {
                     painter.add(egui::Shape::ellipse_filled(r.center(), r.size() / 2.0, color));
                 } else {
                     painter.add(egui::Shape::ellipse_stroke(
@@ -73,12 +110,12 @@ pub fn paint_annotation(
                 if a.bend.abs() > 0.5 {
                     let pts: Vec<egui::Pos2> = (0..=24)
                         .filter_map(|i| a.curve_point(i as f32 / 24.0))
-                        .map(|p| to_screen(p))
+                        .map(|p| rp(p))
                         .collect();
                     painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
                 } else {
                     painter.line_segment(
-                        [to_screen(a.points[0]), to_screen(a.points[1])],
+                        [rp(a.points[0]), rp(a.points[1])],
                         Stroke::new(width, color),
                     );
                 }
@@ -86,12 +123,12 @@ pub fn paint_annotation(
         }
         AnnotationKind::Arrow => {
             if a.points.len() >= 2 {
-                let from = to_screen(a.points[0]);
-                let to = to_screen(a.points[1]);
+                let from = rp(a.points[0]);
+                let to = rp(a.points[1]);
                 let curve = a.bend.abs() > 0.5;
                 let tangent = if curve {
                     let c = a.curve_control().unwrap_or(a.points[1]);
-                    to - to_screen(c)
+                    to - rp(c)
                 } else {
                     to - from
                 };
@@ -102,7 +139,7 @@ pub fn paint_annotation(
                 if curve {
                     let pts: Vec<egui::Pos2> = (0..=24)
                         .filter_map(|i| a.curve_point(i as f32 / 24.0))
-                        .map(|p| to_screen(p))
+                        .map(|p| rp(p))
                         .collect();
                     painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
                 } else {
@@ -123,7 +160,7 @@ pub fn paint_annotation(
                 } else {
                     a.points.clone()
                 };
-                let pts: Vec<egui::Pos2> = src.iter().map(|p| to_screen(*p)).collect();
+                let pts: Vec<egui::Pos2> = src.iter().map(|p| rp(*p)).collect();
                 let w = if matches!(a.kind, AnnotationKind::Highlighter) {
                     width * 4.0
                 } else {
@@ -219,19 +256,21 @@ pub fn paint_annotation(
                 } else {
                     FontId::proportional(fs)
                 };
+                let text_shape = |offset: egui::Vec2, color: Color32| {
+                    let galley = painter.layout_no_wrap(display.to_owned(), font.clone(), color);
+                    egui::epaint::TextShape::new(pos + offset, galley, color)
+                        .with_angle_and_anchor(a.rotation, Align2::CENTER_CENTER)
+                };
                 if a.outline {
                     let edge = (fs * 0.06).clamp(1.0, 2.5);
                     for (dx, dy) in [(-edge, 0.0), (edge, 0.0), (0.0, -edge), (0.0, edge)] {
-                        painter.text(
-                            pos + vec2(dx, dy),
-                            Align2::LEFT_TOP,
-                            display,
-                            font.clone(),
+                        painter.add(text_shape(
+                            egui::vec2(dx, dy),
                             Color32::from_black_alpha(210),
-                        );
+                        ));
                     }
                 }
-                painter.text(pos, Align2::LEFT_TOP, display, font, c);
+                painter.add(text_shape(egui::Vec2::ZERO, c));
             }
         }
         AnnotationKind::Number(n) => {
@@ -334,6 +373,17 @@ fn paint_spotlight_preview(painter: &egui::Painter, image: ERect, hole: ERect, r
 }
 
 /// 选中标注的高亮框（单独暴露，避免影响普通绘制路径）。
+pub fn rotation_handle_geometry(
+    a: &Annotation,
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+    spx: f32,
+) -> Option<(egui::Pos2, egui::Pos2)> {
+    let b = a.base_bounds();
+    let top = a.rotate_point(Pt::new(b.center().x, b.y - 28.0 / spx.max(0.001)));
+    let handle = a.rotation_handle(28.0 / spx.max(0.001))?;
+    Some((to_screen(top), to_screen(handle)))
+}
+
 pub fn paint_hover_frame(
     painter: &egui::Painter,
     bounds: Rect,

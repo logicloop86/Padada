@@ -137,21 +137,31 @@ fn draw_magnifier(pixmap: &mut Pixmap, a: &Annotation, rect: crate::geometry::Re
     }
 }
 
+fn rotated_copy(a: &Annotation) -> Annotation {
+    let mut b = a.clone();
+    b.points = a.points.iter().map(|p| a.rotate_point(*p)).collect();
+    b.rotation = 0.0;
+    b
+}
+
+fn rotation_transform(a: &Annotation) -> Transform {
+    if a.rotation.abs() < 0.0001 {
+        return Transform::identity();
+    }
+    let c = a.rotation_center();
+    Transform::from_rotate_at(a.rotation.to_degrees(), c.x, c.y)
+}
+
 pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
     match &a.kind {
         AnnotationKind::Rect => {
             if let Some(r) = rect_path(a) {
                 let paint = paint_of(a.color);
+                let t = rotation_transform(a);
                 if a.filled {
-                    pixmap.fill_path(&r, &paint, FillRule::Winding, Transform::identity(), None);
+                    pixmap.fill_path(&r, &paint, FillRule::Winding, t, None);
                 } else {
-                    pixmap.stroke_path(
-                        &r,
-                        &paint,
-                        &stroke_of(a.width),
-                        Transform::identity(),
-                        None,
-                    );
+                    pixmap.stroke_path(&r, &paint, &stroke_of(a.width), t, None);
                 }
             }
         }
@@ -159,37 +169,29 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
             if let Some((rx, ry, cx, cy)) = ellipse_geom(a) {
                 if let Some(path) = ellipse_path(cx, cy, rx, ry) {
                     let paint = paint_of(a.color);
+                    let t = rotation_transform(a);
                     if a.filled {
-                        pixmap.fill_path(
-                            &path,
-                            &paint,
-                            FillRule::Winding,
-                            Transform::identity(),
-                            None,
-                        );
+                        pixmap.fill_path(&path, &paint, FillRule::Winding, t, None);
                     } else {
-                        pixmap.stroke_path(
-                            &path,
-                            &paint,
-                            &stroke_of(a.width),
-                            Transform::identity(),
-                            None,
-                        );
+                        pixmap.stroke_path(&path, &paint, &stroke_of(a.width), t, None);
                     }
                 }
             }
         }
         AnnotationKind::Line => {
             if let (Some(from), Some(to)) = (a.points.first(), a.points.last()) {
-                let path = if a.bend.abs() > 0.5 {
-                    a.curve_control().and_then(|c| {
+                let from = a.rotate_point(*from);
+                let to = a.rotate_point(*to);
+                let angled = rotated_copy(a);
+                let path = if angled.bend.abs() > 0.5 {
+                    angled.curve_control().and_then(|c| {
                         let mut pb = PathBuilder::new();
                         pb.move_to(from.x, from.y);
                         pb.quad_to(c.x, c.y, to.x, to.y);
                         pb.finish()
                     })
                 } else {
-                    polyline_path(&[*from, *to], false)
+                    polyline_path(&[from, to], false)
                 };
                 if let Some(path) = path {
                     pixmap.stroke_path(
@@ -204,7 +206,13 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Arrow => {
             if let (Some(from), Some(to)) = (a.points.first(), a.points.last()) {
-                draw_arrow(pixmap, *from, *to, a);
+                let angled = rotated_copy(a);
+                draw_arrow(
+                    pixmap,
+                    a.rotate_point(*from),
+                    a.rotate_point(*to),
+                    &angled,
+                );
             }
         }
         AnnotationKind::Pen | AnnotationKind::Highlighter => {
@@ -214,11 +222,14 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                 a.color
             };
             if a.points.len() >= 2 {
-                let pts = if a.sketch && matches!(a.kind, AnnotationKind::Pen) {
+                let mut pts = if a.sketch && matches!(a.kind, AnnotationKind::Pen) {
                     a.sketch_points(0.0)
                 } else {
                     a.points.clone()
                 };
+                for p in &mut pts {
+                    *p = a.rotate_point(*p);
+                }
                 if let Some(path) = polyline_path(&pts, false) {
                     let width = if matches!(a.kind, AnnotationKind::Highlighter) {
                         a.width * 4.0
@@ -262,7 +273,17 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Text(text) => {
             if let Some(anchor) = a.points.first() {
-                draw_text(pixmap, text, *anchor, a.font_size, a.color, a.bold, a.outline);
+                draw_text(
+                    pixmap,
+                    text,
+                    *anchor,
+                    a.font_size,
+                    a.color,
+                    a.bold,
+                    a.outline,
+                    a.rotation,
+                    a.rotation_center(),
+                );
             }
         }
         AnnotationKind::Number(n) => {
@@ -440,6 +461,25 @@ mod tests {
         a.width = 4.0;
         doc.annotations.push(a);
         doc
+    }
+
+    #[test]
+    fn rotated_rect_renders_rotated() {
+        let img = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
+        let mut doc = Doc::new(img);
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Rect,
+            vec![Pt::new(20.0, 20.0), Pt::new(80.0, 40.0)],
+        );
+        a.filled = true;
+        a.rotation = std::f32::consts::FRAC_PI_2;
+        doc.annotations.push(a);
+        let out = crate::export::render(&doc);
+        let inside = out.get_pixel(50, 10).0;
+        assert!(inside[0] > 200 && inside[1] < 90, "inside={:?}", inside);
+        let outside = out.get_pixel(20, 30).0;
+        assert!(outside[0] > 240 && outside[1] > 240, "outside={:?}", outside);
     }
 
     #[test]

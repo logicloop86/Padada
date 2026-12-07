@@ -147,6 +147,9 @@ pub struct Annotation {
     /// 画笔是否使用手绘抖动笔触。
     #[serde(default)]
     pub sketch: bool,
+    /// 绕自身中心的旋转角（弧度）。
+    #[serde(default)]
+    pub rotation: f32,
     /// 文字字号 / 序号字号
     pub font_size: f32,
     /// 马赛克块尺寸
@@ -176,6 +179,7 @@ impl Annotation {
             corner: 0.0,
             outline: false,
             sketch: false,
+            rotation: 0.0,
             font_size: 20.0,
             block: 10.0,
             zoom: 2.5,
@@ -275,7 +279,67 @@ impl Annotation {
             .collect()
     }
 
+    pub fn rotation_center(&self) -> Pt {
+        self.base_bounds().center()
+    }
+
+    pub fn rotate_point(&self, p: Pt) -> Pt {
+        rotate_around(p, self.rotation_center(), self.rotation)
+    }
+
+    pub fn unrotate_point(&self, p: Pt) -> Pt {
+        rotate_around(p, self.rotation_center(), -self.rotation)
+    }
+
+    /// 当前标注是否支持旋转手柄（形状、线条、文字；图片/特效不旋转）。
+    pub fn supports_rotation(&self) -> bool {
+        matches!(
+            self.kind,
+            AnnotationKind::Rect
+                | AnnotationKind::Ellipse
+                | AnnotationKind::Line
+                | AnnotationKind::Arrow
+                | AnnotationKind::Pen
+                | AnnotationKind::Highlighter
+                | AnnotationKind::Text(_)
+        )
+    }
+
+    /// 旋转手柄位置（offset 是图片像素的向上偏移）。
+    pub fn rotation_handle(&self, offset: f32) -> Option<Pt> {
+        if !self.supports_rotation() {
+            return None;
+        }
+        let b = self.base_bounds();
+        let top = Pt::new(b.center().x, b.y - offset);
+        Some(self.rotate_point(top))
+    }
+
     pub fn bounds(&self) -> Rect {
+        let b = self.base_bounds();
+        if self.rotation.abs() < 0.001 {
+            return b;
+        }
+        let c = b.center();
+        let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+        let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for p in [
+            Pt::new(b.x, b.y),
+            Pt::new(b.right(), b.y),
+            Pt::new(b.right(), b.bottom()),
+            Pt::new(b.x, b.bottom()),
+        ] {
+            let r = rotate_around(p, c, self.rotation);
+            min.x = min.x.min(r.x);
+            min.y = min.y.min(r.y);
+            max.x = max.x.max(r.x);
+            max.y = max.y.max(r.y);
+        }
+        Rect::from_points(min, max)
+    }
+
+    /// 旋转前的轴对齐包围盒（命中测试、旋转中心用）。
+    pub fn base_bounds(&self) -> Rect {
         match &self.kind {
             AnnotationKind::Text(t) => {
                 let anchor = self.points.first().copied().unwrap_or(Pt::ZERO);
@@ -325,15 +389,16 @@ impl Annotation {
 
     /// 命中测试。`tolerance` 为额外容差（物理像素）。
     pub fn hit_test(&self, p: Pt, tolerance: f32) -> bool {
+        let p = self.unrotate_point(p);
         match &self.kind {
             AnnotationKind::Rect
             | AnnotationKind::Mosaic
             | AnnotationKind::Blur
             | AnnotationKind::Spotlight
             | AnnotationKind::Image
-            | AnnotationKind::Magnifier => self.bounds().expand(tolerance).contains(p),
+            | AnnotationKind::Magnifier => self.base_bounds().expand(tolerance).contains(p),
             AnnotationKind::Ellipse => {
-                let b = self.bounds();
+                let b = self.base_bounds();
                 if b.w <= 0.0 || b.h <= 0.0 {
                     return false;
                 }
@@ -345,7 +410,7 @@ impl Annotation {
                 nx * nx + ny * ny <= 1.0
             }
             AnnotationKind::Text(_) | AnnotationKind::Number(_) => {
-                self.bounds().expand(tolerance).contains(p)
+                self.base_bounds().expand(tolerance).contains(p)
             }
             _ => {
                 // 折线类：逐段距离
@@ -374,6 +439,16 @@ impl Annotation {
             }
         }
     }
+}
+
+fn rotate_around(p: Pt, c: Pt, angle: f32) -> Pt {
+    if angle.abs() < 0.0001 {
+        return p;
+    }
+    let (s, co) = angle.sin_cos();
+    let dx = p.x - c.x;
+    let dy = p.y - c.y;
+    Pt::new(c.x + dx * co - dy * s, c.y + dx * s + dy * co)
 }
 
 /// 点到线段距离。
@@ -407,6 +482,23 @@ mod tests {
         let mid = a.curve_point(0.5).unwrap();
         assert!((mid.x - h.x).abs() < 0.01);
         assert!((mid.y - h.y).abs() < 0.01);
+    }
+
+    #[test]
+    fn rotation_uses_own_center_and_updates_bounds() {
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Rect,
+            vec![Pt::new(0.0, 0.0), Pt::new(100.0, 20.0)],
+        );
+        a.rotation = std::f32::consts::FRAC_PI_2;
+        let b = a.bounds();
+        assert!((b.w - 28.0).abs() < 0.1, "w={}", b.w);
+        assert!((b.h - 108.0).abs() < 0.1, "h={}", b.h);
+        let c = a.rotation_center();
+        let p = a.rotate_point(Pt::new(0.0, 0.0));
+        assert!((p.distance(Pt::new(c.x + 10.0, c.y - 50.0))).abs() < 0.01);
+        assert!(a.hit_test(Pt::new(c.x, c.y), 1.0));
     }
 
     #[test]

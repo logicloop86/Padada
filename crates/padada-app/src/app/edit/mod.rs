@@ -146,7 +146,15 @@ impl App {
             None
         };
 
-        let bend_start = if pressed && group_resize.is_none() {
+        let rotation_start = if pressed && group_resize.is_none() && self.multi.len() <= 1 {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.rotation_start(&map, p))
+        } else {
+            None
+        };
+
+        let bend_start = if pressed && group_resize.is_none() && rotation_start.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.bend_start(&map, p))
@@ -217,6 +225,15 @@ impl App {
                                         handle,
                                         original,
                                         originals,
+                                    };
+                                } else if let Some((id, center, start_angle, start_rotation)) = rotation_start {
+                                    doc.snapshot();
+                                    self.selected = Some(id);
+                                    self.drag = Drag::Rotating {
+                                        id,
+                                        center,
+                                        start_angle,
+                                        start_rotation,
                                     };
                                 } else if let Some(id) = bend_start {
                                     doc.snapshot();
@@ -407,6 +424,18 @@ impl App {
                             // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
                             dirty = true;
                         }
+                        Drag::Rotating {
+                            id,
+                            center,
+                            start_angle,
+                            start_rotation,
+                        } => {
+                            if let Some(a) = doc.get_mut(id) {
+                                let angle = (ip.y - center.y).atan2(ip.x - center.x);
+                                a.rotation = start_rotation + (angle - start_angle);
+                            }
+                            dirty = true;
+                        }
                         Drag::BendingArrow { id } => {
                             if let Some(a) = doc.get_mut(id) {
                                 a.set_bend_from_point(ip);
@@ -565,6 +594,7 @@ impl App {
                             | Drag::ResizingShape { .. }
                             | Drag::ResizingGroup { .. }
                             | Drag::BendingArrow { .. }
+                            | Drag::Rotating { .. }
                     )
                 {
                     dirty = true;
@@ -901,6 +931,23 @@ impl App {
         }
     }
 
+    fn rotation_start(
+        &self,
+        map: &ImageMap,
+        screen: egui::Pos2,
+    ) -> Option<(u64, Pt, f32, f32)> {
+        let id = self.selected?;
+        let a = self.doc.as_ref()?.get(id)?;
+        let handle = a.rotation_handle(28.0 / map.scale)?;
+        if map.to_screen(handle).distance(screen) > 9.0 {
+            return None;
+        }
+        let center = a.rotation_center();
+        let c = map.to_screen(center);
+        let start_angle = (screen.y - c.y).atan2(screen.x - c.x);
+        Some((id, center, start_angle, a.rotation))
+    }
+
     fn bend_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<u64> {
         let id = self.selected?;
         let a = self.doc.as_ref()?.get(id)?;
@@ -1132,6 +1179,28 @@ impl App {
                         editor::paint_selection_box(ui.painter(), *b, &|p| map.to_screen(p));
                     } else {
                         editor::paint_selection_frame(ui.painter(), *b, &|p| map.to_screen(p));
+                    }
+                }
+            }
+        }
+
+        if self.text_editor.is_none() {
+            if let Some(id) = self.selected {
+                if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
+                    let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                    if let Some((top, handle)) =
+                        editor::rotation_handle_geometry(a, &|p| map.to_screen(p), frame.spx)
+                    {
+                        ui.painter().line_segment(
+                            [top, handle],
+                            egui::Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),
+                        );
+                        ui.painter().circle_filled(handle, 5.0, theme::accent());
+                        ui.painter().circle_stroke(
+                            handle,
+                            6.0,
+                            egui::Stroke::new(1.0, egui::Color32::WHITE),
+                        );
                     }
                 }
             }
