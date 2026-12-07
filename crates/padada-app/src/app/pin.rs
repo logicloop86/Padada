@@ -12,6 +12,12 @@ use egui::{pos2, vec2, Color32, Context, Id, Key, Sense, ViewportCommand};
 
 use super::App;
 
+/// 贴图窗口发回主线程的动作。
+pub(crate) enum PinCommand {
+    /// 把这张图重新放进编辑器。
+    Edit(image::RgbaImage),
+}
+
 /// 一张已经钉住的图。
 pub(crate) struct PinWindow {
     pub(crate) id: egui::ViewportId,
@@ -108,8 +114,22 @@ impl App {
         }
     }
 
+    /// 消化贴图窗口发回主线程的动作。
+    pub(crate) fn poll_pin_commands(&mut self, ctx: &Context) {
+        let commands = {
+            let mut q = self.pin_commands.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *q)
+        };
+        for cmd in commands {
+            match cmd {
+                PinCommand::Edit(image) => self.open_image_doc(ctx, image),
+            }
+        }
+    }
+
     /// 每帧刷新所有贴图窗口，并回收已关闭的。
     pub(crate) fn update_pins(&mut self, ctx: &Context) {
+        let commands = self.pin_commands.clone();
         for pin in &self.pins {
             let texture = pin.texture.clone();
             let image = pin.image.clone();
@@ -120,6 +140,7 @@ impl App {
             let size_handle = pin.size.clone();
             let aspect = pin.aspect.max(0.01);
             let status = pin.status.clone();
+            let commands = commands.clone();
             let alive = pin.alive.clone();
             ctx.show_viewport_deferred(
                 pin.id,
@@ -164,14 +185,28 @@ impl App {
                                     }
                                 }
                             }
-                            let wide = rect.width() >= 200.0;
                             let show_bar = hovered || status_text.is_some();
                             let mut bar_hover = false;
                             if show_bar {
-                                let bar_w = if wide { 180.0 } else { 32.0 };
+                                let inset = 8.0;
+                                let btn = 28.0;
+                                let gap = 2.0;
+                                let avail = (rect.width() - inset * 2.0).max(0.0);
+                                let count: usize = if avail >= 184.0 {
+                                    6
+                                } else if avail >= 154.0 {
+                                    5
+                                } else if avail >= 124.0 {
+                                    4
+                                } else {
+                                    3
+                                };
+                                let bar_w = count as f32 * btn
+                                    + (count.saturating_sub(1)) as f32 * gap
+                                    + 6.0;
                                 let bar = egui::Rect::from_min_size(
-                                    pos2(rect.center().x - bar_w / 2.0, rect.min.y + 6.0),
-                                    vec2(bar_w, 28.0),
+                                    pos2(rect.min.x + inset, rect.min.y + inset),
+                                    vec2(bar_w, 30.0),
                                 );
                                 if pointer.map(|p| bar.contains(p)).unwrap_or(false) {
                                     bar_hover = true;
@@ -179,55 +214,111 @@ impl App {
                                 let painter = ui.painter().clone();
                                 painter.rect_filled(
                                     bar,
-                                    egui::CornerRadius::from(7),
-                                    Color32::from_black_alpha(185),
+                                    egui::CornerRadius::from(8),
+                                    Color32::from_black_alpha(190),
                                 );
                                 painter.rect_stroke(
                                     bar,
-                                    egui::CornerRadius::from(7),
+                                    egui::CornerRadius::from(8),
                                     egui::Stroke::new(1.0, Color32::from_white_alpha(45)),
                                     egui::StrokeKind::Inside,
                                 );
-                                let labels: Vec<(String, u8)> = if wide {
-                                    vec![
-                                        (tr(lang, "复制", "Copy").to_owned(), 0),
-                                        (tr(lang, "保存", "Save").to_owned(), 1),
-                                        (tr(lang, "关闭", "Close").to_owned(), 2),
-                                    ]
-                                } else {
-                                    vec![("×".to_owned(), 2)]
-                                };
-                                let bw = if wide { 56.0 } else { 26.0 };
+
+                                // CapCap 的顺序：编辑/OCR/复制是可选，拖出/保存/关闭常驻；
+                                // 宽度不够时从左往右隐藏。
+                                let items: [(&str, &str, &str, u8); 6] = [
+                                    ("✎", "编辑", "Edit", 0),
+                                    ("文", "识别文字", "OCR", 1),
+                                    ("❐", "复制", "Copy", 2),
+                                    ("✥", "拖出", "Drag", 3),
+                                    ("⇩", "保存", "Save", 4),
+                                    ("×", "关闭", "Close", 5),
+                                ];
+                                let shown = &items[6 - count..];
                                 let mut x = bar.min.x + 3.0;
-                                for (i, (label, kind)) in labels.iter().enumerate() {
-                                    let btn = egui::Rect::from_min_size(
-                                        pos2(x, bar.min.y + 3.0),
-                                        vec2(bw, 22.0),
+                                for (i, (glyph, tip_zh, tip_en, kind)) in shown.iter().enumerate() {
+                                    let btn_rect = egui::Rect::from_min_size(
+                                        pos2(x, bar.min.y + 2.0),
+                                        vec2(btn, 26.0),
                                     );
-                                    let r = ui.interact(
-                                        btn,
-                                        Id::unique(("pin-tool", i)),
-                                        Sense::click(),
-                                    );
+                                    let r = ui
+                                        .interact(
+                                            btn_rect,
+                                            Id::unique(("pin-tool", i, *kind)),
+                                            Sense::click_and_drag(),
+                                        )
+                                        .on_hover_text(
+                                            egui::RichText::new(tr(lang, tip_zh, tip_en)).size(11.0),
+                                        );
                                     if r.hovered() {
                                         bar_hover = true;
                                         painter.rect_filled(
-                                            btn,
+                                            btn_rect,
                                             egui::CornerRadius::from(5),
                                             Color32::from_white_alpha(35),
                                         );
                                     }
+                                    let fg = if *kind == 5 {
+                                        Color32::from_rgb(255, 96, 96)
+                                    } else {
+                                        Color32::WHITE
+                                    };
                                     padada_ui::widgets::text_ink_centered(
                                         &painter,
+                                        btn_rect,
+                                        glyph,
+                                        egui::FontId::proportional(14.0),
+                                        fg,
                                         btn,
-                                        label,
-                                        egui::FontId::proportional(11.0),
-                                        Color32::WHITE,
-                                        bw,
                                     );
+                                    if *kind == 3 && r.drag_started() {
+                                        if let Err(e) =
+                                            padada_platform::drag::drag_out(&title, &image)
+                                        {
+                                            *status
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner()) =
+                                                Some((format!("拖出失败：{e}"), Instant::now()));
+                                            ui.ctx().request_repaint();
+                                        }
+                                    }
                                     if r.clicked() {
                                         match kind {
                                             0 => {
+                                                commands
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner())
+                                                    .push(PinCommand::Edit((*image).clone()));
+                                                *status
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner()) =
+                                                    Some((
+                                                        tr(lang, "已打开编辑器", "Opened in editor")
+                                                            .to_owned(),
+                                                        Instant::now(),
+                                                    ));
+                                                ui.ctx().request_repaint();
+                                            }
+                                            1 => {
+                                                let img = image.clone();
+                                                let st = status.clone();
+                                                std::thread::spawn(move || {
+                                                    let msg = match padada_platform::ocr::recognize_text(&img) {
+                                                        Ok(text) if text.trim().is_empty() => {
+                                                            tr(lang, "没有识别到文字", "No text found").to_owned()
+                                                        }
+                                                        Ok(text) => match padada_platform::clipboard::copy_text(&text) {
+                                                            Ok(()) => tr(lang, "已识别并复制", "OCR copied").to_owned(),
+                                                            Err(e) => format!("识别成功，但复制失败：{e}"),
+                                                        },
+                                                        Err(e) => format!("识别失败：{e}"),
+                                                    };
+                                                    *st.lock().unwrap_or_else(|e| e.into_inner()) =
+                                                        Some((msg, Instant::now()));
+                                                });
+                                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
+                                            }
+                                            2 => {
                                                 let msg = match padada_platform::clipboard::copy_image(&image) {
                                                     Ok(()) => tr(lang, "已复制", "Copied").to_owned(),
                                                     Err(e) => format!("复制失败：{e}"),
@@ -236,7 +327,7 @@ impl App {
                                                     Some((msg, Instant::now()));
                                                 ui.ctx().request_repaint();
                                             }
-                                            1 => {
+                                            4 => {
                                                 let dir = padada_platform::storage::default_save_dir();
                                                 if let Some(path) = rfd::FileDialog::new()
                                                     .set_directory(&dir)
@@ -259,23 +350,24 @@ impl App {
                                                         Some((msg, Instant::now()));
                                                 }
                                             }
-                                            _ => {
+                                            5 => {
                                                 alive.store(false, Ordering::Relaxed);
                                                 ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                                             }
+                                            _ => {}
                                         }
                                     }
-                                    x += bw + 4.0;
+                                    x += btn + gap;
                                 }
                                 if let Some(st) = status_text {
                                     let chip = egui::Rect::from_min_size(
-                                        pos2(rect.center().x - 70.0, bar.max.y + 5.0),
-                                        vec2(140.0, 22.0),
+                                        pos2(bar.min.x, bar.max.y + 5.0),
+                                        vec2(200.0, 22.0),
                                     );
                                     painter.rect_filled(
                                         chip,
                                         egui::CornerRadius::from(5),
-                                        Color32::from_black_alpha(170),
+                                        Color32::from_black_alpha(175),
                                     );
                                     padada_ui::widgets::text_ink_centered(
                                         &painter,
@@ -283,7 +375,7 @@ impl App {
                                         &st,
                                         egui::FontId::proportional(11.0),
                                         Color32::WHITE,
-                                        136.0,
+                                        196.0,
                                     );
                                 }
                             }
@@ -349,7 +441,9 @@ impl App {
                                 }
                             }
                             if resp.double_clicked()
-                                || ui.input(|i| i.key_pressed(Key::Escape))
+                                || ui.input(|i| {
+                                    i.key_pressed(Key::Escape) || i.key_pressed(Key::X)
+                                })
                             {
                                 alive.store(false, Ordering::Relaxed);
                                 ui.ctx().send_viewport_cmd(ViewportCommand::Close);

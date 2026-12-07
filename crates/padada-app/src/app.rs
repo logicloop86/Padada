@@ -22,11 +22,12 @@ mod tray;
 mod window;
 
 pub use mode::{Drag, Mode};
-use pin::PinWindow;
+use pin::{PinCommand, PinWindow};
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 
 use padada_platform::hotkey::{HotkeyControl, HotkeyEvent};
 use padada_platform::tray::TrayControl;
@@ -144,6 +145,8 @@ pub struct App {
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
+    /// 贴图窗口发回主线程的动作（编辑等）。
+    pub(crate) pin_commands: Arc<Mutex<Vec<PinCommand>>>,
     pub(crate) pin_counter: u64,
 
     // 数据目录缓存（避免每帧重新拼路径）
@@ -273,6 +276,7 @@ impl App {
             clipboard_rx,
             current_history: None,
             pins: Vec::new(),
+            pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,
             data_dir: storage::data_dir(),
             pending_initial: initial,
@@ -318,6 +322,7 @@ impl eframe::App for App {
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_record(&ctx);
+        self.poll_pin_commands(&ctx);
         while let Ok(text) = self.clipboard_rx.try_recv() {
             self.record_clipboard_text(&ctx, &text);
         }
