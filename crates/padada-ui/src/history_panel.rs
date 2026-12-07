@@ -98,6 +98,8 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
         pos2(full.left() + h::PAD, full.top() + h::HEADER_H),
         pos2(full.right() - h::PAD, full.bottom() - h::FOOTER_H),
     );
+    let cursor_id = ui.scope_id().with("hp-cursor");
+    let last_cursor = ui.data_mut(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(view.cursor);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -111,6 +113,9 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                         egui::CornerRadius::from(7),
                         theme::accent().gamma_multiply(0.22),
                     );
+                    if index != last_cursor {
+                        ui.scroll_to_rect(row, Some(egui::Align::Center));
+                    }
                 }
                 if resp.hovered() {
                     ui.painter()
@@ -177,6 +182,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                 }
             }
         });
+    ui.data_mut(|d| d.insert_temp(cursor_id, view.cursor));
 
     let button = Rect::from_min_size(
         pos2(full.left() + h::PAD, full.bottom() - h::FOOTER_H + 2.0),
@@ -273,6 +279,8 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
         pos2(full.left() + h::PAD, full.top() + h::NOTCH_HEADER_H),
         pos2(full.right() - h::PAD, full.bottom() - 8.0),
     );
+    let cursor_id = ui.scope_id().with("hn-cursor");
+    let last_cursor = ui.data_mut(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(view.cursor);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
     egui::ScrollArea::horizontal()
         .auto_shrink([false, false])
@@ -290,6 +298,9 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                             egui::CornerRadius::from(8),
                             theme::accent().gamma_multiply(0.22),
                         );
+                        if index != last_cursor {
+                            ui.scroll_to_rect(card, Some(egui::Align::Center));
+                        }
                     } else if resp.hovered() {
                         ui.painter()
                             .rect_filled(card, egui::CornerRadius::from(8), theme::tile_hover());
@@ -351,5 +362,6 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                 }
             });
         });
+    ui.data_mut(|d| d.insert_temp(cursor_id, view.cursor));
     actions
 }
