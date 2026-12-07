@@ -14,7 +14,7 @@ fn history_id() -> ViewportId {
     ViewportId::from_hash_of("padada-history-popup")
 }
 
-fn notch_pos() -> [f32; 2] {
+fn compute_notch_pos() -> [f32; 2] {
     let mut best = None;
     for m in padada_platform::monitors() {
         if m.primary {
@@ -50,12 +50,13 @@ impl App {
             .with_decorations(false)
             .with_taskbar(false);
         if notch {
+            let pos = *self.history_popup_pos.get_or_insert_with(compute_notch_pos);
             builder = builder
                 .with_inner_size([
                     padada_ui::layout::history_popup::NOTCH_W,
                     padada_ui::layout::history_popup::NOTCH_H,
                 ])
-                .with_position(notch_pos());
+                .with_position(pos);
         } else {
             builder = builder.with_inner_size([
                 padada_ui::layout::history_popup::WIDTH,
