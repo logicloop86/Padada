@@ -442,7 +442,7 @@ impl Annotation {
     }
 }
 
-fn rotate_around(p: Pt, c: Pt, angle: f32) -> Pt {
+pub fn rotate_around(p: Pt, c: Pt, angle: f32) -> Pt {
     if angle.abs() < 0.0001 {
         return p;
     }
