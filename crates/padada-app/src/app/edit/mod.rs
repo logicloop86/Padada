@@ -292,6 +292,9 @@ impl App {
                                             self.multi.insert(id);
                                         }
                                         if let Some(a) = doc.get(id) {
+                                            self.color = padada_ui::theme::to_color(a.color);
+                                            self.width = a.width;
+                                            self.font_size = a.font_size;
                                             if a.kind.is_area() {
                                                 self.filled = a.filled;
                                             }
@@ -1221,6 +1224,11 @@ impl App {
             can_redo,
             drafting: drafting.as_ref(),
             selected: self.selected,
+            selected_tool: self
+                .doc
+                .as_ref()
+                .and_then(|d| self.selected.and_then(|id| d.get(id)))
+                .and_then(|a| a.kind.tool()),
             hover_bounds,
             crop_draft: self.crop_draft,
             emoji: &self.emoji,

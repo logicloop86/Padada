@@ -160,15 +160,21 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     // ---------- 样式条 ----------
-    if view.tool != Tool::Select {
+    // 选中标注时也显示样式条：用标注对应的工具决定填充/字号/圆角等控件。
+    let effective_tool = if view.tool == Tool::Select {
+        view.selected_tool.unwrap_or(Tool::Select)
+    } else {
+        view.tool
+    };
+    if effective_tool != Tool::Select {
         let style_h = 36.0;
         const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
-        let emoji_mode = view.tool == Tool::Emoji;
-        let fillable = matches!(view.tool, Tool::Rect | Tool::Ellipse);
-        let boldable = view.tool == Tool::Text;
-        let roundable = view.tool == Tool::Rect;
-        let outlineable = view.tool == Tool::Text;
-        let sketchable = view.tool == Tool::Pen;
+        let emoji_mode = effective_tool == Tool::Emoji;
+        let fillable = matches!(effective_tool, Tool::Rect | Tool::Ellipse);
+        let boldable = effective_tool == Tool::Text;
+        let roundable = effective_tool == Tool::Rect;
+        let outlineable = effective_tool == Tool::Text;
+        let sketchable = effective_tool == Tool::Pen;
         let extra = fillable as u8
             + boldable as u8
             + roundable as u8
@@ -241,7 +247,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 pos2(sx, style_bar.center().y - 2.0),
                 vec2(84.0, 4.0),
             );
-            if view.tool.is_text_like() {
+            if effective_tool.is_text_like() {
                 let val = slider_value(
                     ui,
                     slider_rect,
