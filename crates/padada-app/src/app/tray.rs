@@ -17,6 +17,8 @@ impl App {
                 fullscreen: tr(lang, "截全屏", "Capture full screen").to_owned(),
                 merge: tr(lang, "合并图片", "Merge images").to_owned(),
                 qrcode: tr(lang, "文本二维码", "Text QR code").to_owned(),
+                upload: tr(lang, "上传当前截图", "Upload current capture").to_owned(),
+                record: tr(lang, "开始/停止录制", "Start/stop recording").to_owned(),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
@@ -39,6 +41,20 @@ impl App {
                 }
                 TrayAction::MergeImages => self.merge_images(ctx),
                 TrayAction::QrCode => self.qr_from_clipboard(ctx),
+                TrayAction::Upload => {
+                    if self.doc.is_some() {
+                        self.start_upload(ctx);
+                    } else {
+                        self.toast("请先截图再上传");
+                    }
+                }
+                TrayAction::Record => {
+                    if self.mode == Mode::Edit {
+                        self.toggle_recording(ctx);
+                    } else {
+                        self.toast("请先进入编辑再录制");
+                    }
+                }
                 TrayAction::Settings => {
                     self.show_settings_window(ctx);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

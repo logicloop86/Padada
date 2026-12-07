@@ -33,8 +33,10 @@ const ID_SHOT: usize = 1;
 const ID_FULL: usize = 2;
 const ID_MERGE: usize = 3;
 const ID_QR: usize = 4;
-const ID_SETTINGS: usize = 5;
-const ID_QUIT: usize = 6;
+const ID_UPLOAD: usize = 5;
+const ID_RECORD: usize = 6;
+const ID_SETTINGS: usize = 7;
+const ID_QUIT: usize = 8;
 const CALLBACK_MSG: u32 = 0x8000;
 static CLASS_NAME: [u16; 11] = utf16(b"PadadaTray");
 
@@ -136,6 +138,8 @@ fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
         append(menu, ID_FULL, &labels.fullscreen);
         append(menu, ID_MERGE, &labels.merge);
         append(menu, ID_QR, &labels.qrcode);
+        append(menu, ID_UPLOAD, &labels.upload);
+        append(menu, ID_RECORD, &labels.record);
         append(menu, ID_SETTINGS, &labels.settings);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_QUIT, &labels.quit);
@@ -263,6 +267,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             ID_FULL => Some(TrayAction::CaptureFullScreen),
             ID_MERGE => Some(TrayAction::MergeImages),
             ID_QR => Some(TrayAction::QrCode),
+            ID_UPLOAD => Some(TrayAction::Upload),
+            ID_RECORD => Some(TrayAction::Record),
             ID_SETTINGS => Some(TrayAction::Settings),
             ID_QUIT => Some(TrayAction::Quit),
             _ => None,
