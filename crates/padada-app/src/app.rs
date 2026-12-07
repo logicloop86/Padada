@@ -83,6 +83,8 @@ pub struct App {
     pub(crate) selected: Option<u64>,
     /// 多选集合；始终包含 selected（primary），Shift 点击扩展。
     pub(crate) multi: BTreeSet<u64>,
+    /// 历史页批量选择。
+    pub(crate) history_selected: BTreeSet<String>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
     pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
@@ -237,6 +239,7 @@ impl App {
             active_id: None,
             selected: None,
             multi: BTreeSet::new(),
+            history_selected: BTreeSet::new(),
             annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,
