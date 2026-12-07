@@ -17,6 +17,7 @@ mod permission;
 mod pointer;
 mod record;
 mod shell;
+mod window_pin;
 mod tray;
 
 pub use audio::WinAudio;
@@ -30,4 +31,5 @@ pub use permission::WinPermission;
 pub use pointer::WinPointer;
 pub use record::WinRecorder;
 pub use shell::WinShell;
+pub use window_pin::WinWindowPin;
 pub use tray::WinTray;

@@ -22,6 +22,7 @@ mod permission;
 mod pointer;
 mod record;
 mod shell;
+mod window_pin;
 mod tray;
 
 pub use audio::MacAudio;
@@ -35,4 +36,5 @@ pub use permission::MacPermission;
 pub use pointer::MacPointer;
 pub use record::MacRecorder;
 pub use shell::MacShell;
+pub use window_pin::MacWindowPin;
 pub use tray::MacTray;

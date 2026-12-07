@@ -21,6 +21,8 @@ libc = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true }
 windows-sys = { workspace = true }
+windows052 = { package = "windows", version = "0.52", features = ["Win32_Foundation"] }
+winvd = "0.0.46"
 pollster = { workspace = true }
 ureq = { workspace = true }
 hmac = { workspace = true }
