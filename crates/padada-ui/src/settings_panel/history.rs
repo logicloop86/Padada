@@ -113,7 +113,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let notch = view.settings.history_notch;
     if notch {
         ui.painter()
-            .rect_filled(notch_chip, egui::CornerRadius::from(5), theme::accent());
+            .rect_filled(notch_chip, egui::CornerRadius::from(5), theme::select_blue());
         widgets::text_ink_centered(
             ui.painter(),
             notch_chip,
@@ -253,7 +253,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 ui.painter().rect_filled(
                     chip,
                     egui::CornerRadius::from(5),
-                    theme::accent(),
+                    theme::select_blue(),
                 );
                 widgets::text_ink_centered(
                     ui.painter(),
@@ -282,7 +282,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let resp = ui.interact(lock, ui.scope_id().with("history-lock"), Sense::click());
     if locked {
         ui.painter()
-            .rect_filled(lock, egui::CornerRadius::from(5), theme::accent());
+            .rect_filled(lock, egui::CornerRadius::from(5), theme::select_blue());
     } else if resp.hovered() {
         ui.painter()
             .rect_filled(lock, egui::CornerRadius::from(5), theme::tile_hover());
@@ -426,7 +426,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             check,
             egui::CornerRadius::from(4),
             if checked {
-                theme::accent()
+                theme::select_blue()
             } else {
                 theme::control_bg()
             },
@@ -434,7 +434,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         p.rect_stroke(
             check,
             egui::CornerRadius::from(4),
-            egui::Stroke::new(1.0, if checked { theme::accent() } else { theme::row_sep() }),
+            egui::Stroke::new(1.0, if checked { theme::select_blue() } else { theme::row_sep() }),
             egui::StrokeKind::Inside,
         );
         if checked {
