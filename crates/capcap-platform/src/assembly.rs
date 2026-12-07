@@ -127,6 +127,14 @@ fn screen_bounds_unit() -> BoundsUnit {
     }
 }
 
+/// 窗口控制按钮（关闭圆点 / 关闭钮）在标题栏的哪一侧。
+///
+/// macOS 的窗口控制惯例在左侧，Windows 在右侧；界面层按这个布尔值摆放，
+/// 自己不写平台判断（铁律五）。
+pub fn window_controls_on_left() -> bool {
+    cfg!(target_os = "macos")
+}
+
 // ===================== 时间 =====================
 
 /// 本地墙上时钟（文件名模板的 `{date}` / `{time}` 用它）。

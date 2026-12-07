@@ -9,6 +9,13 @@ pub const DOT_D: f32 = 14.0;
 pub const DOT_STEP: f32 = 23.0;
 pub const DOT_LEFT: f32 = 9.0;
 pub const DOT_TOP: f32 = 9.0;
+/// Windows 习惯的标题栏关闭钮：40×28、距窗口右边 5、在 38 高顶栏里竖直居中；
+/// 圆角 6，× 的半臂长 5。macOS 用左侧三个圆点，不用这组常量。
+pub const TITLE_CLOSE_W: f32 = 40.0;
+pub const TITLE_CLOSE_H: f32 = 28.0;
+pub const TITLE_CLOSE_INSET_R: f32 = 5.0;
+pub const TITLE_CLOSE_RADIUS: u8 = 6;
+pub const TITLE_CLOSE_ARM: f32 = 5.0;
 /// 侧栏与窗口左右边的距离
 pub const PAD: f32 = 14.0;
 /// 自绘顶栏高度（capcap 无系统标题栏，顶栏可拖拽）

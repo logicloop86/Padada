@@ -28,7 +28,7 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
     let c1 = Rect::from_min_size(rect.min, vec2(w, APP_H));
     widgets::paint_card(&p, c1, 10);
     let icon = Rect::from_min_size(pos2(x0 + 21.0, y0 + 20.0), vec2(46.0, 46.0));
-    widgets::paint_app_icon(&p, icon, theme::card_bg());
+    widgets::paint_app_icon(&p, icon);
 
     let tx = x0 + 86.0;
     // 名称：ink 358..420 × 117..129（13 高 → 15pt 粗）

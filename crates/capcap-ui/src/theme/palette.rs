@@ -45,6 +45,10 @@ pub struct Palette {
     /// 禁用按钮的字（比 text_off_dim 更暗一档：真机「设为默认」字峰值 78）
     pub text_btn_off: Color32,
     pub select_blue: Color32,
+    /// 开关「开」态轨道：真机实测 (57,123,245) 蓝。
+    ///
+    /// 参考图里它有时呈石墨灰，那是 AppKit **窗口失焦时压低饱和度**的样子；
+    /// 固定用聚焦态蓝色，避免窗口一失焦看起来就像"没打开"。
     pub switch_on: Color32,
     pub toggle_off: Color32,
     /// 开关把手（大号胶囊开关的滑块）：真机实测 (227,228,228)，不是纯白。
@@ -68,11 +72,6 @@ pub struct Palette {
     pub icon_chip_stroke: Color32,
     /// 选中项图标底衬：不透明白，图标反色成深色
     pub icon_chip_on: Color32,
-    /// 关于页应用图标的橙色底（品牌色，上亮下暗；两套皮肤取值相同）
-    pub app_icon_top: Color32,
-    pub app_icon_bottom: Color32,
-    /// 图标上的白色裁切框 / P / 星光
-    pub app_icon_ink: Color32,
     /// 侧栏分组之间的 1px 分隔线
     pub nav_sep: Color32,
     /// 侧栏选中胶囊（比开关蓝更偏紫、更暗，实测 #5B82E8）
@@ -263,9 +262,6 @@ impl Palette {
             "icon_chip" => &mut self.icon_chip,
             "icon_chip_stroke" => &mut self.icon_chip_stroke,
             "icon_chip_on" => &mut self.icon_chip_on,
-            "app_icon_top" => &mut self.app_icon_top,
-            "app_icon_bottom" => &mut self.app_icon_bottom,
-            "app_icon_ink" => &mut self.app_icon_ink,
             "nav_sep" => &mut self.nav_sep,
             "nav_selected" => &mut self.nav_selected,
             "content_panel" => &mut self.content_panel,

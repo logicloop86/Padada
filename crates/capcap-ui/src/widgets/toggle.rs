@@ -34,7 +34,7 @@ pub fn paint_toggle_shaped(p: &Painter, rect: Rect, on: bool, t: f32, shape: Tog
     let cx = rect.min.x + 2.0 + r + travel * t;
     match shape {
         ToggleShape::Circle => {
-            p.circle_filled(pos2(cx, rect.center().y), kn_h / 2.0, Color32::WHITE);
+            p.circle_filled(pos2(cx, rect.center().y), kn_h / 2.0, theme::toggle_knob());
         }
         ToggleShape::Pill => {
             let kr = Rect::from_center_size(pos2(cx, rect.center().y), vec2(kn_w, kn_h));

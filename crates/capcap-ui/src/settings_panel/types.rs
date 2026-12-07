@@ -233,4 +233,7 @@ pub struct SettingsView<'a> {
     pub mic_devices: &'a [String],
     /// 当前墙上时钟 `HH:MM:SS`，由 app 层查平台注入（UI 不碰系统时间，铁律三）。
     pub clock: &'a str,
+    /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。
+    /// 由 app 层问平台注入，UI 不写平台判断（铁律五）。
+    pub window_controls_left: bool,
 }

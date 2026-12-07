@@ -117,7 +117,7 @@
 | 69 | 文字识别页 | OCR 提供商 + 提供商文档 | ui::settings_panel | ⬜ 页面占位 |
 | 70 | 翻译页 | 词典模式 + 7 个可排序服务商 | ui::settings_panel | ⬜ 页面占位 |
 | 71 | 权限页 | 3 个权限条目与授权按钮 | ui::settings_panel | ⬜ 页面占位 |
-| 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为橙色 P 标、列表为版本+数据目录；错误日志为占位 |
+| 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标直接用品牌图位图、列表为版本+数据目录；错误日志为占位 |
 | 73 | 标题字重 | 标题为 semibold，egui 自带字体集无粗体字面 | ui::theme | ⬜ 需接入粗体字体文件 |
 | 74 | 设置窗口圆角与阴影 | 窗口本身 10pt 圆角 + 投影 | app::window | ⬜ 需透明窗口 + 自绘圆角 |
 | 76 | 双击修饰键录制 | capcap 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ |
@@ -161,6 +161,12 @@ python3 tools/ui_check.py                                          # 含静态�
 - 2026-12-07（关于页改用本项目信息）：关于页不再照搬 capcap 的品牌与链接 —— 应用名改走 `capcap_core::brand::display`，图标字标取产品名首字符（拍 / P），副标题改为「截图与标注工具」，移除「源代码 / Star / 提需求 / 提 Bug / 检查更新」五个外链行，列表改为「版本 + 数据目录」并随行数收缩卡片高度；删除不再使用的 `widgets::paint_star`，`paint_app_icon` 不再内置 `⌘` 字面。`cargo check --workspace` 0 warning，86 个单测全过。
 - 2026-12-07（设置窗首次出现）：`--settings` 启动时视口在创建那一刻就按 760×560 逻辑点居中（不再先以 220×120 藏在屏幕外、首帧再挪过去），消除 Windows 把屏外窗口夹回默认位置造成的跳动；设置窗尺寸常量统一引用 `layout::WINDOW_W/H`，不再在窗口层重复写 760/560。
 - 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「啪嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
+- 2026-12-07（品牌图位图 / 开关与滑杆配色 / 标题栏平台差异）：
+  ① 关于页图标不再矢量近似，改用品牌图位图：`tools/gen_app_icon.py` 以泛洪填充取图标轮廓、按 alpha 预乘缩放生成 `crates/capcap-ui/assets/brand/app-icon.png`（256×256，四角透明），`paint_app_icon` 首帧解码上传纹理并缓存；`Palette::app_icon_*` 随之删除。
+  ② 开关「开」态恢复强调蓝 `#397BF5`（真机实测 57,123,245）：原 dark `switch_on` 误写成石墨灰 `#4C4E53`，参考图里的灰色是 AppKit 窗口失焦压低饱和度的样子，导致开关开着也像没开；小号圆把手/大号胶囊把手统一走这个颜色，滑块统一 `#E3E3E4`。
+  ③ SwiftUI 滑杆（截图页「投影大小」）填充由灰 `#616367` 改回强调蓝 `#397BF5`（与模块注释/FEATURES 里「蓝填充」一致）。
+  ④ 标题栏窗口控制按平台摆放：`platform::window_controls_on_left()`（assembly 声明 macOS=true）由 app 注入 `SettingsView`，macOS 左上三个红绿灯、Windows 右上角自绘关闭钮（悬停红底白 ×，点击关闭设置窗口）；UI 层不写平台判断。
+  实测：通用页开关开启后为 (57,123,245)、2 秒后不变灰；截图页两枚开关与投影滑杆均为蓝色；关于页品牌图图标显示正常；Windows 关闭钮点击后设置窗口隐藏、进程常驻。`cargo check --workspace` 0 warning，86 个单测全过。
 
 ## 已知差异待修（铁律六·12）
 
