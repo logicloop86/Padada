@@ -13,6 +13,16 @@ use egui::{pos2, Key, Ui};
 use super::mode::ScrollCapture;
 use super::{App, Mode};
 
+fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            std::fs::copy(from, to)?;
+            std::fs::remove_file(from)
+        }
+    }
+}
+
 fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::RgbaImage> {
     let x = sel.x.round().max(0.0) as u32;
     let y = sel.y.round().max(0.0) as u32;
@@ -508,6 +518,17 @@ impl App {
             self.toast("当前系统不支持屏幕录制");
             return;
         }
+        let dir = self
+            .settings
+            .record_dir
+            .as_ref()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                padada_platform::storage::default_save_dir()
+                    .parent()
+                    .map(|p| p.join("record"))
+                    .unwrap_or_else(|| padada_platform::storage::default_save_dir().join("record"))
+            });
         let explicit = self.settings.ffmpeg_path.as_deref().map(std::path::Path::new);
         if padada_platform::record::locate_ffmpeg(explicit).is_none() {
             let Some(picked) = rfd::FileDialog::new()
@@ -521,26 +542,21 @@ impl App {
             self.settings.ffmpeg_path = Some(picked.display().to_string());
             self.persist_settings();
         }
-        let dir = self
-            .settings
-            .record_dir
-            .as_ref()
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                padada_platform::storage::default_save_dir()
-                    .parent()
-                    .map(|p| p.join("record"))
-                    .unwrap_or_else(|| padada_platform::storage::default_save_dir().join("record"))
-            });
         let _ = std::fs::create_dir_all(&dir);
         let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
-        let gif = matches!(
-            self.settings.record_format,
-            padada_core::settings::RecordFormat::Gif
-        );
-        let ext = if gif { "gif" } else { "mp4" };
-        let name = format!("{}.{}", self.expanded_record_name(&dir, size), ext);
-        let path = dir.join(name);
+        let format = self.settings.record_format;
+        let manual = matches!(format, padada_core::settings::RecordFormat::Manual);
+        let gif = !manual && matches!(format, padada_core::settings::RecordFormat::Gif);
+        let stem = self.expanded_record_name(&dir, size);
+        let path = if manual {
+            // 先录到临时 MP4；停止后再让用户选保存位置与 MP4/GIF。
+            dir.join(format!("{stem}-recording.mp4"))
+        } else {
+            let ext = if gif { "gif" } else { "mp4" };
+            dir.join(format!("{stem}.{ext}"))
+        };
+        self.record_manual = manual;
+        self.record_default_name = Some(stem);
         let mic = if self.settings.record_mic {
             self.settings.mic_device.clone()
         } else {
@@ -578,8 +594,71 @@ impl App {
                 self.toast(format!("开始录制{note}，再点一次停止"));
                 ctx.request_repaint();
             }
-            Err(e) => self.toast(format!("开始录制失败：{e}")),
+            Err(e) => {
+                self.record_manual = false;
+                self.record_default_name = None;
+                self.toast(format!("开始录制失败：{e}"));
+            }
         }
+    }
+
+    fn finish_manual_record(
+        &mut self,
+        ctx: &egui::Context,
+        temp: &std::path::Path,
+        stem: &str,
+    ) {
+        let dir = temp
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(padada_platform::storage::default_save_dir);
+        let Some(dest) = rfd::FileDialog::new()
+            .set_directory(&dir)
+            .set_file_name(format!("{stem}.mp4"))
+            .add_filter("MP4 视频", &["mp4"])
+            .add_filter("GIF 动图", &["gif"])
+            .save_file()
+        else {
+            let _ = std::fs::remove_file(temp);
+            self.toast("已取消保存录制");
+            return;
+        };
+        let dest = if dest.extension().is_none() {
+            dest.with_extension("mp4")
+        } else {
+            dest
+        };
+        let gif = dest
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("gif"))
+            .unwrap_or(false);
+        let result: Result<(), String> = if gif {
+            padada_platform::record::convert_to_gif(
+                temp,
+                &dest,
+                self.settings.ffmpeg_path.as_deref().map(std::path::Path::new),
+            )
+            .map_err(|e| e.to_string())
+        } else {
+            move_file(temp, &dest).map_err(|e| e.to_string())
+        };
+        match result {
+            Ok(()) => {
+                if gif {
+                    let _ = std::fs::remove_file(temp);
+                }
+                self.toast(format!("已保存录制：{}", dest.display()));
+                if self.settings.show_in_finder {
+                    let _ = padada_platform::shell::reveal_in_file_manager(&dest);
+                }
+            }
+            Err(e) => self.toast(format!(
+                "保存录制失败：{e}（临时文件：{}）",
+                temp.display()
+            )),
+        }
+        ctx.request_repaint();
     }
 
     pub(crate) fn stop_recording(&mut self, ctx: &egui::Context) {
@@ -605,14 +684,25 @@ impl App {
             Ok(Ok(path)) => {
                 self.record_rx = None;
                 self.record_output = None;
-                self.toast(format!("已保存录制：{}", path.display()));
-                if self.settings.show_in_finder {
-                    let _ = padada_platform::shell::reveal_in_file_manager(&path);
+                if self.record_manual {
+                    self.record_manual = false;
+                    let stem = self
+                        .record_default_name
+                        .take()
+                        .unwrap_or_else(|| "padada-rec".to_owned());
+                    self.finish_manual_record(ctx, &path, &stem);
+                } else {
+                    self.toast(format!("已保存录制：{}", path.display()));
+                    if self.settings.show_in_finder {
+                        let _ = padada_platform::shell::reveal_in_file_manager(&path);
+                    }
                 }
             }
             Ok(Err(e)) => {
                 self.record_rx = None;
                 self.record_output = None;
+                self.record_manual = false;
+                self.record_default_name = None;
                 self.toast(format!("保存录制失败：{e}"));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {

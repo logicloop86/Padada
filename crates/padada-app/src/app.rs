@@ -130,6 +130,9 @@ pub struct App {
     pub(crate) record_started: Option<Instant>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
     pub(crate) record_output: Option<PathBuf>,
+    /// 录制格式为「手动选择」：先录到临时 MP4，停止后再弹保存/格式选择。
+    pub(crate) record_manual: bool,
+    pub(crate) record_default_name: Option<String>,
     /// 剪贴板文本变化（后台线程轮询，主线程只收结果）。
     pub(crate) clipboard_rx: Receiver<String>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
@@ -259,6 +262,8 @@ impl App {
             record_started: None,
             record_rx: None,
             record_output: None,
+            record_manual: false,
+            record_default_name: None,
             clipboard_rx,
             current_history: None,
             pins: Vec::new(),

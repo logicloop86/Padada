@@ -11,7 +11,33 @@ use std::time::Duration;
 use crate::api::{PlatformError, RecordRequest, Recorder, RecorderBackend};
 
 /// 按优先级查找 ffmpeg：显式路径 → PADADA_FFMPEG → 程序目录 → LOCALAPPDATA\padada\bin → PATH → C:\ffmpeg\bin。
-pub fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
+pub fn convert_to_gif_with(ffmpeg: &Path, input: &Path, output: &Path) -> Result<(), PlatformError> {
+    let status = Command::new(ffmpeg)
+        .args([
+            "-y",
+            "-i",
+            &input.display().to_string(),
+            "-vf",
+            "fps=12,scale=iw:-1:flags=lanczos",
+            &output.display().to_string(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| {
+            PlatformError::Failed(anyhow::Error::msg(format!("启动 ffmpeg 转 GIF 失败：{e}")))
+        })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(PlatformError::Failed(anyhow::Error::msg(format!(
+            "ffmpeg 转 GIF 失败（{}）",
+            output.display()
+        ))))
+    }
+}
+
+fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
     let check = |p: &Path| p.is_file();
 
     if let Some(p) = explicit {
@@ -67,6 +93,20 @@ impl RecorderBackend for WinRecorder {
 
     fn locate_ffmpeg(&self, explicit: Option<&Path>) -> Option<PathBuf> {
         find_ffmpeg(explicit)
+    }
+
+    fn convert_to_gif(
+        &self,
+        input: &Path,
+        output: &Path,
+        ffmpeg: Option<&Path>,
+    ) -> Result<(), PlatformError> {
+        let ffmpeg = find_ffmpeg(ffmpeg).ok_or_else(|| {
+            PlatformError::Failed(anyhow::Error::msg(
+                "未找到 ffmpeg.exe，无法把录制转成 GIF",
+            ))
+        })?;
+        convert_to_gif_with(&ffmpeg, input, output)
     }
 
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
@@ -175,21 +215,7 @@ impl Recorder for FfmpegRecorder {
             }
         }
         if self.gif && self.temp.exists() {
-            let ok = Command::new(&self.ffmpeg)
-                .args([
-                    "-y",
-                    "-i",
-                    &self.temp.display().to_string(),
-                    "-vf",
-                    "fps=12,scale=iw:-1:flags=lanczos",
-                    &self.final_path.display().to_string(),
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            if ok {
+            if convert_to_gif_with(&self.ffmpeg, &self.temp, &self.final_path).is_ok() {
                 let _ = std::fs::remove_file(&self.temp);
                 return Ok(self.final_path.clone());
             }
