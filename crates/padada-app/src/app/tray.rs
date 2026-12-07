@@ -60,6 +60,7 @@ impl App {
                 TrayAction::History => {
                     self.load_history();
                     self.load_thumbs(ctx);
+                    self.history_popup_cursor = 0;
                     self.history_popup = true;
                 }
                 TrayAction::ClipboardImage => {
