@@ -19,6 +19,10 @@ pub enum TrayAction {
     MergeImages,
     /// 剪贴板文本生成二维码
     QrCode,
+    /// 上传当前画布
+    Upload,
+    /// 开始/停止录制
+    Record,
     /// 打开设置窗口
     Settings,
     /// 退出进程
@@ -32,6 +36,8 @@ pub struct TrayLabels {
     pub fullscreen: String,
     pub merge: String,
     pub qrcode: String,
+    pub upload: String,
+    pub record: String,
     pub settings: String,
     pub quit: String,
 }
