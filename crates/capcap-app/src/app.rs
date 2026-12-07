@@ -32,7 +32,7 @@ use capcap_platform::hotkey::{HotkeyControl, HotkeyEvent};
 use capcap_platform::tray::TrayControl;
 use std::time::{Duration, Instant};
 
-use capcap_core::{Doc, Rect, Settings, Tool};
+use capcap_core::{Doc, Pt, Rect, Settings, Tool};
 use capcap_platform::storage;
 use capcap_ui::settings_panel::SettingsTab;
 use capcap_ui::theme;
@@ -78,6 +78,9 @@ pub struct App {
     pub(crate) font_size: f32,
     pub(crate) active_id: Option<u64>,
     pub(crate) selected: Option<u64>,
+    /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
+    pub(crate) crop_draft: Option<Rect>,
+    pub(crate) crop_anchor: Option<Pt>,
     pub(crate) eyedropper: bool,
     pub(crate) text_editor: Option<edit::TextEditor>,
 
@@ -182,6 +185,8 @@ impl App {
             preview_dirty: false,
             active_id: None,
             selected: None,
+            crop_draft: None,
+            crop_anchor: None,
             eyedropper: false,
             text_editor: None,
             toast: None,

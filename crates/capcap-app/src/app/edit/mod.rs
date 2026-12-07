@@ -78,6 +78,40 @@ impl App {
             return;
         }
 
+        // 裁剪工具：拖一个矩形，松手把底图裁到该区域。
+        // 它不产生标注，也不走下面的绘图分支，先单独处理并返回。
+        if tool == Tool::Crop {
+            if pressed {
+                if let Some(p) = pointer.filter(|p| image_rect.contains(*p)) {
+                    let ip = map.to_image(p);
+                    self.crop_anchor = Some(ip);
+                    self.crop_draft = Some(Rect::new(ip.x, ip.y, 0.0, 0.0));
+                }
+            }
+            if down {
+                if let (Some(anchor), Some(p)) = (self.crop_anchor, pointer) {
+                    let ip = map.to_image(p);
+                    self.crop_draft = Some(Rect::from_points(anchor, ip));
+                }
+            }
+            if released {
+                let draft = self.crop_draft.take();
+                self.crop_anchor = None;
+                if let Some(r) = draft {
+                    if r.w >= 2.0 && r.h >= 2.0 {
+                        if let Some(doc) = self.doc.as_mut() {
+                            doc.crop(r);
+                        }
+                        self.preview_dirty = true;
+                        self.selected = None;
+                        self.active_id = None;
+                        self.tool = Tool::Select;
+                    }
+                }
+            }
+            return;
+        }
+
         // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
         // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
         // 只要按中的是当前选中文字的手柄，就优先进入缩放。
@@ -556,6 +590,7 @@ impl App {
             can_redo,
             drafting: drafting.as_ref(),
             selected: self.selected,
+            crop_draft: self.crop_draft,
             lang: self.settings.lang,
             eyedropper: self.eyedropper,
             toast: self.toast_text(),
