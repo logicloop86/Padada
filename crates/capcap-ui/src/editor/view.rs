@@ -403,6 +403,7 @@ fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
         Numbered => Tool::Number,
         Text => Tool::Text,
         Crop => Tool::Crop,
+        Magnifier => Tool::Magnifier,
         _ => return None,
     })
 }
@@ -426,6 +427,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Crop
             | Beautify
             | InsertImage
+            | Magnifier
             | ColorPicker
             | Undo
             | Redo

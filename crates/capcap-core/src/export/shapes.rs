@@ -70,6 +70,73 @@ fn draw_image(pixmap: &mut Pixmap, src: &image::RgbaImage, rect: crate::geometry
     }
 }
 
+
+/// 放大镜贴片：把区域内容以中心为轴放大，画成圆形镜片并加一圈描边。
+fn draw_magnifier(pixmap: &mut Pixmap, a: &Annotation, rect: crate::geometry::Rect) {
+    let x0 = rect.x.round() as i64;
+    let y0 = rect.y.round() as i64;
+    let w = rect.w.round().max(2.0) as i64;
+    let h = rect.h.round().max(2.0) as i64;
+    let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
+    let sx0 = x0.clamp(0, pw);
+    let sy0 = y0.clamp(0, ph);
+    let sx1 = (x0 + w).clamp(0, pw);
+    let sy1 = (y0 + h).clamp(0, ph);
+    if sx1 <= sx0 || sy1 <= sy0 {
+        return;
+    }
+    // 先把源区域拷出来：放大后的写入会覆盖同一块像素，不能边读边写。
+    let sw = (sx1 - sx0) as usize;
+    let sh = (sy1 - sy0) as usize;
+    let mut src = Vec::with_capacity(sw * sh * 4);
+    for y in sy0..sy1 {
+        for x in sx0..sx1 {
+            let idx = ((y * pw + x) * 4) as usize;
+            src.extend_from_slice(&pixmap.data()[idx..idx + 4]);
+        }
+    }
+
+    let zoom = a.zoom.max(1.2);
+    let cx = x0 as f32 + w as f32 / 2.0;
+    let cy = y0 as f32 + h as f32 / 2.0;
+    let radius = (w.min(h) as f32) / 2.0;
+    let ring = a.width.max(2.0);
+    let color = a.color;
+    let data = pixmap.data_mut();
+
+    for dy in 0..h {
+        for dx in 0..w {
+            let px = x0 + dx;
+            let py = y0 + dy;
+            if px < 0 || py < 0 || px >= pw || py >= ph {
+                continue;
+            }
+            let vx = px as f32 + 0.5 - cx;
+            let vy = py as f32 + 0.5 - cy;
+            let dist = (vx * vx + vy * vy).sqrt();
+            if dist > radius {
+                continue;
+            }
+            let idx = ((py * pw + px) * 4) as usize;
+            if dist > radius - ring {
+                // 镜片外圈：用标注颜色画描边。
+                data[idx] = ((color[0] as u32 * color[3] as u32 + 127) / 255) as u8;
+                data[idx + 1] = ((color[1] as u32 * color[3] as u32 + 127) / 255) as u8;
+                data[idx + 2] = ((color[2] as u32 * color[3] as u32 + 127) / 255) as u8;
+                data[idx + 3] = 255;
+                continue;
+            }
+            // 以镜片中心为轴放大：源坐标 = 中心 + 偏移 / zoom。
+            let src_x = (cx + vx / zoom).round() as i64;
+            let src_y = (cy + vy / zoom).round() as i64;
+            let sx = (src_x - sx0).clamp(0, sw as i64 - 1) as usize;
+            let sy = (src_y - sy0).clamp(0, sh as i64 - 1) as usize;
+            let si = (sy * sw + sx) * 4;
+            data[idx..idx + 4].copy_from_slice(&src[si..si + 4]);
+        }
+    }
+}
+
 pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
     match &a.kind {
         AnnotationKind::Rect => {
@@ -161,6 +228,11 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         AnnotationKind::Blur => {
             if let Some(r) = a.bounds_rect() {
                 blur_region(pixmap, r, (a.block * 0.6).max(2.0));
+            }
+        }
+        AnnotationKind::Magnifier => {
+            if let Some(r) = a.bounds_rect() {
+                draw_magnifier(pixmap, a, r);
             }
         }
         AnnotationKind::Image => {
