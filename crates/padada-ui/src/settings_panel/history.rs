@@ -101,12 +101,45 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let card2 = Rect::from_min_size(ui.cursor().min, vec2(card_w, h::CARD2_H));
     ui.allocate_rect(card2, Sense::hover());
     widgets::paint_card(ui.painter(), card2, crate::layout::tool_grid::CARD_RADIUS);
+    let notch_chip = Rect::from_min_size(
+        pos2(card2.right() - crate::layout::row::PAD - 64.0, card2.top() + 10.0),
+        vec2(64.0, 24.0),
+    );
+    let notch_resp = ui.interact(
+        notch_chip,
+        ui.scope_id().with("history-notch"),
+        Sense::click(),
+    );
+    let notch = view.settings.history_notch;
+    if notch {
+        ui.painter()
+            .rect_filled(notch_chip, egui::CornerRadius::from(5), theme::accent());
+        widgets::text_ink_centered(
+            ui.painter(),
+            notch_chip,
+            tr(lang, "刘海", "Notch"),
+            theme::text_note(),
+            egui::Color32::WHITE,
+            60.0,
+        );
+    } else {
+        widgets::paint_chip(
+            ui.painter(),
+            notch_chip,
+            tr(lang, "弹窗", "Popup"),
+            notch_resp.hovered(),
+        );
+    }
+    if notch_resp.clicked() {
+        actions.push(SettingsAction::ToggleHistoryNotch);
+    }
+
     let p = ui.painter();
     widgets::text_ink_left(
         p,
         Rect::from_min_max(
             pos2(card2.left() + crate::layout::row::PAD, card2.top() + h::CARD2_TITLE_DY),
-            pos2(card2.right(), card2.top() + h::CARD2_TITLE_DY + 18.0),
+            pos2(notch_chip.left() - 6.0, card2.top() + h::CARD2_TITLE_DY + 18.0),
         ),
         tr(lang, "历史面板显示方式", "History panel style"),
         theme::text_link_medium(),
