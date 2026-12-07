@@ -15,6 +15,8 @@ pub enum TrayAction {
     Screenshot,
     /// 直接截全屏（不框选）
     CaptureFullScreen,
+    /// 合并多张图片
+    MergeImages,
     /// 打开设置窗口
     Settings,
     /// 退出进程
@@ -26,6 +28,7 @@ pub enum TrayAction {
 pub struct TrayLabels {
     pub screenshot: String,
     pub fullscreen: String,
+    pub merge: String,
     pub settings: String,
     pub quit: String,
 }
