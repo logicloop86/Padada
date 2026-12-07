@@ -235,6 +235,7 @@ python3 tools/ui_check.py                                          # 含静态�
 
 | # | 功能 | 原版/目标行为 | 归属 | 状态 |
 |---|---|---|---|---|
+| 90a | Windows 原生无声区域录制 | 框选单屏区域，开始、停止并回放 MP4，核对尺寸和时长 | platform::win::record + app::recording | 🟡 Windows 编译与测试画面 H.264/MP4 封装通过，真实显示器采集待验收 |
 | 90 | Windows 原生录制（WGC + Media Foundation） | 去掉 ffmpeg，H.264/AAC MP4 + GIF；系统声音/麦克风；Win10/11 真机验证 | platform::win::record | ⬜ 用户 2026-12-07 要求记录，最后做 |
 | 91 | 系统声音录制 | WASAPI Loopback，与麦克风混音，音画同步 | platform::record | ⬜ 依赖 #90 |
 

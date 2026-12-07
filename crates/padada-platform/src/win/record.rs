@@ -1,7 +1,8 @@
-//! 录屏（Windows）：调用 ffmpeg 的 gdigrab。
-//!
-//! 不自己实现编码/封装：ffmpeg 是这类功能的事实标准，且能直接出 MP4/GIF。
-//! 找不到 ffmpeg 时返回 Failed，界面提示而不是崩溃。
+//! Windows 原生 MP4 录制，以及迁移期间的兼容路径。
+
+mod capture;
+mod native;
+mod video;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -91,6 +92,10 @@ impl RecorderBackend for WinRecorder {
         true
     }
 
+    fn needs_ffmpeg(&self, request: &RecordRequest) -> bool {
+        request.gif || request.mic.is_some()
+    }
+
     fn locate_ffmpeg(&self, explicit: Option<&Path>) -> Option<PathBuf> {
         find_ffmpeg(explicit)
     }
@@ -110,6 +115,10 @@ impl RecorderBackend for WinRecorder {
     }
 
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
+        if !self.needs_ffmpeg(req) {
+            return native::NativeRecorder::start(req.clone())
+                .map(|recorder| Box::new(recorder) as Box<dyn Recorder>);
+        }
         let Some(ffmpeg) = find_ffmpeg(req.ffmpeg.as_deref()) else {
             return Err(PlatformError::Failed(anyhow::Error::msg(
                 "未找到 ffmpeg.exe。请安装 ffmpeg 并加入 PATH，或把 ffmpeg.exe 放到 padada.exe 同目录，或在提示时手动选择。",
