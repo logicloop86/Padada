@@ -29,7 +29,7 @@ pub use hotkey::{HotkeyControl, HotkeyEvent, HotkeyService};
 pub use ocr::OcrBackend;
 pub use translate::{TranslateBackend, TranslateRequest};
 pub use upload::{UploadBackend, UploadRequest};
-pub use record::{RecordRequest, Recorder, RecorderBackend};
+pub use record::{RecordRegion, RecordRequest, Recorder, RecorderBackend};
 pub use shell::ShellBackend;
 pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{

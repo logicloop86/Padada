@@ -296,11 +296,23 @@ impl App {
         } else {
             None
         };
+        let region = self.selection.map(|sel| {
+            let scale = self.screen_scale.max(0.0001);
+            let width = ((sel.w.round() as u32).max(2)) & !1;
+            let height = ((sel.h.round() as u32).max(2)) & !1;
+            padada_platform::record::RecordRegion {
+                x: (self.screen_bounds.x * scale + sel.x).round() as i32,
+                y: (self.screen_bounds.y * scale + sel.y).round() as i32,
+                width,
+                height,
+            }
+        });
         let req = padada_platform::record::RecordRequest {
             output: path.clone(),
             fps: 30,
             gif,
             mic,
+            region,
         };
         match padada_platform::record::start_recording(&req) {
             Ok(rec) => {
