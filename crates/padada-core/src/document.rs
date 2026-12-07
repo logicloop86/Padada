@@ -61,7 +61,9 @@ impl Doc {
     pub fn rotate_cw(&mut self) {
         let (_, h) = self.image.dimensions();
         let hf = h as f32;
-        self.image = image::imageops::rotate90(&self.image);
+        let rotated = image::imageops::rotate90(&self.image);
+        // 先记录旧图 + 旧标注，再替换；这样旋转可以撤销/重做。
+        self.commit_image(rotated);
         for a in &mut self.annotations {
             for p in &mut a.points {
                 let (x, y) = (p.x, p.y);
@@ -69,8 +71,6 @@ impl Doc {
                 p.y = x;
             }
         }
-        self.undo.clear();
-        self.redo.clear();
     }
 
     /// 裁剪底图到 rect（图片坐标），标注按新原点平移。
@@ -436,6 +436,18 @@ mod tests {
     }
 
      #[test]
+    fn rotate_is_undoable_and_redoable() {
+        let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([1, 2, 3, 255]));
+        let mut doc = Doc::new(img);
+        doc.rotate_cw();
+        assert_eq!(doc.size(), (2, 4));
+        assert!(doc.undo());
+        assert_eq!(doc.size(), (4, 2));
+        assert!(doc.redo());
+        assert_eq!(doc.size(), (2, 4));
+    }
+
+    #[test]
     fn rotate_cw_swaps_size_and_moves_points() {
         let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 20, 30, 255]));
         let mut doc = Doc::new(img);
