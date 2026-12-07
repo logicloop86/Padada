@@ -212,8 +212,8 @@ impl Default for Settings {
             quality_save: OutputQuality::Original,
             quality_clipboard: OutputQuality::Original,
             name_preset: NamePreset::Short,
-            image_template: concat!("cap", "cap-{date}-{time}").into(),
-            record_template: concat!("cap", "cap-rec-{date}-{time}").into(),
+            image_template: "padada-{date}-{time}".into(),
+            record_template: "padada-rec-{date}-{time}".into(),
             auto_start: false,
             default_width: 4.0,
             default_color: [255, 59, 48, 255],
@@ -267,6 +267,13 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_templates_use_current_brand() {
+        let s = Settings::default();
+        assert_eq!(s.image_template, "padada-{date}-{time}");
+        assert_eq!(s.record_template, "padada-rec-{date}-{time}");
+    }
 
     #[test]
     fn legacy_filename_prefix_is_migrated_to_current_brand() {
