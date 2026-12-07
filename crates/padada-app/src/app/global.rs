@@ -284,6 +284,20 @@ impl App {
     }
 
     /// 合并图片：多选文件 → 竖向拼接 → 进编辑器。
+    /// 把剪贴板文本生成二维码，进编辑器。
+    pub(crate) fn qr_from_clipboard(&mut self, ctx: &egui::Context) {
+        match padada_platform::clipboard::read_clipboard_text() {
+            Ok(Some(text)) if !text.trim().is_empty() => {
+                match padada_core::qrcode::render(&text, 6) {
+                    Some(img) => self.open_image_doc(ctx, img),
+                    None => self.toast("文本太长，无法生成二维码"),
+                }
+            }
+            Ok(_) => self.toast("剪贴板里没有文本"),
+            Err(e) => self.toast(format!("读取剪贴板失败：{e}")),
+        }
+    }
+
     pub(crate) fn merge_images(&mut self, ctx: &egui::Context) {
         let Some(paths) = rfd::FileDialog::new()
             .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
