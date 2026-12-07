@@ -57,48 +57,15 @@ impl App {
             ));
             return;
         }
-        let format = self.settings.record_format;
-        let manual = matches!(format, padada_core::settings::RecordFormat::Manual);
-        let gif = matches!(format, padada_core::settings::RecordFormat::Gif);
-        if gif && !padada_platform::record::record_gif_supported() {
-            self.toast(padada_core::tr!(
-                self.settings.lang,
-                "当前系统请使用 MP4 录制",
-                "Select MP4 to record on this system"
-            ));
-            return;
-        }
-        if self.settings.record_system_audio
-            && !padada_platform::record::record_system_audio_supported()
-        {
-            self.toast(padada_core::tr!(
-                self.settings.lang,
-                "当前系统暂不支持录制系统声音",
-                "System audio capture is unavailable on this system"
-            ));
-            return;
-        }
-        let mic = if self.settings.record_mic {
-            if !padada_platform::record::record_microphone_supported() {
-                self.toast(padada_core::tr!(
-                    self.settings.lang,
-                    "当前系统暂不支持录制麦克风",
-                    "Microphone capture is unavailable on this system"
-                ));
-                return;
-            }
-            let Some(device) = self.settings.mic_device.clone() else {
-                self.toast(padada_core::tr!(
-                    self.settings.lang,
-                    "请在录制设置中选择麦克风设备",
-                    "Select a microphone device in Recording settings"
-                ));
-                return;
+        let manual = self.settings.record_format == padada_core::settings::RecordFormat::Manual;
+        let system_audio = self.settings.record_system_audio
+            && padada_platform::record::record_system_audio_supported();
+        let mic =
+            if self.settings.record_mic && padada_platform::record::record_microphone_supported() {
+                self.settings.mic_device.clone()
+            } else {
+                None
             };
-            Some(device)
-        } else {
-            None
-        };
         let dir = self
             .settings
             .record_dir
@@ -114,11 +81,10 @@ impl App {
         let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
         let stem = self.expanded_record_name(&dir, size);
         let path = if manual {
-            // 先录到临时 MP4；停止后再让用户选保存位置与 MP4/GIF。
+            // 先录到临时 MP4；停止后再让用户选 MP4 的保存位置。
             dir.join(format!("{stem}-recording.mp4"))
         } else {
-            let ext = if gif { "gif" } else { "mp4" };
-            dir.join(format!("{stem}.{ext}"))
+            dir.join(format!("{stem}.mp4"))
         };
         self.record_manual = manual;
         self.record_default_name = Some(stem);
@@ -134,39 +100,14 @@ impl App {
                 pixels_per_point: scale,
             }
         });
-        let mut req = padada_platform::record::RecordRequest {
+        let req = padada_platform::record::RecordRequest {
             output: super::output::unique_path(&path),
             fps: 30,
-            gif,
-            system_audio: self.settings.record_system_audio,
+            system_audio,
             mic,
             region,
-            ffmpeg: self
-                .settings
-                .ffmpeg_path
-                .as_ref()
-                .map(std::path::PathBuf::from),
         };
-        if padada_platform::record::record_needs_ffmpeg(&req)
-            && padada_platform::record::locate_ffmpeg(req.ffmpeg.as_deref()).is_none()
-        {
-            let Some(picked) = rfd::FileDialog::new()
-                .set_title("选择 ffmpeg.exe")
-                .add_filter("ffmpeg", &["exe"])
-                .pick_file()
-            else {
-                self.toast("未找到 ffmpeg：请安装并加入 PATH，或把 ffmpeg.exe 放到程序目录");
-                self.record_manual = false;
-                self.record_default_name = None;
-                return;
-            };
-            self.settings.ffmpeg_path = Some(picked.display().to_string());
-            req.ffmpeg = Some(picked);
-            self.persist_settings();
-        }
-        if matches!(self.mode, Mode::Capture | Mode::Edit)
-            && !padada_platform::record::record_needs_ffmpeg(&req)
-        {
+        if matches!(self.mode, Mode::Capture | Mode::Edit) {
             // Move the frozen overlay away before the first live frame.
             self.move_window_offscreen(ctx);
             self.pending_record = Some(req);
@@ -177,22 +118,17 @@ impl App {
     }
 
     fn open_recording(&mut self, ctx: &egui::Context, req: padada_platform::record::RecordRequest) {
-        let native = !padada_platform::record::record_needs_ffmpeg(&req);
         match padada_platform::record::start_recording(&req) {
             Ok(rec) => {
-                if native {
-                    self.go_hidden(ctx);
-                }
+                self.go_hidden(ctx);
                 self.recorder = Some(rec);
                 self.record_started = Some(Instant::now());
                 self.record_output = Some(req.output);
-                if self.mode == Mode::Hidden {
-                    self.show_recording_window(ctx);
-                }
+                self.show_recording_window(ctx);
                 ctx.request_repaint();
             }
             Err(e) => {
-                if native && matches!(self.mode, Mode::Capture | Mode::Edit) {
+                if matches!(self.mode, Mode::Capture | Mode::Edit) {
                     self.fill_screen(ctx, self.screen_bounds);
                 }
                 self.record_manual = false;
@@ -219,52 +155,30 @@ impl App {
             .parent()
             .map(std::path::Path::to_path_buf)
             .unwrap_or_else(padada_platform::storage::default_save_dir);
-        let mut dialog = rfd::FileDialog::new()
+        let Some(dest) = rfd::FileDialog::new()
             .set_directory(&dir)
             .set_file_name(format!("{stem}.mp4"))
             .add_filter(
                 padada_core::tr!(self.settings.lang, "MP4 视频", "MP4 video"),
                 &["mp4"],
-            );
-        if padada_platform::record::record_gif_supported() {
-            dialog = dialog.add_filter(
-                padada_core::tr!(self.settings.lang, "GIF 动图", "Animated GIF"),
-                &["gif"],
-            );
-        }
-        let Some(dest) = dialog.save_file() else {
+            )
+            .save_file()
+        else {
             let _ = std::fs::remove_file(temp);
             self.toast("已取消保存录制");
             return;
         };
-        let dest = if dest.extension().is_none() {
-            dest.with_extension("mp4")
-        } else {
-            dest
-        };
-        let gif = dest
+        let dest = if dest
             .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("gif"))
-            .unwrap_or(false);
-        let result: Result<(), String> = if gif {
-            padada_platform::record::convert_to_gif(
-                temp,
-                &dest,
-                self.settings
-                    .ffmpeg_path
-                    .as_deref()
-                    .map(std::path::Path::new),
-            )
-            .map_err(|e| e.to_string())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mp4"))
+        {
+            dest
         } else {
-            move_file(temp, &dest).map_err(|e| e.to_string())
+            // The panel only approved overwriting the name the user entered.
+            super::output::unique_path(&dest.with_extension("mp4"))
         };
-        match result {
+        match move_file(temp, &dest) {
             Ok(()) => {
-                if gif {
-                    let _ = std::fs::remove_file(temp);
-                }
                 self.toast(format!("已保存录制：{}", dest.display()));
                 if self.settings.show_in_finder {
                     let _ = padada_platform::shell::reveal_in_file_manager(&dest);

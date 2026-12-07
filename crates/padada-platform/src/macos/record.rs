@@ -40,7 +40,7 @@ impl RecorderBackend for MacRecorder {
     }
 
     fn start(&self, request: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
-        if !self.supported() || request.gif || request.mic.is_some() {
+        if !self.supported() || request.mic.is_some() {
             return Err(PlatformError::Unsupported(Capability::Record));
         }
         if !request_screen_capture() {

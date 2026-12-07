@@ -22,8 +22,9 @@
 | 在线翻译（OpenAI/DeepSeek/DeepL/DeepLX/自定义/Claude） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
 | Apple 端侧翻译 | ❌ | ❌ | ❌ 未接 | ❌ | 跳过该提供商，选下一家已启用的 |
 | 图床上传（自定义 HTTP/S3/R2/七牛/OSS/COS） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
-| 屏幕录制（MP4/GIF、选区、麦克风） | ✅ 依赖 ffmpeg（自动查找/手动选择） | ✅ 依赖 ffmpeg（自动查找/手动选择） | ❌ 未接 AVFoundation | ❌ | 找不到 ffmpeg 时弹选择框；取消则 toast 指引 |
-| 系统声音录制 | ❌ | ❌ | ❌ | ❌ | 开始录制时提示「系统声音暂不支持」 |
+| 区域录屏（原生 MP4） | 🟡 Windows Graphics Capture + Media Foundation，待实录 | 🟡 同 Windows 10 | ✅ macOS 15+，ScreenCaptureKit | ❌ | 录制格式可选直接保存 MP4 或录完选择保存位置 |
+| 系统声音录制 | ❌ | ❌ | ✅ macOS 15+，AAC | ❌ | 能力不可用时禁用开关 |
+| 麦克风录制 / GIF | ❌ | ❌ | ❌ | ❌ | 麦克风控件禁用，录制只提供 MP4 |
 | 麦克风设备枚举 | ✅ winmm | ✅ | ✅ CoreAudio | ❌ 空列表 | 下拉只有「系统默认」 |
 | 贴图跨虚拟桌面 | ✅ 跟随当前桌面（公开 IVirtualDesktopManager） | ✅ 24H2+ 原生 pin；旧版跟随 | ❌ 未接 canJoinAllSpaces | ❌ | 静默降级：贴图仍置顶，但不跨桌面 |
 | 贴图拖出到其他应用 | ✅ Ctrl+拖动 PNG | ✅ Ctrl+拖动 PNG | ❌ 未接 NSDragging | ❌ | 静默降级：只能复制/保存 |
@@ -45,7 +46,7 @@
 | 开机自启 | ✅ | `macos/autostart.rs` + LaunchAgent | plist 路径用 `current_exe()`，不硬编码；未 Mac 真机验收 |
 | 菜单栏图标 | ❌ | `macos/tray.rs` + NSStatusItem | 设置开关目前只落盘 |
 | 本机 OCR | ❌ | `macos/ocr.rs` + Vision | 返回 `Unsupported` |
-| 屏幕录制 | ❌ | `macos/record.rs` + AVFoundation | 返回 `Unsupported` |
+| 屏幕录制 | ✅ macOS 15+ | `macos/record.rs` + ScreenCaptureKit | MP4 和可选系统声音，旧系统返回 `Unsupported` |
 | 贴图跨桌面 | ❌ | `macos/window_pin.rs` + NSPanel `canJoinAllSpaces` | 返回 `Unsupported` |
 | Apple 端侧翻译 | ❌ | `portable/translate.rs` 增加 apple 分支 | 当前直接跳过 |
 
@@ -63,8 +64,8 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 |---|---|---|
 | 贴图跨虚拟桌面 | ✅ | 用公开 `IVirtualDesktopManager` 轮询前台窗口所在桌面，把贴图窗口迁移过去；约 400ms 跟随延迟，不是原生“同时显示在所有桌面” |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
-| 屏幕录制 | ✅ 但依赖 ffmpeg | 自动查找 app 目录/数据目录/PATH；找不到时弹文件选择并保存路径 |
-| 系统声音 | ❌ | 需要回环/虚拟声卡 |
+| 屏幕录制 | 🟡 原生无声 MP4 | WGC 捕获、Media Foundation 编码，待交互桌面实录 |
+| 系统声音 | ❌ | 待接 WASAPI Loopback |
 
 ### Windows 11
 
@@ -72,8 +73,8 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 |---|---|---|
 | 贴图跨虚拟桌面 | ✅ | 24H2+ 走原生 `IVirtualDesktopPinnedApps`；低于 24H2 自动退回 Windows 10 的跟随方案 |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
-| 屏幕录制 | ✅ 但依赖 ffmpeg | 自动查找 app 目录/数据目录/PATH；找不到时弹文件选择并保存路径 |
-| 系统声音 | ❌ | 需要回环/虚拟声卡 |
+| 屏幕录制 | 🟡 原生无声 MP4 | WGC 捕获、Media Foundation 编码，待交互桌面实录 |
+| 系统声音 | ❌ | 待接 WASAPI Loopback |
 
 ### Linux（stub）
 
@@ -83,7 +84,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | 开机自启 | ❌ | 新建 `linux/autostart.rs` | 写 `~/.config/autostart/padada.desktop` |
 | 托盘 | ❌ | 新建 `linux/tray.rs` | 需 StatusNotifier/AppIndicator |
 | 本机 OCR | ❌ | `linux/ocr.rs` | 可接 tesseract/系统 OCR |
-| 屏幕录制 | ❌ | `linux/record.rs` | 可接 ffmpeg x11grab/pipewire |
+| 屏幕录制 | ❌ | `linux/record.rs` | 采集与编码接口待接 |
 | 贴图跨桌面 | ❌ | `linux/window_pin.rs` | 取决于桌面环境 |
 | 麦克风枚举 | ❌ | `linux/audio.rs` | ALSA `snd_device_name_hint` |
 | 系统授权查询 | ❌ | `linux/permission.rs` | 未接 `org.freedesktop.portal.ScreenCast`；`StubPermission` 返回 Unsupported |
@@ -116,7 +117,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | `macos/hotkey.rs` | macOS | 全局快捷键/双击修饰键 | `supported()=false`，返回关闭的服务（不抢键、不报错） |
 | `macos/tray.rs` | macOS | 菜单栏图标 | `unsupported_tray()` |
 | `macos/ocr.rs` | macOS | 本机 OCR | `Unsupported(Ocr)` |
-| `macos/record.rs` | macOS | 屏幕录制 | `Unsupported(Record)` |
+| `macos/record.rs` | macOS | 原生 MP4、系统声音 | macOS 15 以下或请求麦克风时返回 `Unsupported(Record)` |
 | `macos/window_pin.rs` | macOS | 跨桌面贴图 | `Unsupported(WindowPin)` |
 | `stub/mod.rs` | Linux/兜底 | 开机自启 | `Unsupported(AutoStart)` |
 | `stub/ocr.rs` | Linux/兜底 | 本机 OCR | `Unsupported(Ocr)` |
@@ -141,60 +142,17 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 - 网络能力（翻译/图床）失败属于 `Failed`，用 toast 显示可读原因，不改变本地设置。
 - 未实现的能力**不许**在 UI 上假装成功；开关可以落盘，但必须能在这里查到它没有生效。
 
-## 6. 外部依赖：FFmpeg
+## 6. 原生录制
 
-录屏不是自研编码器，调用 ffmpeg 的 gdigrab/libx264 出 MP4，再按需转 GIF。因此 ffmpeg 是**运行期外部依赖**，按以下顺序解析：
+Windows 10/11 使用 Windows Graphics Capture 和 Media Foundation 输出无声 H.264 MP4。
+macOS 15+ 使用 ScreenCaptureKit 输出 H.264 MP4，可选 AAC 系统声音。录制、编码和保存均使用系统框架。
+旧配置的 GIF 录制格式会迁移到「手动选择」，录制完成后选择 MP4 的保存位置。
 
-1. 设置里的 `ffmpeg_path`（用户手动选择过）；
-2. 环境变量 `PADADA_FFMPEG`；
-3. `padada.exe` 同目录的 `ffmpeg.exe` / `ffmpeg`；
-4. `%LOCALAPPDATA%\padada\bin\ffmpeg.exe`；
-5. `PATH` 里的 `ffmpeg.exe` / `ffmpeg`；
-6. `C:\ffmpeg\bin\ffmpeg.exe`。
+## 7. 待接入的原生录制能力
 
-找不到时：
-
-- 点击录制会弹文件选择框，选中的路径写入 `settings.ffmpeg_path`，下次直接用；
-- 取消选择则 toast「未找到 ffmpeg：请安装并加入 PATH，或把 ffmpeg.exe 放到程序目录」；
-- 最终启动失败会返回可读错误，不会崩溃、不会留下半截录制。
-
-分发建议（按推荐度）：
-
-1. **随包放**：把 `ffmpeg.exe` 放到 `padada.exe` 同目录，零配置、最稳；注意 ffmpeg 的 LGPL/GPL 许可与体积（~80–120MB）。
-2. **安装到数据目录**：放到 `%LOCALAPPDATA%\padada\bin\ffmpeg.exe`。
-3. **PATH**：用户自行安装，适合开发机。
-4. **环境变量**：`PADADA_FFMPEG=D:\tools\ffmpeg.exe`，适合绿色版/多版本。
-
-不做“静默自动下载”：体积大、许可与供应链风险高，且不同 Windows 版本要选不同构建。以后若做，必须带 HTTPS、签名/哈希校验、断点续传与用户确认。
-
-长期替代：用 Windows Graphics Capture + Media Foundation 自研录制，可去掉 ffmpeg 依赖；当前未实现，按「未实现能力」登记，不作为短期方案。
-
-## 7. 后续大项：Windows 原生录制（用户指定最后做）
-
-状态：⬜ 未开始。当前先用 ffmpeg 路径，功能可用；本项是**最后阶段**的替代实现。
-
-目标：不依赖外部 ffmpeg，用 Windows 原生栈完成 MP4/GIF 录制，并补上系统声音。
-
-技术方案：
-
-| 环节 | Windows 10/11 | Windows 7 |
-|---|---|---|
-| 屏幕采集 | Windows Graphics Capture（WGC） | 无 WGC；DXGI Desktop Duplication（Win8+）或 GDI |
-| 视频编码/封装 | Media Foundation Sink Writer（H.264/AAC） | Media Foundation 可用，实现更复杂 |
-| 系统声音 | WASAPI Loopback | WASAPI Loopback |
-| 麦克风 | WASAPI Capture | WASAPI Capture |
-| GIF | WIC/自写编码器 | 同上 |
-
-范围与验收：
-
-1. 选区/整屏录制，MP4 H.264；GIF 由同一份帧导出；
-2. 系统声音 + 麦克风混音，音画同步在 ±100ms 内；
-3. 暂停/恢复、真实时长、停止后落盘；
-4. Windows 10/11 真机跑通；Windows 7 若实现 DXGI/GDI 路径需单独验证，否则明确标为不支持；
-5. ffmpeg 保留为 fallback（设置或自动），原生失败时仍能录；
-6. 性能：1080p30 录制时 UI 帧率不低于 30fps，CPU 占用不高于 ffmpeg 路径的 1.5 倍。
-
-优先级：低（用户 2026-12-07 明确要求记录，放到最后做）。当前 ffmpeg 方案已能交付 MP4/GIF/选区/麦克风。
+- Windows 系统声音使用 WASAPI Loopback，麦克风使用 WASAPI Capture，音频交由 Media Foundation 编码。
+- macOS 麦克风、双音源混音、长录音画同步以及两端 GIF 均待实现。
+- Windows 10/11 真机验收与其他待办见 [功能清单](FEATURES.md#z-原生录制与声音)。
 
 ## 8. 维护规则
 

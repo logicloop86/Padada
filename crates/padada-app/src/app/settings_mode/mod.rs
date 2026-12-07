@@ -67,9 +67,11 @@ impl App {
             height: ph,
         };
 
-        // 只在录制页枚举：别的页不需要，别为一次点击付枚举开销。
+        let record_system_audio_available = padada_platform::record::record_system_audio_supported();
+        let record_microphone_available = padada_platform::record::record_microphone_supported();
+        // 只有支持录制麦克风的录制页需要枚举输入设备。
         let mic_devices: Vec<String> =
-            if self.settings_tab == settings_panel::SettingsTab::Recording {
+            if record_microphone_available && self.settings_tab == settings_panel::SettingsTab::Recording {
                 padada_platform::input_devices()
             } else {
                 Vec::new()
@@ -107,6 +109,8 @@ impl App {
                 naming_target: &mut self.naming_target,
                 // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
                 mic_devices: &mic_devices,
+                record_system_audio_available,
+                record_microphone_available,
                 clock: &clock,
                 window_controls_left: padada_platform::window_controls_on_left(),
             };
