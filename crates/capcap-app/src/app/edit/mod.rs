@@ -707,6 +707,14 @@ impl App {
             if self.binding_pressed(&ctx, Action::CopyToClipboard) {
                 actions.push(EditorAction::Copy);
             }
+            // Save / Pin 既是工具栏工具、又是快捷键页的动作；两处都绑同一组合时
+            // 只执行一次，避免弹两个保存对话框。
+            if self.binding_pressed(&ctx, Action::SaveToFile) && !actions.contains(&EditorAction::Save) {
+                actions.push(EditorAction::Save);
+            }
+            if self.binding_pressed(&ctx, Action::PinSelectedImage) && !actions.contains(&EditorAction::Pin) {
+                actions.push(EditorAction::Pin);
+            }
             if self.binding_pressed(&ctx, Action::PrevCapture) {
                 self.cycle_history(&ctx, -1);
             }
