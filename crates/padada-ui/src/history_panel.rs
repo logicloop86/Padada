@@ -223,11 +223,25 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
     }
     ui.painter().rect_filled(ui.max_rect(), 0, theme::window_bg());
     let full = ui.max_rect();
+    let all = Rect::from_min_size(
+        pos2(full.right() - 112.0, full.top() + 8.0),
+        vec2(72.0, 22.0),
+    );
+    let all_resp = ui.interact(all, ui.scope_id().with("hn-all"), Sense::click());
+    widgets::paint_chip(
+        ui.painter(),
+        all,
+        tr(view.lang, "完整历史", "Full history"),
+        all_resp.hovered(),
+    );
+    if all_resp.clicked() {
+        actions.push(HistoryPanelAction::OpenSettings);
+    }
     widgets::text_ink_left(
         ui.painter(),
         Rect::from_min_max(
             pos2(full.left() + h::PAD, full.top() + 8.0),
-            pos2(full.right() - 44.0, full.top() + h::NOTCH_HEADER_H),
+            pos2(all.left() - 6.0, full.top() + h::NOTCH_HEADER_H),
         ),
         tr(view.lang, "历史", "History"),
         theme::title_font(15.0),
