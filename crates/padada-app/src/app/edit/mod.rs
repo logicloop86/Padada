@@ -263,6 +263,9 @@ impl App {
                                             if a.kind.is_area() {
                                                 self.filled = a.filled;
                                             }
+                                            if matches!(a.kind, AnnotationKind::Text(_)) {
+                                                self.bold = a.bold;
+                                            }
                                         }
                                         if !additive {
                                             doc.snapshot();
@@ -335,6 +338,9 @@ impl App {
                                 } else if let Some(id) =
                                     doc.create(Tool::Text, vec![ip], color, width, font_size)
                                 {
+                                    if let Some(a) = doc.get_mut(id) {
+                                        a.bold = self.bold;
+                                    }
                                     self.text_editor = Some(TextEditor {
                                         id,
                                         buffer: String::new(),
@@ -605,6 +611,10 @@ impl App {
                 EditorAction::Filled(f) => {
                     self.filled = f;
                     self.restyle_selected(|a| a.filled = f);
+                }
+                EditorAction::Bold(b) => {
+                    self.bold = b;
+                    self.restyle_selected(|a| a.bold = b);
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
@@ -1027,6 +1037,7 @@ impl App {
             width: self.width,
             font_size: self.font_size,
             filled: self.filled,
+            bold: self.bold,
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),

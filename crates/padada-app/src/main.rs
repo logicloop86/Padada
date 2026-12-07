@@ -110,6 +110,7 @@ fn main() -> eframe::Result<()> {
     export::init_fonts(
         padada_platform::cjk_font().map(|(b, _)| b),
         padada_platform::emoji_font().map(|(b, _)| b),
+        padada_platform::cjk_bold_font().map(|(b, _)| b),
     );
 
     // 换肤：`--skin=light` / `--skin=/path/theme.json`，或环境变量 PADADA_SKIN，

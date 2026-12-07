@@ -35,6 +35,8 @@ pub enum EditorAction {
     InsertImage,
     /// 切换矩形/椭圆的填充。
     Filled(bool),
+    /// 切换文字加粗。
+    Bold(bool),
     /// 选中一个表情。
     Emoji(String),
     /// 识别当前画布里的文字（后台线程跑，结果回主线程复制）。
@@ -66,6 +68,8 @@ pub struct EditorView<'a> {
     pub font_size: f32,
     /// 矩形/椭圆是否填充。
     pub filled: bool,
+    /// 文字是否加粗。
+    pub bold: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,

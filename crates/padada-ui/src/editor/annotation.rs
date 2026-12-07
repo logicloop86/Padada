@@ -208,7 +208,12 @@ pub fn paint_annotation(
                 let fs = (a.font_size * spx).max(6.0);
                 let display = if t.is_empty() { "输入文字…" } else { t.as_str() };
                 let c = if t.is_empty() { color.gamma_multiply(0.6) } else { color };
-                painter.text(pos, Align2::LEFT_TOP, display, FontId::proportional(fs), c);
+                let font = if a.bold {
+                    theme::title_font(fs)
+                } else {
+                    FontId::proportional(fs)
+                };
+                painter.text(pos, Align2::LEFT_TOP, display, font, c);
             }
         }
         AnnotationKind::Number(n) => {

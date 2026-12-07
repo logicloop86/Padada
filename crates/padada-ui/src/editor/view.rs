@@ -165,10 +165,15 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
         let emoji_mode = view.tool == Tool::Emoji;
         let fillable = matches!(view.tool, Tool::Rect | Tool::Ellipse);
+        let boldable = view.tool.is_text_like();
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
-            8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + if fillable { 30.0 } else { 0.0 }
+            8.0 * 26.0
+                + 132.0
+                + PAD * 2.0
+                + 12.0
+                + if fillable || boldable { 30.0 } else { 0.0 }
         };
         // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
         // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
@@ -288,6 +293,36 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 }
                 if resp.clicked() {
                     actions.push(EditorAction::Filled(!view.filled));
+                }
+            }
+
+            if boldable {
+                let rect = ERect::from_min_size(
+                    pos2(style_bar.max.x - PAD - 24.0, style_bar.center().y - 12.0),
+                    vec2(24.0, 24.0),
+                );
+                let resp = ui
+                    .interact(rect, Id::unique("bold-toggle"), Sense::click())
+                    .on_hover_text(tr(view.lang, "加粗", "Bold"));
+                if view.bold {
+                    painter.rect_filled(rect, cr(5), theme::accent());
+                } else if resp.hovered() {
+                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                }
+                crate::widgets::text_ink_centered(
+                    &painter,
+                    rect,
+                    "B",
+                    theme::title_font(13.0),
+                    if view.bold {
+                        egui::Color32::WHITE
+                    } else {
+                        theme::text()
+                    },
+                    20.0,
+                );
+                if resp.clicked() {
+                    actions.push(EditorAction::Bold(!view.bold));
                 }
             }
         }
