@@ -117,7 +117,7 @@
 | 69 | 文字识别页 | OCR 提供商 + 提供商文档 | ui::settings_panel | ⬜ 页面占位 |
 | 70 | 翻译页 | 词典模式 + 7 个可排序服务商 | ui::settings_panel | ⬜ 页面占位 |
 | 71 | 权限页 | 3 个权限条目与授权按钮 | ui::settings_panel | ⬜ 页面占位 |
-| 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为橙色 P 标、列表为版本+数据目录；错误日志为占位 |
+| 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为品牌图位图（`assets/brand/app-icon.png`）、列表为版本+数据目录；错误日志为占位 |
 | 73 | 标题字重 | 标题为 semibold，egui 自带字体集无粗体字面 | ui::theme | ⬜ 需接入粗体字体文件 |
 | 74 | 设置窗口圆角与阴影 | 窗口本身 10pt 圆角 + 投影 | app::window | ⬜ 需透明窗口 + 自绘圆角 |
 | 76 | 双击修饰键录制 | capcap 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ |
@@ -162,6 +162,8 @@ python3 tools/ui_check.py                                          # 含静态�
 - 2026-12-07（设置窗首次出现）：`--settings` 启动时视口在创建那一刻就按 760×560 逻辑点居中（不再先以 220×120 藏在屏幕外、首帧再挪过去），消除 Windows 把屏外窗口夹回默认位置造成的跳动；设置窗尺寸常量统一引用 `layout::WINDOW_W/H`，不再在窗口层重复写 760/560。
 - 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「啪嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
 
+- 2026-12-07（设置控件统一 + 品牌图标 + 平台标题栏）：①开关全站只保留一种外观（44×20 轨道 + ⌀16 圆把手，开态 #397BF5、关态 #414449、滑块 #E3E3E4），删除 `ToggleShape` 与 `SUB_TOGGLE_*`，截图页不再单独用 42×21；②SwiftUI 滑杆填充改强调蓝 #397BF5；③关于页图标改为品牌图位图 `assets/brand/app-icon.png`（`tools/gen_app_icon.py` 生成，透明圆角），删除 `app_icon_*` 调色字段；④标题栏按平台摆放：macOS 左侧红绿灯、Windows 右侧关闭钮（`platform::window_controls_on_left`）。`cargo check --workspace` 0 warning，86 个单测全过；实机截图核对通用/截图/文件/图床/关于五页。
+
 ## 已知差异待修（铁律六·12）
 
 | # | 位置 | 实测（我方） | 期望（原版） | 来源 | 状态 |
@@ -176,6 +178,7 @@ python3 tools/ui_check.py                                          # 含静态�
 | D8 | 工具栏页「其他编辑操作」按钮底色 | (60,65,75) | (64,67,74) | /tmp/tb2.png | ⬜ 差 4，待校 |
 | D9 | 编辑器/遮罩里 3 处自绘文字仍用 `Align2::CENTER_CENTER` | 行盒居中（8pt/12pt 会偏 1–4px） | 墨迹居中 | 代码扫描 | ⬜ 待编辑页验收时统一改 `widgets::text_ink_centered` |
 | D10 | 预览缩略图里的迷你图标细节 | 预览条用独立的 `MINI_BTN−4` 尺寸（**不复用**主网格 `ICON_SIZE`），但仍与主网格共用同一套 18px 网格坐标，10px 下笔画偏碎、点阵类图标会粘 | 真机是矢量等比缩放，轮廓更整 | `/tmp/PREVIEW_CMP.png` | ⬜ 待做：为 10px 档出一套笔画/间距覆盖表 |
+| D11 | 开关形状 | 全站统一 44×20 轨道 + ⌀16 圆把手 | 真机按 controlSize 分 34×20 圆把手 / 42×21 胶囊把手 | 用户反馈 2026-12-07 | ✅ 有意统一（产品决定：同页开关形状必须一致） |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 capcap 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
