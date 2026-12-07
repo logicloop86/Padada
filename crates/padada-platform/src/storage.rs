@@ -73,7 +73,12 @@ pub fn list_history() -> Vec<HistoryEntry> {
         return Vec::new();
     };
     let mut list: Vec<HistoryEntry> = serde_json::from_str(&text).unwrap_or_default();
-    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    list.sort_by(|a, b| {
+        b.used_at
+            .max(b.created_at)
+            .cmp(&a.used_at.max(a.created_at))
+            .then_with(|| b.created_at.cmp(&a.created_at))
+    });
     list
 }
 
@@ -121,6 +126,7 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
         image: image_name,
         thumb: thumb_name,
         starred: false,
+        used_at: created_at,
     };
 
     let mut list = list_history();
@@ -141,6 +147,20 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
 
 pub fn load_history_image(entry: &HistoryEntry) -> Option<RgbaImage> {
     image::open(image_path(entry)).ok().map(|i| i.to_rgba8())
+}
+
+/// 复制/使用后把条目提到最前，返回更新后的条目。
+pub fn promote_history(id: &str) -> Option<HistoryEntry> {
+    let mut list = list_history();
+    let pos = list.iter().position(|e| e.id == id)?;
+    let mut entry = list.remove(pos);
+    entry.used_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(entry.created_at);
+    list.insert(0, entry.clone());
+    write_index(&list).ok()?;
+    Some(entry)
 }
 
 /// 切换收藏状态，返回新状态；条目不存在返回 None。
