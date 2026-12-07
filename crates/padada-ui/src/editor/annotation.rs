@@ -311,6 +311,24 @@ fn paint_spotlight_preview(painter: &egui::Painter, image: ERect, hole: ERect, r
 }
 
 /// 选中标注的高亮框（单独暴露，避免影响普通绘制路径）。
+pub fn paint_hover_frame(
+    painter: &egui::Painter,
+    bounds: Rect,
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+) {
+    let r = ERect::from_min_max(
+        to_screen(Pt::new(bounds.x, bounds.y)),
+        to_screen(Pt::new(bounds.right(), bounds.bottom())),
+    )
+    .expand(2.0);
+    painter.rect_stroke(
+        r,
+        cr(2),
+        Stroke::new(1.0, Color32::from_white_alpha(90)),
+        egui::StrokeKind::Outside,
+    );
+}
+
 pub fn paint_selection_frame(
     painter: &egui::Painter,
     bounds: Rect,

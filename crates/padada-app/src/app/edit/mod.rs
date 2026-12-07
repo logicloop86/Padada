@@ -58,6 +58,19 @@ impl App {
         let color = theme::to_rgba(self.color);
         let width = self.width;
         let font_size = self.font_size;
+        let hover = if matches!(tool, Tool::Select) && self.text_editor.is_none() {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| {
+                    let doc = self.doc.as_ref()?;
+                    let ip = map.to_image(p);
+                    doc.hit_test_text(ip, 4.0 / map.scale)
+                        .or_else(|| doc.hit_test(ip, 4.0 / map.scale))
+                })
+        } else {
+            None
+        };
+        self.hover = hover;
         let mut dirty = false;
         let mut sample: Option<[u8; 3]> = None;
 
@@ -964,6 +977,13 @@ impl App {
                 })
                 .collect()
         };
+        let hover_bounds = if self.hover != self.selected {
+            self.hover
+                .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
+                .map(|a| a.bounds())
+        } else {
+            None
+        };
         
         let can_undo = self.doc.as_ref().map(|d| d.can_undo()).unwrap_or(false);
         let can_redo = self.doc.as_ref().map(|d| d.can_redo()).unwrap_or(false);
@@ -1011,6 +1031,7 @@ impl App {
             can_redo,
             drafting: drafting.as_ref(),
             selected: self.selected,
+            hover_bounds,
             crop_draft: self.crop_draft,
             emoji: &self.emoji,
             recording: self.recorder.is_some(),
@@ -1069,6 +1090,10 @@ impl App {
             }
         }
 
+        if let Some(b) = hover_bounds {
+            let map = ImageMap::new(frame.image_rect.min, frame.spx);
+            editor::paint_hover_frame(ui.painter(), b, &|p| map.to_screen(p));
+        }
         if self.text_editor.is_none() {
             if let Some(id) = self.selected {
                 if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
