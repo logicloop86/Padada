@@ -427,6 +427,21 @@ impl App {
         keymap::pressed(ctx, t)
     }
 
+    /// 微调选中的标注。每次按键记一步撤销，长按连发也能逐步回退。
+    fn nudge_selected(&mut self, dx: f32, dy: f32) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        doc.snapshot();
+        if let Some(a) = doc.get_mut(id) {
+            a.translate(dx, dy);
+            self.preview_dirty = true;
+        }
+    }
+
     /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。
     fn restyle_selected(&mut self, f: impl FnOnce(&mut capcap_core::Annotation)) {
         let (Some(id), Some(doc)) = (self.selected, self.doc.as_mut()) else {
@@ -602,6 +617,26 @@ impl App {
             }
             if self.binding_pressed(&ctx, Action::Eyedropper) {
                 actions.push(EditorAction::ToggleEyedropper);
+            }
+
+            // 方向键微调：1px；按住 Shift 是 10px。步长按物理像素算，
+            // 与标注坐标系一致，不会因为屏幕缩放而"调不动"。
+            if self.selected.is_some() {
+                let (left, right, up, down, shift) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::ArrowLeft),
+                        i.key_pressed(Key::ArrowRight),
+                        i.key_pressed(Key::ArrowUp),
+                        i.key_pressed(Key::ArrowDown),
+                        i.modifiers.shift,
+                    )
+                });
+                if left || right || up || down {
+                    let step = if shift { 10.0 } else { 1.0 };
+                    let dx = (right as i32 - left as i32) as f32 * step;
+                    let dy = (down as i32 - up as i32) as f32 * step;
+                    self.nudge_selected(dx, dy);
+                }
             }
         }
 
