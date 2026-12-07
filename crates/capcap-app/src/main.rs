@@ -134,8 +134,10 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false)
             .with_resizable(false)
             .with_taskbar(false)
-            // 圆角靠自绘，窗口本身必须透明，否则四角会露出发黑的方角
-            .with_transparent(true)
+            // 不透明。Windows 上带逐像素透明的无边框窗口走分层合成，
+            // 拖动和点按会比绘制本身慢一截（设置页 ui() 实测只有 0.5ms）。
+            // 四角不再挖空，外壳按整块矩形铺色。
+            .with_transparent(false)
             .with_always_on_top(),
         ..Default::default()
     };

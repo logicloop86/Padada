@@ -261,12 +261,16 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     let full = ui.max_rect();
     let lang = view.settings.lang;
 
-    // 窗口自绘圆角 + 1px 描边：去掉系统标题栏后仍要有 macOS 的圆角轮廓，
-    // 圆角外的像素是透明的（窗口开启了 with_transparent）。
-    let win = full.shrink(0.5);
-    ui.painter().rect_filled(win, cr(WINDOW_RADIUS), theme::window_bg());
+    // 整窗不透明、四角不挖空。以前靠透明窗口做圆角，在 Windows 上
+    // 分层合成会让拖动和点击发黏，所以外壳改成铺满矩形。
     ui.painter()
-        .rect_stroke(win, cr(WINDOW_RADIUS), Stroke::new(1.0, theme::stroke_subtle()), StrokeKind::Inside);
+        .rect_filled(full, cr(0), theme::window_bg());
+    ui.painter().rect_stroke(
+        full,
+        cr(0),
+        Stroke::new(1.0, theme::stroke_subtle()),
+        StrokeKind::Inside,
+    );
 
     // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
     // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
