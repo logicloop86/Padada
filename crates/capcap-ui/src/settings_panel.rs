@@ -977,7 +977,8 @@ fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsA
             "按住 ⌥ Option 后双击 ⌘ 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
             "Hold ⌥ Option and double-press ⌥ or use the capture shortcut to start a countdown; press Esc to cancel",
         ),
-        theme::text_sub(),
+        // 真机这行说明墨迹 380 宽（中文 24 字），text_sub(11.5) 会排到 401 宽
+        theme::text_note(),
         theme::text_dim(),
         inner.width(),
     );
@@ -1211,9 +1212,10 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
     // 三个红绿灯
     let dot_r = c::DOT_D / 2.0;
     let colors = [
-        Color32::from_rgb(0xFF, 0x5F, 0x57),
-        Color32::from_rgb(0xFE, 0xBC, 0x2E),
-        Color32::from_rgb(0x28, 0xC8, 0x40),
+        // 真机是降饱和的系统色（实测圆心像素），不是纯红黄绿
+        Color32::from_rgb(0xF0, 0x7E, 0x71),
+        Color32::from_rgb(0xF8, 0xCA, 0x58),
+        Color32::from_rgb(0x7C, 0xCD, 0x6F),
     ];
     for (i, col) in colors.into_iter().enumerate() {
         let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);

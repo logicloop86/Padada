@@ -153,7 +153,7 @@ pub struct Palette {
     pub slider_track_tick: Color32,
     /// 滑杆：普通那条的轨道底（未填充部分）
     pub slider_track: Color32,
-    /// 滑杆：已填充段（SwiftUI accent 蓝）
+    /// 滑杆：已填充段（真机是**浅灰**，不是 accent 蓝）
     pub slider_fill: Color32,
     /// 滑杆：圆形把手（普通那条）
     pub slider_knob: Color32,
@@ -275,9 +275,9 @@ pub fn dark() -> Self {
             popup_hover: Color32::from_rgb(0x35, 0x37, 0x3D),
             slider_track_tick: Color32::from_rgb(0x50, 0x51, 0x57),
             slider_track: Color32::from_rgb(0x44, 0x46, 0x4C),
-            slider_fill: Color32::from_rgb(0x39, 0x7B, 0xF6),
+            slider_fill: Color32::from_rgb(0x61, 0x63, 0x67),
             slider_knob: Color32::from_rgb(0xE0, 0xE1, 0xE2),
-            slider_knob_dim: Color32::from_rgb(0xC7, 0xC7, 0xC6),
+            slider_knob_dim: Color32::from_rgb(0xD3, 0xD3, 0xD2),
             slider_tick: Color32::from_rgb(0x64, 0x65, 0x6C),
             preview_bar_sep: Color32::from_rgb(0x71, 0x72, 0x73),
         }
