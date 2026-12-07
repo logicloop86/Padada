@@ -148,6 +148,8 @@ pub enum SettingsAction {
     Lang(Lang),
     AutoStart(bool),
     ShowMenuBarIcon(bool),
+    /// 「复制成功后显示提示」。关掉后不再弹剪贴板成功提示，错误提示仍走 `toast`。
+    CopyToast(bool),
     /// 开始录制某个动作的快捷键
     ShortcutRecord(Action),
     /// 清空某个动作的快捷键

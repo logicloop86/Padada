@@ -290,8 +290,10 @@ impl App {
         }
         if let Some(px) = sample {
             let hex = format!("#{:02X}{:02X}{:02X}", px[0], px[1], px[2]);
-            let _ = clipboard::copy_text(&hex);
-            self.toast(format!("已复制颜色 {hex}"));
+            match clipboard::copy_text(&hex) {
+                Ok(()) => self.toast_copied(format!("已复制颜色 {hex}")),
+                Err(e) => self.toast(format!("复制失败：{e}")),
+            }
             self.eyedropper = false;
         }
     }

@@ -33,7 +33,7 @@ impl App {
             return;
         }
         self.push_history(&img);
-        self.toast("已复制到剪贴板");
+        self.toast_copied("已复制到剪贴板");
         self.schedule_close(650);
         ctx.request_repaint();
     }

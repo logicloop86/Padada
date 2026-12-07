@@ -180,8 +180,10 @@ impl App {
                 SettingsAction::CopyHistory(id) => {
                     if let Some(e) = self.history.iter().find(|e| e.id == id) {
                         if let Some(img) = storage::load_history_image(e) {
-                            let _ = capcap_platform::clipboard::copy_image(&img);
-                            self.toast("已复制历史截图");
+                            match capcap_platform::clipboard::copy_image(&img) {
+                                Ok(()) => self.toast_copied("已复制历史截图"),
+                                Err(e) => self.toast(format!("复制失败：{e}")),
+                            }
                         }
                     }
                 }
@@ -269,6 +271,10 @@ impl App {
                 }
                 SettingsAction::ShowMenuBarIcon(enabled) => {
                     self.settings.show_menu_bar_icon = enabled;
+                    self.persist_settings();
+                }
+                SettingsAction::CopyToast(on) => {
+                    self.settings.copy_toast = on;
                     self.persist_settings();
                 }
                 SettingsAction::CountdownSecs(secs) => {

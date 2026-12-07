@@ -61,7 +61,7 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         }
 
         widgets::sep(ui);
-        widgets::row_toggle(
+        if widgets::row_toggle(
             ui,
             tr(lang, "复制成功后显示提示", "Show toast after copying"),
             Some(tr(
@@ -70,6 +70,8 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                 "When off, the \"copied to clipboard\" toast is hidden; error toasts still show",
             )),
             &mut view.settings.copy_toast,
-        );
+        ) {
+            actions.push(SettingsAction::CopyToast(view.settings.copy_toast));
+        }
     });
 }

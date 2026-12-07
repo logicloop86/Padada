@@ -7,9 +7,16 @@ use super::App;
 const TOAST_MS: u64 = 1600;
 
 impl App {
-    /// 弹一条提示。
+    /// 弹一条提示。错误、保存、抓屏失败都走这里，不受「复制成功后显示提示」影响。
     pub(crate) fn toast(&mut self, msg: impl Into<String>) {
         self.toast = Some((msg.into(), Instant::now() + Duration::from_millis(TOAST_MS)));
+    }
+
+    /// 复制进剪贴板成功后的提示。开关关掉时什么都不弹。
+    pub(crate) fn toast_copied(&mut self, msg: impl Into<String>) {
+        if self.settings.copy_toast {
+            self.toast(msg);
+        }
     }
 
     /// 取当前仍然有效的提示文本。
