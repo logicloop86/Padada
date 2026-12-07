@@ -332,7 +332,9 @@ fn paint_action_bar(
             vec2(L::ACTION_ICON, L::ACTION_ICON),
         );
         crate::tool_icons::paint(painter, icon_rect, *item, color, theme::toolbar_bg());
-        if enabled && resp.on_hover_text(item_tip(*item, view, true)).clicked() {
+        // 置灰项同样带提示（含「暂未支持」后缀），见 tool_tile 的同一规则。
+        let resp = resp.on_hover_text(item_tip(*item, view, enabled));
+        if enabled && resp.clicked() {
             if let Some(action) = item_action(*item) {
                 actions.push(action);
             }
@@ -465,9 +467,15 @@ fn tool_tile(
             theme::accent(),
         );
     }
+    // 置灰的工具也要带提示（提示文案里已追加「暂未支持」）：
+    // 灰色图标连名字都没有时，用户无法知道它是什么、为什么点不动。
+    // 注意不能用 `on_disabled_hover_text`——那要求 response 本身是禁用态，
+    // 而这里的格子都是用 `ui.interact` 手绘的，response 永远 enabled；
+    // 提示文案已经说明了「暂未支持」，普通 tooltip 足够。
     if enabled {
         resp.on_hover_text(tooltip).clicked()
     } else {
+        resp.on_hover_text(tooltip);
         false
     }
 }
@@ -517,6 +525,8 @@ fn tile(
         let resp = resp.on_hover_text(tooltip);
         resp.clicked()
     } else {
+        // 手绘格子的 response 永远是 enabled，见 tool_tile 同一说明。
+        resp.on_hover_text(tooltip);
         false
     }
 }
