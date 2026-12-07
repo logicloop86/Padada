@@ -209,6 +209,11 @@ pub fn start_recording(
     backend().recorder.start(req)
 }
 
+/// 解析 ffmpeg 路径：显式设置 → PADADA_FFMPEG → 程序目录 → 数据目录 → PATH。
+pub fn locate_ffmpeg(explicit: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    backend().recorder.locate_ffmpeg(explicit)
+}
+
 // ===================== 文件管理器 =====================
 
 pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {

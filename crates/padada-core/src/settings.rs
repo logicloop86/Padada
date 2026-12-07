@@ -164,6 +164,9 @@ pub struct Settings {
     // ---- 文件与输出页 ----
     /// 录制（录屏）保存目录（None = 图片目录下的 record）
     pub record_dir: Option<String>,
+    /// 手动选择的 ffmpeg 可执行文件；None = 自动查找。
+    #[serde(default)]
+    pub ffmpeg_path: Option<String>,
     /// 录制格式（手动选择 / MP4 / GIF）
     pub record_format: RecordFormat,
     /// 录屏时捕获应用与系统声音
@@ -225,6 +228,7 @@ impl Default for Settings {
             shadow_size: 22,
             pin_all_spaces: false,
             record_dir: None,
+            ffmpeg_path: None,
             record_format: RecordFormat::Manual,
             record_system_audio: false,
             record_mic: false,

@@ -22,7 +22,7 @@
 | 在线翻译（OpenAI/DeepSeek/DeepL/DeepLX/自定义/Claude） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
 | Apple 端侧翻译 | ❌ | ❌ | ❌ 未接 | ❌ | 跳过该提供商，选下一家已启用的 |
 | 图床上传（自定义 HTTP/S3/R2/七牛/OSS/COS） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
-| 屏幕录制（MP4/GIF、选区、麦克风） | ✅ 依赖 ffmpeg | ✅ 依赖 ffmpeg | ❌ 未接 AVFoundation | ❌ | toast「当前系统不支持屏幕录制」/启动 ffmpeg 失败 |
+| 屏幕录制（MP4/GIF、选区、麦克风） | ✅ 依赖 ffmpeg（自动查找/手动选择） | ✅ 依赖 ffmpeg（自动查找/手动选择） | ❌ 未接 AVFoundation | ❌ | 找不到 ffmpeg 时弹选择框；取消则 toast 指引 |
 | 系统声音录制 | ❌ | ❌ | ❌ | ❌ | 开始录制时提示「系统声音暂不支持」 |
 | 麦克风设备枚举 | ✅ winmm | ✅ | ✅ CoreAudio | ❌ 空列表 | 下拉只有「系统默认」 |
 | 贴图跨虚拟桌面 | ✅ 跟随当前桌面（公开 IVirtualDesktopManager） | ✅ 24H2+ 原生 pin；旧版跟随 | ❌ 未接 canJoinAllSpaces | ❌ | 静默降级：贴图仍置顶，但不跨桌面 |
@@ -62,7 +62,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 |---|---|---|
 | 贴图跨虚拟桌面 | ✅ | 用公开 `IVirtualDesktopManager` 轮询前台窗口所在桌面，把贴图窗口迁移过去；约 400ms 跟随延迟，不是原生“同时显示在所有桌面” |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
-| 屏幕录制 | ✅ 但依赖 ffmpeg | ffmpeg 不在 PATH 时启动失败 |
+| 屏幕录制 | ✅ 但依赖 ffmpeg | 自动查找 app 目录/数据目录/PATH；找不到时弹文件选择并保存路径 |
 | 系统声音 | ❌ | 需要回环/虚拟声卡 |
 
 ### Windows 11
@@ -71,7 +71,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 |---|---|---|
 | 贴图跨虚拟桌面 | ✅ | 24H2+ 走原生 `IVirtualDesktopPinnedApps`；低于 24H2 自动退回 Windows 10 的跟随方案 |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
-| 屏幕录制 | ✅ 但依赖 ffmpeg | ffmpeg 不在 PATH 时启动失败 |
+| 屏幕录制 | ✅ 但依赖 ffmpeg | 自动查找 app 目录/数据目录/PATH；找不到时弹文件选择并保存路径 |
 | 系统声音 | ❌ | 需要回环/虚拟声卡 |
 
 ### Linux（stub）
@@ -137,7 +137,35 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 - 网络能力（翻译/图床）失败属于 `Failed`，用 toast 显示可读原因，不改变本地设置。
 - 未实现的能力**不许**在 UI 上假装成功；开关可以落盘，但必须能在这里查到它没有生效。
 
-## 6. 维护规则
+## 6. 外部依赖：FFmpeg
+
+录屏不是自研编码器，调用 ffmpeg 的 gdigrab/libx264 出 MP4，再按需转 GIF。因此 ffmpeg 是**运行期外部依赖**，按以下顺序解析：
+
+1. 设置里的 `ffmpeg_path`（用户手动选择过）；
+2. 环境变量 `PADADA_FFMPEG`；
+3. `padada.exe` 同目录的 `ffmpeg.exe` / `ffmpeg`；
+4. `%LOCALAPPDATA%\padada\bin\ffmpeg.exe`；
+5. `PATH` 里的 `ffmpeg.exe` / `ffmpeg`；
+6. `C:\ffmpeg\bin\ffmpeg.exe`。
+
+找不到时：
+
+- 点击录制会弹文件选择框，选中的路径写入 `settings.ffmpeg_path`，下次直接用；
+- 取消选择则 toast「未找到 ffmpeg：请安装并加入 PATH，或把 ffmpeg.exe 放到程序目录」；
+- 最终启动失败会返回可读错误，不会崩溃、不会留下半截录制。
+
+分发建议（按推荐度）：
+
+1. **随包放**：把 `ffmpeg.exe` 放到 `padada.exe` 同目录，零配置、最稳；注意 ffmpeg 的 LGPL/GPL 许可与体积（~80–120MB）。
+2. **安装到数据目录**：放到 `%LOCALAPPDATA%\padada\bin\ffmpeg.exe`。
+3. **PATH**：用户自行安装，适合开发机。
+4. **环境变量**：`PADADA_FFMPEG=D:\tools\ffmpeg.exe`，适合绿色版/多版本。
+
+不做“静默自动下载”：体积大、许可与供应链风险高，且不同 Windows 版本要选不同构建。以后若做，必须带 HTTPS、签名/哈希校验、断点续传与用户确认。
+
+长期替代：用 Windows Graphics Capture + Media Foundation 自研录制，可去掉 ffmpeg 依赖；当前未实现，按「未实现能力」登记，不作为短期方案。
+
+## 7. 维护规则
 
 1. 新增/修改一个平台能力，先改本表，再改实现。
 2. 任何 `Unsupported` 分支都必须出现在本表；CI/评审时按本表核对。
