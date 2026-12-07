@@ -48,7 +48,10 @@ pub fn acquire(lock_path: &Path) -> std::io::Result<Option<Guard>> {
         return Ok(None);
     }
     // 记下 pid，便于人工排查「是谁占着」。
-    file.set_len(0)?;
+    // 注意：拿到锁之后**绝不**再把锁放掉——pid 注记写失败也只是注记失败，
+    // 若在这里 `?` 返回，Guard 被丢、锁被释放，本进程会被当成第二个实例继续启动，
+    // 表现为「再点一次应用又起了一个」。
+    let _ = file.set_len(0);
     let _ = write!(file, "{}", std::process::id());
     let _ = file.flush();
     Ok(Some(Guard { _file: file }))

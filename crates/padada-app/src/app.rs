@@ -268,14 +268,17 @@ impl eframe::App for App {
         self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
         // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
-        if self.mode != Mode::Settings
-            && self.last_show_req.elapsed() > Duration::from_millis(300)
-        {
+        // 设置窗已经开着时也要处理：连续点两次应用，期望是把被压住的同一扇窗
+        // 拉回前台（解除最小化 + 抢焦点），而不是什么都不发生。
+        if self.last_show_req.elapsed() > Duration::from_millis(300) {
             self.last_show_req = Instant::now();
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {
                     self.show_req_seen = Some(t);
-                    self.show_settings_window(&ctx);
+                    if self.mode != Mode::Settings {
+                        self.show_settings_window(&ctx);
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
             }

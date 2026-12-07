@@ -26,7 +26,8 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    /// 全部页面 id。含尚未做成的页，只给 `--tab=` 深链接用，不进侧栏。
+    /// 侧栏顺序，与 capcap 一致（12 项、分三组）。
+    /// 未实现的页也列出来：菜单与原版保持同一张，点开是占位页而不是藏入口。
     pub const ALL: [SettingsTab; 12] = [
         SettingsTab::General,
         SettingsTab::Shortcuts,
@@ -39,17 +40,6 @@ impl SettingsTab {
         SettingsTab::Ocr,
         SettingsTab::Translate,
         SettingsTab::Permission,
-        SettingsTab::About,
-    ];
-
-    /// 侧栏实际列出的页面：只放已经能用的，分三组（偏好 / 截图 / 关于）。
-    pub const MENU: [SettingsTab; 7] = [
-        SettingsTab::General,
-        SettingsTab::Shortcuts,
-        SettingsTab::Toolbar,
-        SettingsTab::Capture,
-        SettingsTab::History,
-        SettingsTab::Files,
         SettingsTab::About,
     ];
 
