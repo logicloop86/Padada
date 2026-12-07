@@ -47,12 +47,12 @@ pub fn paint_annotation(
         AnnotationKind::Rect => {
             if a.points.len() >= 2 {
                 if a.rotation.abs() > 0.001 {
-                    let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
+                    let ir = padada_core::Rect::from_points(a.points[0], a.points[1]);
                     let pts = vec![
-                        a.rotate_point(Pt::new(r.min.x, r.min.y)),
-                        a.rotate_point(Pt::new(r.max.x, r.min.y)),
-                        a.rotate_point(Pt::new(r.max.x, r.max.y)),
-                        a.rotate_point(Pt::new(r.min.x, r.max.y)),
+                        a.rotate_point(Pt::new(ir.x, ir.y)),
+                        a.rotate_point(Pt::new(ir.right(), ir.y)),
+                        a.rotate_point(Pt::new(ir.right(), ir.bottom())),
+                        a.rotate_point(Pt::new(ir.x, ir.bottom())),
                     ]
                     .into_iter()
                     .map(|p| to_screen(p))
@@ -77,15 +77,13 @@ pub fn paint_annotation(
             if a.points.len() >= 2 {
                 let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
                 if a.rotation.abs() > 0.001 {
-                    let c = r.center();
-                    let radii = r.size() / 2.0;
+                    let ir = padada_core::Rect::from_points(a.points[0], a.points[1]);
+                    let c = ir.center();
+                    let radii = Pt::new(ir.w / 2.0, ir.h / 2.0);
                     let pts = (0..48)
                         .map(|i| {
                             let t = i as f32 / 48.0 * std::f32::consts::TAU;
-                            let p = Pt::new(
-                                c.x + radii.x * t.cos(),
-                                c.y + radii.y * t.sin(),
-                            );
+                            let p = Pt::new(c.x + radii.x * t.cos(), c.y + radii.y * t.sin());
                             to_screen(a.rotate_point(p))
                         })
                         .collect::<Vec<_>>();
