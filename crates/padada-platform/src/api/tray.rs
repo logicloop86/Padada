@@ -49,7 +49,12 @@ pub struct TrayLabels {
 }
 
 /// 发给托盘线程的指令。
+///
+/// 只有 Windows 有真实的托盘线程去消费它；macOS / Linux 走高亮的
+/// `unsupported_tray()`（发不出去的控制器），因此这两个字段在
+/// macOS 构建里"never read"。api/ 禁用 cfg，所以用 allow 压掉。
 pub enum TrayCommand {
+    #[allow(dead_code)]
     SetVisible { visible: bool, labels: TrayLabels },
 }
 
@@ -84,6 +89,9 @@ pub fn unsupported_tray() -> (TrayControl, Receiver<TrayAction>) {
     (TrayControl { tx: None }, rx)
 }
 
+/// 由**有真实托盘实现**的平台后端调用（当前是 Windows）。
+/// macOS 走 `unsupported_tray()`，所以这里在 macOS 构建中是 dead_code。
+#[allow(dead_code)]
 pub(crate) fn connected_tray(tx: Sender<TrayCommand>) -> TrayControl {
     TrayControl { tx: Some(tx) }
 }
