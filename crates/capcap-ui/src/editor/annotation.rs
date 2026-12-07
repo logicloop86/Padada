@@ -159,25 +159,36 @@ pub fn paint_annotation(
     let _ = br;
 }
 
+/// 选中框四角手柄的中心（屏幕坐标）。
+///
+/// 绘制与命中必须共用这一份几何：早先画框和试命中各算一遍，
+/// 拖手柄时会出现"画在这里、点在别处"的偏移。
+pub fn selection_handles(
+    bounds: Rect,
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+) -> [egui::Pos2; 4] {
+    let r = ERect::from_min_max(
+        to_screen(Pt::new(bounds.x, bounds.y)),
+        to_screen(Pt::new(bounds.right(), bounds.bottom())),
+    )
+    .expand(3.0);
+    [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]
+}
+
 /// 选中标注的高亮框（单独暴露，避免影响普通绘制路径）。
 pub fn paint_selection_box(painter: &egui::Painter, bounds: Rect, to_screen: &impl Fn(Pt) -> egui::Pos2) {
     let r = ERect::from_min_max(
         to_screen(Pt::new(bounds.x, bounds.y)),
         to_screen(Pt::new(bounds.right(), bounds.bottom())),
-    );
+    )
+    .expand(3.0);
     painter.rect_stroke(
-        r.expand(3.0),
+        r,
         cr(2),
         Stroke::new(1.0, theme::accent().gamma_multiply(0.9)),
         egui::StrokeKind::Outside,
     );
-    let outer = r.expand(3.0);
-    for p in [
-        outer.left_top(),
-        outer.right_top(),
-        outer.right_bottom(),
-        outer.left_bottom(),
-    ] {
+    for p in selection_handles(bounds, to_screen) {
         painter.rect_filled(ERect::from_center_size(p, vec2(5.0, 5.0)), cr(0), theme::accent());
     }
 }

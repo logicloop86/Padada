@@ -11,7 +11,7 @@ use egui::{Color32, Rect as ERect};
 mod annotation;
 mod view;
 
-pub use annotation::{paint_annotation, paint_selection_box, tool_name};
+pub use annotation::{paint_annotation, paint_selection_box, selection_handles, tool_name};
 pub use view::show;
 
 #[derive(Clone, Debug, PartialEq)]

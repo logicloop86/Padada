@@ -139,6 +139,15 @@ impl Doc {
             .map(|a| a.id)
     }
 
+    /// 只命中文字标注：文字工具点在已有文字上应「选中/编辑」，而不是再叠一条。
+    pub fn hit_test_text(&self, p: Pt, tolerance: f32) -> Option<u64> {
+        self.annotations
+            .iter()
+            .rev()
+            .find(|a| matches!(a.kind, AnnotationKind::Text(_)) && a.hit_test(p, tolerance))
+            .map(|a| a.id)
+    }
+
     /// 删除序号标注后必须重排，否则序号会出现断档（capcap 也专门修过这个问题）。
     pub fn renumber(&mut self) {
         let mut n = 0;
@@ -175,4 +184,42 @@ pub fn crop_to_doc(full: &RgbaImage, origin: Pt, selection: Rect) -> Option<Doc>
     }
     let sub = image::imageops::crop_imm(full, x0, y0, x1 - x0, y1 - y0).to_image();
     Some(Doc::new(sub))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::RgbaImage;
+
+    /// 文字工具点已有文字时应「选中文字」；点在别的标注上不能被当成文字。
+    #[test]
+    fn text_hit_ignores_non_text_annotations() {
+        let mut doc = Doc::new(RgbaImage::new(100, 100));
+        let rect_id = doc
+            .create(
+                Tool::Rect,
+                vec![Pt::new(0.0, 0.0), Pt::new(50.0, 50.0)],
+                [255, 0, 0, 255],
+                2.0,
+                20.0,
+            )
+            .unwrap();
+        let text_id = doc
+            .create(
+                Tool::Text,
+                vec![Pt::new(10.0, 10.0)],
+                [255, 0, 0, 255],
+                2.0,
+                20.0,
+            )
+            .unwrap();
+
+        let on_text = Pt::new(15.0, 15.0);
+        assert_eq!(doc.hit_test(on_text, 2.0), Some(text_id));
+        assert_eq!(doc.hit_test_text(on_text, 2.0), Some(text_id));
+
+        // 文字包围盒之外、矩形之内：普通命中是矩形，文字命中必须为空。
+        let on_rect = Pt::new(40.0, 40.0);
+        assert_eq!(doc.hit_test(on_rect, 2.0), Some(rect_id));
+        assert_eq!(doc.hit_test_text(on_rect, 2.0), None);
+    }
 }
