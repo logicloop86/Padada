@@ -26,6 +26,11 @@ pub enum Drag {
         handle: usize,
         original: Rect,
     },
+    /// 按住工具栏「移动选区」手柄拖动整个选区（grab 是冻结帧像素）。
+    MovingCapture {
+        grab: Pt,
+        original: Rect,
+    },
     MovingAnnotation {
         id: u64,
         last: Pt,

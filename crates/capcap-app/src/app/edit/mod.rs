@@ -24,8 +24,11 @@ impl App {
     // ------------------------------------------------------------------
 
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
-        // 正在拖动选区手柄时不画标注（两种拖拽互斥）。
-        if matches!(self.drag, Drag::ResizingSelection { .. }) {
+        // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
+        if matches!(
+            self.drag,
+            Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
+        ) {
             return;
         }
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
@@ -300,6 +303,7 @@ impl App {
             texture: &tex_handle,
             image_size: (w, h),
             preferred_rect: capture_rect,
+            toolbar: &self.settings.toolbar,
             tool: self.tool,
             color: self.color,
             width: self.width,

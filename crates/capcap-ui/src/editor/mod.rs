@@ -5,6 +5,7 @@
 //! 2. 主工具栏贴着图片边缘浮动，工具 / 撤销 / 输出三组用分隔线隔开；
 //! 3. 左侧竖排侧栏放「选择、橡皮、取色、设置」这类低频但常驻的工具。
 
+use capcap_core::toolbar::ToolbarLayout;
 use capcap_core::{Annotation, Lang, Tool};
 use egui::{Color32, Rect as ERect};
 
@@ -37,6 +38,8 @@ pub struct EditorView<'a> {
     /// 指定画布在屏幕上的位置（capcap 的浮动编辑：图片就地贴在选区上）；
     /// 为 None 时按「居中、最大不超过原尺寸」自动布局（历史图再编辑走这条路）。
     pub preferred_rect: Option<ERect>,
+    /// 用户配置的工具栏布局：主工具栏（bottom）与侧工具栏（右侧竖栏）。
+    pub toolbar: &'a ToolbarLayout,
     pub tool: Tool,
     pub color: Color32,
     pub width: f32,
@@ -57,5 +60,7 @@ pub struct EditorFrame {
     pub image_rect: ERect,
     /// points per image pixel
     pub spx: f32,
+    /// 「移动选区」手柄（DragHandle）所在的屏幕矩形；按住拖动它移动整个选区。
+    pub move_grab: Option<ERect>,
 }
 
