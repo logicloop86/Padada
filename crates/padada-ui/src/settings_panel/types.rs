@@ -143,6 +143,7 @@ pub enum SettingsAction {
     HistoryActivate,
     SetHistoryKind(Option<padada_core::history::HistoryKind>),
     ToggleHistoryLock,
+    ToggleHistoryNotch,
     ChooseSaveDir,
     ResetSaveDir,
     OpenSaveDir,

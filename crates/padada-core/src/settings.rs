@@ -121,6 +121,9 @@ pub struct Settings {
     /// 锁定历史：暂停新增条目，已有条目保留。
     #[serde(default)]
     pub history_locked: bool,
+    /// 历史面板使用顶部刘海条样式（否则独立弹窗）。
+    #[serde(default)]
+    pub history_notch: bool,
     /// 文本 / 文件历史条数（10 - 500，真机出厂 100）
     pub history_text_limit: usize,
     /// 保存目录（None = 图片目录）
@@ -212,6 +215,7 @@ impl Default for Settings {
             history_limit: 10,
             history_clipboard: false,
             history_locked: false,
+            history_notch: false,
             history_text_limit: 100,
             save_dir: None,
             ask_save_path: true,

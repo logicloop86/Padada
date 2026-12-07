@@ -215,6 +215,10 @@ impl App {
                     self.settings.history_locked = !self.settings.history_locked;
                     self.persist_settings();
                 }
+                SettingsAction::ToggleHistoryNotch => {
+                    self.settings.history_notch = !self.settings.history_notch;
+                    self.persist_settings();
+                }
                 SettingsAction::HistoryActivate => {
                     if let Some(id) = self.history_cursor.clone() {
                         self.copy_history(&id);

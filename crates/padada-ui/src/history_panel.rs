@@ -193,3 +193,146 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
     }
     actions
 }
+
+/// 刘海条样式：顶部横向卡片，适合屏幕顶部快速取用。
+pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
+    let mut actions = Vec::new();
+    if ui.memory(|m| m.focused().is_none()) {
+        let left = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft));
+        let right = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowRight));
+        let enter = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
+        let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        if left {
+            actions.push(HistoryPanelAction::Move(-1));
+        }
+        if right {
+            actions.push(HistoryPanelAction::Move(1));
+        }
+        if enter {
+            if let Some(e) = view
+                .entries
+                .get(view.cursor.min(view.entries.len().saturating_sub(1)))
+            {
+                actions.push(HistoryPanelAction::Copy(e.id.clone()));
+            }
+        }
+        if esc {
+            actions.push(HistoryPanelAction::Close);
+        }
+    }
+    ui.painter().rect_filled(ui.max_rect(), 0, theme::window_bg());
+    let full = ui.max_rect();
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(full.left() + h::PAD, full.top() + 8.0),
+            pos2(full.right() - 44.0, full.top() + h::NOTCH_HEADER_H),
+        ),
+        tr(view.lang, "历史", "History"),
+        theme::title_font(15.0),
+        theme::text(),
+        f32::INFINITY,
+    );
+    let close = Rect::from_min_size(
+        pos2(full.right() - 30.0, full.top() + 8.0),
+        vec2(20.0, 20.0),
+    );
+    let resp = ui.interact(close, ui.scope_id().with("hn-close"), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(close, egui::CornerRadius::from(5), theme::tile_hover());
+    }
+    widgets::text_ink_centered(
+        ui.painter(),
+        close,
+        "×",
+        theme::font(14.0),
+        theme::text_dim(),
+        18.0,
+    );
+    if resp.clicked() {
+        actions.push(HistoryPanelAction::Close);
+    }
+
+    let list = Rect::from_min_max(
+        pos2(full.left() + h::PAD, full.top() + h::NOTCH_HEADER_H),
+        pos2(full.right() - h::PAD, full.bottom() - 8.0),
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
+    egui::ScrollArea::horizontal()
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = h::NOTCH_GAP;
+                for (index, entry) in view.entries.iter().enumerate() {
+                    let (card, resp) = ui.allocate_exact_size(
+                        vec2(h::NOTCH_CARD_W, h::NOTCH_CARD_H),
+                        Sense::click(),
+                    );
+                    if index == view.cursor {
+                        ui.painter().rect_filled(
+                            card,
+                            egui::CornerRadius::from(8),
+                            theme::accent().gamma_multiply(0.22),
+                        );
+                    } else if resp.hovered() {
+                        ui.painter()
+                            .rect_filled(card, egui::CornerRadius::from(8), theme::tile_hover());
+                    }
+                    let thumb = Rect::from_min_size(
+                        pos2(card.left() + 6.0, card.top() + 6.0),
+                        vec2(h::NOTCH_CARD_W - 12.0, h::NOTCH_THUMB_H),
+                    );
+                    if let Some(tex) = view.thumbs.get(&entry.id) {
+                        ui.painter().image(
+                            tex.id(),
+                            thumb,
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        ui.painter()
+                            .rect_filled(thumb, egui::CornerRadius::from(4), theme::tile_hover());
+                    }
+                    widgets::text_ink_left(
+                        ui.painter(),
+                        Rect::from_min_max(
+                            pos2(card.left() + 7.0, thumb.bottom() + 8.0),
+                            pos2(card.right() - 5.0, thumb.bottom() + 28.0),
+                        ),
+                        &entry.time_label(),
+                        theme::font(10.0),
+                        theme::text(),
+                        f32::INFINITY,
+                    );
+                    let sub = if entry.kind == padada_core::history::HistoryKind::File {
+                        entry
+                            .path
+                            .as_deref()
+                            .and_then(|p| std::path::Path::new(p).file_name())
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| tr(view.lang, "文件", "File").to_owned())
+                    } else {
+                        format!("{} × {}", entry.width, entry.height)
+                    };
+                    widgets::text_ink_left(
+                        ui.painter(),
+                        Rect::from_min_max(
+                            pos2(card.left() + 7.0, thumb.bottom() + 29.0),
+                            pos2(card.right() - 5.0, thumb.bottom() + 47.0),
+                        ),
+                        &sub,
+                        theme::font(9.0),
+                        theme::text_dim(),
+                        f32::INFINITY,
+                    );
+                    if resp.double_clicked() {
+                        actions.push(HistoryPanelAction::Edit(entry.id.clone()));
+                    } else if resp.clicked() {
+                        actions.push(HistoryPanelAction::Copy(entry.id.clone()));
+                    }
+                }
+            });
+        });
+    actions
+}

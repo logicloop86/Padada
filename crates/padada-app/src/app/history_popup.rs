@@ -14,6 +14,23 @@ fn history_id() -> ViewportId {
     ViewportId::from_hash_of("padada-history-popup")
 }
 
+fn notch_pos() -> [f32; 2] {
+    let mut best = None;
+    for m in padada_platform::monitors() {
+        if m.primary {
+            best = Some(m.bounds);
+            break;
+        }
+    }
+    let b = best
+        .or_else(|| padada_platform::monitors().first().map(|m| m.bounds))
+        .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+    [
+        b.x + (b.w - padada_ui::layout::history_popup::NOTCH_W) / 2.0,
+        b.y + 8.0,
+    ]
+}
+
 impl App {
     pub(crate) fn show_history_popup(&mut self, ctx: &Context) {
         if !self.history_popup {
@@ -26,14 +43,28 @@ impl App {
         let sink = actions.clone();
         let cursor = Arc::new(std::sync::atomic::AtomicUsize::new(self.history_popup_cursor));
         let cursor_view = cursor.clone();
+        let notch = self.settings.history_notch;
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title(padada_core::i18n::tr(lang, "历史", "History"))
+            .with_resizable(!notch)
+            .with_decorations(false)
+            .with_taskbar(false);
+        if notch {
+            builder = builder
+                .with_inner_size([
+                    padada_ui::layout::history_popup::NOTCH_W,
+                    padada_ui::layout::history_popup::NOTCH_H,
+                ])
+                .with_position(notch_pos());
+        } else {
+            builder = builder.with_inner_size([
+                padada_ui::layout::history_popup::WIDTH,
+                padada_ui::layout::history_popup::HEIGHT,
+            ]);
+        }
         ctx.show_viewport_deferred(
             history_id(),
-            egui::ViewportBuilder::default()
-                .with_title(padada_core::i18n::tr(lang, "历史", "History"))
-                .with_inner_size([padada_ui::layout::history_popup::WIDTH, padada_ui::layout::history_popup::HEIGHT])
-                .with_resizable(true)
-                .with_decorations(false)
-                .with_taskbar(false),
+            builder,
             move |ctx, _class| {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE.fill(padada_ui::theme::window_bg()))
@@ -44,7 +75,11 @@ impl App {
                             thumbs: &thumbs,
                             cursor: cursor_view.load(std::sync::atomic::Ordering::Relaxed),
                         };
-                        let acts = history_panel::show(ui, &view);
+                        let acts = if notch {
+                            history_panel::show_notch(ui, &view)
+                        } else {
+                            history_panel::show(ui, &view)
+                        };
                         if let Ok(mut a) = sink.lock() {
                             a.extend(acts);
                         }
