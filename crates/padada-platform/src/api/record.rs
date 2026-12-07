@@ -2,7 +2,7 @@
 //!
 //! 录制是长事务：start 返回一个可 stop 的句柄，句柄里持有平台进程/会话。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::PlatformError;
 
@@ -26,6 +26,8 @@ pub struct RecordRequest {
     pub mic: Option<String>,
     /// 只录这块区域；None = 整屏。
     pub region: Option<RecordRegion>,
+    /// 用户在设置里手动选择的 ffmpeg 路径；None = 自动查找。
+    pub ffmpeg: Option<PathBuf>,
 }
 
 pub trait Recorder: Send {
@@ -36,4 +38,10 @@ pub trait Recorder: Send {
 pub trait RecorderBackend: Send + Sync {
     fn supported(&self) -> bool;
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError>;
+
+    /// 解析 ffmpeg 可执行文件：显式路径 → 环境变量 → 程序目录 → PATH。
+    /// 非 Windows 平台默认没有 ffmpeg 录屏实现，返回 None。
+    fn locate_ffmpeg(&self, _explicit: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
 }

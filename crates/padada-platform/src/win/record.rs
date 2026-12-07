@@ -4,11 +4,59 @@
 //! 找不到 ffmpeg 时返回 Failed，界面提示而不是崩溃。
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use crate::api::{PlatformError, RecordRequest, Recorder, RecorderBackend};
+
+/// 按优先级查找 ffmpeg：显式路径 → PADADA_FFMPEG → 程序目录 → LOCALAPPDATA\padada\bin → PATH → C:\ffmpeg\bin。
+pub fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
+    let check = |p: &Path| p.is_file();
+
+    if let Some(p) = explicit {
+        if check(p) {
+            return Some(p.to_path_buf());
+        }
+    }
+    if let Some(p) = std::env::var_os("PADADA_FFMPEG") {
+        let p = PathBuf::from(p);
+        if check(&p) {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ["ffmpeg.exe", "ffmpeg"] {
+                let p = dir.join(name);
+                if check(&p) {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let p = PathBuf::from(local).join("padada").join("bin").join("ffmpeg.exe");
+        if check(&p) {
+            return Some(p);
+        }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            for name in ["ffmpeg.exe", "ffmpeg"] {
+                let p = dir.join(name);
+                if check(&p) {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    let fallback = PathBuf::from(r"C:\ffmpeg\bin\ffmpeg.exe");
+    if check(&fallback) {
+        return Some(fallback);
+    }
+    None
+}
 
 pub struct WinRecorder;
 
@@ -17,7 +65,16 @@ impl RecorderBackend for WinRecorder {
         true
     }
 
+    fn locate_ffmpeg(&self, explicit: Option<&Path>) -> Option<PathBuf> {
+        find_ffmpeg(explicit)
+    }
+
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
+        let Some(ffmpeg) = find_ffmpeg(req.ffmpeg.as_deref()) else {
+            return Err(PlatformError::Failed(anyhow::Error::msg(
+                "未找到 ffmpeg.exe。请安装 ffmpeg 并加入 PATH，或把 ffmpeg.exe 放到 padada.exe 同目录，或在提示时手动选择。",
+            )));
+        };
         let final_path = req.output.clone();
         let temp = if req.gif {
             final_path.with_extension("mp4")
@@ -63,7 +120,7 @@ impl RecorderBackend for WinRecorder {
         }
         args.push(temp.display().to_string());
 
-        let child = Command::new("ffmpeg")
+        let child = Command::new(&ffmpeg)
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -71,11 +128,13 @@ impl RecorderBackend for WinRecorder {
             .spawn()
             .map_err(|e| {
                 PlatformError::Failed(anyhow::Error::msg(format!(
-                    "启动 ffmpeg 失败（请确认已在 PATH 中）：{e}"
+                    "启动 ffmpeg 失败（{}）：{e}",
+                    ffmpeg.display()
                 )))
             })?;
         Ok(Box::new(FfmpegRecorder {
             child: Some(child),
+            ffmpeg,
             temp,
             final_path,
             gif: req.gif,
@@ -85,6 +144,7 @@ impl RecorderBackend for WinRecorder {
 
 struct FfmpegRecorder {
     child: Option<Child>,
+    ffmpeg: PathBuf,
     temp: PathBuf,
     final_path: PathBuf,
     gif: bool,
@@ -115,7 +175,7 @@ impl Recorder for FfmpegRecorder {
             }
         }
         if self.gif && self.temp.exists() {
-            let ok = Command::new("ffmpeg")
+            let ok = Command::new(&self.ffmpeg)
                 .args([
                     "-y",
                     "-i",
@@ -135,5 +195,19 @@ impl Recorder for FfmpegRecorder {
             }
         }
         Ok(self.temp.clone())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_ffmpeg_path_wins() {
+        let dir = std::env::temp_dir().join(format!("padada-ffmpeg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ffmpeg.exe");
+        std::fs::write(&path, b"x").unwrap();
+        assert_eq!(find_ffmpeg(Some(&path)), Some(path.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

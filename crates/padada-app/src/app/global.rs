@@ -508,6 +508,19 @@ impl App {
             self.toast("当前系统不支持屏幕录制");
             return;
         }
+        let explicit = self.settings.ffmpeg_path.as_deref().map(std::path::Path::new);
+        if padada_platform::record::locate_ffmpeg(explicit).is_none() {
+            let Some(picked) = rfd::FileDialog::new()
+                .set_title("选择 ffmpeg.exe")
+                .add_filter("ffmpeg", &["exe"])
+                .pick_file()
+            else {
+                self.toast("未找到 ffmpeg：请安装并加入 PATH，或把 ffmpeg.exe 放到程序目录");
+                return;
+            };
+            self.settings.ffmpeg_path = Some(picked.display().to_string());
+            self.persist_settings();
+        }
         let dir = self
             .settings
             .record_dir
@@ -550,6 +563,7 @@ impl App {
             gif,
             mic,
             region,
+            ffmpeg: self.settings.ffmpeg_path.as_ref().map(std::path::PathBuf::from),
         };
         match padada_platform::record::start_recording(&req) {
             Ok(rec) => {
