@@ -13,6 +13,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 pub enum TrayAction {
     /// 开始框选截图
     Screenshot,
+    /// 直接截全屏（不框选）
+    CaptureFullScreen,
     /// 打开设置窗口
     Settings,
     /// 退出进程
@@ -23,6 +25,7 @@ pub enum TrayAction {
 #[derive(Clone, Debug)]
 pub struct TrayLabels {
     pub screenshot: String,
+    pub fullscreen: String,
     pub settings: String,
     pub quit: String,
 }

@@ -14,6 +14,7 @@ impl App {
             self.settings.show_menu_bar_icon,
             tray::TrayLabels {
                 screenshot: tr(lang, "截图", "Screenshot").to_owned(),
+                fullscreen: tr(lang, "截全屏", "Capture full screen").to_owned(),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
@@ -27,6 +28,11 @@ impl App {
                 TrayAction::Screenshot => {
                     if self.mode != Mode::Capture {
                         self.begin_capture(ctx);
+                    }
+                }
+                TrayAction::CaptureFullScreen => {
+                    if !matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
+                        self.begin_fullscreen_capture(ctx);
                     }
                 }
                 TrayAction::Settings => {

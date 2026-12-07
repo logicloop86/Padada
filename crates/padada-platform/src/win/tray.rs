@@ -30,8 +30,9 @@ use crate::api::tray::{
 };
 
 const ID_SHOT: usize = 1;
-const ID_SETTINGS: usize = 2;
-const ID_QUIT: usize = 3;
+const ID_FULL: usize = 2;
+const ID_SETTINGS: usize = 3;
+const ID_QUIT: usize = 4;
 const CALLBACK_MSG: u32 = 0x8000;
 static CLASS_NAME: [u16; 11] = utf16(b"PadadaTray");
 
@@ -130,6 +131,7 @@ fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
         }
         let menu = CreatePopupMenu();
         append(menu, ID_SHOT, &labels.screenshot);
+        append(menu, ID_FULL, &labels.fullscreen);
         append(menu, ID_SETTINGS, &labels.settings);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_QUIT, &labels.quit);
@@ -254,6 +256,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         let id = (wparam & 0xffff) as usize;
         let action = match id {
             ID_SHOT => Some(TrayAction::Screenshot),
+            ID_FULL => Some(TrayAction::CaptureFullScreen),
             ID_SETTINGS => Some(TrayAction::Settings),
             ID_QUIT => Some(TrayAction::Quit),
             _ => None,
