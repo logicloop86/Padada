@@ -71,6 +71,67 @@ fn draw_image(pixmap: &mut Pixmap, src: &image::RgbaImage, rect: crate::geometry
 }
 
 
+/// 旋转图片：按目标矩形放置后绕中心旋转，逐像素反向采样。
+fn draw_image_rotated(
+    pixmap: &mut Pixmap,
+    src: &image::RgbaImage,
+    rect: crate::geometry::Rect,
+    center: crate::geometry::Pt,
+    angle: f32,
+) {
+    if angle.abs() < 0.001 || rect.w <= 0.0 || rect.h <= 0.0 {
+        draw_image(pixmap, src, rect);
+        return;
+    }
+    let (sin, cos) = angle.sin_cos();
+    let rot = |x: f32, y: f32| {
+        let dx = x - center.x;
+        let dy = y - center.y;
+        crate::geometry::Pt::new(center.x + dx * cos - dy * sin, center.y + dx * sin + dy * cos)
+    };
+    let corners = [
+        rot(rect.x, rect.y),
+        rot(rect.right(), rect.y),
+        rot(rect.right(), rect.bottom()),
+        rot(rect.x, rect.bottom()),
+    ];
+    let x0 = corners.iter().map(|p| p.x).fold(f32::INFINITY, f32::min).floor() as i64;
+    let x1 = corners.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+    let y0 = corners.iter().map(|p| p.y).fold(f32::INFINITY, f32::min).floor() as i64;
+    let y1 = corners.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+    let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
+    let (sw, sh) = src.dimensions();
+    let data = pixmap.data_mut();
+    let (nsin, ncos) = (-angle).sin_cos();
+    for y in y0.max(0)..y1.min(ph) {
+        for x in x0.max(0)..x1.min(pw) {
+            let dx = x as f32 + 0.5 - center.x;
+            let dy = y as f32 + 0.5 - center.y;
+            let px = center.x + dx * ncos - dy * nsin;
+            let py = center.y + dx * nsin + dy * ncos;
+            if px < rect.x || py < rect.y || px >= rect.right() || py >= rect.bottom() {
+                continue;
+            }
+            let u = ((px - rect.x) / rect.w).clamp(0.0, 0.999_999);
+            let v = ((py - rect.y) / rect.h).clamp(0.0, 0.999_999);
+            let s = src.get_pixel((u * sw as f32) as u32, (v * sh as f32) as u32);
+            let a = s[3] as u32;
+            if a == 0 {
+                continue;
+            }
+            let idx = ((y * pw + x) * 4) as usize;
+            let inv = 255 - a;
+            let sr = (s[0] as u32 * a + 127) / 255;
+            let sg = (s[1] as u32 * a + 127) / 255;
+            let sb = (s[2] as u32 * a + 127) / 255;
+            data[idx] = (sr + data[idx] as u32 * inv / 255) as u8;
+            data[idx + 1] = (sg + data[idx + 1] as u32 * inv / 255) as u8;
+            data[idx + 2] = (sb + data[idx + 2] as u32 * inv / 255) as u8;
+            data[idx + 3] = (a + data[idx + 3] as u32 * inv / 255) as u8;
+        }
+    }
+}
+
 /// 放大镜贴片：把区域内容以中心为轴放大，画成圆形镜片并加一圈描边。
 fn draw_magnifier(pixmap: &mut Pixmap, a: &Annotation, rect: crate::geometry::Rect) {
     let x0 = rect.x.round() as i64;
@@ -263,7 +324,7 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Image => {
             if let (Some(img), Some(r)) = (a.image.as_ref(), a.bounds_rect()) {
-                draw_image(pixmap, img, r);
+                draw_image_rotated(pixmap, img, r, a.rotation_center(), a.rotation);
             }
         }
         AnnotationKind::Spotlight => {
@@ -461,6 +522,26 @@ mod tests {
         a.width = 4.0;
         doc.annotations.push(a);
         doc
+    }
+
+    #[test]
+    fn rotated_image_renders_rotated() {
+        let bg = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
+        let mut doc = Doc::new(bg);
+        let src = image::RgbaImage::from_pixel(40, 20, image::Rgba([220, 20, 20, 255]));
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Image,
+            vec![Pt::new(10.0, 40.0), Pt::new(90.0, 60.0)],
+        );
+        a.image = Some(std::sync::Arc::new(src));
+        a.rotation = std::f32::consts::FRAC_PI_2;
+        doc.annotations.push(a);
+        let out = crate::export::render(&doc);
+        let inside = out.get_pixel(50, 15).0;
+        assert!(inside[0] > 180 && inside[1] < 80, "inside={:?}", inside);
+        let outside = out.get_pixel(10, 50).0;
+        assert!(outside[0] > 240 && outside[1] > 240, "outside={:?}", outside);
     }
 
     #[test]

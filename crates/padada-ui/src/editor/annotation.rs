@@ -223,12 +223,39 @@ pub fn paint_annotation(
                         Some(handle)
                     });
                 if let Some(tex) = tex {
-                    painter.image(
-                        tex.id(),
-                        rect,
-                        ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
+                    if a.rotation.abs() > 0.001 {
+                        let ir = padada_core::Rect::from_points(a.points[0], *last);
+                        let corners = [
+                            a.rotate_point(Pt::new(ir.x, ir.y)),
+                            a.rotate_point(Pt::new(ir.right(), ir.y)),
+                            a.rotate_point(Pt::new(ir.right(), ir.bottom())),
+                            a.rotate_point(Pt::new(ir.x, ir.bottom())),
+                        ];
+                        let uvs = [
+                            pos2(0.0, 0.0),
+                            pos2(1.0, 0.0),
+                            pos2(1.0, 1.0),
+                            pos2(0.0, 1.0),
+                        ];
+                        let mut mesh = egui::Mesh::with_texture(tex.id());
+                        for (p, uv) in corners.into_iter().zip(uvs) {
+                            mesh.vertices.push(egui::epaint::Vertex {
+                                pos: to_screen(p),
+                                uv,
+                                color: Color32::WHITE,
+                            });
+                        }
+                        mesh.add_triangle(0, 1, 2);
+                        mesh.add_triangle(0, 2, 3);
+                        painter.add(egui::Shape::mesh(mesh));
+                    } else {
+                        painter.image(
+                            tex.id(),
+                            rect,
+                            ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
                 }
             }
         }

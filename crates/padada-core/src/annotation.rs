@@ -301,6 +301,7 @@ impl Annotation {
                 | AnnotationKind::Arrow
                 | AnnotationKind::Pen
                 | AnnotationKind::Highlighter
+                | AnnotationKind::Image
                 | AnnotationKind::Text(_)
         )
     }
