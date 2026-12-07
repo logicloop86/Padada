@@ -42,6 +42,9 @@ pub use metrics::*;
 pub enum Style {
     /// NSSlider：浅轨 + 竖胶囊把手 + 刻度点 + 无填充
     Tickmarks,
+    /// NSSlider（历史记录页那条）：浅轨 + 竖胶囊把手 + 刻度点 + **淡蓝填充**
+    /// 真机填充色是蓝 36% 压在轨道上 (62,92,132)，与 `Plain` 的浅灰填充不是一回事。
+    TickmarksFilled,
     /// SwiftUI Slider：深轨 + 蓝色填充 + 圆形把手
     Plain,
 }
@@ -50,14 +53,19 @@ impl Style {
     fn knob_color(self) -> Color32 {
         match self {
             Style::Tickmarks => theme::slider_knob_dim(),
+            Style::TickmarksFilled => theme::slider_knob_dim2(),
             Style::Plain => theme::slider_knob(),
         }
     }
     fn track_color(self) -> Color32 {
         match self {
             Style::Tickmarks => theme::slider_track_tick(),
+            Style::TickmarksFilled => theme::slider_track_dim(),
             Style::Plain => theme::slider_track(),
         }
+    }
+    fn has_ticks(self) -> bool {
+        matches!(self, Style::Tickmarks | Style::TickmarksFilled)
     }
 }
 
@@ -84,6 +92,41 @@ pub fn show_in(
     range: (f32, f32),
     style: Style,
 ) -> (Rect, bool) {
+    show_in_ticks(ui, id, rect, value, range, style, Ticks::default_metrics())
+}
+
+/// 刻度点几何。真机**每页的刻度分布不一样**（截图页首个点在轨道左 +59、跨度 341；
+/// 历史记录页首点 +61、跨度 279），所以是参数而不是常量。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ticks {
+    pub inset: f32,
+    pub span: f32,
+    pub count: usize,
+}
+
+impl Ticks {
+    pub const fn default_metrics() -> Self {
+        Self {
+            inset: metrics::TICK_INSET_L,
+            span: metrics::TICK_SPAN,
+            count: metrics::TICK_COUNT,
+        }
+    }
+    pub const fn new(inset: f32, span: f32, count: usize) -> Self {
+        Self { inset, span, count }
+    }
+}
+
+/// 带自定义刻度几何的版本（唯一实现，`show_in` 就是拿默认刻度调它）。
+pub fn show_in_ticks(
+    ui: &Ui,
+    id: &str,
+    rect: Rect,
+    value: &mut f32,
+    range: (f32, f32),
+    style: Style,
+    ticks: Ticks,
+) -> (Rect, bool) {
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag());
 
     let (lo, hi) = range;
@@ -92,7 +135,7 @@ pub fn show_in(
     // - NSSlider 的轨道两端各留半个把手宽：轨道 286..692、值在最小时把手中心 290；
     // - SwiftUI 的把手可以走到轨道端点：值 22/1..70 时中心 410 = 286 + 406*0.304。
     let inset = match style {
-        Style::Tickmarks => KNOB_W / 2.0,
+        Style::Tickmarks | Style::TickmarksFilled => KNOB_W / 2.0,
         Style::Plain => 0.0,
     };
     let x0 = rect.left() + inset;
@@ -114,13 +157,13 @@ pub fn show_in(
 
     let t = ((*value - lo) / span).clamp(0.0, 1.0);
     let knob_x = x0 + t * travel;
-    paint(ui, rect, knob_x, style);
+    paint(ui, rect, knob_x, style, ticks);
 
     (rect, changed)
 }
 
 /// 唯一的绘制实现：轨道 → 填充（仅 `Plain`）→ 刻度（仅 `Tickmarks`）→ 把手。
-fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style) {
+fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style, ticks: Ticks) {
     let p = ui.painter().with_clip_rect(rect.expand(2.0));
     let cy = rect.center().y;
     let track = Rect::from_min_max(
@@ -137,17 +180,25 @@ fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style) {
         );
         p.rect_filled(fill, cr(TRACK_R), theme::slider_fill());
     }
+    if style == Style::TickmarksFilled {
+        let fill = Rect::from_min_max(
+            track.left_top(),
+            pos2(knob_x.max(track.left()), track.bottom()),
+        );
+        p.rect_filled(fill, cr(TRACK_R), theme::slider_fill_soft());
+    }
 
-    if style == Style::Tickmarks {
-        for i in 0..TICK_COUNT {
-            let k = i as f32 / (TICK_COUNT - 1) as f32;
-            let x = track.left() + TICK_INSET_L + k * TICK_SPAN;
+    if style.has_ticks() {
+        let last = (ticks.count.max(2) - 1) as f32;
+        for i in 0..ticks.count {
+            let k = i as f32 / last;
+            let x = track.left() + ticks.inset + k * ticks.span;
             p.circle_filled(pos2(x, cy + TICK_DY), TICK_R, theme::slider_tick());
         }
     }
 
     match style {
-        Style::Tickmarks => {
+        Style::Tickmarks | Style::TickmarksFilled => {
             let r = Rect::from_center_size(pos2(knob_x, cy), vec2(KNOB_W, H));
             p.rect_filled(r, cr(KNOB_R), style.knob_color());
         }
