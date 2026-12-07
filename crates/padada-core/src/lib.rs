@@ -12,6 +12,7 @@ pub mod encode;
 pub mod export;
 pub mod geometry;
 pub mod history;
+pub mod merge;
 pub mod imagehost;
 pub mod i18n;
 pub mod ocr;
