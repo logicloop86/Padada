@@ -446,13 +446,18 @@ impl App {
                         } => {
                             let angle = (ip.y - center.y).atan2(ip.x - center.x);
                             let delta = angle - start_angle;
-                            for (id, pts, rot) in &originals {
+                            for (id, pts, rot, old_center) in &originals {
                                 if let Some(a) = doc.get_mut(*id) {
+                                    let new_center = padada_core::annotation::rotate_around(
+                                        *old_center,
+                                        center,
+                                        delta,
+                                    );
+                                    let dx = new_center.x - old_center.x;
+                                    let dy = new_center.y - old_center.y;
                                     a.points = pts
                                         .iter()
-                                        .map(|p| {
-                                            padada_core::annotation::rotate_around(*p, center, delta)
-                                        })
+                                        .map(|p| Pt::new(p.x + dx, p.y + dy))
                                         .collect();
                                     a.rotation = rot + delta;
                                 }
@@ -979,7 +984,7 @@ impl App {
         &self,
         map: &ImageMap,
         screen: egui::Pos2,
-    ) -> Option<(Pt, f32, Vec<(u64, Vec<Pt>, f32)>)> {
+    ) -> Option<(Pt, f32, Vec<(u64, Vec<Pt>, f32, Pt)>)> {
         let doc = self.doc.as_ref()?;
         let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
         let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
@@ -1008,7 +1013,16 @@ impl App {
         let originals = self
             .multi
             .iter()
-            .filter_map(|id| doc.get(*id).map(|a| (*id, a.points.clone(), a.rotation)))
+            .filter_map(|id| {
+                doc.get(*id).map(|a| {
+                    (
+                        *id,
+                        a.points.clone(),
+                        a.rotation,
+                        a.base_bounds().center(),
+                    )
+                })
+            })
             .collect();
         Some((center, start_angle, originals))
     }
