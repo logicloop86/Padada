@@ -20,6 +20,7 @@ pub enum Tool {
     Highlighter,
     Mosaic,
     Blur,
+    Spotlight,
     Text,
     Number,
     Eraser,
@@ -30,7 +31,13 @@ impl Tool {
     pub fn is_drag_shape(self) -> bool {
         matches!(
             self,
-            Tool::Rect | Tool::Ellipse | Tool::Arrow | Tool::Line | Tool::Blur | Tool::Mosaic
+            Tool::Rect
+                | Tool::Ellipse
+                | Tool::Arrow
+                | Tool::Line
+                | Tool::Blur
+                | Tool::Mosaic
+                | Tool::Spotlight
         )
     }
 
@@ -65,8 +72,18 @@ pub enum AnnotationKind {
     Highlighter,
     Mosaic,
     Blur,
+    /// 聚光灯：选区外整张压暗，选区内保持原样（圆角矩形亮区）。
+    Spotlight,
     Text(String),
     Number(u32),
+}
+
+/// 聚光灯外部压暗的 alpha（导出与编辑器预览共用）。
+pub const SPOTLIGHT_DIM_ALPHA: u8 = 150;
+
+/// 聚光灯亮区圆角半径（图片像素）。导出与预览共用同一算式，避免两处形状不一致。
+pub fn spotlight_radius(r: Rect) -> f32 {
+    (r.w.min(r.h) * 0.12).clamp(6.0, 36.0)
 }
 
 impl AnnotationKind {
@@ -78,7 +95,11 @@ impl AnnotationKind {
     pub fn is_area(&self) -> bool {
         matches!(
             self,
-            AnnotationKind::Rect | AnnotationKind::Ellipse | AnnotationKind::Mosaic | AnnotationKind::Blur
+            AnnotationKind::Rect
+                | AnnotationKind::Ellipse
+                | AnnotationKind::Mosaic
+                | AnnotationKind::Blur
+                | AnnotationKind::Spotlight
         )
     }
 }
@@ -170,9 +191,10 @@ impl Annotation {
     /// 命中测试。`tolerance` 为额外容差（物理像素）。
     pub fn hit_test(&self, p: Pt, tolerance: f32) -> bool {
         match &self.kind {
-            AnnotationKind::Rect | AnnotationKind::Mosaic | AnnotationKind::Blur => {
-                self.bounds().expand(tolerance).contains(p)
-            }
+            AnnotationKind::Rect
+            | AnnotationKind::Mosaic
+            | AnnotationKind::Blur
+            | AnnotationKind::Spotlight => self.bounds().expand(tolerance).contains(p),
             AnnotationKind::Ellipse => {
                 let b = self.bounds();
                 if b.w <= 0.0 || b.h <= 0.0 {

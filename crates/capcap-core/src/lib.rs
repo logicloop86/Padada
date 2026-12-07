@@ -20,7 +20,7 @@ pub mod settings;
 pub mod shortcut;
 pub mod toolbar;
 
-pub use annotation::{Annotation, AnnotationKind, Tool};
+pub use annotation::{Annotation, AnnotationKind, Tool, SPOTLIGHT_DIM_ALPHA};
 pub use document::{crop_to_doc, Doc};
 pub use geometry::{Pt, Rect};
 pub use history::HistoryEntry;
