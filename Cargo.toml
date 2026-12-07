@@ -27,7 +27,9 @@ fontdue = "0.9"
 arboard = "3.7"
 xcap = "0.9"
 rfd = "0.18"
-eframe = { version = "=0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+# clipboard：egui-winit 接管 Ctrl+X/C/V 才能把系统剪贴板内容送进输入框；
+# 不开这个 feature 时它只有一个「进程内剪贴板」，用户从别处复制文字粘贴永远是空。
+eframe = { version = "=0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 egui = "=0.37.0"
 windows-sys = { version = "0.60", features = [
     "Win32_Foundation",

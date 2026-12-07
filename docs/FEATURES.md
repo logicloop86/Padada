@@ -184,6 +184,8 @@ python3 tools/ui_check.py                                          # 含静态�
 
 - 2026-12-07（编辑器悬停提示）：① 工具栏每个格子、左侧「选择/设置」、右侧动作竖栏悬停都给名称提示；置灰项同样有提示，名字后追加「（暂未支持）」，用户至少知道它是什么、为什么点不动。② 根因两处：egui 默认要求指针「完全静止 0.5s」才弹提示，真实鼠标/触控板持续 1px 抖动时 `is_still()` 永远为 false，一条提示都不会出现（用 `SetCursorPos` 合成无抖动指针却能弹出，极易误判为"功能正常"）；`theme::apply_style` 关掉 `show_tooltips_only_when_still`、`tooltip_delay` 0.5→0.35s。③ `on_disabled_hover_text` 对手绘格子无效——`ui.interact` 的 response 永远 enabled，不满足"禁用态"条件，置灰格必须用普通 `on_hover_text`。实测：首格「矩形」、置灰「表情（暂未支持）」、动作竖栏、点击后再悬停均正常弹出。`cargo test --workspace` 93 个单测全过。
 
+- 2026-12-07（文字输入浮层重做）：① 视觉与工具栏统一：外框底 `toolbar_bg`、1pt `toolbar_border`、圆角 8；聚焦时描边换 `accent`，删掉硬编码色 `#1C1C1E`；输入框去掉 egui 自带边框（外层统一底色），文字 14pt。② 输入框宽度随输入内容增长（150..340pt，常量进 `layout::editor::TEXT_FIELD_*`），「完成」改成强调色按钮（白字），浮层整体夹进屏幕四边，靠边放置不再被推出窗口。③ 修复系统剪贴板粘贴：workspace 的 eframe 只开了 `glow/default_fonts`，`clipboard` feature 关闭时 egui-winit 用的是进程内剪贴板，Ctrl+V 永远粘不出系统内容；补开该 feature。实测：粘贴「Paste Test 42」入框、框随文字变宽、Enter/完成提交、Esc 取消、双击重编辑均正常；`cargo test --workspace` 93 个单测全过。
+
 ## 已知差异待修（铁律六·12）
 
 | # | 位置 | 实测（我方） | 期望（原版） | 来源 | 状态 |
