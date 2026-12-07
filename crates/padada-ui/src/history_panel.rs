@@ -182,6 +182,16 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                 }
             }
         });
+    if view.entries.is_empty() {
+        widgets::text_ink_centered(
+            ui.painter(),
+            list,
+            tr(view.lang, "还没有历史", "No history yet"),
+            theme::font(12.0),
+            theme::text_dim(),
+            120.0,
+        );
+    }
     ui.data_mut(|d| d.insert_temp(cursor_id, view.cursor));
 
     let button = Rect::from_min_size(
@@ -362,6 +372,16 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                 }
             });
         });
+    if view.entries.is_empty() {
+        widgets::text_ink_centered(
+            ui.painter(),
+            list,
+            tr(view.lang, "还没有历史", "No history yet"),
+            theme::font(12.0),
+            theme::text_dim(),
+            120.0,
+        );
+    }
     ui.data_mut(|d| d.insert_temp(cursor_id, view.cursor));
     actions
 }
