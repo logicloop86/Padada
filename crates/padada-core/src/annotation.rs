@@ -142,6 +142,9 @@ pub struct Annotation {
     /// 放大镜倍率（只有 AnnotationKind::Magnifier 使用）。
     #[serde(default)]
     pub zoom: f32,
+    /// 曲线中点相对直线的垂直偏移（箭头/直线使用；0 = 直线）。
+    #[serde(default)]
+    pub bend: f32,
     /// 插入图片的像素（只有 AnnotationKind::Image 使用）。
     /// 不进序列化：截图文档本身不落盘，撤销栈用 Arc 共享，复制成本是一次引用计数。
     #[serde(skip)]
@@ -160,6 +163,7 @@ impl Annotation {
             font_size: 20.0,
             block: 10.0,
             zoom: 2.5,
+            bend: 0.0,
             image: None,
         }
     }
@@ -179,6 +183,66 @@ impl Annotation {
         }
         self.points[0] = Pt::new(r.x, r.y);
         self.points[1] = Pt::new(r.right(), r.bottom());
+    }
+
+    /// 曲线控制点（二次贝塞尔），仅箭头/直线有效。
+    pub fn curve_control(&self) -> Option<Pt> {
+        if !matches!(self.kind, AnnotationKind::Line | AnnotationKind::Arrow)
+            || self.points.len() < 2
+        {
+            return None;
+        }
+        let a = self.points[0];
+        let b = *self.points.last()?;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 0.001 {
+            return Some(Pt::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0));
+        }
+        let n = Pt::new(-dy / len, dx / len);
+        let mid = Pt::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        Some(Pt::new(mid.x + n.x * self.bend * 2.0, mid.y + n.y * self.bend * 2.0))
+    }
+
+    /// 曲线中点手柄（用户拖拽的位置）。
+    pub fn curve_handle(&self) -> Option<Pt> {
+        let c = self.curve_control()?;
+        let mid = Pt::new(
+            (self.points[0].x + self.points.last()?.x) / 2.0,
+            (self.points[0].y + self.points.last()?.y) / 2.0,
+        );
+        Some(Pt::new((mid.x + c.x) / 2.0, (mid.y + c.y) / 2.0))
+    }
+
+    /// 把拖拽点投影到垂直方向，更新 bend。
+    pub fn set_bend_from_point(&mut self, p: Pt) {
+        if self.points.len() < 2 {
+            return;
+        }
+        let a = self.points[0];
+        let b = *self.points.last().unwrap();
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 0.001 {
+            return;
+        }
+        let n = Pt::new(-dy / len, dx / len);
+        let mid = Pt::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        self.bend = (p.x - mid.x) * n.x + (p.y - mid.y) * n.y;
+    }
+
+    /// 二次贝塞尔采样点。
+    pub fn curve_point(&self, t: f32) -> Option<Pt> {
+        let c = self.curve_control()?;
+        let a = self.points[0];
+        let b = *self.points.last()?;
+        let u = 1.0 - t;
+        Some(Pt::new(
+            u * u * a.x + 2.0 * u * t * c.x + t * t * b.x,
+            u * u * a.y + 2.0 * u * t * c.y + t * t * b.y,
+        ))
     }
 
     pub fn bounds(&self) -> Rect {
@@ -202,6 +266,13 @@ impl Annotation {
             _ => match (self.points.first(), self.points.last()) {
                 (Some(a), Some(b)) => {
                     let mut r = Rect::from_points(*a, *b);
+                    if let Some(h) = self.curve_handle() {
+                        let x0 = r.x.min(h.x);
+                        let y0 = r.y.min(h.y);
+                        let x1 = r.right().max(h.x);
+                        let y1 = r.bottom().max(h.y);
+                        r = Rect::new(x0, y0, x1 - x0, y1 - y0);
+                    }
                     // 线宽/画笔外扩，避免细线命中不到
                     r = r.expand(self.width.max(2.0) * 0.5 + 2.0);
                     r
@@ -252,6 +323,21 @@ impl Annotation {
                 if self.points.len() == 1 {
                     return self.points[0].distance(p) <= tol;
                 }
+                if matches!(self.kind, AnnotationKind::Line | AnnotationKind::Arrow)
+                    && self.bend.abs() > 0.5
+                {
+                    let mut prev = self.curve_point(0.0);
+                    for i in 1..=16 {
+                        let cur = self.curve_point(i as f32 / 16.0);
+                        if let (Some(a0), Some(a1)) = (prev, cur) {
+                            if point_segment_distance(p, a0, a1) <= tol {
+                                return true;
+                            }
+                        }
+                        prev = cur;
+                    }
+                    return false;
+                }
                 self.points
                     .windows(2)
                     .any(|w| point_segment_distance(p, w[0], w[1]) <= tol)
@@ -271,4 +357,36 @@ pub fn point_segment_distance(p: Pt, a: Pt, b: Pt) -> f32 {
     let t = (((p.x - a.x) * abx + (p.y - a.y) * aby) / len2).clamp(0.0, 1.0);
     let proj = Pt::new(a.x + abx * t, a.y + aby * t);
     p.distance(proj)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curve_midpoint_is_offset_from_straight_line() {
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Arrow,
+            vec![Pt::new(0.0, 0.0), Pt::new(100.0, 0.0)],
+        );
+        a.bend = 20.0;
+        let h = a.curve_handle().unwrap();
+        assert!((h.x - 50.0).abs() < 0.01);
+        assert!((h.y - 20.0).abs() < 0.01);
+        let mid = a.curve_point(0.5).unwrap();
+        assert!((mid.x - h.x).abs() < 0.01);
+        assert!((mid.y - h.y).abs() < 0.01);
+    }
+
+    #[test]
+    fn drag_point_projects_to_bend() {
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Line,
+            vec![Pt::new(0.0, 0.0), Pt::new(100.0, 0.0)],
+        );
+        a.set_bend_from_point(Pt::new(50.0, -15.0));
+        assert!((a.bend + 15.0).abs() < 0.01);
+    }
 }

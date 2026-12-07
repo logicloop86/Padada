@@ -133,8 +133,16 @@ impl App {
             None
         };
 
+        let bend_start = if pressed && group_resize.is_none() {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.bend_start(&map, p))
+        } else {
+            None
+        };
+
         // 区域类标注（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）的角手柄缩放。
-        let shape_resize = if pressed && text_resize.is_none() && group_resize.is_none() {
+        let shape_resize = if pressed && text_resize.is_none() && group_resize.is_none() && bend_start.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.shape_resize_start(&map, p))
@@ -197,6 +205,10 @@ impl App {
                                         original,
                                         originals,
                                     };
+                                } else if let Some(id) = bend_start {
+                                    doc.snapshot();
+                                    self.selected = Some(id);
+                                    self.drag = Drag::BendingArrow { id };
                                 } else if let Some((id, handle, original)) = shape_resize {
                                     doc.snapshot();
                                     self.selected = Some(id);
@@ -360,6 +372,12 @@ impl App {
                             // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
                             dirty = true;
                         }
+                        Drag::BendingArrow { id } => {
+                            if let Some(a) = doc.get_mut(id) {
+                                a.set_bend_from_point(ip);
+                            }
+                            dirty = true;
+                        }
                         Drag::ResizingGroup {
                             handle,
                             original,
@@ -388,6 +406,9 @@ impl App {
                                         ) {
                                             a.font_size =
                                                 (font * ((sx + sy) / 2.0)).clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+                                        }
+                                        if matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
+                                            a.bend *= (sx + sy) / 2.0;
                                         }
                                     }
                                 }
@@ -508,6 +529,7 @@ impl App {
                             | Drag::ResizingText { .. }
                             | Drag::ResizingShape { .. }
                             | Drag::ResizingGroup { .. }
+                            | Drag::BendingArrow { .. }
                     )
                 {
                     dirty = true;
@@ -823,6 +845,20 @@ impl App {
         }
     }
 
+    fn bend_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<u64> {
+        let id = self.selected?;
+        let a = self.doc.as_ref()?.get(id)?;
+        if !matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
+            return None;
+        }
+        let h = a.curve_handle()?;
+        if h.distance(map.to_image(screen)) <= 8.0 {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
     fn group_resize_start(
         &self,
         map: &ImageMap,
@@ -1028,6 +1064,25 @@ impl App {
                         editor::paint_selection_box(ui.painter(), *b, &|p| map.to_screen(p));
                     } else {
                         editor::paint_selection_frame(ui.painter(), *b, &|p| map.to_screen(p));
+                    }
+                }
+            }
+        }
+
+        if self.text_editor.is_none() {
+            if let Some(id) = self.selected {
+                if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
+                    if matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
+                        if let Some(h) = a.curve_handle() {
+                            let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                            let p = map.to_screen(h);
+                            ui.painter().circle_filled(p, 4.0, theme::accent());
+                            ui.painter().circle_stroke(
+                                p,
+                                5.0,
+                                egui::Stroke::new(1.0, Color32::WHITE),
+                            );
+                        }
                     }
                 }
             }

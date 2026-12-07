@@ -69,22 +69,44 @@ pub fn paint_annotation(
         }
         AnnotationKind::Line => {
             if a.points.len() >= 2 {
-                painter.line_segment(
-                    [to_screen(a.points[0]), to_screen(a.points[1])],
-                    Stroke::new(width, color),
-                );
+                if a.bend.abs() > 0.5 {
+                    let pts: Vec<egui::Pos2> = (0..=24)
+                        .filter_map(|i| a.curve_point(i as f32 / 24.0))
+                        .map(|p| to_screen(p))
+                        .collect();
+                    painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
+                } else {
+                    painter.line_segment(
+                        [to_screen(a.points[0]), to_screen(a.points[1])],
+                        Stroke::new(width, color),
+                    );
+                }
             }
         }
         AnnotationKind::Arrow => {
             if a.points.len() >= 2 {
                 let from = to_screen(a.points[0]);
                 let to = to_screen(a.points[1]);
-                let dir = to - from;
-                let len = dir.length().max(0.001);
-                let unit = dir / len;
+                let curve = a.bend.abs() > 0.5;
+                let tangent = if curve {
+                    let c = a.curve_control().unwrap_or(a.points[1]);
+                    to - to_screen(c)
+                } else {
+                    to - from
+                };
+                let len = tangent.length().max(0.001);
+                let unit = tangent / len;
                 let head_len = (a.width * 3.6 * spx).max(9.0).min(len * 0.6);
                 let base = to - unit * head_len;
-                painter.line_segment([from, base], Stroke::new(width, color));
+                if curve {
+                    let pts: Vec<egui::Pos2> = (0..=24)
+                        .filter_map(|i| a.curve_point(i as f32 / 24.0))
+                        .map(|p| to_screen(p))
+                        .collect();
+                    painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
+                } else {
+                    painter.line_segment([from, base], Stroke::new(width, color));
+                }
                 let normal = vec2(-unit.y, unit.x) * (head_len * 0.38);
                 painter.add(egui::Shape::convex_polygon(
                     vec![to, base + normal, base - normal],
