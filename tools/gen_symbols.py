@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """已停用。设置侧栏图标改由 `nav_icons::paint` 自绘，不再提交 SF Symbol 位图。
 
-历史说明：这个脚本曾把 capcap 侧栏用到的 SF Symbols 预渲染成白色 alpha 蒙版 PNG。
+历史说明：这个脚本曾把 padada 侧栏用到的 SF Symbols 预渲染成白色 alpha 蒙版 PNG。
 
-**只在 macOS 上跑一次**，产物（`crates/capcap-ui/assets/symbols/*.png`）随源码提交，
+**只在 macOS 上跑一次**，产物（`crates/padada-ui/assets/symbols/*.png`）随源码提交，
 其他平台直接用位图，不需要 AppKit。
 
 用法：
@@ -23,7 +23,7 @@ import sys
 import AppKit
 from PIL import Image
 
-# NavIcon -> SF Symbol 名。改名要同步改 crates/capcap-ui/src/nav_icons.rs 的 symbol()
+# NavIcon -> SF Symbol 名。改名要同步改 crates/padada-ui/src/nav_icons.rs 的 symbol()
 SYMBOLS = {
     "general": "gearshape.fill",
     "keyboard": "keyboard.fill",
@@ -82,7 +82,7 @@ def main() -> None:
     if sys.platform != "darwin":
         raise SystemExit("只在 macOS 上跑（需要 AppKit 的 SF Symbols）")
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    out_dir = os.path.join(root, "crates", "capcap-ui", "assets", "symbols")
+    out_dir = os.path.join(root, "crates", "padada-ui", "assets", "symbols")
     os.makedirs(out_dir, exist_ok=True)
     for key, sym in SYMBOLS.items():
         img = render(sym)

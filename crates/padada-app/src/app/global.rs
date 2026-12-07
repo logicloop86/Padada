@@ -1,0 +1,305 @@
+//! 全局快捷键分发、倒计时视图、剪贴板/全屏入口。
+//!
+//! 这里只做「收到一个动作后走哪个用例」，不重复 capture/edit/output 里已有的实现。
+
+use std::time::{Duration, Instant};
+
+use padada_core::shortcut::Action;
+use padada_core::{Doc, Rect};
+use padada_platform::hotkey::HotkeyEvent;
+use padada_ui::tex;
+use egui::{Key, Ui};
+
+use super::{App, Mode};
+
+impl App {
+    /// 全局快捷键（任何窗口状态下都可能到达）。
+    pub(crate) fn handle_hotkey(&mut self, ctx: &egui::Context, ev: HotkeyEvent) {
+        use Action::*;
+        match ev.action {
+            Capture => {
+                if matches!(self.mode, Mode::Hidden | Mode::Settings) {
+                    if ev.countdown {
+                        self.begin_countdown(ctx);
+                    } else {
+                        self.begin_capture(ctx);
+                    }
+                }
+            }
+            CaptureFullScreen => {
+                if !matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
+                    self.begin_fullscreen_capture(ctx);
+                }
+            }
+            CopyToClipboard => {
+                if self.mode == Mode::Edit {
+                    self.copy_current(ctx);
+                }
+            }
+            SaveToFile => {
+                if self.mode == Mode::Edit {
+                    self.save_current(ctx);
+                }
+            }
+            PrevCapture => {
+                if self.mode == Mode::Edit {
+                    self.cycle_history(ctx, -1);
+                }
+            }
+            NextCapture => {
+                if self.mode == Mode::Edit {
+                    self.cycle_history(ctx, 1);
+                }
+            }
+            HistoryPanel => {
+                self.settings_tab = padada_ui::settings_panel::SettingsTab::History;
+                self.show_settings_window(ctx);
+            }
+            Eyedropper => {
+                if self.mode == Mode::Edit {
+                    self.tool = padada_core::Tool::Select;
+                    self.eyedropper = true;
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            EditClipboardImage => self.edit_clipboard_image(ctx),
+            EditSelectedImage => self.pick_image_to_edit(ctx),
+            QuickPin | PinCurrentOrClipboard | PinSelectedImage => {
+                if self.mode == Mode::Edit {
+                    self.pin_current(ctx);
+                } else {
+                    self.pin_clipboard_image(ctx);
+                }
+            }
+            Ocr | CopyImageText => {
+                if self.mode == Mode::Edit {
+                    self.start_ocr(ctx);
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            UploadFile | TranslateCapture | Record | MergeImages | PinClipboardText => {
+                // 这些动作的入口已存在，底层能力（上传 / OCR / 录制 / 合并）还没接，
+                // 明确告知用户而不是静默失败。
+                self.toast(format!("{} 暂不可用", ev.action.name(self.settings.lang)));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 倒计时
+    // ------------------------------------------------------------------
+
+    pub(crate) fn begin_countdown(&mut self, ctx: &egui::Context) {
+        let Some(target) = padada_platform::monitor_under_pointer() else {
+            self.toast("抓屏失败");
+            return;
+        };
+        // 先抓冻结帧、再倒数：倒数窗口本身是全屏置顶的，如果等倒数结束再抓，
+        // 抓到的是我们自己的黑窗口。先冻结既避开自我捕获，也让用户看到"这一刻"。
+        self.begin_capture_on(ctx, target.bounds);
+        if self.mode != Mode::Capture {
+            return;
+        }
+        let secs = self.settings.countdown_secs.max(1);
+        self.countdown_total = secs;
+        self.countdown_bounds = Some(target.bounds);
+        self.countdown_until = Some(Instant::now() + Duration::from_secs(secs as u64));
+        self.mode = Mode::Countdown;
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn view_countdown(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.cancel_countdown(&ctx);
+            return;
+        }
+        let Some(until) = self.countdown_until else {
+            self.cancel_countdown(&ctx);
+            return;
+        };
+        let remain = until.saturating_duration_since(Instant::now()).as_secs_f32().ceil() as u32;
+        if remain == 0 {
+            // 冻结帧已经抓好了，直接回到框选态，不再抓第二次。
+            self.countdown_until = None;
+            self.mode = Mode::Capture;
+            ctx.request_repaint();
+            return;
+        }
+        let Some(texture) = self.frozen_tex.as_ref() else {
+            self.cancel_countdown(&ctx);
+            return;
+        };
+        let view = padada_ui::countdown::CountdownView {
+            texture,
+            remaining: remain,
+            total: self.countdown_total,
+            lang: self.settings.lang,
+        };
+        padada_ui::countdown::show(ui, &view);
+        ctx.request_repaint_after(Duration::from_millis(40));
+    }
+
+    fn cancel_countdown(&mut self, ctx: &egui::Context) {
+        self.countdown_until = None;
+        self.countdown_bounds = None;
+        self.go_hidden(ctx);
+    }
+
+    // ------------------------------------------------------------------
+    // 全屏截图 / 外部图片进编辑器 / 剪贴板
+    // ------------------------------------------------------------------
+
+    pub(crate) fn begin_fullscreen_capture(&mut self, ctx: &egui::Context) {
+        let Some(target) = padada_platform::monitor_under_pointer() else {
+            self.toast("抓屏失败");
+            return;
+        };
+        let Ok(snapshot) = padada_platform::capture_screen(target.bounds) else {
+            self.toast("抓屏失败");
+            return;
+        };
+        let img = snapshot.image;
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        self.frozen_tex = Some(tex::upload(ctx, "frozen", &img));
+        self.frozen = Some(img.clone());
+        self.screen_bounds = snapshot.bounds;
+        self.screen_scale = if snapshot.bounds.w > 0.0 {
+            img.width() as f32 / snapshot.bounds.w
+        } else {
+            1.0
+        };
+        self.selection = Some(Rect::new(0.0, 0.0, w, h));
+        self.selection_is_window = false;
+        self.doc = Some(Doc::new(img));
+        self.mode = Mode::Edit;
+        self.active_id = None;
+        self.selected = None;
+        self.current_history = None;
+        self.fill_screen(ctx, target.bounds);
+        self.rebuild_preview(ctx);
+    }
+
+    pub(crate) fn edit_clipboard_image(&mut self, ctx: &egui::Context) {
+        match padada_platform::clipboard::read_clipboard_image() {
+            Ok(Some(img)) => self.open_image_doc(ctx, img),
+            Ok(None) => self.toast("剪贴板里没有图片"),
+            Err(e) => self.toast(format!("读取剪贴板失败：{e}")),
+        }
+    }
+
+    pub(crate) fn pin_clipboard_image(&mut self, ctx: &egui::Context) {
+        match padada_platform::clipboard::read_clipboard_image() {
+            Ok(Some(img)) => self.pin_image(ctx, &img),
+            Ok(None) => self.toast("剪贴板里没有图片"),
+            Err(e) => self.toast(format!("读取剪贴板失败：{e}")),
+        }
+    }
+
+    fn pick_image_to_edit(&mut self, ctx: &egui::Context) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+            .pick_file()
+        else {
+            return;
+        };
+        match image::open(&path) {
+            Ok(img) => self.open_image_doc(ctx, img.to_rgba8()),
+            Err(e) => self.toast(format!("打开图片失败：{e}")),
+        }
+    }
+
+    /// 把一张外部图片放进编辑器（剪贴板 / 文件 / 历史共用）。
+    pub(crate) fn open_image_doc(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
+        let bounds = padada_platform::monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.bounds)
+            .unwrap_or(Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        self.frozen = None;
+        self.frozen_tex = None;
+        self.screen_bounds = bounds;
+        self.selection = None;
+        self.selection_is_window = false;
+        self.doc = Some(Doc::new(img));
+        self.mode = Mode::Edit;
+        self.active_id = None;
+        self.selected = None;
+        self.current_history = None;
+        self.fill_screen(ctx, bounds);
+        self.rebuild_preview(ctx);
+    }
+
+    /// 启动本机 OCR（后台线程，结果回主线程剪贴板）。
+    pub(crate) fn start_ocr(&mut self, ctx: &egui::Context) {
+        if self.ocr_rx.is_some() {
+            return;
+        }
+        if !padada_platform::ocr::ocr_supported() {
+            self.toast("当前系统不支持本机文字识别");
+            return;
+        }
+        let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let out = padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string());
+            let _ = tx.send(out);
+        });
+        self.ocr_rx = Some(rx);
+        self.toast("正在识别文字…");
+        ctx.request_repaint_after(Duration::from_millis(80));
+    }
+
+    /// 每帧非阻塞收 OCR 结果；识别期间定时唤醒，避免窗口没事件时结果躺着。
+    pub(crate) fn poll_ocr(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.ocr_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(text)) => {
+                self.ocr_rx = None;
+                if text.trim().is_empty() {
+                    self.toast("没有识别到文字");
+                } else if let Err(e) = padada_platform::clipboard::copy_text(&text) {
+                    self.toast(format!("识别成功，但复制失败：{e}"));
+                } else {
+                    self.toast_copied("已识别并复制文字");
+                }
+            }
+            Ok(Err(e)) => {
+                self.ocr_rx = None;
+                self.toast(format!("识别失败：{e}"));
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(80));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.ocr_rx = None;
+                self.toast("识别线程异常退出");
+            }
+        }
+    }
+
+    /// 上一张 / 下一张历史截图（只在编辑态有效）。
+    pub(crate) fn cycle_history(&mut self, ctx: &egui::Context, delta: isize) {
+        if self.history.is_empty() {
+            self.toast("还没有历史截图");
+            return;
+        }
+        let len = self.history.len();
+        let current = self
+            .current_history
+            .as_ref()
+            .and_then(|id| self.history.iter().position(|e| &e.id == id));
+        let next = match current {
+            Some(i) => (i as isize + delta).rem_euclid(len as isize) as usize,
+            None => 0,
+        };
+        let id = self.history[next].id.clone();
+        self.open_history_doc(ctx, &id);
+    }
+}

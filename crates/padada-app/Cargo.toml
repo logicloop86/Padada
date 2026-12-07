@@ -1,0 +1,21 @@
+[package]
+name = "padada-app"
+description = "padada 组装层：状态机、窗口生命周期、输入路由。"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "padada"
+path = "src/main.rs"
+
+[dependencies]
+padada-core = { workspace = true }
+padada-platform = { workspace = true }
+padada-ui = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+image = { workspace = true }
+rfd = { workspace = true }
+anyhow = { workspace = true }
