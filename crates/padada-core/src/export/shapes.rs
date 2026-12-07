@@ -181,7 +181,17 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Line => {
             if let (Some(from), Some(to)) = (a.points.first(), a.points.last()) {
-                if let Some(path) = polyline_path(&[*from, *to], false) {
+                let path = if a.bend.abs() > 0.5 {
+                    a.curve_control().and_then(|c| {
+                        let mut pb = PathBuilder::new();
+                        pb.move_to(from.x, from.y);
+                        pb.quad_to(c.x, c.y, to.x, to.y);
+                        pb.finish()
+                    })
+                } else {
+                    polyline_path(&[*from, *to], false)
+                };
+                if let Some(path) = path {
                     pixmap.stroke_path(
                         &path,
                         &paint_of(a.color),
@@ -352,13 +362,31 @@ fn draw_arrow(pixmap: &mut Pixmap, from: crate::geometry::Pt, to: crate::geometr
     }
     let head_len = (a.width * 3.6).max(12.0).min(len * 0.55);
     let head_w = head_len * 0.72;
-    let dir = ((to.x - from.x) / len, (to.y - from.y) / len);
+    let curved = a.bend.abs() > 0.5;
+    let dir = if curved {
+        let c = a.curve_control().unwrap_or(from);
+        let dx = to.x - c.x;
+        let dy = to.y - c.y;
+        let l = (dx * dx + dy * dy).sqrt().max(0.001);
+        (dx / l, dy / l)
+    } else {
+        ((to.x - from.x) / len, (to.y - from.y) / len)
+    };
     let base = (to.x - dir.0 * head_len, to.y - dir.1 * head_len);
     let normal = (-dir.1, dir.0);
 
     let paint = paint_of(a.color);
-    // 杆：止于箭头根部，避免钝头
-    if let Some(path) = polyline_path(&[from, crate::geometry::Pt::new(base.0, base.1)], false) {
+    // 杆：曲线时整段描边；直线止于箭头根部，避免钝头。
+    if curved {
+        if let Some(c) = a.curve_control() {
+            let mut pb = PathBuilder::new();
+            pb.move_to(from.x, from.y);
+            pb.quad_to(c.x, c.y, to.x, to.y);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke_of(a.width), Transform::identity(), None);
+            }
+        }
+    } else if let Some(path) = polyline_path(&[from, crate::geometry::Pt::new(base.0, base.1)], false) {
         pixmap.stroke_path(&path, &paint, &stroke_of(a.width), Transform::identity(), None);
     }
     // 头：实心三角
