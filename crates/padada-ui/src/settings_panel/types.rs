@@ -26,7 +26,7 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    /// 侧栏顺序，与 capcap 一致（12 项、分三组）。
+    /// 侧栏顺序，与 原版 一致（12 项、分三组）。
     /// 未实现的页也列出来：菜单与原版保持同一张，点开是占位页而不是藏入口。
     pub const ALL: [SettingsTab; 12] = [
         SettingsTab::General,

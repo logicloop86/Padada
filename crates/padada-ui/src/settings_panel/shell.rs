@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     );
     widgets::paint_corner_arcs(ui.painter(), panel, 14.0, theme::window_bg());
 
-    // 侧栏与 capcap 一致列 12 项，一屏放不下：能滚，选中项会自动露出来。
+    // 侧栏与 原版 一致列 12 项，一屏放不下：能滚，选中项会自动露出来。
     // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
     // 文字互相压住（这是上次改坏的地方——看着像"文字只显示半截"）。
     let list_rect = Rect::from_min_max(
@@ -125,7 +125,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             egui::ScrollArea::vertical()
                 .id_salt("settings-nav")
-                // capcap 的菜单本身没有可见滚动条（12 项靠滚轮/自动露出）；
+                // 原版 的菜单本身没有可见滚动条（12 项靠滚轮/自动露出）；
                 // 不显式隐藏会跟着全局"常显滚动条"露出一条竖条。
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .auto_shrink([false, false])

@@ -3,7 +3,7 @@
 use super::SettingsTab;
 
 #[test]
-fn 侧栏十二项与_capcap_顺序一致() {
+fn 侧栏十二项与_原版_顺序一致() {
     assert_eq!(SettingsTab::ALL.len(), 12);
     assert_eq!(
         SettingsTab::ALL,
