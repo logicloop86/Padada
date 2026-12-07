@@ -70,6 +70,7 @@ impl super::App {
         self.reset_recording_window(ctx);
         self.move_window_offscreen(ctx);
         self.mode = Mode::Hidden;
+        self.reset_canvas_pan();
         self.selection = None;
         self.selection_is_window = false;
         self.drag = Drag::None;

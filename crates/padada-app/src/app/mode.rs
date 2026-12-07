@@ -50,10 +50,11 @@ pub enum Drag {
         handle: usize,
         original: Rect,
     },
-    /// 按住工具栏「移动选区」手柄拖动整个选区（grab 是冻结帧像素）。
-    MovingCapture {
-        grab: Pt,
-        original: Rect,
+    /// 只移动画布在视口中的位置，文档及截图坐标保持原样。
+    PanningCanvas {
+        grab: egui::Pos2,
+        offset: egui::Vec2,
+        image_rect: egui::Rect,
     },
     MovingAnnotations {
         ids: Vec<u64>,
@@ -99,4 +100,10 @@ pub enum Drag {
         original: Rect,
     },
     Erasing,
+}
+
+impl Drag {
+    pub fn is_capture_adjustment(&self) -> bool {
+        matches!(self, Self::ResizingSelection { .. } | Self::PanningCanvas { .. })
+    }
 }

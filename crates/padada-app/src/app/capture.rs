@@ -97,6 +97,7 @@ impl App {
                     .clamp_to(bounds),
             );
         }
+        self.reset_canvas_pan();
         self.doc = Some(doc);
         self.preview_dirty = true;
         self.active_id = None;
@@ -129,6 +130,7 @@ impl App {
             .max(1.0);
         self.frozen = None;
         self.frozen_tex = None;
+        self.reset_canvas_pan();
         self.doc = Some(Doc::new(img));
         self.preview_dirty = true;
         self.mode = Mode::Edit;
@@ -227,7 +229,7 @@ impl App {
             }
         }
 
-        if down {
+        if down || released {
             if let Some(p) = pointer {
                 let ip = map.to_image(p);
                 let bounds = Rect::new(0.0, 0.0, self.frozen_w(), self.frozen_h());
@@ -284,110 +286,54 @@ impl App {
     /// `padada_ui::widgets::selection_handle_points`，算式共用
     /// `padada_core::geometry::resize_by_handle`（全项目唯一）。
     pub(crate) fn capture_resize_input(&mut self, ctx: &Context, frame: &EditorFrame) {
-        let (Some(frozen), Some(sel)) = (self.frozen.as_ref(), self.selection) else {
+        let Some(sel) = self.selection else {
             return;
         };
-        let (pressed, down, released) = ctx.input(|i| {
-            (
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.primary_released(),
-            )
-        });
-        let shift = ctx.input(|i| i.modifiers.shift);
-        let ratio = if shift { Some(1.0) } else { self.settings.aspect_lock };
-
-        if pressed {
-            if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
-                // 「移动选区」是 DragHandle：按住手柄拖动整个选区（不是点击态）。
-                if frame.move_grab.is_some_and(|r| r.contains(p)) {
-                    let map = ImageMap::new(frame.image_rect.min, frame.spx);
-                    let ip = map.to_image(p);
-                    self.drag = Drag::MovingCapture {
-                        grab: Pt::new(ip.x + sel.x, ip.y + sel.y),
-                        original: sel,
-                    };
-                } else {
-                    let mut hit = None;
-                    for (i, h) in widgets::selection_handle_points(frame.image_rect)
-                        .iter()
-                        .enumerate()
-                    {
-                        if h.distance(p) <= 7.0 {
-                            hit = Some(i);
-                            break;
-                        }
-                    }
-                    if let Some(handle) = hit {
-                        self.drag = Drag::ResizingSelection {
-                            handle,
-                            original: sel,
-                        };
-                    }
-                }
-            }
+        let (pressed, pointer) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos()));
+        let (true, Some(p)) = (pressed, pointer) else {
+            return;
+        };
+        if self.hand_tool || frame.over_action_controls(p) {
+            return;
         }
-
-        if down {
-            match self.drag {
-                Drag::ResizingSelection { handle, original } => {
-                    if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
-                        // 指针是文档坐标 → 冻结帧坐标（选区原点加回来）。
-                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
-                        let ip = map.to_image(p);
-                        let fp = Pt::new(ip.x + original.x, ip.y + original.y);
-                        let bounds =
-                            Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
-                        if let Some(new_sel) =
-                            geometry::resize_by_handle(original, handle, fp, bounds, ratio)
-                        {
-                            if Some(new_sel) != self.selection {
-                                let old_min = self
-                                    .selection
-                                    .map(|s| Pt::new(s.x, s.y))
-                                    .unwrap_or(Pt::ZERO);
-                                self.selection = Some(new_sel);
-                                self.recrop_doc(old_min);
-                            }
-                        }
-                    }
-                }
-                Drag::MovingCapture { grab, original } => {
-                    if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
-                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
-                        let ip = map.to_image(p);
-                        let fp = Pt::new(ip.x + sel.x, ip.y + sel.y);
-                        let bounds =
-                            Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
-                        let new_sel = Rect::new(
-                            original.x + (fp.x - grab.x),
-                            original.y + (fp.y - grab.y),
-                            original.w,
-                            original.h,
-                        )
-                        .clamp_to(bounds);
-                        if Some(new_sel) != self.selection {
-                            let old_min = self
-                                .selection
-                                .map(|s| Pt::new(s.x, s.y))
-                                .unwrap_or(Pt::ZERO);
-                            self.selection = Some(new_sel);
-                            self.recrop_doc(old_min);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        if released
-            && matches!(
-                self.drag,
-                Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
-            )
+        if let Some(handle) = widgets::selection_handle_points(frame.image_rect)
+            .iter()
+            .position(|h| h.distance(p) <= 7.0)
         {
-            self.drag = Drag::None;
+            self.drag = Drag::ResizingSelection { handle, original: sel };
         }
+    }
+
+    /// 拖动中只更新屏幕选区，原文档和预览纹理保留到鼠标释放。
+    pub(crate) fn update_capture_drag(&mut self, ctx: &Context, map: ImageMap) -> Option<Rect> {
+        let Drag::ResizingSelection { handle, original } = self.drag else { return None };
+        let (down, released, pointer, shift) = ctx.input(|i| {
+            (i.pointer.primary_down(), i.pointer.primary_released(), i.pointer.interact_pos(), i.modifiers.shift)
+        });
+        if !down && !released {
+            self.selection = Some(original);
+            self.drag = Drag::None;
+            return None;
+        }
+
+        if let Some(p) = pointer {
+            let point = map.to_image(p);
+            let bounds = Rect::new(0.0, 0.0, self.frozen_w(), self.frozen_h());
+            let ratio = if shift { Some(1.0) } else { self.settings.aspect_lock };
+            if let Some(next) = geometry::resize_by_handle(original, handle, point, bounds, ratio) {
+                self.selection = Some(next);
+            }
+        }
+
+        if !released {
+            return Some(original);
+        }
+        self.drag = Drag::None;
+        if self.selection != Some(original) {
+            self.recrop_doc(Pt::new(original.x, original.y));
+            self.rebuild_preview(ctx);
+        }
+        None
     }
 
     /// 选区变化后重新裁底图，并把已有标注平移到新坐标原点。
@@ -432,6 +378,12 @@ impl App {
         };
         let full = ui.max_rect();
         let map = ImageMap::from_rect(full, (frozen.width(), frozen.height()));
+        self.capture_input(&ctx, full, map.scale);
+        // 松手这帧仍画冻结帧，下一帧用已经完成的选区显示编辑工具栏。
+        if self.mode == Mode::Edit {
+            ctx.request_repaint();
+        }
+        let Some(frozen) = self.frozen.as_ref() else { return };
 
         let cursor = ctx
             .input(|i| i.pointer.hover_pos())
@@ -458,9 +410,6 @@ impl App {
             confirmed: false,
         };
         let _ = overlay::draw(ui, &view);
-
-        let scale = map.scale;
-        self.capture_input(&ctx, full, scale);
 
         // R 键循环切换锁定比例（自由 → 1:1 → 4:3 → 16:9），并记住到设置
         if ctx.input(|i| i.key_pressed(Key::R)) {

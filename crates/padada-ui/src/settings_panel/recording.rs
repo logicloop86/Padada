@@ -1,7 +1,7 @@
 //! 录制页：格式 / 系统音频 / 麦克风 / 输入设备。
 
-use padada_core::i18n::tr;
 use egui::Ui;
+use padada_core::i18n::tr;
 
 use crate::widgets;
 
@@ -15,15 +15,46 @@ use super::{SettingsAction, SettingsView};
 ///   行3 77 高：录制麦克风 + 说明 + 开关
 ///   行4 46 高：麦克风输入设备 + 宽 153 的下拉（**麦克风关着时整行禁用**）
 /// 行高与文字偏移全走 `layout::recording`，与「文件与输出」页的 41 / 57.5 不通用。
-pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
-    use padada_core::settings::RecordFormat;
+pub(super) fn recording_tab(
+    ui: &mut Ui,
+    view: &mut SettingsView,
+    actions: &mut Vec<SettingsAction>,
+) {
     use crate::layout::recording as rl;
+    use padada_core::settings::RecordFormat;
     let lang = view.settings.lang;
     let fmt_label = |f: &RecordFormat| -> String {
         match f {
             RecordFormat::Manual => tr(lang, "手动选择", "Choose when saving").to_owned(),
             RecordFormat::Mp4 => "MP4".to_owned(),
-            RecordFormat::Gif => "GIF".to_owned(),
+        }
+    };
+
+    let audio_row = |ui: &mut Ui, available: bool, title, detail, height, setting: &mut bool| {
+        let mut checked = available && *setting;
+        let subtitle = if available {
+            detail
+        } else {
+            tr(lang, "当前系统暂不可用", "Unavailable on this system")
+        };
+        if ui
+            .add_enabled_ui(available, |ui| {
+                widgets::row_toggle_sub(
+                    ui,
+                    title,
+                    subtitle,
+                    height,
+                    rl::SUB_TITLE_DY,
+                    rl::SUB_TEXT_DY,
+                    &mut checked,
+                )
+            })
+            .inner
+        {
+            *setting = checked;
+            true
+        } else {
+            false
         }
     };
 
@@ -59,8 +90,9 @@ pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         widgets::sep_at(ui, -1.0);
 
         // ---- 行2：录制系统音频 ----
-        if widgets::row_toggle_sub(
+        if audio_row(
             ui,
+            view.record_system_audio_available,
             tr(lang, "录制系统音频", "Record system audio"),
             tr(
                 lang,
@@ -68,8 +100,6 @@ pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 "Capture app and system sound; applies to the next recording",
             ),
             rl::ROW_H2,
-            rl::SUB_TITLE_DY,
-            rl::SUB_TEXT_DY,
             &mut view.settings.record_system_audio,
         ) {
             actions.push(SettingsAction::RecordSystemAudio(
@@ -79,8 +109,9 @@ pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         widgets::sep_at(ui, -1.0);
 
         // ---- 行3：录制麦克风 ----
-        if widgets::row_toggle_sub(
+        if audio_row(
             ui,
+            view.record_microphone_available,
             tr(lang, "录制麦克风", "Record microphone"),
             tr(
                 lang,
@@ -88,8 +119,6 @@ pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 "Capture your voice; applies to the next recording",
             ),
             rl::ROW_H3,
-            rl::SUB_TITLE_DY,
-            rl::SUB_TEXT_DY,
             &mut view.settings.record_mic,
         ) {
             actions.push(SettingsAction::RecordMic(view.settings.record_mic));
@@ -97,7 +126,7 @@ pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         widgets::sep(ui);
 
         // ---- 行4：麦克风输入设备（麦克风关着时整行禁用）----
-        let mic_on = view.settings.record_mic;
+        let mic_on = view.record_microphone_available && view.settings.record_mic;
         let cur = view.settings.mic_device.clone();
         let cur_label = match &cur {
             None => tr(lang, "系统默认", "System default").to_owned(),
@@ -144,5 +173,5 @@ pub(super) fn recording_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 |ui| widgets::popup_choice_off(ui, rl::SELECT_W, &cur_label),
             );
         }
-            });
+    });
 }

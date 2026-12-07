@@ -98,8 +98,7 @@ pub mod drag {
 pub mod record {
     pub use crate::api::{RecordRegion, RecordRequest, Recorder};
     pub use crate::assembly::{
-        convert_to_gif, locate_ffmpeg, record_gif_supported, record_microphone_supported,
-        record_needs_ffmpeg, record_supported, record_system_audio_supported, start_recording,
+        record_microphone_supported, record_supported, record_system_audio_supported, start_recording,
     };
 }
 

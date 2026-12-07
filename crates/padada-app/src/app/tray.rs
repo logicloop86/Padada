@@ -30,6 +30,9 @@ impl App {
     /// 消化托盘线程送回来的点击。隐藏态每 60ms 醒一次，够用。
     pub(crate) fn poll_tray(&mut self, ctx: &Context) {
         while let Ok(action) = self.tray_events.try_recv() {
+            if self.image_picker.is_pending() && !matches!(action, TrayAction::Quit) {
+                continue;
+            }
             match action {
                 TrayAction::Screenshot => {
                     if self.mode != Mode::Capture {

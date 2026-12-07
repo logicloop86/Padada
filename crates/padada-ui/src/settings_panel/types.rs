@@ -254,6 +254,8 @@ pub struct SettingsView<'a> {
     /// 录制页「麦克风输入设备」可选设备名（app 层从平台枚举后注入 —— UI 层不碰 CoreAudio）。
     /// 空表示只有「系统默认」。
     pub mic_devices: &'a [String],
+    pub record_system_audio_available: bool,
+    pub record_microphone_available: bool,
     /// 当前墙上时钟 `HH:MM:SS`，由 app 层查平台注入（UI 不碰系统时间，铁律三）。
     pub clock: &'a str,
     /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。

@@ -11,9 +11,11 @@
 //! - `mode`          状态类型
 
 mod capture;
+mod canvas_pan;
 mod edit;
 mod global;
 mod history_popup;
+mod image_picker;
 mod mode;
 mod output;
 mod pin;
@@ -81,6 +83,8 @@ pub struct App {
     pub(crate) doc: Option<Doc>,
     pub(crate) preview_tex: Option<TextureHandle>,
     pub(crate) preview_dirty: bool,
+    pub(crate) canvas_offset: egui::Vec2,
+    pub(crate) hand_tool: bool,
     pub(crate) tool: Tool,
     pub(crate) color: Color32,
     pub(crate) width: f32,
@@ -161,6 +165,7 @@ pub struct App {
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
+    image_picker: image_picker::ImagePicker,
     /// 正在录制时的句柄与开始时间；保存结果走 record_rx。
     pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
@@ -283,6 +288,8 @@ impl App {
             doc: None,
             preview_tex: None,
             preview_dirty: false,
+            canvas_offset: egui::Vec2::ZERO,
+            hand_tool: false,
             active_id: None,
             selected: None,
             hover: None,
@@ -323,6 +330,7 @@ impl App {
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,
+            image_picker: image_picker::ImagePicker::new(cc),
             scroll: None,
             recorder: None,
             record_started: None,
@@ -374,13 +382,17 @@ impl eframe::App for App {
             }
         }
         while let Ok(ev) = self.hotkey_events.try_recv() {
-            self.handle_hotkey(&ctx, ev);
+            if !self.image_picker.is_pending() {
+                self.handle_hotkey(&ctx, ev);
+            }
         }
         self.poll_ocr(&ctx);
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_record(&ctx);
-        self.poll_pin_commands(&ctx);
+        if !self.image_picker.is_pending() {
+            self.poll_pin_commands(&ctx);
+        }
         while let Ok(ev) = self.clipboard_rx.try_recv() {
             match ev {
                 ClipboardEvent::Text(text) => self.record_clipboard_text(&ctx, &text),
@@ -388,11 +400,12 @@ impl eframe::App for App {
             }
         }
         self.poll_tray(&ctx);
+        self.poll_image_picker(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
         // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
         // 设置窗已经开着时也要处理：连续点两次应用，期望是把被压住的同一扇窗
         // 拉回前台（解除最小化 + 抢焦点），而不是什么都不发生。
-        if self.last_show_req.elapsed() > Duration::from_millis(300) {
+        if !self.image_picker.is_pending() && self.last_show_req.elapsed() > Duration::from_millis(300) {
             self.last_show_req = Instant::now();
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {

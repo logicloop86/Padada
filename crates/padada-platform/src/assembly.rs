@@ -222,36 +222,15 @@ pub fn record_system_audio_supported() -> bool {
     backend().recorder.system_audio_supported()
 }
 
-pub fn record_gif_supported() -> bool {
-    backend().recorder.gif_supported()
-}
-
 pub fn record_microphone_supported() -> bool {
     backend().recorder.microphone_supported()
 }
 
-/// 开始录制，返回可 stop 的句柄。同步启动进程，调用方应在用户动作里调用。
+/// 开始录制，返回可 stop 的句柄。同步启动平台会话，调用方应在用户动作里调用。
 pub fn start_recording(
     req: &RecordRequest,
 ) -> Result<Box<dyn crate::api::Recorder>, PlatformError> {
     backend().recorder.start(req)
-}
-
-pub fn record_needs_ffmpeg(request: &crate::api::RecordRequest) -> bool {
-    backend().recorder.needs_ffmpeg(request)
-}
-
-/// 解析 ffmpeg 路径：显式设置 → PADADA_FFMPEG → 程序目录 → 数据目录 → PATH。
-pub fn locate_ffmpeg(explicit: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-    backend().recorder.locate_ffmpeg(explicit)
-}
-
-pub fn convert_to_gif(
-    input: &std::path::Path,
-    output: &std::path::Path,
-    ffmpeg: Option<&std::path::Path>,
-) -> Result<(), PlatformError> {
-    backend().recorder.convert_to_gif(input, output, ffmpeg)
 }
 
 // ===================== 文件管理器 =====================

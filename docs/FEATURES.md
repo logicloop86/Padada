@@ -69,7 +69,7 @@
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
 | 42 | 图片合并 | 多图拼接、拖拽排序、设置持久化 | core::merge | ✅ 多选竖排合并（白底/居中/12px 间隔），core 单测覆盖 |
-| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（含可选系统声）；Windows 无声 MP4 走原生路径，GIF 和指定麦克风仍走 FFmpeg（见 #90/#91） |
+| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（含可选系统声）；Windows 原生无声 MP4。GIF 和麦克风待接原生实现（见 #90/#91） |
 | 44 | 文本二维码 | 文本/剪贴板生成、编辑器内识别 | core::qrcode | ✅ 托盘「文本二维码」读取剪贴板，生成二维码进编辑器；编辑器内识别未做 |
 | 45 | 历史再进编辑器 | 复用不重截 | app | ✅ |
 
@@ -109,7 +109,7 @@
 | 65 | 截图与贴图页 | 倒计时秒数（7 刻度 NSSlider 样式）+ 窗口截图阴影 + 投影大小（1..70 蓝填充 SwiftUI 滑杆）+ 投影预览插图（渐变底/标题栏白窗/红黄绿点/向下扩散投影）+ 贴图跨桌面显示 | ui::settings_panel + ui::slider + core::settings | ✅ 静态/交互全部对齐 |
 | 66 | 侧栏材质（12 页共用） | vibrancy 近似：面板竖向渐变 + 顶栏横向渐变 + 选中胶囊纯色 + 卡片描边独立色 + 分组分隔线度量 | ui::theme + ui::widgets + ui::settings_panel | ✅ 逐点 0~1 差 |
 | 65 | 截图与贴图页 | 倒计时、窗口阴影、投影大小滑块、贴图跨桌面 | ui::settings_panel | ⬜ 页面占位 |
-| 66 | 录制页 | 录制格式、系统音频、麦克风、输入设备 | ui::settings_panel | ⬜ 页面占位 |
+| 66 | 录制页 | 录制格式、系统音频、麦克风、输入设备 | ui::settings_panel | 🟡 可选手动保存或直接保存 MP4；未支持的音源置灰 |
 | 67 | 文件与输出页 · 保存路径卡 | 双保存路径（选择/显示）、询问保存位置、在 Finder 中显示 | ui::settings_panel | ✅ 行线 133/174/215/273/330 对真机 132/173/214/271/329（+1px）；按钮 44×20 间距 4 与开关右端 = 卡右−14 已对齐 |
 | 67b | 文件与输出页 · 截图质量卡 | 上传 / 保存到文件 / 复制到剪贴板 三处「原图·压缩」 | ui::settings_panel | ✅ 三行下拉 231? 实为 139 宽，位置对齐；卡2 顶 343（真机 342） |
 | 67c | 文件与输出页 · 文件名规则卡 | 预设下拉（6 项含「恢复默认」）、图片/录制模板输入框 + 预览、5 个变量胶囊 | ui::settings_panel + core::naming | ✅ 行线 285/326/388/450/492，输入框 333..692×23，预览 11pt 等宽；变量插入后预设自动变「自定义」 |
@@ -239,4 +239,4 @@ python3 tools/ui_check.py                                          # 含静态�
 | 90a | Windows 原生无声区域录制 | 在 Windows 交互桌面用 `padada.exe --capture` 框选单屏区域，录制 3–5 秒，点击停止并回放 MP4，核对 H.264、尺寸及实际时长 | platform::win::record + app::recording | 🟡 当前工作树通过 Windows x64 MSVC 全目标交叉检查，成功链接 `padada.exe`。历史 Windows 会话的测试画面 H.264/MP4 封装通过，显示器采集曾返回 `0x80070005`，真实显示器采集待验收 |
 | 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用 |
 | 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | ⬜ 原生有声 MP4 和 GIF 待实现 |
-| 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | ⬜ Windows 系统声、两端原生麦克风和混音待实现。Windows 兼容录制需要显式选择麦克风设备 |
+| 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | ⬜ Windows 系统声、两端原生麦克风和混音待实现。当前录制页按平台能力禁用未接音源 |
