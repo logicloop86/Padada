@@ -10,8 +10,8 @@ use std::thread;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC,
-    DeleteObject, FillRect, GetDC, ReleaseDC, SelectObject,
+    CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
@@ -20,8 +20,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DispatchMessageW, GetCursorPos, PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, HMENU, ICONINFO, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    TrackPopupMenu, TranslateMessage, GetSystemMetrics, HMENU, ICONINFO, MF_SEPARATOR, MF_STRING,
+    MSG, PM_REMOVE, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
     WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 
@@ -169,30 +169,76 @@ fn set_icon(hwnd: HWND, icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON
     }
 }
 
-/// 16×16 橙色方标。托盘不走设置页的绘制，单独在这里做一枚位图。
+/// 托盘图标用关于页同一张品牌图，缩到系统小图标的像素尺寸。
+///
+/// 蒙版必须全 0。`CreateBitmap` 传空指针时位图内容是未初始化的，
+/// 托盘会把那些随机位当成透明，图标就发花。
 unsafe fn brand_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    let screen = GetDC(std::ptr::null_mut());
-    let dc = CreateCompatibleDC(screen);
-    let color = CreateCompatibleBitmap(screen, 16, 16);
-    let previous = SelectObject(dc, color);
-    let brush = CreateSolidBrush(0x001F8AF5); // COLORREF 是 0x00BBGGRR
-    let rect = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 16, bottom: 16 };
-    FillRect(dc, &rect, brush);
-    SelectObject(dc, previous);
-    let mask = CreateBitmap(16, 16, 1, 1, std::ptr::null());
-    let info = ICONINFO {
+    let side = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
+    let Some(rgba) = brand_pixels(side) else {
+        return std::ptr::null_mut();
+    };
+    icon_from_bgra(side, &rgba)
+}
+
+fn brand_pixels(side: u32) -> Option<Vec<u8>> {
+    let src = image::load_from_memory(include_bytes!(
+        "../../../capcap-ui/assets/brand/app-icon.png"
+    ))
+    .ok()?;
+    let fitted = src.resize_exact(side, side, image::imageops::FilterType::Lanczos3);
+    let rgba = fitted.to_rgba8();
+    let mut bgra = Vec::with_capacity((side * side * 4) as usize);
+    for px in rgba.pixels() {
+        let a = px[3] as u16;
+        // 托盘要的是预乘 BGRA，否则圆角边缘会出一圈黑边。
+        bgra.push((px[2] as u16 * a / 255) as u8);
+        bgra.push((px[1] as u16 * a / 255) as u8);
+        bgra.push((px[0] as u16 * a / 255) as u8);
+        bgra.push(px[3]);
+    }
+    Some(bgra)
+}
+
+unsafe fn icon_from_bgra(side: u32, bgra: &[u8]) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: side as i32,
+            biHeight: -(side as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..std::mem::zeroed()
+        },
+        ..std::mem::zeroed()
+    };
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    let color = CreateDIBSection(
+        std::ptr::null_mut(),
+        &mut info,
+        DIB_RGB_COLORS,
+        &mut bits,
+        std::ptr::null_mut(),
+        0,
+    );
+    if color.is_null() || bits.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+    let mask_stride = ((side as usize + 31) / 32) * 4;
+    let mask_bits = vec![0u8; mask_stride * side as usize];
+    let mask = CreateBitmap(side as i32, side as i32, 1, 1, mask_bits.as_ptr().cast());
+    let icon_info = ICONINFO {
         fIcon: 1,
         xHotspot: 0,
         yHotspot: 0,
         hbmMask: mask,
         hbmColor: color,
     };
-    let icon = CreateIconIndirect(&info);
-    DeleteObject(brush);
+    let icon = CreateIconIndirect(&icon_info);
     DeleteObject(color);
     DeleteObject(mask);
-    DeleteDC(dc);
-    ReleaseDC(std::ptr::null_mut(), screen);
     icon
 }
 
