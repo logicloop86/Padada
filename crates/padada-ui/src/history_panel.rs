@@ -65,7 +65,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
 
     let header = Rect::from_min_max(
         full.min,
-        pos2(full.right(), full.top() + h::HEADER_H),
+        pos2(full.right() - 40.0, full.top() + h::HEADER_H),
     );
     let hresp = ui.interact(header, ui.scope_id().with("hp-drag"), Sense::click_and_drag());
     if hresp.drag_started() {
