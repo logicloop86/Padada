@@ -393,6 +393,7 @@ impl App {
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
                 EditorAction::Upload => self.start_upload(ctx),
                 EditorAction::Record => self.toggle_recording(ctx),
+                EditorAction::ScrollCapture => self.begin_scroll_capture(ctx),
                 EditorAction::Emoji(e) => {
                     self.emoji = e;
                 }

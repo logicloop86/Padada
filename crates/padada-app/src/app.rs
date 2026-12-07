@@ -123,6 +123,7 @@ pub struct App {
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
     /// 正在录制时的句柄与开始时间；保存结果走 record_rx。
+    pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
@@ -234,6 +235,7 @@ impl App {
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,
+            scroll: None,
             recorder: None,
             record_started: None,
             record_rx: None,
@@ -275,7 +277,7 @@ impl eframe::App for App {
                 Mode::Settings => self.show_settings_window(&ctx),
                 Mode::Capture => self.begin_capture(&ctx),
                 Mode::Hidden => self.go_hidden(&ctx),
-                Mode::Edit | Mode::Countdown => {}
+                Mode::Edit | Mode::Countdown | Mode::Scroll => {}
             }
         }
         while let Ok(ev) = self.hotkey_events.try_recv() {
@@ -313,6 +315,7 @@ impl eframe::App for App {
             Mode::Countdown => self.view_countdown(ui),
             Mode::Capture => self.view_capture(ui),
             Mode::Edit => self.view_edit(ui),
+            Mode::Scroll => self.view_scroll(ui),
             Mode::Settings => self.view_settings(ui),
         }
 

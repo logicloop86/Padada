@@ -21,6 +21,7 @@ pub mod naming;
 pub mod permission;
 pub mod settings;
 pub mod shortcut;
+pub mod stitch;
 pub mod toolbar;
 pub mod window_effect;
 
