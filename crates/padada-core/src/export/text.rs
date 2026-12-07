@@ -55,6 +55,31 @@ pub(super) fn draw_text(
     font_size: f32,
     color: [u8; 4],
     bold: bool,
+    outline: bool,
+) {
+    if outline {
+        let edge = (font_size * 0.06).clamp(1.0, 2.5);
+        for (dx, dy) in [(-edge, 0.0), (edge, 0.0), (0.0, -edge), (0.0, edge)] {
+            draw_text_once(
+                pixmap,
+                text,
+                crate::geometry::Pt::new(anchor.x + dx, anchor.y + dy),
+                font_size,
+                [0, 0, 0, 210],
+                bold,
+            );
+        }
+    }
+    draw_text_once(pixmap, text, anchor, font_size, color, bold);
+}
+
+fn draw_text_once(
+    pixmap: &mut Pixmap,
+    text: &str,
+    anchor: crate::geometry::Pt,
+    font_size: f32,
+    color: [u8; 4],
+    bold: bool,
 ) {
     let Some(default_font) = font() else { return };
     let (w, h) = (pixmap.width(), pixmap.height());

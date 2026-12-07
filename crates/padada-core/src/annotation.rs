@@ -141,6 +141,9 @@ pub struct Annotation {
     /// 矩形的圆角半径（0 = 直角）。
     #[serde(default)]
     pub corner: f32,
+    /// 文字是否描边。
+    #[serde(default)]
+    pub outline: bool,
     /// 文字字号 / 序号字号
     pub font_size: f32,
     /// 马赛克块尺寸
@@ -168,6 +171,7 @@ impl Annotation {
             filled: false,
             bold: false,
             corner: 0.0,
+            outline: false,
             font_size: 20.0,
             block: 10.0,
             zoom: 2.5,

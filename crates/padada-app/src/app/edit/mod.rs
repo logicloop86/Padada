@@ -265,6 +265,7 @@ impl App {
                                             }
                                             if matches!(a.kind, AnnotationKind::Text(_)) {
                                                 self.bold = a.bold;
+                                                self.outline = a.outline;
                                             }
                                             if matches!(a.kind, AnnotationKind::Rect) {
                                                 self.rounded = a.corner > 0.5;
@@ -343,6 +344,7 @@ impl App {
                                 {
                                     if let Some(a) = doc.get_mut(id) {
                                         a.bold = self.bold;
+                                        a.outline = self.outline;
                                     }
                                     self.text_editor = Some(TextEditor {
                                         id,
@@ -630,6 +632,10 @@ impl App {
                             a.corner = corner;
                         }
                     });
+                }
+                EditorAction::Outline(o) => {
+                    self.outline = o;
+                    self.restyle_selected(|a| a.outline = o);
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
@@ -1054,6 +1060,7 @@ impl App {
             filled: self.filled,
             bold: self.bold,
             rounded: self.rounded,
+            outline: self.outline,
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),

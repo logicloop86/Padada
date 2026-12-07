@@ -214,6 +214,18 @@ pub fn paint_annotation(
                 } else {
                     FontId::proportional(fs)
                 };
+                if a.outline {
+                    let edge = (fs * 0.06).clamp(1.0, 2.5);
+                    for (dx, dy) in [(-edge, 0.0), (edge, 0.0), (0.0, -edge), (0.0, edge)] {
+                        painter.text(
+                            pos + vec2(dx, dy),
+                            Align2::LEFT_TOP,
+                            display,
+                            font.clone(),
+                            Color32::from_black_alpha(210),
+                        );
+                    }
+                }
                 painter.text(pos, Align2::LEFT_TOP, display, font, c);
             }
         }
