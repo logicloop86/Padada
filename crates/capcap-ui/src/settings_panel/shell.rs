@@ -63,7 +63,13 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
-    paint_title_pill(ui, full);
+    // 窗口控制按钮按平台摆放：macOS 左上角三个圆点（关闭为红），
+    // Windows 右上角一枚关闭钮（悬停变红）。见 `platform::window_controls_on_left`。
+    if view.window_controls_left {
+        paint_title_pill(ui, full);
+    } else if paint_close_button(ui, full) {
+        actions.push(SettingsAction::Close);
+    }
 
     // ---- 侧栏面板 ----
     let panel = Rect::from_min_size(
@@ -345,6 +351,34 @@ fn paint_title_pill(ui: &Ui, full: Rect) {
         let cx = full.left() + sl::DOT_LEFT + r + i as f32 * sl::DOT_STEP;
         p.circle_filled(pos2(cx, cy), r, col);
     }
+}
+
+/// Windows 习惯：标题栏右上角的关闭钮，悬停变红底白 ×；点击 = 关闭设置窗口。
+fn paint_close_button(ui: &Ui, full: Rect) -> bool {
+    use crate::layout::side as sl;
+    let rect = Rect::from_min_size(
+        pos2(
+            full.right() - sl::TITLE_CLOSE_INSET_R - sl::TITLE_CLOSE_W,
+            full.top() + (sl::TOP - sl::TITLE_CLOSE_H) / 2.0,
+        ),
+        vec2(sl::TITLE_CLOSE_W, sl::TITLE_CLOSE_H),
+    );
+    let resp = ui.interact(rect, ui.scope_id().with("settings-close"), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(rect, cr(sl::TITLE_CLOSE_RADIUS), theme::traffic_close());
+    }
+    let ink = if resp.hovered() {
+        Color32::WHITE
+    } else {
+        theme::text_dim()
+    };
+    let c = rect.center();
+    let a = sl::TITLE_CLOSE_ARM;
+    let stroke = Stroke::new(1.5, ink);
+    p.line_segment([pos2(c.x - a, c.y - a), pos2(c.x + a, c.y + a)], stroke);
+    p.line_segment([pos2(c.x - a, c.y + a), pos2(c.x + a, c.y - a)], stroke);
+    resp.clicked()
 }
 
 /// 侧栏条目：选中为蓝色胶囊，图标 + 文字。

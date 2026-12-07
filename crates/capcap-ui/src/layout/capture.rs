@@ -39,10 +39,8 @@ pub const C3_H: f32 = 60.0;
 pub const C3_HEAD_DY: f32 = 21.5;
 pub const C3_SUB_DY: f32 = 37.5;
 
-/// 本页的开关是 large 尺寸（42×21），通用页是 34×20——真机就是这样，不要统一。
-pub const TOGGLE_W: f32 = 42.0;
-pub const TOGGLE_H: f32 = 21.0;
-/// 开关的纵向中心：比标题墨迹低 7px（开关在「标题+副标题」整行里居中，不是与标题对齐）
+/// 开关的纵向中心：比标题墨迹低 7px（开关在「标题+副标题」整行里居中，不是与标题对齐）。
+/// 开关尺寸统一走 `layout::control::TOGGLE_W/H`（44×20），本页不再单独定义。
 pub const TOGGLE_DY: f32 = 29.5;
 
 /// 预览插图：浅色渐变底 + 一枚带投影的小窗口

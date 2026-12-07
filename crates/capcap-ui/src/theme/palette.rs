@@ -68,11 +68,6 @@ pub struct Palette {
     pub icon_chip_stroke: Color32,
     /// 选中项图标底衬：不透明白，图标反色成深色
     pub icon_chip_on: Color32,
-    /// 关于页应用图标的橙色底（品牌色，上亮下暗；两套皮肤取值相同）
-    pub app_icon_top: Color32,
-    pub app_icon_bottom: Color32,
-    /// 图标上的白色裁切框 / P / 星光
-    pub app_icon_ink: Color32,
     /// 侧栏分组之间的 1px 分隔线
     pub nav_sep: Color32,
     /// 侧栏选中胶囊（比开关蓝更偏紫、更暗，实测 #5B82E8）
@@ -263,9 +258,6 @@ impl Palette {
             "icon_chip" => &mut self.icon_chip,
             "icon_chip_stroke" => &mut self.icon_chip_stroke,
             "icon_chip_on" => &mut self.icon_chip_on,
-            "app_icon_top" => &mut self.app_icon_top,
-            "app_icon_bottom" => &mut self.app_icon_bottom,
-            "app_icon_ink" => &mut self.app_icon_ink,
             "nav_sep" => &mut self.nav_sep,
             "nav_selected" => &mut self.nav_selected,
             "content_panel" => &mut self.content_panel,

@@ -35,7 +35,7 @@ impl super::Palette {
             text_off_dim: Color32::from_rgb(0xA8, 0xAA, 0xB0),
             text_btn_off: Color32::from_rgb(0x96, 0x97, 0x9C),
             select_blue: Color32::from_rgb(0x2F, 0x6F, 0xE8),
-            switch_on: Color32::from_rgb(0x0A, 0x84, 0xFF),
+            switch_on: Color32::from_rgb(0x39, 0x7B, 0xF5),
             toggle_off: Color32::from_rgb(0xC4, 0xC7, 0xCD),
             toggle_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             select_bg: Color32::from_rgb(0xF2, 0xF3, 0xF5),
@@ -51,9 +51,6 @@ impl super::Palette {
             icon_chip_stroke: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x18),
             icon_chip_on: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             // 应用图标是品牌色，两套皮肤相同。
-            app_icon_top: Color32::from_rgb(245, 109, 5),
-            app_icon_bottom: Color32::from_rgb(174, 49, 1),
-            app_icon_ink: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             nav_sep: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x10),
             nav_selected: Color32::from_rgb(0x3D, 0x6B, 0xD8),
             content_panel: Color32::from_rgb(0xF3, 0xF4, 0xF7),

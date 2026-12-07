@@ -42,12 +42,9 @@ pub fn dark() -> Self {
             text_off_dim: Color32::from_rgb(0x69, 0x6B, 0x70),
             text_btn_off: Color32::from_rgb(0x4B, 0x4D, 0x52),
             select_blue: Color32::from_rgb(0x4A, 0x86, 0xF7),
-            // 真机暗色实测（RT2 词典模式/Apple/DeepSeek 三处同色）：
-            // 开启轨道 (57,123,245)、关闭轨道 (65,68,73)、滑块 (227,227,228)。
-            // 原先写的是 #0A84FF，比真机亮一档、偏青，成片看着"晃眼"。
-            // 真机实测：开关「开」态轨道是石墨灰 #4C4E53（不是系统蓝），
-            // 蓝色只出现在侧栏选中项。五个页面逐页取样都没有一个蓝像素。
-            switch_on: Color32::from_rgb(0x4C, 0x4E, 0x53),
+            // 真机聚焦态实测 (57,123,245)；参考图里的石墨灰是窗口失焦压低饱和度
+            // 后的样子，不用那个（否则开关「开」着也像没开）。
+            switch_on: Color32::from_rgb(0x39, 0x7B, 0xF5),
             toggle_off: Color32::from_rgb(0x41, 0x44, 0x49),
             toggle_knob: Color32::from_rgb(0xE3, 0xE3, 0xE4),
             select_bg: Color32::from_rgb(65, 67, 74),
@@ -75,9 +72,6 @@ pub fn dark() -> Self {
             // 选中项底衬 = 胶囊底上叠 22% 白（实测 122,153,226 在 84,124,218 上）
             icon_chip_on: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x38),
             // 应用图标是品牌色，两套皮肤相同：实测品牌图上端 (245,109,5) → 下端 (174,49,1)。
-            app_icon_top: Color32::from_rgb(245, 109, 5),
-            app_icon_bottom: Color32::from_rgb(174, 49, 1),
-            app_icon_ink: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
             // 真机实测 2026-12-05：(143,169,230)；原来配成 #547CDA 深了一档，
             // 导致「选中项是个深蓝块」，和真机的亮蓝胶囊完全不是一个观感。
@@ -125,7 +119,9 @@ pub fn dark() -> Self {
             popup_hover: Color32::from_rgb(0x35, 0x37, 0x3D),
             slider_track_tick: Color32::from_rgb(0x50, 0x51, 0x57),
             slider_track: Color32::from_rgb(0x44, 0x46, 0x4C),
-            slider_fill: Color32::from_rgb(0x61, 0x63, 0x67),
+            // SwiftUI 滑杆（截图页「投影大小」）的填充是**强调蓝**（真机实测蓝填充），
+            // 之前写成灰色 #616367，滑块左侧看着像"没填"。
+            slider_fill: Color32::from_rgb(0x39, 0x7B, 0xF5),
             slider_knob: Color32::from_rgb(0xE0, 0xE1, 0xE2),
             slider_knob_dim: Color32::from_rgb(0xD3, 0xD3, 0xD2),
             slider_tick: Color32::from_rgb(0x64, 0x65, 0x6C),
