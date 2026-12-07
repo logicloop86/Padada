@@ -96,6 +96,9 @@ pub struct App {
     pub(crate) settings_tab: SettingsTab,
     /// 正在录制的快捷键动作（设置页「录制」按钮触发）
     pub(crate) recording: Option<capcap_core::shortcut::Action>,
+    /// 双击修饰键录制的瞬态：上次按下的修饰键与四个键的上一帧状态。
+    pub(crate) rec_mod_last: Option<(u8, Instant)>,
+    pub(crate) rec_mod_down: [bool; 4],
     /// 正在录制的工具快捷键（工具栏页点格子触发）
     pub(crate) recording_tool: Option<capcap_core::toolbar::ToolbarItem>,
     /// 工具栏页正在拖拽的格子（拖拽期间的瞬态，不落盘）
@@ -201,6 +204,8 @@ impl App {
             thumbs: HashMap::new(),
             settings_tab: initial_tab.unwrap_or(SettingsTab::General),
             recording: None,
+            rec_mod_last: None,
+            rec_mod_down: [false; 4],
             recording_tool: None,
             toolbar_drag: None,
             toolbar_menu: None,
