@@ -4,7 +4,7 @@
 原图是带暗色底的正方形海报图，图标本体是一个橙色圆角方块。
 本脚本用「从四边泛洪填充暗色背景」得到图标形状的 alpha（不靠猜圆角半径），
 再裁到图标墨迹范围并缩放到 256×256，输出到
-`crates/capcap-ui/assets/brand/app-icon.png`。
+`crates/padada-ui/assets/brand/app-icon.png`。
 
 缩放前先按 alpha 预乘，再 LANCZOS，再还原 —— 直接缩 RGBA 会让
 透明区域的黑色渗进边缘，在浅色卡片上出现一圈黑边。
@@ -67,7 +67,7 @@ def main() -> None:
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     src = sys.argv[1]
-    dst = sys.argv[2] if len(sys.argv) > 2 else "crates/capcap-ui/assets/brand/app-icon.png"
+    dst = sys.argv[2] if len(sys.argv) > 2 else "crates/padada-ui/assets/brand/app-icon.png"
 
     im = Image.open(src).convert("RGB")
     alpha = outline_alpha(im)

@@ -1,0 +1,367 @@
+//! 应用编排：只做「字段聚合 + 每帧调度」。
+//!
+//! 业务用例全部拆到同级模块里，本文件不允许出现抓屏、绘制、存盘等具体实现：
+//! - `window`        窗口形态（隐藏/全屏/设置窗口）
+//! - `capture`       框选用例
+//! - `edit`          标注编辑用例
+//! - `output`        复制/保存/预览重建/历史写入
+//! - `pin`           贴图窗口
+//! - `settings_mode` 设置用例与持久化
+//! - `toast`         轻提示
+//! - `mode`          状态类型
+
+mod capture;
+mod edit;
+mod global;
+mod mode;
+mod output;
+mod pin;
+mod settings_mode;
+mod toast;
+mod tray;
+mod window;
+
+pub use mode::{Drag, Mode};
+use pin::PinWindow;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+
+use padada_platform::hotkey::{HotkeyControl, HotkeyEvent};
+use padada_platform::tray::TrayControl;
+use std::time::{Duration, Instant};
+
+use padada_core::{Doc, Pt, Rect, Settings, Tool};
+use padada_platform::storage;
+use padada_ui::settings_panel::SettingsTab;
+use padada_ui::theme;
+use egui::{Color32, TextureHandle};
+
+pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct App {
+    /// 全局快捷键：控制端用于设置变更后重注册，事件端每帧非阻塞轮询。
+    pub(crate) hotkey_control: HotkeyControl,
+    pub(crate) hotkey_events: Receiver<HotkeyEvent>,
+    /// 上一次真正注册到系统的绑定，避免滑块每动一下都重注册。
+    pub(crate) hotkey_bound: std::collections::BTreeMap<String, String>,
+    pub(crate) tray: TrayControl,
+    pub(crate) tray_events: Receiver<padada_platform::tray::TrayAction>,
+    pub(crate) settings: Settings,
+    pub(crate) mode: Mode,
+
+    // 框选态
+    pub(crate) frozen: Option<image::RgbaImage>,
+    pub(crate) frozen_tex: Option<TextureHandle>,
+    /// 冻结帧在桌面上的逻辑点外接矩形。
+    pub(crate) screen_bounds: Rect,
+    /// 冻结帧每逻辑点占多少像素（= image 尺寸 / bounds 尺寸）。
+    ///
+    /// 三者是三个坐标空间，换算必须走这个值，不许凭 `pixels_per_point` 猜：
+    /// 桌面逻辑点（`screen_bounds` / 窗口枚举）→ 冻结帧像素（`selection`）。
+    pub(crate) screen_scale: f32,
+    pub(crate) selection: Option<Rect>,
+    /// 当前选区是否由「点选窗口」得到：决定确认时要不要加圆角与投影。
+    pub(crate) selection_is_window: bool,
+    pub(crate) drag: Drag,
+    pub(crate) hover_window: Option<(Rect, String)>,
+    pub(crate) window_list: Vec<padada_platform::windows::WindowInfo>,
+
+    // 编辑态
+    pub(crate) doc: Option<Doc>,
+    pub(crate) preview_tex: Option<TextureHandle>,
+    pub(crate) preview_dirty: bool,
+    pub(crate) tool: Tool,
+    pub(crate) color: Color32,
+    pub(crate) width: f32,
+    pub(crate) font_size: f32,
+    pub(crate) active_id: Option<u64>,
+    pub(crate) selected: Option<u64>,
+    /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
+    pub(crate) crop_draft: Option<Rect>,
+    pub(crate) crop_anchor: Option<Pt>,
+    /// 当前选中的表情（表情工具单击画布时放置）。
+    pub(crate) emoji: String,
+    pub(crate) eyedropper: bool,
+    pub(crate) text_editor: Option<edit::TextEditor>,
+
+    // 反馈
+    pub(crate) toast: Option<(String, Instant)>,
+    pub(crate) hide_at: Option<Instant>,
+
+    // 设置 / 历史
+    pub(crate) history: Vec<padada_core::history::HistoryEntry>,
+    pub(crate) thumbs: HashMap<String, TextureHandle>,
+    pub(crate) settings_tab: SettingsTab,
+    /// 正在录制的快捷键动作（设置页「录制」按钮触发）
+    pub(crate) recording: Option<padada_core::shortcut::Action>,
+    /// 双击修饰键录制的瞬态：上次按下的修饰键与四个键的上一帧状态。
+    pub(crate) rec_mod_last: Option<(u8, Instant)>,
+    pub(crate) rec_mod_down: [bool; 4],
+    /// 正在录制的工具快捷键（工具栏页点格子触发）
+    pub(crate) recording_tool: Option<padada_core::toolbar::ToolbarItem>,
+    /// 工具栏页正在拖拽的格子（拖拽期间的瞬态，不落盘）
+    pub(crate) toolbar_drag: Option<padada_ui::settings_panel::ToolbarDrag>,
+    /// 工具栏页右键菜单（None = 没打开）
+    pub(crate) toolbar_menu: Option<padada_ui::settings_panel::ToolbarMenu>,
+    /// 首帧设置内容区滚动偏移（`--scroll=`，用掉即清空）
+    pub(crate) scroll_init: Option<f32>,
+    /// 文件名「变量」按钮当前插入目标：0 = 图片模板，1 = 录制模板（跨帧记住）
+    pub(crate) naming_target: u8,
+    /// 最近一次截图的像素尺寸（文件名预览里 `{width}x{height}` 用它）
+    pub(crate) last_capture_size: Option<(u32, u32)>,
+    /// 倒计时截止时刻与目标屏（逻辑点）；None = 不在倒计时。
+    pub(crate) countdown_until: Option<Instant>,
+    pub(crate) countdown_bounds: Option<Rect>,
+    pub(crate) countdown_total: u32,
+    /// 后台 OCR 的结果通道（None = 没在识别）。
+    pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
+    /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
+    pub(crate) current_history: Option<String>,
+
+    // 贴图
+    pub(crate) pins: Vec<PinWindow>,
+    pub(crate) pin_counter: u64,
+
+    // 数据目录缓存（避免每帧重新拼路径）
+    pub(crate) data_dir: PathBuf,
+
+    /// 启动时指定的初始模式（调试入口 `--settings` / `--capture`），只消费一次。
+    pub(crate) pending_initial: Option<Mode>,
+
+    /// 帧时间探针（`--bench`）。只统计，不改变任何业务行为。
+    pub(crate) bench: Option<Bench>,
+
+    /// 系统授权状态（后台线程查、主线程只读缓存）。
+    ///
+    /// 绝不能改成每帧直接 `permission_states()`：那是三次同步 XPC 到 tccd，
+    /// 实测 21.5ms/帧，会把整窗帧率从 82 拖到 37。详见 `permission_watch.rs`。
+    pub(crate) perm: padada_platform::PermissionWatch,
+
+    /// `show-settings.req` 的轮询节流与上次看到的时间戳。
+    last_show_req: Instant,
+    show_req_seen: Option<std::time::SystemTime>,
+}
+
+impl App {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        initial: Option<Mode>,
+        initial_tab: Option<SettingsTab>,
+        scroll_init: Option<f32>,
+    ) -> Self {
+        theme::install_fonts(
+            &cc.egui_ctx,
+            padada_platform::cjk_font(),
+            padada_platform::symbol_font(),
+            padada_platform::cjk_bold_font(),
+            padada_platform::emoji_font(),
+        );
+        theme::apply_style(&cc.egui_ctx);
+
+        let settings = storage::load_settings();
+        // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
+        // 用户哪怕直接强杀进程，磁盘上的配置也不会再出现别的项目名。
+        let _ = storage::save_settings(&settings);
+        let (tray, tray_events) = padada_platform::tray::spawn_tray();
+        let wake_ctx = cc.egui_ctx.clone();
+        let hotkeys = padada_platform::hotkey::spawn_hotkeys(
+            &settings.shortcuts,
+            std::sync::Arc::new(move || wake_ctx.request_repaint()),
+        );
+        let app = Self {
+            hotkey_control: hotkeys.control,
+            hotkey_events: hotkeys.events,
+            hotkey_bound: settings.shortcuts.clone(),
+            tray,
+            tray_events,
+            tool: Tool::Rect,
+            color: theme::to_color(settings.default_color),
+            width: settings.default_width,
+            font_size: settings.default_font_size,
+            settings,
+            mode: Mode::Hidden,
+            frozen: None,
+            frozen_tex: None,
+            screen_bounds: Rect::ZERO,
+            screen_scale: 1.0,
+            selection: None,
+            selection_is_window: false,
+            drag: Drag::None,
+            hover_window: None,
+            window_list: Vec::new(),
+            doc: None,
+            preview_tex: None,
+            preview_dirty: false,
+            active_id: None,
+            selected: None,
+            crop_draft: None,
+            crop_anchor: None,
+            emoji: "😀".to_string(),
+            eyedropper: false,
+            text_editor: None,
+            toast: None,
+            hide_at: None,
+            history: Vec::new(),
+            thumbs: HashMap::new(),
+            settings_tab: initial_tab.unwrap_or(SettingsTab::General),
+            recording: None,
+            rec_mod_last: None,
+            rec_mod_down: [false; 4],
+            recording_tool: None,
+            toolbar_drag: None,
+            toolbar_menu: None,
+            scroll_init,
+            last_show_req: Instant::now(),
+            show_req_seen: show_request_mtime(),
+            naming_target: 0,
+            last_capture_size: None,
+            countdown_until: None,
+            countdown_bounds: None,
+            countdown_total: 0,
+            ocr_rx: None,
+            current_history: None,
+            pins: Vec::new(),
+            pin_counter: 0,
+            data_dir: storage::data_dir(),
+            pending_initial: initial,
+            bench: std::env::args().any(|a| a == "--bench").then(Bench::default),
+            perm: padada_platform::PermissionWatch::spawn(),
+        };
+        app.sync_tray();
+        app
+    }
+}
+
+impl eframe::App for App {
+    /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        let [r, g, b, _] = theme::window_bg().to_srgba_unmultiplied();
+        [
+            r as f32 / 255.0,
+            g as f32 / 255.0,
+            b as f32 / 255.0,
+            1.0,
+        ]
+    }
+
+    /// 根视口每帧入口。0.37 起 `App::update` 已被 `App::ui` 取代。
+    ///
+    /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let t_frame = Instant::now();
+        // 调试入口：首帧消费一次，之后完全走正常流程。
+        if let Some(initial) = self.pending_initial.take() {
+            match initial {
+                Mode::Settings => self.show_settings_window(&ctx),
+                Mode::Capture => self.begin_capture(&ctx),
+                Mode::Hidden => self.go_hidden(&ctx),
+                Mode::Edit | Mode::Countdown => {}
+            }
+        }
+        while let Ok(ev) = self.hotkey_events.try_recv() {
+            self.handle_hotkey(&ctx, ev);
+        }
+        self.poll_ocr(&ctx);
+        self.poll_tray(&ctx);
+        // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
+        // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
+        // 设置窗已经开着时也要处理：连续点两次应用，期望是把被压住的同一扇窗
+        // 拉回前台（解除最小化 + 抢焦点），而不是什么都不发生。
+        if self.last_show_req.elapsed() > Duration::from_millis(300) {
+            self.last_show_req = Instant::now();
+            if let Some(t) = show_request_mtime() {
+                if Some(t) != self.show_req_seen {
+                    self.show_req_seen = Some(t);
+                    if self.mode != Mode::Settings {
+                        self.show_settings_window(&ctx);
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+            }
+        }
+        self.expire_toast();
+
+        match self.mode {
+            Mode::Hidden => {
+                // 隐藏态在屏幕外保留 2×2 窗口，让事件循环与轮询保持活着。
+                ctx.request_repaint_after(Duration::from_millis(60));
+            }
+            Mode::Countdown => self.view_countdown(ui),
+            Mode::Capture => self.view_capture(ui),
+            Mode::Edit => self.view_edit(ui),
+            Mode::Settings => self.view_settings(ui),
+        }
+
+        self.update_pins(&ctx);
+
+        if let Some(b) = &mut self.bench {
+            b.record(t_frame.elapsed());
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// 帧时间探针。
+///
+/// 存在的理由：性能问题不能靠"感觉卡"来定位。这里把两件事分开量：
+/// - `cpu`：本帧从进入 `ui()` 到提交完 shape 的耗时（布局 + 文本 + tessellation 前的构建）
+/// - `gap`：与上一帧的间隔（受 vsync / 合成器限制）
+///
+/// 判定口径：cpu 逼近 gap 说明「绘制本身重」；cpu 远小于 gap 说明「在等 vsync」，
+/// 那卡的根因就在合成/窗口层，不在绘制代码里。
+#[derive(Default)]
+pub(crate) struct Bench {
+    last: Option<Instant>,
+    cpu: Vec<Duration>,
+    gap: Vec<Duration>,
+    frames: u32,
+    started: Option<Instant>,
+}
+
+impl Bench {
+    fn record(&mut self, cpu: Duration) {
+        let now = Instant::now();
+        if let Some(prev) = self.last {
+            self.gap.push(now - prev);
+        }
+        self.last = Some(now);
+        self.cpu.push(cpu);
+        self.frames += 1;
+        let s = *self.started.get_or_insert(now);
+        if s.elapsed() >= Duration::from_secs(2) {
+            let pct = |v: &mut Vec<Duration>, p: f32| {
+                v.sort_unstable();
+                v.get(((v.len() as f32 - 1.0) * p) as usize).copied().unwrap_or_default()
+            };
+            let (c50, c95, cmax) = (pct(&mut self.cpu.clone(), 0.5), pct(&mut self.cpu.clone(), 0.95),
+                                    self.cpu.iter().copied().max().unwrap_or_default());
+            let (g50, g95, gmax) = (pct(&mut self.gap.clone(), 0.5), pct(&mut self.gap.clone(), 0.95),
+                                    self.gap.iter().copied().max().unwrap_or_default());
+            let fps = self.frames as f32 / s.elapsed().as_secs_f32();
+            eprintln!(
+                "[bench] fps={fps:5.1}  cpu p50={:5.2} p95={:5.2} max={:5.2}  gap p50={:5.2} p95={:5.2} max={:5.2} (ms)",
+                ms(c50), ms(c95), ms(cmax), ms(g50), ms(g95), ms(gmax)
+            );
+            self.cpu.clear();
+            self.gap.clear();
+            self.frames = 0;
+            self.started = Some(now);
+        }
+    }
+}
+
+fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
+
+
+/// 请求文件的时间戳。文件不存在 = `None`（未请求过）。
+fn show_request_mtime() -> Option<std::time::SystemTime> {
+    std::fs::metadata(
+        padada_platform::data_dir().join(padada_platform::single_instance::show_request_file_name()),
+    )
+        .ok()
+        .and_then(|m| m.modified().ok())
+}

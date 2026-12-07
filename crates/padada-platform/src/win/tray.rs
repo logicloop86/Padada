@@ -1,0 +1,295 @@
+//! Windows 通知区域图标。
+//!
+//! 菜单只含现在能做的三项：截图、设置、退出。点图标弹出菜单，
+//! 和 padada 把菜单挂在状态栏按钮上是同一件事。
+//!
+//! 图标线程自己跑消息循环，主线程只发「显示 / 隐藏」。
+
+use std::sync::mpsc::{channel, Receiver};
+use std::thread;
+
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS,
+};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Shell::{
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DispatchMessageW, GetCursorPos, PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
+    TrackPopupMenu, TranslateMessage, GetSystemMetrics, HMENU, ICONINFO, MF_SEPARATOR, MF_STRING,
+    MSG, PM_REMOVE, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+};
+
+use crate::api::tray::{
+    connected_tray, TrayAction, TrayBackend, TrayCommand, TrayControl, TrayLabels,
+};
+
+const ID_SHOT: usize = 1;
+const ID_SETTINGS: usize = 2;
+const ID_QUIT: usize = 3;
+const CALLBACK_MSG: u32 = 0x8000;
+static CLASS_NAME: [u16; 11] = utf16(b"PadadaTray");
+
+/// 把 ASCII 类名编成 UTF-16，含结尾 0。编译期写死，避免运行时再分配。
+const fn utf16(bytes: &[u8]) -> [u16; 11] {
+    let mut out = [0u16; 11];
+    let mut i = 0;
+    while i < bytes.len() {
+        out[i] = bytes[i] as u16;
+        i += 1;
+    }
+    out
+}
+
+pub struct WinTray;
+
+impl TrayBackend for WinTray {
+    fn supported(&self) -> bool {
+        true
+    }
+
+    fn spawn(&self) -> (TrayControl, Receiver<TrayAction>) {
+        let (cmd_tx, cmd_rx) = channel::<TrayCommand>();
+        let (ev_tx, ev_rx) = channel::<TrayAction>();
+        thread::spawn(move || tray_thread(cmd_rx, ev_tx));
+        (connected_tray(cmd_tx), ev_rx)
+    }
+}
+
+fn tray_thread(cmd_rx: Receiver<TrayCommand>, ev_tx: std::sync::mpsc::Sender<TrayAction>) {
+    let hwnd = unsafe { create_message_window() };
+    if hwnd.is_null() {
+        return;
+    }
+    // 窗口过程拿不到闭包，事件发送端放进窗口指针。
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::SetWindowLongPtrW(
+            hwnd,
+            windows_sys::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+            Box::into_raw(Box::new(ev_tx)) as isize,
+        );
+    }
+    let icon = unsafe { brand_icon() };
+    let mut menu: HMENU = std::ptr::null_mut();
+    let mut added = false;
+    loop {
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            let TrayCommand::SetVisible { visible, labels } = cmd;
+            menu = rebuild_menu(menu, &labels);
+            MENU.with(|slot| *slot.borrow_mut() = menu);
+            added = set_icon(hwnd, icon, visible, added);
+        }
+        unsafe { pump_messages(hwnd) };
+        thread::sleep(std::time::Duration::from_millis(30));
+    }
+}
+
+unsafe fn create_message_window() -> HWND {
+    let instance = GetModuleHandleW(std::ptr::null());
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(wnd_proc),
+        hInstance: instance,
+        lpszClassName: CLASS_NAME.as_ptr(),
+        ..std::mem::zeroed()
+    };
+    RegisterClassW(&class);
+    // HWND_MESSAGE：只收消息、不出现在屏幕上。
+    CreateWindowExW(
+        0,
+        CLASS_NAME.as_ptr(),
+        std::ptr::null(),
+        0,
+        0,
+        0,
+        0,
+        0,
+        windows_sys::Win32::UI::WindowsAndMessaging::HWND_MESSAGE,
+        std::ptr::null_mut(),
+        instance,
+        std::ptr::null(),
+    )
+}
+
+unsafe fn pump_messages(hwnd: HWND) {
+    let mut msg: MSG = std::mem::zeroed();
+    while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
+    unsafe {
+        if !old.is_null() {
+            DestroyMenu(old);
+        }
+        let menu = CreatePopupMenu();
+        append(menu, ID_SHOT, &labels.screenshot);
+        append(menu, ID_SETTINGS, &labels.settings);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        append(menu, ID_QUIT, &labels.quit);
+        menu
+    }
+}
+
+fn append(menu: HMENU, id: usize, text: &str) {
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        AppendMenuW(menu, MF_STRING, id, wide.as_ptr());
+    }
+}
+
+fn set_icon(hwnd: HWND, icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON, visible: bool, added: bool) -> bool {
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd;
+    data.uID = 1;
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    data.uCallbackMessage = CALLBACK_MSG;
+    data.hIcon = icon;
+    let tip = padada_core::brand::NAME;
+    for (i, unit) in tip.encode_utf16().take(127).enumerate() {
+        data.szTip[i] = unit;
+    }
+    unsafe {
+        if visible && !added {
+            Shell_NotifyIconW(NIM_ADD, &data);
+            true
+        } else if !visible && added {
+            Shell_NotifyIconW(NIM_DELETE, &data);
+            false
+        } else {
+            added
+        }
+    }
+}
+
+/// 托盘图标用关于页同一张品牌图，缩到系统小图标的像素尺寸。
+///
+/// 蒙版必须全 0。`CreateBitmap` 传空指针时位图内容是未初始化的，
+/// 托盘会把那些随机位当成透明，图标就发花。
+unsafe fn brand_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+    let side = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
+    let Some(rgba) = brand_pixels(side) else {
+        return std::ptr::null_mut();
+    };
+    icon_from_bgra(side, &rgba)
+}
+
+fn brand_pixels(side: u32) -> Option<Vec<u8>> {
+    let src = image::load_from_memory(include_bytes!(
+        "../../../padada-ui/assets/brand/app-icon.png"
+    ))
+    .ok()?;
+    let fitted = src.resize_exact(side, side, image::imageops::FilterType::Lanczos3);
+    let rgba = fitted.to_rgba8();
+    let mut bgra = Vec::with_capacity((side * side * 4) as usize);
+    for px in rgba.pixels() {
+        let a = px[3] as u16;
+        // 托盘要的是预乘 BGRA，否则圆角边缘会出一圈黑边。
+        bgra.push((px[2] as u16 * a / 255) as u8);
+        bgra.push((px[1] as u16 * a / 255) as u8);
+        bgra.push((px[0] as u16 * a / 255) as u8);
+        bgra.push(px[3]);
+    }
+    Some(bgra)
+}
+
+unsafe fn icon_from_bgra(side: u32, bgra: &[u8]) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: side as i32,
+            biHeight: -(side as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..std::mem::zeroed()
+        },
+        ..std::mem::zeroed()
+    };
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    let color = CreateDIBSection(
+        std::ptr::null_mut(),
+        &mut info,
+        DIB_RGB_COLORS,
+        &mut bits,
+        std::ptr::null_mut(),
+        0,
+    );
+    if color.is_null() || bits.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+    let mask_stride = ((side as usize + 31) / 32) * 4;
+    let mask_bits = vec![0u8; mask_stride * side as usize];
+    let mask = CreateBitmap(side as i32, side as i32, 1, 1, mask_bits.as_ptr().cast());
+    let icon_info = ICONINFO {
+        fIcon: 1,
+        xHotspot: 0,
+        yHotspot: 0,
+        hbmMask: mask,
+        hbmColor: color,
+    };
+    let icon = CreateIconIndirect(&icon_info);
+    DeleteObject(color);
+    DeleteObject(mask);
+    icon
+}
+
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == CALLBACK_MSG {
+        let mouse = lparam as u32;
+        if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP {
+            show_menu(hwnd);
+        }
+        return 0;
+    }
+    if msg == WM_COMMAND {
+        let id = (wparam & 0xffff) as usize;
+        let action = match id {
+            ID_SHOT => Some(TrayAction::Screenshot),
+            ID_SETTINGS => Some(TrayAction::Settings),
+            ID_QUIT => Some(TrayAction::Quit),
+            _ => None,
+        };
+        if let Some(action) = action {
+            let raw = windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+                hwnd,
+                windows_sys::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+            );
+            if raw != 0 {
+                let tx = &*(raw as *const std::sync::mpsc::Sender<TrayAction>);
+                let _ = tx.send(action);
+            }
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+unsafe fn show_menu(hwnd: HWND) {
+    let menu = current_menu();
+    if menu.is_null() {
+        return;
+    }
+    let mut pt = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    SetForegroundWindow(hwnd);
+    TrackPopupMenu(menu, TPM_BOTTOMALIGN | TPM_LEFTALIGN, pt.x, pt.y, 0, hwnd, std::ptr::null());
+    PostMessageW(hwnd, WM_NULL, 0, 0);
+}
+
+/// 菜单句柄只在托盘线程上读写，窗口过程也在这条线程上，用一个静态即可。
+fn current_menu() -> HMENU {
+    MENU.with(|m| *m.borrow())
+}
+
+thread_local! {
+    static MENU: std::cell::RefCell<HMENU> = std::cell::RefCell::new(std::ptr::null_mut());
+}

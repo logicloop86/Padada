@@ -1,0 +1,80 @@
+//! 编辑器视图：画布 + 浮动工具栏 + 侧栏 + 样式条。
+//!
+//! 与 padada 一致的三段式布局：
+//! 1. 画布贴着截图（背景是被压暗的冻结帧）；
+//! 2. 主工具栏贴着图片边缘浮动，工具 / 撤销 / 输出三组用分隔线隔开；
+//! 3. 左侧竖排侧栏放「选择、橡皮、取色、设置」这类低频但常驻的工具。
+
+use padada_core::toolbar::ToolbarLayout;
+use padada_core::{Annotation, Lang, Tool};
+use egui::{Color32, Rect as ERect};
+
+mod annotation;
+mod view;
+
+pub use annotation::{paint_annotation, paint_selection_box, selection_handles, tool_name};
+pub use view::{show, toolbar_action};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditorAction {
+    SetTool(Tool),
+    Undo,
+    Redo,
+    Copy,
+    Save,
+    Pin,
+    Cancel,
+    Color(Color32),
+    Width(f32),
+    FontSize(f32),
+    /// 顺时针旋转画布 90°（底图与标注一起转）。
+    Rotate,
+    /// 给底图加留白、圆角与投影。
+    Beautify,
+    /// 插入一张外部图片（以图片标注的形式，可拖动/删除/撤销）。
+    InsertImage,
+    /// 选中一个表情。
+    Emoji(String),
+    /// 识别当前画布里的文字（后台线程跑，结果回主线程复制）。
+    Ocr,
+    DeleteSelected,
+    ToggleEyedropper,
+    OpenSettings,
+}
+
+pub struct EditorView<'a> {
+    pub texture: &'a egui::TextureHandle,
+    pub image_size: (u32, u32),
+    /// 指定画布在屏幕上的位置（padada 的浮动编辑：图片就地贴在选区上）；
+    /// 为 None 时按「居中、最大不超过原尺寸」自动布局（历史图再编辑走这条路）。
+    pub preferred_rect: Option<ERect>,
+    /// 用户配置的工具栏布局：主工具栏（bottom）与侧工具栏（右侧竖栏）。
+    pub toolbar: &'a ToolbarLayout,
+    pub tool: Tool,
+    pub color: Color32,
+    pub width: f32,
+    pub font_size: f32,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub drafting: Option<&'a Annotation>,
+    pub selected: Option<u64>,
+    /// 裁剪工具拖拽中的矩形（图片坐标）。
+    pub crop_draft: Option<padada_core::Rect>,
+    /// 当前选中的表情（表情工具高亮它）。
+    pub emoji: &'a str,
+    pub lang: Lang,
+    pub eyedropper: bool,
+    pub toast: Option<&'a str>,
+    pub scale_hint: Option<&'a str>,
+}
+
+pub struct EditorFrame {
+    pub actions: Vec<EditorAction>,
+    /// 图片在屏幕上的位置（points）
+    pub image_rect: ERect,
+    /// points per image pixel
+    pub spx: f32,
+    /// 「移动选区」手柄（DragHandle）所在的屏幕矩形；按住拖动它移动整个选区。
+    pub move_grab: Option<ERect>,
+}
+

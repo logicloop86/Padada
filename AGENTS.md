@@ -1,4 +1,4 @@
-# AGENTS.md — ccWin 项目开发宪法
+# AGENTS.md — Padada 项目开发宪法
 
 > 本文件是本项目的**最高约束**。任何一次开发、重构、修复，都必须先读本文件，并严格按此执行。
 > 与本文件冲突的做法一律作废；如确需变更规则，必须先修改本文件并说明理由。
@@ -7,10 +7,10 @@
 
 ## 0. 项目目标（不可偏离）
 
-用 **Rust + egui/eframe** 从零实现一套与 `https://github.com/realskyrin/capcap`（macOS 原生截图工具）
+用 **Rust + egui/eframe** 从零实现一套与 `https://github.com/realskyrin/padada`（macOS 原生截图工具）
 **功能一致、交互一致、界面 UI 一致**的截图软件。
 
-- 对标基准：capcap 的实际行为（README、CHANGELOG、源码目录行为），不是"看起来差不多"。
+- 对标基准：padada 的实际行为（README、CHANGELOG、源码目录行为），不是"看起来差不多"。
 - 技术栈锁定：Rust + egui 0.37 + eframe 0.37。**禁止**改用 C#/WPF/Electron/Qt/Tauri。
 - **平台策略（强制）**：
   | 平台 | 定位 | 要求 |
@@ -41,51 +41,52 @@
 - **同一个功能，全项目只允许存在一份实现。** 只要发现第二处做了同样的事，就是缺陷，必须立即抽取合并。
 - 判断标准：如果同一段意图在两个地方出现，即使代码字面不同，也算重复。
 - 抽取位置按"谁最该拥有它"决定，不按"哪里方便"决定：
-  - 纯数据/纯算法（几何、命中文档、渲染光栅化、i18n、设置模型）→ `capcap-core`
-  - 操作系统能力（抓屏、窗口枚举、热键、剪贴板、文件存储）→ `capcap-platform`
-  - 视图与绘制（主题、图标、控件、纹理上传、坐标映射、各视图布局）→ `capcap-ui`
-  - 状态机与编排（模式切换、输入路由、用例串联）→ `capcap-app`
+  - 纯数据/纯算法（几何、命中文档、渲染光栅化、i18n、设置模型）→ `padada-core`
+  - 操作系统能力（抓屏、窗口枚举、热键、剪贴板、文件存储）→ `padada-platform`
+  - 视图与绘制（主题、图标、控件、纹理上传、坐标映射、各视图布局）→ `padada-ui`
+  - 状态机与编排（模式切换、输入路由、用例串联）→ `padada-app`
 - **已登记的公共实现（只能调用，不许重写）：**
 
   | 能力 | 唯一实现位置 |
   |---|---|
-  | 点/矩形几何、归一化、手柄、裁剪 | `capcap-core::geometry` |
-  | 选区宽高比约束、预设循环 | `capcap-core::aspect` |
-  | 标注模型、命中测试 | `capcap-core::annotation` |
-  | 文档 + 撤销快照 | `capcap-core::document` |
-  | 导出光栅化（文字、马赛克、模糊、聚光灯） | `capcap-core::export` |
-  | 中英文案 | `capcap-core::i18n` |
-  | 设置模型与边界钳制 | `capcap-core::settings` |
-  | 快捷键动作表、绑定序列化、默认绑定 | `capcap-core::shortcut` |
-  | 历史上限/时间格式 | `capcap-core::history` |
-  | 多屏抓屏与虚拟桌面 | `capcap-platform::portable::screen` |
-  | 顶层窗口枚举与命中 | `capcap-platform::portable::window` |
-  | 剪贴板图片/文本 | `capcap-platform::portable::clipboard` |
-  | 设置/历史落盘 | `capcap-platform::storage` |
+  | 点/矩形几何、归一化、手柄、裁剪 | `padada-core::geometry` |
+  | 选区宽高比约束、预设循环 | `padada-core::aspect` |
+  | 标注模型、命中测试 | `padada-core::annotation` |
+  | 文档 + 撤销快照 | `padada-core::document` |
+  | 导出光栅化（文字、马赛克、模糊、聚光灯） | `padada-core::export` |
+  | 中英文案 | `padada-core::i18n` |
+  | 设置模型与边界钳制 | `padada-core::settings` |
+  | 快捷键动作表、绑定序列化、默认绑定 | `padada-core::shortcut` |
+  | 历史上限/时间格式 | `padada-core::history` |
+  | 多屏抓屏与虚拟桌面 | `padada-platform::portable::screen` |
+  | 顶层窗口枚举与命中 | `padada-platform::portable::window` |
+  | 剪贴板图片/文本 | `padada-platform::portable::clipboard` |
+  | 设置/历史落盘 | `padada-platform::storage` |
   | 双击 Ctrl 触发 | `win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
   | 开机自启 | `win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
+  | 菜单栏 / 托盘图标 | `win::tray` / `macos::tray`，统一走 `TrayBackend` |
   | 字体文件定位 + **字面索引**（`FontFile`） | `win|macos::fonts`，取字节与缓存只在 `assembly::cjk_font/cjk_bold_font/symbol_font` |
-  | 平台装配（**全项目唯一出现 `#[cfg(target_os)]` 的地方**） | `capcap-platform::assembly` |
-  | 配色 token、字号标度、字体注入、全局 Style | `capcap-ui::theme` |
-  | **全部几何常量**（窗口/侧栏/内容面板/卡片/行/控件/快捷键） | `capcap-ui::layout` |
-  | 控件原语（开关、卡片、行、分隔线、胶囊、chip、弹出选择、图标底衬） | `capcap-ui::widgets` |
-  | egui 按键 → `core::shortcut::Trigger` 的唯一翻译层 | `capcap-ui::keymap` |
-  | 设置侧栏 12 个彩色导航图标 + 各自色值 | `capcap-ui::nav_icons`（`NavIcon::tint()` 是图标色唯一来源） |
-  | 图标矢量绘制 | `capcap-ui::icons` |
-| 设置侧栏导航图标（自绘线标，按 tint 着色） | `capcap-ui::nav_icons` |
-  | 品牌应用图标位图 | `capcap-ui/assets/brand/app-icon.png` + `widgets::paint_app_icon`（生成：`tools/gen_app_icon.py`） |
-  | 图片 → egui 纹理 | `capcap-ui::tex` |
-  | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |
-  | 框选遮罩绘制 | `capcap-ui::overlay` |
-  | 选区外观（绿色虚线框 + 8 个圆手柄 + 尺寸标签） | `capcap-ui::widgets`（`paint_selection_border` / `paint_selection_handles` / `selection_handle_points` / `paint_size_chip`，框选态与浮动编辑态共用） |
-  | 手柄拖拽算式（角/边、比例约束、边界夹取） | `capcap-core::geometry::resize_by_handle` |
-| 渐变填充（竖/横，唯一 mesh 实现） | `capcap-ui::widgets::paint_gradient`（对外 `paint_vertical_gradient` / `paint_horizontal_gradient`） |
-| 渐变矩形四角削圆 | `capcap-ui::widgets::paint_corner_arcs` |
-| 两色线性插值 | `capcap-ui::theme::mix` |
+  | 平台装配（**全项目唯一出现 `#[cfg(target_os)]` 的地方**） | `padada-platform::assembly` |
+  | 配色 token、字号标度、字体注入、全局 Style | `padada-ui::theme` |
+  | **全部几何常量**（窗口/侧栏/内容面板/卡片/行/控件/快捷键） | `padada-ui::layout` |
+  | 控件原语（开关、卡片、行、分隔线、胶囊、chip、弹出选择、图标底衬） | `padada-ui::widgets` |
+  | egui 按键 → `core::shortcut::Trigger` 的唯一翻译层 | `padada-ui::keymap` |
+  | 设置侧栏 12 个彩色导航图标 + 各自色值 | `padada-ui::nav_icons`（`NavIcon::tint()` 是图标色唯一来源） |
+  | 图标矢量绘制 | `padada-ui::icons` |
+| 设置侧栏导航图标（自绘线标，按 tint 着色） | `padada-ui::nav_icons` |
+  | 品牌应用图标位图 | `padada-ui/assets/brand/app-icon.png` + `widgets::paint_app_icon`（生成：`tools/gen_app_icon.py`） |
+  | 图片 → egui 纹理 | `padada-ui::tex` |
+  | 屏幕坐标 ⇄ 图像坐标映射 | `padada-ui::map` |
+  | 框选遮罩绘制 | `padada-ui::overlay` |
+  | 选区外观（绿色虚线框 + 8 个圆手柄 + 尺寸标签） | `padada-ui::widgets`（`paint_selection_border` / `paint_selection_handles` / `selection_handle_points` / `paint_size_chip`，框选态与浮动编辑态共用） |
+  | 手柄拖拽算式（角/边、比例约束、边界夹取） | `padada-core::geometry::resize_by_handle` |
+| 渐变填充（竖/横，唯一 mesh 实现） | `padada-ui::widgets::paint_gradient`（对外 `paint_vertical_gradient` / `paint_horizontal_gradient`） |
+| 渐变矩形四角削圆 | `padada-ui::widgets::paint_corner_arcs` |
+| 两色线性插值 | `padada-ui::theme::mix` |
 | 侧栏面板底色（渐变） | `Palette::panel_side_top/bottom` + `widgets` 两步绘制，只许在 `settings_panel::show` 用一次 |
 | 顶栏底色（横向渐变） | `Palette::titlebar_bg/titlebar_bg_right` |
-  | 编辑器布局与控件 | `capcap-ui::editor` |
-  | 设置面板布局与控件 | `capcap-ui::settings_panel` |
+  | 编辑器布局与控件 | `padada-ui::editor` |
+  | 设置面板布局与控件 | `padada-ui::settings_panel` |
 
 - 新增公共能力时，**先登记到上表**，再写实现，再在调用处删除旧代码。
 
@@ -109,7 +110,7 @@
 
 - 依赖方向**单向**，禁止反向与横向乱依赖：
   ```
-  capcap-core  ←  capcap-platform  ←  capcap-ui  ←  capcap-app
+  padada-core  ←  padada-platform  ←  padada-ui  ←  padada-app
   ```
   - `core`：零 GUI、零平台调用，可纯单测。
   - `platform`：只封装 OS 能力，不含界面、不含业务判断。
@@ -128,7 +129,7 @@
   `app` 用用例动名词（`begin_capture`/`confirm_selection`/`apply_editor_actions`）。
 - 禁止 `unwrap()`/`expect()` 出现在可恢复路径（抓屏失败、文件缺失、解析失败必须走错误分支 + toast）。
 - 所有面向用户的文案必须走 `i18n::tr`，禁止硬编码单语文案。
-- 所有坐标一律**物理像素**；换算只允许发生在视图边界，且必须用 `capcap-ui::map` 的唯一实现。
+- 所有坐标一律**物理像素**；换算只允许发生在视图边界，且必须用 `padada-ui::map` 的唯一实现。
 
 ### 铁律五：每一项开发都必须按跨平台设计（Windows + macOS，Linux 预留）
 
@@ -139,7 +140,7 @@
    - 需要 → 必须走下面的"能力路由"流程。
 
 2. **能力路由三步（顺序不可颠倒）**：
-   1. 在 `capcap-platform/src/api/` 里加 trait 方法或新 trait（**该目录禁止出现任何 `#[cfg]`**）；
+   1. 在 `padada-platform/src/api/` 里加 trait 方法或新 trait（**该目录禁止出现任何 `#[cfg]`**）；
    2. 判断能不能用跨平台 crate 实现（`xcap` / `arboard` 之类）：
       - 能 → 实现放 `portable/`，**Windows 与 macOS 共用一份**；
       - 不能 → 各平台目录各写一份（`win/`、`macos/`），未实现者返回 `Unsupported`；
@@ -180,11 +181,11 @@
    - 任何新增颜色先加到 `Palette` 字段（`dark()` / `light()` 各给一个值），再用 `theme::xxx()` 取；
    - `ui/` 与 `app/` 层禁止出现 `Color32::from_rgb` / 十六进制字面量；
    - 换肤 = 换一份 `Palette`（内置 `dark`/`light`，或 JSON 覆盖若干键），
-     入口优先级 `--skin=` → 环境变量 `CCWIN_SKIN` → `<数据目录>/theme.json`；
+     入口优先级 `--skin=` → 环境变量 `PADADA_SKIN` → `<数据目录>/theme.json`；
    - 换肤失败（键名错、文件坏）**不许改当前皮肤**，只提示，不崩。
 
 3. **改完必须复测，而且只许"加对"，不许"改坏别处"**。
-   - 每次改完 UI 代码，先 `cargo test -p capcap-ui`（layout 不变量），
+   - 每次改完 UI 代码，先 `cargo test -p padada-ui`（layout 不变量），
      再 `python3 tools/ui_check.py`（真窗口截图量锚点）；两套都绿才算完成。
    - 锚点（`NAV_ROWS`/`CARD_X`/`SC_ROWS`）是**已验收的既成事实**，容差 2px；
      为了修一处而把另一处推出容差，视为返工，不许提交。
@@ -222,7 +223,7 @@
         底色 `Palette::content_panel`，比窗口底亮、比卡片暗。
       - 页面标题与所有卡片/行都在面板**内部**，左内距 `PANEL_PAD = 7`（标题 x=272）。
       - 层级只允许四级：窗口底 < 侧栏/内容面板 < 卡片 < 控件；卡片只比面板亮 5 个点，
-        画成"卡中卡"就是错。见 `docs/capcap-设置界面规格.md` 的面板一节。
+        画成"卡中卡"就是错。见 `docs/padada-设置界面规格.md` 的面板一节。
 
    9. **文字与控件不许互相越界，也不许被裁掉半个字**。
       - 每一行先定"文字可用宽 = 行宽 − 左内距 − 控件宽 − 间隙"，超宽就截断加省略号，
@@ -282,7 +283,7 @@
 
 8. **对比两张截图前，必须各自量出真实格子 bbox，禁止复用笔记里的单点坐标**。
    - 做法：按工具格底色 `#42434B`（容差 7）扫一行/一列，得到「每格 left/right」与「每行 top」；
-     `capcap` 与 `ccwin` **各扫一次**，周期、首格位置一致后才按 34×44 裁图放大。
+     `padada` 与 `ccwin` **各扫一次**，周期、首格位置一致后才按 34×44 裁图放大。
    - 背景：曾把笔记里「图标左边 x=299」直接当格子中心，裁出半格错位图，
      据此误判「图标只有 10px」「网格整体左移 11px」，差点改坏本来已对齐的布局。
    - 同一张图里的行 top 也要复核：实测 2026-12-05 滚 249 时 cap 行 top 144/196/248、
@@ -411,8 +412,8 @@
        - 本轮真实事故：上一轮测"拖拽重排"，把 `rectangle` 拖到了列表末尾并落盘；
          下一次截图时工具栏第一格变成椭圆，差点被当成"图标绘制 bug"去查绘制路径。
        - 复位内容：`toolbar`（23 primary / 7 side / 0 hidden，顺序见 `ToolbarLayout::default_layout()`）、
-         `name_preset = Short`、`image_template = capcap-{date}-{time}`、
-         `record_template = capcap-rec-{date}-{time}`。
+         `name_preset = Short`、`image_template = padada-{date}-{time}`、
+         `record_template = padada-rec-{date}-{time}`。
        - 更好的办法：给 app 加 `--settings-file <path>` 指向临时文件跑测试；
          在加上之前，**手工复位是提交前自检的必做项**。
 
@@ -420,17 +421,17 @@
        - 起因（2026-12-05）：设置界面**每一页**都卡。`--bench` 量出来
          `cpu p50 = 21.6ms/帧`、fps 37；把 `permission_states()` 换成常量后
          `cpu p50 = 0.10ms`、fps 82——**差 216 倍**。绘制代码一点都不慢。
-       - 根因：`view_settings` 顶部每帧调 `capcap_platform::permission::permission_states()`，
+       - 根因：`view_settings` 顶部每帧调 `padada_platform::permission::permission_states()`，
          它内部是 `AXIsProcessTrusted()` + `CGPreflightScreenCaptureAccess()` +
          `-[AVCaptureDevice authorizationStatusForMediaType:]`，三次**同步 XPC 到 tccd**。
        - 规则：授权、时钟、目录、剪贴板、屏幕信息这类"问系统"的调用，
          **只能**出现在 ①app 层的一次性初始化、②用户动作的处理函数、③后台线程。
          绝不可以在 `view_*` / `draw_*` / `ui()` 的每帧路径里。
-       - 落地：`capcap_platform::PermissionWatch`（`permission_watch.rs`）——
+       - 落地：`padada_platform::PermissionWatch`（`permission_watch.rs`）——
          后台线程查、通道回传、主线程 `poll()` 非阻塞读缓存、`request_if_stale(..)` 节流。
          **这是全项目唯一的权限读取入口**。新加任何"要问系统"的状态，照这个形状来。
        - 自动兜底：`tools/ui_check.py` 的「静态规则」段会扫描
-         `capcap-app/src` 与 `capcap-ui/src`，命中即 FAIL。
+         `padada-app/src` 与 `padada-ui/src`，命中即 FAIL。
 
    33. **性能只能先量再改，且必须区分"绘制重"和"在等"。**
        - `--bench` 输出 `cpu`（本帧构建耗时）与 `gap`（帧间隔）两个数：
@@ -500,12 +501,12 @@
 ## 2. 目录与模块职责（现状基线）
 
 ```
-/Users/admin/Doubao/chats/2026-12-05/new-chat/ccWin
+/Users/admin/Doubao/chats/2026-12-05/new-chat/padada
 ├── Cargo.toml                     # workspace（版本、依赖、profile 统一锁死）
 ├── AGENTS.md                      # 本文件
-├── capcap-Windows-复刻方案.md      # 功能全景与平台映射参考（技术栈章节已作废）
+├── padada-Windows-复刻方案.md      # 功能全景与平台映射参考（技术栈章节已作废）
 └── crates
-    ├── capcap-core       # 纯逻辑，可单测，无 GUI/无 OS
+    ├── padada-core       # 纯逻辑，可单测，无 GUI/无 OS
     │   ├── geometry.rs           Pt / Rect
     │   ├── annotation.rs         Tool / AnnotationKind / Annotation / 命中测试
     │   ├── document.rs           Doc / 快照撤销
@@ -513,7 +514,7 @@
     │   ├── i18n.rs               Lang / tr / tr!
     │   ├── settings.rs           Settings / clamp
     │   └── history.rs            HistoryEntry / 时间格式
-    ├── capcap-platform   # OS 能力封装（唯一平台边界）
+    ├── padada-platform   # OS 能力封装（唯一平台边界）
     │   ├── lib.rs                对外出口 + 三条规则说明
     │   ├── assembly.rs           ★ 装配点：全项目唯一按平台选实现的地方
     │   ├── api/                  ★ 接口契约：零 cfg、零 OS，三平台共用
@@ -535,7 +536,7 @@
     │   │   ├── hotkey.rs         占位（待接 CGEventTap，需辅助功能授权）
     │   │   └── autostart.rs      占位（待接 LaunchAgent）
     │   └── stub/                 兜底 = Linux 预留位（XDG 目录已按规范写好）
-    ├── capcap-ui         # 纯视图层
+    ├── padada-ui         # 纯视图层
     │   ├── theme.rs              颜色 / 字体 / Style
     │   ├── icons.rs              23 个矢量图标
     │   ├── tex.rs                图片→纹理（唯一实现）
@@ -543,7 +544,7 @@
     │   ├── overlay.rs            框选遮罩视图
     │   ├── editor.rs             编辑器视图
     │   └── settings_panel.rs     设置面板视图
-    └── capcap-app        # 状态机 + 编排（bin: padada）
+    └── padada-app        # 状态机 + 编排（bin: padada）
         ├── main.rs               启动参数
         ├── app.rs                App 聚合 + eframe 调度（薄）
         ├── mode.rs               Mode / Drag 状态类型
@@ -568,7 +569,7 @@
 ## 3. 开发流程（每个功能都走一遍）
 
 0. **开分支**：从 `master` 拉一个只做这一个功能的分支（见「分支纪律」）。**禁止在 `master` 上直接提交功能代码。**
-1. **对齐原版**：在 capcap 源码/README/CHANGELOG 里确认该功能的真实行为、快捷键、视觉细节。
+1. **对齐原版**：在 padada 源码/README/CHANGELOG 里确认该功能的真实行为、快捷键、视觉细节。
 2. **落到功能清单**：在 `docs/FEATURES.md`（若不存在则新建）中登记一条，含"原版行为 / 验收方式 / 所属模块"。
 3. **判归属**：按铁律二判断该功能属于 core / platform / ui / app 哪一层；先查"已登记公共实现"表，避免重写。
 4. **写实现**：只改该层；跨层需求通过接口（视图结构体 / 动作枚举）传递。
@@ -603,7 +604,7 @@
 - [ ] UI 层没有直接读写磁盘 / 抓屏 / 改业务字段。
 - [ ] 用户可见文案全部走 `i18n`，中英双语文案都存在。
 - [ ] 可恢复路径没有 `unwrap()`/`expect()`。
-- [ ] 坐标换算只经过 `capcap-ui::map`，没有第二套换算公式。
+- [ ] 坐标换算只经过 `padada-ui::map`，没有第二套换算公式。
 - [ ] `cargo check --workspace` 通过；`cargo clippy --workspace` 无 `-D warnings` 级别问题。
 - [ ] **跨平台（铁律五）**：涉及 OS 的能力已走 `api/` → `portable/` 或 `win/`+`macos/` → `assembly` 三步，未在 `ui`/`app`/`core` 里写平台判断。
 - [ ] **跨平台（铁律五）**：Windows 与 macOS 两端 `cargo check --workspace` 均 0 error / 0 warning。
@@ -636,7 +637,7 @@
 | 17 | 改完自己看并排图觉得"面板没问题" | 只做并排肉眼对比 + 单点取色，没有做整块形状比对；15–19px 的整块偏移肉眼看不出来 | 铁律六·10；`ui_check` 的矩形断言即"形状比对"，四边都断 |
 | 18 | 滚动条位置/大小/长度全不对：做 14 宽、右内缩 0、上下各缩 2、最小长 24、还在通用页也画一条 | 换成自绘时，几何是**我自己定的**，没有一条来自测量；把"系统控件"排除在"块"之外，四边测量规则没触发；轨道与 handle 的宽度、颜色、出现条件全没量 | 铁律六·11；实测 handle 12 宽、右内缩 2、无额外最小、track 与滚动视口同高（94..537）、有轨道底、内容装得下时整条不画；`ui_check` 增"滚动条 x 与宽度""track 上下"断言 |
 | 19 | 上一轮我已在回复里写"滚动条 handle 原版更长"，这一轮却又从头发现一遍 | 已知差异只写在对话里，没进任何清单；上下文一压缩就丢 | 铁律六·12；`docs/FEATURES.md` 必须有「已知差异待修」表 |
-| 20 | 工具栏页刚接上时卡片高度错一帧、9 列算成别的列数，第二帧才正常 | `ui.available_width()` 在首帧拿到的是"未布局"的值，我直接用它算列数 | `CCWIN_DEBUG_LAYOUT=1` 打印锚点自检；列数只由 `layout::tool_grid::columns_for(可用宽)` 决定，且布局按"先量宽再算高"的顺序写 |
+| 20 | 工具栏页刚接上时卡片高度错一帧、9 列算成别的列数，第二帧才正常 | `ui.available_width()` 在首帧拿到的是"未布局"的值，我直接用它算列数 | `PADADA_DEBUG_LAYOUT=1` 打印锚点自检；列数只由 `layout::tool_grid::columns_for(可用宽)` 决定，且布局按"先量宽再算高"的顺序写 |
 | 21 | 预览图的渐变上方和下方各 12px 是纯色，真机是铺满 | `egui::Mesh` 不支持圆角，我先"避开圆角"只铺中间段，等于用缺角换圆角 | `widgets::paint_vertical_gradient`（铺满）+ `widgets::paint_corner_arcs`（四角用底色补弓形）两步法，别处也走这两个函数 |
 | 22 | 滚到底时底部留白总是少一截，footer 贴着卡片底 | `ScrollArea` 只管子 UI 的高度，最后一次 `add_space` 不计入 `content_size` | 底部留白并进最后一次 `allocate_rect` 的高度（写成 `26.0 + 15.0` 并注释来由） |
 | 23 | 侧栏"工具栏"图标是红橙粉三色，换肤和选中态都不跟 | 图标绘制函数里写死了 `Color32::from_rgb(...)`，压根没读传进来的 `color` | 铁律二判定第 4 条：所有 `nav_icons`/`icons`/`tool_icons` 的笔画颜色只能来自入参 `color`（再追到 `tint()`），函数内禁止出现颜色字面量 |
@@ -658,7 +659,7 @@
 | 39 | 把工具拖进「隐藏的工具」段，松手后什么都没发生，`settings.json` 的 `hidden` 仍为空 | `segments` 的落点只在 `for items` 循环里收集，而隐藏段为空时**没有任何格子被 interact**，循环体不执行 → 这一段压根没进 `segments`；我据此以为是 `dragged()` 没触发，白打了三轮调试日志 | 落点段的收集必须在**段级别**（`resp.rect` + `resp.columns` + `bucket(section).len()`），与段里有没有工具无关；`tool_grid::show` 对空段也要画占位格并返回 `rect` |
 | 40 | 空段的插入指示线画到了第 0 格的**右侧**（紧贴浮起格），看着像插到第 1 个后面 | 插入线算法 `if index >= len { 末格右侧 } else { 该格左侧 }`，`len == 0` 时 `0 >= 0` 成立，走进"末格右侧"分支 | 该分支必须写成 `if len > 0 && index >= len`；单测要覆盖"空段插入位"这一档 |
 | 41 | 拖到卡片空白/窗口外松手，工具被"提交"到最后一次经过的位置 | 落点每帧只更新"命中某段时"，没命中就**保留上一帧的旧 target** | 没命中任何段时必须把 `target` 清成 `None`（= 松手即取消）；另有 Esc / 失焦中断，用 `!pointer.any_down() && !pointer.any_released()` 判定并丢弃 `ToolbarDrag`，不落盘 |
-| 42 | 用 `--scroll=330` 跑拖拽脚本，`hovered()` 全为 false、拖拽全失败，误以为是 `Sense` 或 `interact` 坏了 | 脚本里的格子坐标是我按 layout 日志推的，滚动越界被 clamp 后实际位置与日志首帧不一致；换成 `--scroll=249` 立刻正常 | 交互脚本（点击/拖拽）的坐标只允许取**已实测过的基准滚位**（0 或 249），新滚位必须先截一张图肉眼确认格子位置再跑脚本；`CCWIN_DEBUG_LAYOUT` 的首帧值与稳定帧值可能不同，取**最后几行** |
+| 42 | 用 `--scroll=330` 跑拖拽脚本，`hovered()` 全为 false、拖拽全失败，误以为是 `Sense` 或 `interact` 坏了 | 脚本里的格子坐标是我按 layout 日志推的，滚动越界被 clamp 后实际位置与日志首帧不一致；换成 `--scroll=249` 立刻正常 | 交互脚本（点击/拖拽）的坐标只允许取**已实测过的基准滚位**（0 或 249），新滚位必须先截一张图肉眼确认格子位置再跑脚本；`PADADA_DEBUG_LAYOUT` 的首帧值与稳定帧值可能不同，取**最后几行** |
 | 43 | 右键菜单第一行文字比真机高 4.5px（墨迹中心 421 vs 425.5），菜单整体也偏大 | 用 `painter.text(.., Align2::LEFT_CENTER, ..)` —— 它居中的是**行盒**不是墨迹，中文字体行盒上下留白不对称；菜单高度又按"56 均分两行"当 28，而真机是 4+24+24+4 | 垂直居中一律走 `widgets::text_ink_centered` / `widgets::text_ink_left`（按 `mesh_bounds` 居中）；量行距要量**两行墨迹中心差**（真机 24），不要用"总高÷行数" |
 | 44 | 右键菜单底色画成了纯白，在深色皮肤上像一块灯箱 | 往 `Palette` 加字段时用 `python replace` 一次性插值，锚点是 `preview_bar`，但 dark/light 两个调色板各有一份同名键 → 白色那对插进了 `dark()`，深色那对根本没插进去 | 改 `Palette` 一律**先定位函数区间再替换**（`s.index("pub fn dark()")..s.index("pub fn light()")`），改完必须 `grep` 每个字段**逐条核对两个调色板都有值**；新增颜色字段要同步 `set()`（否则换肤改不动） |
 | 45 | 菜单开着按 Esc，设置窗口连同菜单一起被关掉 | UI 层用 `key_pressed(Escape)` 判菜单关闭，app 层同一帧也在看 Esc 并执行"关窗口"，事件没被消费 | 菜单关 Esc 必须 `input_mut(consume_key(..))`，把事件吃掉；app 侧再补一条 `toolbar_menu.is_none()` 作为二道防线 |
@@ -678,8 +679,8 @@
 - 禁止硬编码颜色/尺寸散落在各处；颜色进 `theme`，尺寸进视图常量。
 - 禁止为了赶进度跳过手动验收，直接把"未验证"标成"已完成"。
 - 禁止把 `PixiJS` 引入本项目（用户明确要求过滤该技术）。
-- 禁止在 `capcap-platform/src/api/` 目录里写任何 `#[cfg]`。
-- 禁止在 `capcap-platform/src/win/` 与 `macos/` 里重复实现同一段逻辑（可移植的必须进 `portable/`）。
+- 禁止在 `padada-platform/src/api/` 目录里写任何 `#[cfg]`。
+- 禁止在 `padada-platform/src/win/` 与 `macos/` 里重复实现同一段逻辑（可移植的必须进 `portable/`）。
 - 禁止把平台判断 `#[cfg(target_os)]` 写到 `assembly.rs` 以外的地方。
 - 禁止各平台自定义自己的 `Monitor` / `Window` 等数据类型。
 - 禁止因为"Windows 上能跑"就跳过 macOS 的编译验证。
@@ -696,14 +697,14 @@
 **工程基线（2026-12-05 已验证）**：
 - `cargo check --workspace`：0 error、0 warning（Windows）。
 - `cargo test --workspace`：15 个单测全过（aspect 6 + settings 3 + map 3 + tex 3）。
-- `cargo build -p capcap-app` 成功，`ccwin.exe` 启动运行 5 秒未崩溃。
+- `cargo build -p padada-app` 成功，`padada.exe` 启动运行 5 秒未崩溃。
 
 **平台层重构（2026-12-05 完成，铁律五的落地基线）**：
-- `capcap-platform` 已拆为 `api/ + portable/ + win/ + macos/ + stub/ + assembly.rs`。
+- `padada-platform` 已拆为 `api/ + portable/ + win/ + macos/ + stub/ + assembly.rs`。
 - 原有 4 个平台文件（`screen/windows/hotkey/clipboard.rs`）全部搬迁，**未新增一份重复实现**：
   屏幕/窗口/剪贴板进 `portable/` 由 Win 与 mac 共用；只有目录、全局按键、开机自启分平台。
 - `app` / `ui` 层代码**零改动**即完成迁移，证明接口兼容性守住了。
-- Windows：0 error / 0 warning；`cargo build -p capcap-app` 成功，`ccwin.exe` 启动 6 秒未崩溃。
+- Windows：0 error / 0 warning；`cargo build -p padada-app` 成功，`padada.exe` 启动 6 秒未崩溃。
 - macOS：0 error / 0 warning（`cargo check --workspace` 实测通过），15 个单测全过。
 - Linux：未验证（环境不具备），接口已按 `stub/` 预留。
 
@@ -716,7 +717,7 @@
     绝对定位的控件一律 `ui.interact(rect, id, sense)`（不碰父光标）；`allocate_rect` 只用于**占据空间**的卡片外框。
 53. **同一页多个同类控件必须传不同 id**：`ui.interact(rect, ui.scope_id().with("countdown-slider"), ..)`。
     漏了就在右侧弹红字 "First use of widget with same id"，而且交互全乱。
-54. **开关语义不许按"合理设计"推理**：capcap「窗口截图阴影」关掉后**只有投影消失**，圆角与标题栏照旧。
+54. **开关语义不许按"合理设计"推理**：padada「窗口截图阴影」关掉后**只有投影消失**，圆角与标题栏照旧。
     凡涉及"这个开关关掉会怎样"的，必须真机点一次、截图、再实现。
 55. **修饰键字形要用 SF Pro（`/System/Library/Fonts/SFNS.ttf`）**：Apple Symbols 的 ⌘⌥⇧⌃ 字形明显偏小偏细，肉眼可辨。
     候选顺序写反了整个软件所有快捷键文案都会"看着怪"。
@@ -734,11 +735,11 @@
     再决定用 `rect_filled` 还是 `paint_gradient`；渐变 + 圆角必须走 `paint_gradient` 铺满 + `paint_corner_arcs` 削角
     （egui 的 Mesh 不支持圆角），禁止自己再写第二套折角。
 
-61. **手工"近似"系统图标等于白做（2026-12-05）**：capcap 是 AppKit 应用，侧栏图标本身就是 SF Symbols。
+61. **手工"近似"系统图标等于白做（2026-12-05）**：padada 是 AppKit 应用，侧栏图标本身就是 SF Symbols。
     先用"粗圆环 + 8 根短线"凑齿轮、"矩形 + 圆"堆云、"框 + 角标"凑截图图标，逐项 10 倍放大对比了
     **14 轮**仍然差一档：齿轮读成同心圆、云读成房子/心形、crop 的交叉方向整个是反的。
     正解：`tools/gen_symbols.py` 在 macOS 上把符号预渲染成**白色 alpha 蒙版 PNG**（15pt/regular/30px），
-    存进 `crates/capcap-ui/assets/symbols/`，运行时上传纹理 + `tint` 着色。位图与平台无关，
+    存进 `crates/padada-ui/assets/symbols/`，运行时上传纹理 + `tint` 着色。位图与平台无关，
     Windows/Linux 共用同一份资源，不违反铁律五。
     **2026-12-07 起这条不再适用于设置侧栏。** 侧栏是拍嗒自己的菜单，图标只许走
     `nav_icons::paint` 的自绘线标，不要把 SF Symbol 位图加回去。编辑器工具栏图标仍按
@@ -805,14 +806,14 @@
 | 63 | 橡皮连续两版四角出现缺口、被画成"两个 L 形箭头"；手算 12 点折线怎么调都对不上 | 圆角多边形必须用**二次贝塞尔倒角**（每顶点取两邻边切点、以顶点为控制点插值）。手算"每角裁掉 d"的折线在 16px 下端点对不齐，必然漏洞 | 铁律二兜住：已在 `tool_icons` 里加唯一实现 `round_path` / `round_poly`。**任何圆角多边形图标一律调用它，禁止图标内手算折线** |
 | 64 | 撤销/重做画成"小钩"，只绕了下半圈；同时旋转箭头的谷 V 方向是乱的 | `arc_arrow(from, to)` 中角度**递增走下半圈、递减走上半圈**（屏幕 y 向下）。撤销要的是"左上→上→右→右下"，必须递减（152→-50）；写成递增 152→335 就绕到了下半圈。箭头 V 的两条臂必须按弧末端的**切线方向**各偏 35° 张开，随手写"一条水平一条竖直"会画成歪钩 | 铁律六·29：弧箭头的 from/to 必须写明"经过哪几个角度"并在注释里写清，箭头 V 由切线推出，不许手填 |
 | 65 | 图片框、气泡（OCR）、双气泡三格最初全画反了：真机是「空心描边」，我画成「实心块挖空」；双气泡真机两个都是实心，我画成一个描边一个实心 | SF Symbol **同一系列里实心和描边混着用**，不能按"这是 xx 系列所以是实心"推断。必须逐格 6x 放大看清"内部是深色底还是亮色底" | 铁律六·30：每格图标动手前必须先 6x 放大判定实心/描边，把判定写进代码注释；判错的代价是整格重画 |
-| 66 | 有一次截图里工具栏第一格突然变成椭圆、`rectangle` 跑到了末尾，差点当成绘制 bug 去查 | 上一轮做"拖拽重排"交互测试时把顺序拖乱了，写进了 `~/Library/Application Support/ccWin/settings.json` | 铁律六·31：**任何交互测试（拖拽、点击、滚动）之后必须把 `settings.json` 复位成真机出厂布局**，再截图。否则下次截图会被误判成渲染 bug，白烧一轮 |
+| 66 | 有一次截图里工具栏第一格突然变成椭圆、`rectangle` 跑到了末尾，差点当成绘制 bug 去查 | 上一轮做"拖拽重排"交互测试时把顺序拖乱了，写进了 `~/Library/Application Support/padada/settings.json` | 铁律六·31：**任何交互测试（拖拽、点击、滚动）之后必须把 `settings.json` 复位成真机出厂布局**，再截图。否则下次截图会被误判成渲染 bug，白烧一轮 |
 | 52 | 改对之后 `ui_check` 反而 FAIL：断言写「分隔线暗于卡片」，而真机分隔线是**亮于**卡片 | 早年凭感觉写了"分隔线要比底色暗"这条断言，从没在真机截图里验证过方向；后来代码按真机改对了，断言就把它判死 | 铁律六·17；断言只能写「可验证的相对关系」，不许写死"更暗/更亮"这种方向假设；深色线亮于卡底、浅色线暗于卡底，判据用"与卡底亮度差最大 + 随主题反转" |
-| 67 | 鼠标移到左侧菜单项，出现一块"很不协调的白底"，和 CapCap 的观感完全不是一个东西 | `theme::tile_hover` 写成 `from_rgba_premultiplied(0xFF,0xFF,0xFF,0x1E)`。`Color32` 是预乘存储，rgb=255 表示"每通道加满白"，alpha 只有 30 也照样糊成不透明纯白。同时 alpha 30 也比真机实测的 13 亮一倍多 | 铁律六·34；新增 `theme::tests` 三条不变式（预乘通道≤alpha / hover 层必须半透明 / 两套皮肤都要过），`all_colors()` 由宏生成所以新字段自动纳入 |
+| 67 | 鼠标移到左侧菜单项，出现一块"很不协调的白底"，和 Padada 的观感完全不是一个东西 | `theme::tile_hover` 写成 `from_rgba_premultiplied(0xFF,0xFF,0xFF,0x1E)`。`Color32` 是预乘存储，rgb=255 表示"每通道加满白"，alpha 只有 30 也照样糊成不透明纯白。同时 alpha 30 也比真机实测的 13 亮一倍多 | 铁律六·34；新增 `theme::tests` 三条不变式（预乘通道≤alpha / hover 层必须半透明 / 两套皮肤都要过），`all_colors()` 由宏生成所以新字段自动纳入 |
 | 68 | 设置窗口"整个都很卡"、左右两栏滚动卡、拖窗口更卡；用户猜是"没做绘图优化" | 不是绘制。`view_settings` 每帧调 `permission_states()`，内部三次**同步 XPC 到 tccd**（AXIsProcessTrusted / CGPreflightScreenCaptureAccess / AVCaptureDevice 授权状态），实测 **21.5ms/帧**；绘制本身只要 **0.1ms**。因为调用写在 `view_settings` 顶部、与 tab 无关，所以「关于」这种空页也一样卡 | 铁律六·32；新增 `--bench` 探针（铁律六·33）+ `PermissionWatch` 后台线程 + `ui_check.py` 静态规则 |
 | 70 | 双屏下框选窗口只有 1680×540，只盖住主屏右下角一块，副屏完全没反应 | `portable/screen.rs` 注释谎称"所有坐标均为物理像素"，而 macOS 的 `CGDisplayBounds` 给的是**逻辑点**；上层 `fill_screen` 又用 `ctx.pixels_per_point()`（本机报 2）除了一次，虚拟桌面 3360×1080 被除成 1680×540 | 铁律六·35；平台层用 `BoundsUnit` 自报单位并归一，`map::physical_to_points` 直接删除，`assembly::screen_bounds_unit()` 显式声明 |
 | 71 | 窗口尺寸修对后，副屏仍然框不到——3360×1080 请求摆到 `(-1440,0)` 落地成 `(0,180)` | AppKit 会把**大于单块屏**的窗口拽回可见区域；小窗口放同样位置则不动。跨屏大窗在 macOS 上根本摆不出来 | 铁律六·36；改"铺满指针所在屏"+ 冻结帧按屏裁剪，`PointerBackend` 把指针单位差异关进平台层 |
 | 72 | 修几何时顺手发现：在窗口上按下再拖，选区总是整窗，自定义框选永远失败 | `pressed` 帧发现 `hover_window` 就直接 `selection=窗口; drag=None`，`Drag::Creating` 从未建立 | 铁律六·37；`pressed` 一律进 Creating，点选窗口只在 `released` 位移<4px 时兜底 |
-| 73 | 用脚本验证"200×100 拖拽"时，日志显示选区是 (273,181,1037,848) 的窗口矩形，白查了两轮 | 测试脚本用 `kCGEventMouseMoved` 发拖动，按键按下时该事件被系统忽略，指针位置不更新 → 选区始终为空 → `released` 兜底成悬停窗口。**工具本身错了，不是被测代码错** | 铁律六·39；拖动必须发 `kCGEventLeftMouseDragged`。另：新增 `CCWIN_DEBUG_SEL` 一次性日志比反复截图猜快得多 |
+| 73 | 用脚本验证"200×100 拖拽"时，日志显示选区是 (273,181,1037,848) 的窗口矩形，白查了两轮 | 测试脚本用 `kCGEventMouseMoved` 发拖动，按键按下时该事件被系统忽略，指针位置不更新 → 选区始终为空 → `released` 兜底成悬停窗口。**工具本身错了，不是被测代码错** | 铁律六·39；拖动必须发 `kCGEventLeftMouseDragged`。另：新增 `PADADA_DEBUG_SEL` 一次性日志比反复截图猜快得多 |
 | 74 | 一度以为没有 ppp 参与就能"直接搬 bounds"，结果连设置窗口居中都要重算 | `show_settings_window` 里也在除 `pixels_per_point`；改成按逻辑点算 `主屏中心 - 半窗` 后落在 (580,260)，正是 1920×1080 中 760×560 的精确居中位 | 铁律六·35；凡出现 `pixels_per_point` 参与几何的地方都要逐个审，不止抓屏路径 |
 | 69 | 反复"感觉卡"就想改绘制，改了也没用；一开始连"卡在哪一层"都说不清 | 没有量化工具。`sample` 抓到的都是空闲线程池，看不出问题；真正有用的证据是"把可疑调用换成常量再量一次"的 A/B | 铁律六·33：卡顿一律先用 `--bench` 拿 cpu/gap，再用"替换成常量"做 A/B，禁止先动绘制代码 |
 
@@ -890,9 +891,9 @@
 ## 铁律四十六～五十（"为什么没发现问题"的根因沉淀，2026-12-05）
 
 **四十六 · 没有真机同页截图，就不许说"对上了"**：本轮之前几轮的对位是拿"上一版自己画的
-截图"当基准，等于自证。真机 capcap 一旦没开，我就只能凭记忆/凭常量推断，于是
+截图"当基准，等于自证。真机 padada 一旦没开，我就只能凭记忆/凭常量推断，于是
 窗口底色、滚动条占位、工具栏卡宽、红绿灯形态这类"背景件"整批留在错误状态。
-**收尾一页前必须**：`open -a /Applications/capcap.app` → 点菜单栏「设置」→ 用**坐标点击**
+**收尾一页前必须**：`open -a /Applications/padada.app` → 点菜单栏「设置」→ 用**坐标点击**
 侧栏（AX 树在 SwiftUI 窗口下取不到 children，`axpress` 会静默 not found）→
 `screencapture -l <wid> -o`。并用"页面标题 ink 宽度"校验真的切过去了。
 
@@ -983,11 +984,11 @@ egui 自带滚动条又被 `AlwaysHidden` 关掉 —— 结果整条滚动条是
 锁由内核持有，进程崩了自动释放，不会像 pid 文件那样留死锁。
 第二个实例被拒后不是默默退出，而是写一个 `show-settings.req`，主实例 300ms 内看到时间戳变化
 就把设置窗叫到前台并抢焦点——用户点两次图标，看到的必须是**同一扇窗**。
-护栏测试：`capcap-platform` 的 `second_acquire_is_refused`（同路径第二次必须拿不到锁）。
+护栏测试：`padada-platform` 的 `second_acquire_is_refused`（同路径第二次必须拿不到锁）。
 
 ## 铁律 五十六 · 产品名只有一个来源
 
-改名不是"全局替换一遍字符串"。产品名必须只有一处定义：`capcap_core::brand`
+改名不是"全局替换一遍字符串"。产品名必须只有一处定义：`padada_core::brand`
 （`NAME` 英文/标识符、`NAME_ZH` 中文、`display(lang)` 按语言取），窗口标题、
 关于页、钉图窗标题、自启项名、数据目录、锁文件名、日志前缀**全部**引用它。
 
@@ -1067,7 +1068,7 @@ x=648/664 那两块温差 330 就是它。
 
 - 全项目只有 `popup_choice_sized` 一份实现，`popup_choice` 是它的固定尺寸包装；
 - 选中行高亮条宽 = `min(按钮宽, 菜单宽) − 1`，两种布局都能对上；
-- 文字识别页的 8 个提供商与顺序写死在 `capcap-core::ocr::OcrProvider::all()`
+- 文字识别页的 8 个提供商与顺序写死在 `padada-core::ocr::OcrProvider::all()`
   （Apple · 本地识别 / 百度 OCR / 腾讯云 OCR / Google Cloud Vision / Azure AI Vision /
   OCR.space / OpenAI 兼容视觉模型 / Ollama），有单测锁序；
 - 这一页没有卡片容器，元素间距是 19 / 30 / 18 的不规则节奏，必须按**绝对坐标**摆放。
@@ -1088,7 +1089,7 @@ x=648/664 那两块温差 330 就是它。
 ### 铁律六十三：翻译字段表怎么抄、设置反序列化怎么防炸（2026-12-06）
 
 - **字段表不许按名字类推**。可核查的四个来源，按可信度：
-  1. 真机偏好 `~/Library/Preferences/cn.skyrin.capcap.plist` 里的
+  1. 真机偏好 `~/Library/Preferences/cn.skyrin.padada.plist` 里的
      `translation.<id>.config`（JSON 字节串），能直接读出该家**有哪些 key**；
   2. 真机二进制 `strings`：地址、占位符（`e.g. gpt-4o-mini`、`claude-3-5-haiku-latest`、
      `deepseek-v4-flash`、`Auto: api-free.deepl.com for :fx keys`）；
@@ -1164,7 +1165,7 @@ x=648/664 那两块温差 330 就是它。
 正确做法：`Color32::WHITE` 原色画图，再用 `rect_filled(full, 0, Color32::from_black_alpha(140))`
 叠一层半透明黑。任何"给图片调色/调亮"都要记得 tint 是乘法，不是叠加。
 
-**错误 89 · 框选完成还要再按一次确认才出工具**：capcap 是"松手即出浮动工具栏"，
+**错误 89 · 框选完成还要再按一次确认才出工具**：padada 是"松手即出浮动工具栏"，
 我们却是松手只画选区，要双击/Enter 才进编辑。用户直接问"绿框拉出来之后设置项是不是
 就该出来？"。**教训**：交互流程要与原版逐步对照——README 的三步流程里没有"确认"这一步。
 现由 `capture.rs` 的松手分支直接调 `confirm_selection` 兜住，配套把画布改成

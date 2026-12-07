@@ -290,57 +290,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "capcap-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "capcap-core",
- "capcap-platform",
- "capcap-ui",
- "eframe",
- "egui",
- "image",
- "rfd",
-]
-
-[[package]]
-name = "capcap-core"
-version = "0.1.0"
-dependencies = [
- "fontdue",
- "image",
- "serde",
- "serde_json",
- "tiny-skia",
-]
-
-[[package]]
-name = "capcap-platform"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "capcap-core",
- "image",
- "libc",
- "serde",
- "serde_json",
- "windows-sys 0.60.2",
- "xcap",
-]
-
-[[package]]
-name = "capcap-ui"
-version = "0.1.0"
-dependencies = [
- "capcap-core",
- "egui",
- "image",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2159,6 +2108,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "padada-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui",
+ "image",
+ "padada-core",
+ "padada-platform",
+ "padada-ui",
+ "rfd",
+]
+
+[[package]]
+name = "padada-core"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "image",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
+name = "padada-platform"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "image",
+ "libc",
+ "padada-core",
+ "pollster 0.3.0",
+ "serde",
+ "serde_json",
+ "windows",
+ "windows-sys 0.60.2",
+ "xcap",
+]
+
+[[package]]
+name = "padada-ui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "image",
+ "padada-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2302,6 +2304,12 @@ dependencies = [
  "rustix 1.1.6",
  "windows-sys 0.101.0",
 ]
+
+[[package]]
+name = "pollster"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22686f4785f02a4fcc856d3b3bb19bf6c8160d103f7a99cc258bddd0251dc7f2"
 
 [[package]]
 name = "pollster"
@@ -2494,7 +2502,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "percent-encoding",
- "pollster",
+ "pollster 1.0.3",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3795,7 +3803,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "percent-encoding",
  "pipewire",
- "pollster",
+ "pollster 1.0.3",
  "rand",
  "scopeguard",
  "serde",

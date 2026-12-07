@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/capcap-core",
-    "crates/capcap-platform",
-    "crates/capcap-ui",
-    "crates/capcap-app",
+    "crates/padada-core",
+    "crates/padada-platform",
+    "crates/padada-ui",
+    "crates/padada-app",
 ]
 
 [workspace.package]
@@ -14,9 +14,9 @@ rust-version = "1.80"
 license = "MIT"
 
 [workspace.dependencies]
-capcap-core = { path = "crates/capcap-core" }
-capcap-platform = { path = "crates/capcap-platform" }
-capcap-ui = { path = "crates/capcap-ui" }
+padada-core = { path = "crates/padada-core" }
+padada-platform = { path = "crates/padada-platform" }
+padada-ui = { path = "crates/padada-ui" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -31,13 +31,26 @@ rfd = "0.18"
 # 不开这个 feature 时它只有一个「进程内剪贴板」，用户从别处复制文字粘贴永远是空。
 eframe = { version = "=0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 egui = "=0.37.0"
+pollster = "0.3"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Security_Cryptography",
+    "Storage_Streams",
+    "Win32_System_Com",
+] }
 windows-sys = { version = "0.60", features = [
     "Win32_Foundation",
     "Win32_System_SystemInformation",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
 ] }
 libc = "0.2"
 
