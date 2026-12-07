@@ -30,6 +30,50 @@ pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
 /// 把一条标注画到屏幕上（草稿 / 选中态预览都用它）。
 ///
 /// `image_rect` 是整张图在屏幕上的矩形：聚光灯需要把「亮区之外」的整张图压暗。
+fn round_rect_outline(r: padada_core::Rect, radius: f32, seg: usize) -> Vec<Pt> {
+    let rad = radius.min(r.w * 0.5).min(r.h * 0.5);
+    if rad <= 0.5 {
+        return vec![
+            Pt::new(r.x, r.y),
+            Pt::new(r.right(), r.y),
+            Pt::new(r.right(), r.bottom()),
+            Pt::new(r.x, r.bottom()),
+        ];
+    }
+    let mut pts = Vec::with_capacity(seg * 4 + 4);
+    let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
+    let (tl, tr, br, bl) = (
+        Pt::new(x0 + rad, y0 + rad),
+        Pt::new(x1 - rad, y0 + rad),
+        Pt::new(x1 - rad, y1 - rad),
+        Pt::new(x0 + rad, y1 - rad),
+    );
+    pts.push(Pt::new(x0 + rad, y0));
+    pts.push(Pt::new(x1 - rad, y0));
+    for i in 1..=seg {
+        let a = -std::f32::consts::FRAC_PI_2
+            + i as f32 * std::f32::consts::FRAC_PI_2 / seg as f32;
+        pts.push(Pt::new(tr.x + rad * a.cos(), tr.y + rad * a.sin()));
+    }
+    pts.push(Pt::new(x1, y1 - rad));
+    for i in 1..=seg {
+        let a = i as f32 * std::f32::consts::FRAC_PI_2 / seg as f32;
+        pts.push(Pt::new(br.x + rad * a.cos(), br.y + rad * a.sin()));
+    }
+    pts.push(Pt::new(x0 + rad, y1));
+    for i in 1..=seg {
+        let a = std::f32::consts::FRAC_PI_2
+            + i as f32 * std::f32::consts::FRAC_PI_2 / seg as f32;
+        pts.push(Pt::new(bl.x + rad * a.cos(), bl.y + rad * a.sin()));
+    }
+    pts.push(Pt::new(x0, y0 + rad));
+    for i in 1..=seg {
+        let a = std::f32::consts::PI + i as f32 * std::f32::consts::FRAC_PI_2 / seg as f32;
+        pts.push(Pt::new(tl.x + rad * a.cos(), tl.y + rad * a.sin()));
+    }
+    pts
+}
+
 pub fn paint_annotation(
     painter: &egui::Painter,
     a: &Annotation,
@@ -48,15 +92,10 @@ pub fn paint_annotation(
             if a.points.len() >= 2 {
                 if a.rotation.abs() > 0.001 {
                     let ir = padada_core::Rect::from_points(a.points[0], a.points[1]);
-                    let pts = vec![
-                        a.rotate_point(Pt::new(ir.x, ir.y)),
-                        a.rotate_point(Pt::new(ir.right(), ir.y)),
-                        a.rotate_point(Pt::new(ir.right(), ir.bottom())),
-                        a.rotate_point(Pt::new(ir.x, ir.bottom())),
-                    ]
-                    .into_iter()
-                    .map(|p| to_screen(p))
-                    .collect::<Vec<_>>();
+                    let pts = round_rect_outline(ir, a.corner, 6)
+                        .into_iter()
+                        .map(|p| to_screen(a.rotate_point(p)))
+                        .collect::<Vec<_>>();
                     if a.filled {
                         painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
                     } else {
