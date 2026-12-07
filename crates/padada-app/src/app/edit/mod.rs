@@ -137,8 +137,16 @@ impl App {
             None
         };
 
+        let group_rotation = if pressed && self.multi.len() > 1 {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.group_rotation_start(&map, p))
+        } else {
+            None
+        };
+
         // 多选包围盒四角缩放（优先于单标注手柄）。
-        let group_resize = if pressed && self.multi.len() > 1 {
+        let group_resize = if pressed && self.multi.len() > 1 && group_rotation.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.group_resize_start(&map, p))
@@ -219,7 +227,14 @@ impl App {
                         let ip = map.to_image(p);
                         match tool {
                             Tool::Select => {
-                                if let Some((handle, original, originals)) = group_resize {
+                                if let Some((center, start_angle, originals)) = group_rotation {
+                                    doc.snapshot();
+                                    self.drag = Drag::RotatingGroup {
+                                        center,
+                                        start_angle,
+                                        originals,
+                                    };
+                                } else if let Some((handle, original, originals)) = group_resize {
                                     doc.snapshot();
                                     self.drag = Drag::ResizingGroup {
                                         handle,
@@ -424,6 +439,26 @@ impl App {
                             // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
                             dirty = true;
                         }
+                        Drag::RotatingGroup {
+                            center,
+                            start_angle,
+                            originals,
+                        } => {
+                            let angle = (ip.y - center.y).atan2(ip.x - center.x);
+                            let delta = angle - start_angle;
+                            for (id, pts, rot) in &originals {
+                                if let Some(a) = doc.get_mut(*id) {
+                                    a.points = pts
+                                        .iter()
+                                        .map(|p| {
+                                            padada_core::annotation::rotate_around(*p, center, delta)
+                                        })
+                                        .collect();
+                                    a.rotation = rot + delta;
+                                }
+                            }
+                            dirty = true;
+                        }
                         Drag::Rotating {
                             id,
                             center,
@@ -595,6 +630,7 @@ impl App {
                             | Drag::ResizingGroup { .. }
                             | Drag::BendingArrow { .. }
                             | Drag::Rotating { .. }
+                            | Drag::RotatingGroup { .. }
                     )
                 {
                     dirty = true;
@@ -931,6 +967,44 @@ impl App {
         }
     }
 
+    fn group_rotation_start(
+        &self,
+        map: &ImageMap,
+        screen: egui::Pos2,
+    ) -> Option<(Pt, f32, Vec<(u64, Vec<Pt>, f32)>)> {
+        let doc = self.doc.as_ref()?;
+        let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+        let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        let mut any = false;
+        for id in &self.multi {
+            if let Some(a) = doc.get(*id) {
+                let b = a.bounds();
+                min.x = min.x.min(b.x);
+                min.y = min.y.min(b.y);
+                max.x = max.x.max(b.right());
+                max.y = max.y.max(b.bottom());
+                any = true;
+            }
+        }
+        if !any {
+            return None;
+        }
+        let b = Rect::from_points(min, max);
+        let center = b.center();
+        let handle = Pt::new(center.x, b.y - 28.0 / map.scale);
+        if map.to_screen(handle).distance(screen) > 9.0 {
+            return None;
+        }
+        let c = map.to_screen(center);
+        let start_angle = (screen.y - c.y).atan2(screen.x - c.x);
+        let originals = self
+            .multi
+            .iter()
+            .filter_map(|id| doc.get(*id).map(|a| (*id, a.points.clone(), a.rotation)))
+            .collect();
+        Some((center, start_angle, originals))
+    }
+
     fn rotation_start(
         &self,
         map: &ImageMap,
@@ -1184,7 +1258,7 @@ impl App {
             }
         }
 
-        if self.text_editor.is_none() {
+        if self.text_editor.is_none() && self.multi.len() <= 1 {
             if let Some(id) = self.selected {
                 if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
                     let map = ImageMap::new(frame.image_rect.min, frame.spx);
@@ -1204,6 +1278,31 @@ impl App {
                     }
                 }
             }
+        }
+
+        if selected_frames.len() > 1 {
+            let map = ImageMap::new(frame.image_rect.min, frame.spx);
+            let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+            let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for (_, b) in &selected_frames {
+                min.x = min.x.min(b.x);
+                min.y = min.y.min(b.y);
+                max.x = max.x.max(b.right());
+                max.y = max.y.max(b.bottom());
+            }
+            let center = Pt::new((min.x + max.x) / 2.0, (min.y + max.y) / 2.0);
+            let top = map.to_screen(Pt::new(center.x, min.y - 28.0 / frame.spx));
+            let c = map.to_screen(center);
+            ui.painter().line_segment(
+                [top, c],
+                egui::Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),
+            );
+            ui.painter().circle_filled(top, 5.0, theme::accent());
+            ui.painter().circle_stroke(
+                top,
+                6.0,
+                egui::Stroke::new(1.0, egui::Color32::WHITE),
+            );
         }
 
         if let Some(b) = hover_bounds {

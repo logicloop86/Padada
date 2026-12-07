@@ -68,6 +68,12 @@ pub enum Drag {
         /// 按下时"手柄到定点"的距离，用于求缩放比
         start_dist: f32,
     },
+    /// 拖多选整体旋转手柄。
+    RotatingGroup {
+        center: Pt,
+        start_angle: f32,
+        originals: Vec<(u64, Vec<Pt>, f32)>,
+    },
     /// 拖旋转手柄。
     Rotating {
         id: u64,
