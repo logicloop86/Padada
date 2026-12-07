@@ -174,6 +174,24 @@ pub fn paint_annotation(
         }
         AnnotationKind::Mosaic | AnnotationKind::Blur => {
             if a.points.len() >= 2 {
+                if matches!(a.kind, AnnotationKind::Mosaic) && a.rotation.abs() > 0.001 {
+                    let ir = padada_core::Rect::from_points(a.points[0], a.points[1]);
+                    let pts = vec![
+                        a.rotate_point(Pt::new(ir.x, ir.y)),
+                        a.rotate_point(Pt::new(ir.right(), ir.y)),
+                        a.rotate_point(Pt::new(ir.right(), ir.bottom())),
+                        a.rotate_point(Pt::new(ir.x, ir.bottom())),
+                    ]
+                    .into_iter()
+                    .map(|p| to_screen(p))
+                    .collect::<Vec<_>>();
+                    painter.add(egui::Shape::convex_polygon(
+                        pts.clone(),
+                        Color32::from_black_alpha(40),
+                        Stroke::new(1.0, color.gamma_multiply(0.8)),
+                    ));
+                    return;
+                }
                 let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
                 if matches!(a.kind, AnnotationKind::Mosaic) {
                     painter.rect_filled(r, cr(0), Color32::from_black_alpha(40));
