@@ -27,6 +27,8 @@ pub enum EditorAction {
     Color(Color32),
     Width(f32),
     FontSize(f32),
+    /// 顺时针旋转画布 90°（底图与标注一起转）。
+    Rotate,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,

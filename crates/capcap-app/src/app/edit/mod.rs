@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use capcap_core::{AnnotationKind, Tool};
+use capcap_core::{AnnotationKind, Rect, Tool};
 use capcap_platform::clipboard;
 use capcap_ui::editor::{self, EditorAction, EditorFrame, EditorView};
 use capcap_ui::map::ImageMap;
@@ -15,7 +15,10 @@ use super::{App, Drag};
 pub(crate) struct TextEditor {
     pub(crate) id: u64,
     pub(crate) buffer: String,
-    pub(crate) focus: bool,
+    /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
+    pub(crate) got_focus: bool,
+    /// 输入框上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
+    pub(crate) rect: Option<egui::Rect>,
 }
 
 impl App {
@@ -49,6 +52,24 @@ impl App {
         let mut dirty = false;
         let mut sample: Option<[u8; 3]> = None;
 
+        // 输入框开着时：点框内这一帧交给输入框处理（放光标），不许在框下新建标注；
+        // 点框外先提交当前文字，再继续处理这次点击。
+        if pressed {
+            if let Some(p) = pointer {
+                let in_box = self
+                    .text_editor
+                    .as_ref()
+                    .and_then(|e| e.rect)
+                    .is_some_and(|r| r.contains(p));
+                if in_box {
+                    return;
+                }
+                if self.text_editor.is_some() {
+                    self.commit_text_buffer();
+                }
+            }
+        }
+
         {
             let Some(doc) = self.doc.as_mut() else { return };
 
@@ -81,7 +102,8 @@ impl App {
                                     self.text_editor = Some(TextEditor {
                                         id,
                                         buffer: String::new(),
-                                        focus: false,
+                                        got_focus: false,
+                                        rect: None,
                                     });
                                     self.selected = Some(id);
                                 }
@@ -128,11 +150,12 @@ impl App {
 
                     if let Some(id) = self.active_id {
                         if let Some(a) = doc.get_mut(id) {
-                            if a.points.len() >= 2 {
-                                a.points[1] = ip;
-                            }
+                            // 自由绘制只追加轨迹点；拖拽形状才把第 2 点拉到当前指针。
+                            // （两者都做会让画笔轨迹每帧覆盖 points[1]，画出来来回折。）
                             if matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter) {
                                 a.points.push(ip);
+                            } else if a.points.len() >= 2 {
+                                a.points[1] = ip;
                             }
                         }
                     }
@@ -208,6 +231,37 @@ impl App {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
                 }
+                EditorAction::Rotate => {
+                    // 底图与标注一起顺时针转 90°；浮动画布的屏幕矩形随之宽高互换，
+                    // 保持选区中心不动并夹进冻结帧范围。
+                    if let Some(doc) = self.doc.as_mut() {
+                        let old = doc.size();
+                        doc.rotate_cw();
+                        let new = doc.size();
+                        if let (Some(sel), Some(frozen)) =
+                            (self.selection, self.frozen.as_ref())
+                        {
+                            let spx = if old.0 > 0 {
+                                sel.w / old.0 as f32
+                            } else {
+                                1.0
+                            };
+                            let cx = sel.x + sel.w / 2.0;
+                            let cy = sel.y + sel.h / 2.0;
+                            let bw = frozen.width() as f32;
+                            let bh = frozen.height() as f32;
+                            let w = (new.0 as f32 * spx).min(bw);
+                            let h = (new.1 as f32 * spx).min(bh);
+                            let x = (cx - w / 2.0).clamp(0.0, (bw - w).max(0.0));
+                            let y = (cy - h / 2.0).clamp(0.0, (bh - h).max(0.0));
+                            self.selection = Some(Rect::new(x, y, w, h));
+                        }
+                    }
+                    self.selected = None;
+                    self.active_id = None;
+                    self.text_editor = None;
+                    self.preview_dirty = true;
+                }
                 EditorAction::DeleteSelected => {
                     if let Some(id) = self.selected {
                         if let Some(doc) = self.doc.as_mut() {
@@ -228,6 +282,24 @@ impl App {
                 }
             }
         }
+    }
+
+    /// 把输入框里的文字写回标注并关闭输入框（点框外 / 换工具时用）。
+    /// 空文字不留空标注。
+    pub(crate) fn commit_text_buffer(&mut self) {
+        let Some(ed) = self.text_editor.take() else {
+            return;
+        };
+        if let Some(doc) = self.doc.as_mut() {
+            if ed.buffer.trim().is_empty() {
+                doc.remove(ed.id);
+            } else if let Some(a) = doc.get_mut(ed.id) {
+                if let AnnotationKind::Text(t) = &mut a.kind {
+                    *t = ed.buffer;
+                }
+            }
+        }
+        self.preview_dirty = true;
     }
 
     /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。
