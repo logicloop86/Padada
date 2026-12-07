@@ -33,7 +33,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, "target/debug/ccwin")
+BIN = os.path.join(ROOT, "target/debug/padada")
 
 # ---- 已验收的期望值（改布局就要同步改这里，并说明理由）----
 EXPECT_W, EXPECT_H = 760, 560
@@ -72,7 +72,7 @@ def sh(cmd, **kw):
 
 
 def kill_app():
-    sh(["pkill", "-9", "-f", "target/debug/ccwin"])
+    sh(["pkill", "-9", "-f", "target/debug/padada"])
     time.sleep(0.6)
 
 
@@ -92,7 +92,7 @@ def window_id():
     )
 
     for w in CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID):
-        if w.get("kCGWindowOwnerName", "") == "ccwin":
+        if w.get("kCGWindowOwnerName", "") == "padada":
             b = w["kCGWindowBounds"]
             if b["Width"] > 700:
                 return w["kCGWindowNumber"], int(b["Width"]), int(b["Height"])
@@ -102,7 +102,7 @@ def window_id():
 def shot(path):
     wid, w, h = window_id()
     if not wid:
-        raise SystemExit("没找到 ccwin 窗口，启动失败？")
+        raise SystemExit("没找到 padada 窗口，启动失败？")
     sh(["screencapture", "-l", str(wid), "-o", path])
     return w, h
 
@@ -211,8 +211,8 @@ def check_tab(tab, skin):
 
     kill_app()
     launch(tab, skin)
-    w, h = shot(f"/tmp/ccwin_check_{tab}_{skin or 'dark'}.png")
-    im = Image.open(f"/tmp/ccwin_check_{tab}_{skin or 'dark'}.png").convert("RGB")
+    w, h = shot(f"/tmp/padada_check_{tab}_{skin or 'dark'}.png")
+    im = Image.open(f"/tmp/padada_check_{tab}_{skin or 'dark'}.png").convert("RGB")
     fails, rows = [], []
 
     def ok(name, cond, detail=""):
@@ -516,7 +516,7 @@ def main():
 
     if not os.path.exists(BIN):
         raise SystemExit("先 cargo build")
-    if sh(["pgrep", "-f", "ccwin"]).returncode == 0:
+    if sh(["pgrep", "-f", "padada"]).returncode == 0:
         kill_app()
 
     fails = check_static_rules()

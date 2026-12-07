@@ -1,4 +1,4 @@
-//! padada（拍嗒）核心层。
+//! padada（啪嗒）核心层。
 //!
 //! 依赖方向严格单向：`capcap-core`（纯逻辑）← `capcap-platform`（系统能力）← `capcap-ui`（界面）← `capcap-app`（组装）。
 //! 核心层不认识 egui、不认识 Win32，因此可以被单测直接驱动。

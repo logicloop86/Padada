@@ -74,6 +74,10 @@ pub fn dark() -> Self {
             icon_chip_stroke: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x16),
             // 选中项底衬 = 胶囊底上叠 22% 白（实测 122,153,226 在 84,124,218 上）
             icon_chip_on: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x38),
+            // 应用图标是品牌色，两套皮肤相同：实测品牌图上端 (245,109,5) → 下端 (174,49,1)。
+            app_icon_top: Color32::from_rgb(245, 109, 5),
+            app_icon_bottom: Color32::from_rgb(174, 49, 1),
+            app_icon_ink: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             nav_sep: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x12),
             // 真机实测 2026-12-05：(143,169,230)；原来配成 #547CDA 深了一档，
             // 导致「选中项是个深蓝块」，和真机的亮蓝胶囊完全不是一个观感。
