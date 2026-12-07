@@ -718,7 +718,7 @@ impl App {
 
     /// 剪贴板文本历史：开启时把文本渲染成卡片写进历史列表。
     pub(crate) fn record_clipboard_text(&mut self, ctx: &egui::Context, text: &str) {
-        if !self.settings.history_clipboard {
+        if !self.settings.history_clipboard || self.settings.history_locked {
             return;
         }
         let trimmed = text.trim();

@@ -118,6 +118,9 @@ pub struct Settings {
     pub history_limit: usize,
     /// 是否把剪贴板文本/文件也记进历史（真机出厂关）
     pub history_clipboard: bool,
+    /// 锁定历史：暂停新增条目，已有条目保留。
+    #[serde(default)]
+    pub history_locked: bool,
     /// 文本 / 文件历史条数（10 - 500，真机出厂 100）
     pub history_text_limit: usize,
     /// 保存目录（None = 图片目录）
@@ -208,6 +211,7 @@ impl Default for Settings {
             history_enabled: true,
             history_limit: 10,
             history_clipboard: false,
+            history_locked: false,
             history_text_limit: 100,
             save_dir: None,
             ask_save_path: true,

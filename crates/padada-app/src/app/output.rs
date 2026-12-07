@@ -98,7 +98,7 @@ impl App {
 
     /// 写入历史（受开关与上限约束）。
     pub(crate) fn push_history(&mut self, img: &image::RgbaImage) {
-        if !self.settings.history_enabled {
+        if !self.settings.history_enabled || self.settings.history_locked {
             return;
         }
         if let Ok(entry) = storage::push_history(img, self.settings.history_limit) {

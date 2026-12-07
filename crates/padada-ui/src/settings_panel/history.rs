@@ -235,10 +235,38 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     }
     let p = ui.painter();
 
+    let lock = Rect::from_min_size(
+        pos2(card3.left() + h::LIST_PAD, card3.top() + 10.0),
+        vec2(24.0, 24.0),
+    );
+    let locked = view.settings.history_locked;
+    let resp = ui.interact(lock, ui.scope_id().with("history-lock"), Sense::click());
+    if locked {
+        ui.painter()
+            .rect_filled(lock, egui::CornerRadius::from(5), theme::accent());
+    } else if resp.hovered() {
+        ui.painter()
+            .rect_filled(lock, egui::CornerRadius::from(5), theme::tile_hover());
+    }
+    widgets::text_ink_centered(
+        p,
+        lock,
+        if locked { "锁" } else { "开" },
+        theme::text_note(),
+        if locked { egui::Color32::WHITE } else { theme::text_dim() },
+        22.0,
+    );
+    if resp
+        .on_hover_text(tr(lang, "锁定历史：暂停新增", "Lock history: pause new entries"))
+        .clicked()
+    {
+        actions.push(SettingsAction::ToggleHistoryLock);
+    }
+
     widgets::text_ink_left(
         p,
         Rect::from_min_max(
-            pos2(card3.left() + h::LIST_PAD, card3.top() + 10.0),
+            pos2(card3.left() + h::LIST_PAD + 30.0, card3.top() + 10.0),
             pos2(card3.right() - 236.0, card3.top() + 34.0),
         ),
         tr(lang, "最近截图", "Recent captures"),
@@ -249,7 +277,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     widgets::text_ink_left(
         p,
         Rect::from_min_max(
-            pos2(card3.left() + h::LIST_PAD, card3.top() + 30.0),
+            pos2(card3.left() + h::LIST_PAD + 30.0, card3.top() + 30.0),
             pos2(card3.right() - 236.0, card3.top() + 46.0),
         ),
         &format!(
