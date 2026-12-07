@@ -206,7 +206,9 @@ pub fn dark() -> Self {
             // 真机暗色实测（RT2 词典模式/Apple/DeepSeek 三处同色）：
             // 开启轨道 (57,123,245)、关闭轨道 (65,68,73)、滑块 (227,227,228)。
             // 原先写的是 #0A84FF，比真机亮一档、偏青，成片看着"晃眼"。
-            switch_on: Color32::from_rgb(0x39, 0x7B, 0xF5),
+            // 真机实测：开关「开」态轨道是石墨灰 #4C4E53（不是系统蓝），
+            // 蓝色只出现在侧栏选中项。五个页面逐页取样都没有一个蓝像素。
+            switch_on: Color32::from_rgb(0x4C, 0x4E, 0x53),
             toggle_off: Color32::from_rgb(0x41, 0x44, 0x49),
             toggle_knob: Color32::from_rgb(0xE3, 0xE3, 0xE4),
             select_bg: Color32::from_rgb(65, 67, 74),

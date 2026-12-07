@@ -1967,7 +1967,9 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
     let pick = tr(lang, "选择", "Choose");
     let reveal = tr(lang, "显示", "Show");
 
-    widgets::card(ui, |ui| {
+    // 本页三张卡都比其它页窄 17px（真机右沿 706）
+    let card_w = ui.available_width() - crate::layout::files::CARD_INSET;
+    widgets::card_w(ui, card_w, |ui| {
         widgets::group_label(ui, tr(lang, "保存路径", "Save location"));
         widgets::sep(ui);
         if let Some(a) = widgets::row_path(
@@ -2028,7 +2030,7 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
         }
         .to_owned()
     };
-    widgets::card(ui, |ui| {
+    widgets::card_w(ui, card_w, |ui| {
         widgets::group_label(ui, tr(lang, "截图质量", "Image quality"));
         widgets::sep(ui);
         let q = view.settings.quality_upload;
@@ -2125,7 +2127,7 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
     };
     // 「恢复默认」不是一个枚举值，而是选完就落成「简短」的动作，故不进 ALL 列表。
     let preset = view.settings.name_preset;
-    widgets::card(ui, |ui| {
+    widgets::card_w(ui, card_w, |ui| {
         widgets::group_label(ui, tr(lang, "文件名规则", "File naming"));
         widgets::sep(ui);
         if let Some(next) = widgets::row_widget_h(
@@ -2223,9 +2225,10 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
 }
 
 fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    let card_w = ui.available_width() - crate::layout::tool_grid::CARD_RIGHT_INSET;
     let lang = view.settings.lang;
 
-    widgets::card(ui, |ui| {
+    widgets::card_w(ui, card_w, |ui| {
         widgets::row_toggle(
             ui,
             tr(lang, "缓存截图", "Cache captures"),

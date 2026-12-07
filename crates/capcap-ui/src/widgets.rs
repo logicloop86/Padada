@@ -266,6 +266,24 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         });
 }
 
+/// `card` 的**定宽**版：本页（文件与输出）真机卡片右沿 706，比其它页窄 17px。
+/// 只有宽度不同，外观/描边/圆角与 `card` 完全一致，所以共用同一段 Frame 配置。
+pub fn card_w(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) {
+    // 注意：Frame 里的子 ui 在 set_width 之前可用宽度是 0，直接传负值会让 egui panic，
+    // 所以这里先做下限保护。
+    let w = w.max(1.0);
+    egui::Frame::new()
+        .fill(theme::card_bg_mid())
+        .stroke(Stroke::new(1.0, theme::card_stroke()))
+        .corner_radius(cr(10))
+        .inner_margin(egui::Margin::ZERO)
+        .show(ui, |ui| {
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui);
+        });
+}
+
 /// 与 `card` 外观完全一致，唯一差别：**内容不被 1px 描边内缩**。
 ///
 /// `egui::Frame` 一旦带 stroke，会把内容 rect 再内缩 stroke 宽度（内容从卡顶 +1 起），
@@ -479,11 +497,18 @@ pub fn row_toggle_h(
         );
     }
 
-        let trect = Rect::from_center_size(
+    let trect = Rect::from_center_size(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    paint_toggle(p, trect, *on, t);
+    // 行高 ≥50 的是「大号」开关（文件与输出页 57.5 行）：把手是 26×16 的圆角条、
+    // 颜色 (227,228,228)；矮行（通用页 37）是 ⌀16 的纯白圆。放大 6 倍一眼可辨。
+    let shape = if h >= 50.0 {
+        ToggleShape::Pill
+    } else {
+        ToggleShape::Circle
+    };
+    paint_toggle_shaped(p, trect, *on, t, shape);
     changed
 }
 
@@ -1439,8 +1464,8 @@ pub fn row_path(
         theme::text_dim(),
     );
 
-    // 两个小按钮：右端贴行右 − 14，左起倒推。
-    let group_right = rect.max.x - ROW_PAD;
+    // 两个小按钮：右端贴行右 − 11（真机「显示」按钮右沿 694），左起倒推。
+    let group_right = rect.max.x - crate::layout::files::BTN_RIGHT;
     let mut cx = group_right - (BTN_W * 2.0 + BTN_GAP);
     let mut out = None;
     for (i, (label, act)) in [(pick_label, PathAction::Pick), (reveal_label, PathAction::Reveal)]
