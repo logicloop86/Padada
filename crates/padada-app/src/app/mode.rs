@@ -10,7 +10,23 @@ pub enum Mode {
     Countdown,
     Capture,
     Edit,
+    /// 滚动截图：窗口缩成一个小浮窗，按间隔抓取选区并拼接。
+    Scroll,
     Settings,
+}
+
+/// 滚动截图的运行态。
+pub struct ScrollCapture {
+    pub stitched: image::RgbaImage,
+    pub prev: image::RgbaImage,
+    pub selection: Rect,
+    pub bounds: Rect,
+    pub scale: f32,
+    pub status_pos: egui::Pos2,
+    pub frames: usize,
+    pub misses: u32,
+    pub last_shot: std::time::Instant,
+    pub hint: Option<String>,
 }
 
 /// 当前正在进行的指针拖拽。一个字段记录所有拖拽类型，避免到处散落布尔开关。

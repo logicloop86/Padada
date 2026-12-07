@@ -468,6 +468,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | ScreenshotTranslate
             | Upload
             | Record
+            | ScrollCapture
             | ColorPicker
             | Undo
             | Redo
@@ -516,6 +517,7 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
         ToolbarItem::ScreenshotTranslate => Some(EditorAction::ScreenshotTranslate),
         ToolbarItem::Upload => Some(EditorAction::Upload),
         ToolbarItem::Record => Some(EditorAction::Record),
+        ToolbarItem::ScrollCapture => Some(EditorAction::ScrollCapture),
         ToolbarItem::Save => Some(EditorAction::Save),
         ToolbarItem::Pin => Some(EditorAction::Pin),
         ToolbarItem::Close => Some(EditorAction::Cancel),

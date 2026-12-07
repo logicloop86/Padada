@@ -8,9 +8,23 @@ use padada_core::shortcut::Action;
 use padada_core::{Doc, Rect};
 use padada_platform::hotkey::HotkeyEvent;
 use padada_ui::tex;
-use egui::{Key, Ui};
+use egui::{pos2, Key, Ui};
 
+use super::mode::ScrollCapture;
 use super::{App, Mode};
+
+fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::RgbaImage> {
+    let x = sel.x.round().max(0.0) as u32;
+    let y = sel.y.round().max(0.0) as u32;
+    let w = sel.w.round().max(1.0) as u32;
+    let h = sel.h.round().max(1.0) as u32;
+    let x1 = (x + w).min(img.width());
+    let y1 = (y + h).min(img.height());
+    if x1 <= x || y1 <= y || x >= img.width() || y >= img.height() {
+        return None;
+    }
+    Some(image::imageops::crop_imm(img, x, y, x1 - x, y1 - y).to_image())
+}
 
 impl App {
     /// 全局快捷键（任何窗口状态下都可能到达）。
@@ -287,6 +301,192 @@ impl App {
         match padada_core::merge::stack_vertical(&images, 12, [255, 255, 255, 255]) {
             Some(merged) => self.open_image_doc(ctx, merged),
             None => self.toast("图片过多或尺寸过大，无法合并"),
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 滚动截图
+    // ------------------------------------------------------------------
+
+    const SCROLL_STATUS_W: f32 = 320.0;
+    const SCROLL_STATUS_H: f32 = 96.0;
+
+    pub(crate) fn begin_scroll_capture(&mut self, ctx: &egui::Context) {
+        let (Some(doc), Some(sel)) = (self.doc.as_ref(), self.selection) else {
+            self.toast("请先框选一个区域");
+            return;
+        };
+        let initial = padada_core::export::render(doc);
+        if initial.width() < 2 || initial.height() < 2 {
+            self.toast("选区太小");
+            return;
+        }
+        let bounds = self.screen_bounds;
+        let status_pos = pos2(
+            bounds.x + bounds.w - Self::SCROLL_STATUS_W - 16.0,
+            bounds.y + bounds.h - Self::SCROLL_STATUS_H - 16.0,
+        );
+        self.scroll = Some(ScrollCapture {
+            stitched: initial.clone(),
+            prev: initial,
+            selection: sel,
+            bounds,
+            scale: self.screen_scale.max(0.0001),
+            status_pos,
+            frames: 0,
+            misses: 0,
+            last_shot: Instant::now() - Duration::from_secs(1),
+            hint: None,
+        });
+        self.mode = Mode::Scroll;
+        self.show_scroll_status(ctx);
+    }
+
+    fn show_scroll_status(&self, ctx: &egui::Context) {
+        let Some(sc) = self.scroll.as_ref() else {
+            return;
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+            egui::WindowLevel::AlwaysOnTop,
+        ));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+            Self::SCROLL_STATUS_W,
+            Self::SCROLL_STATUS_H,
+        )));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(sc.status_pos));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    pub(crate) fn view_scroll(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.finish_scroll(&ctx, false);
+            return;
+        }
+        let Some(sc) = self.scroll.as_ref() else {
+            self.mode = Mode::Edit;
+            return;
+        };
+        let frames = sc.frames;
+        let height = sc.stitched.height();
+        let hint = sc.hint.clone();
+        let due = sc.last_shot.elapsed() >= Duration::from_millis(450);
+        let action = {
+            let view = padada_ui::scroll::ScrollView {
+                frames,
+                height,
+                lang: self.settings.lang,
+                hint: hint.as_deref(),
+            };
+            padada_ui::scroll::show(ui, &view)
+        };
+        match action {
+            Some(padada_ui::scroll::ScrollAction::Done) => {
+                self.finish_scroll(&ctx, true);
+                return;
+            }
+            Some(padada_ui::scroll::ScrollAction::Cancel) => {
+                self.finish_scroll(&ctx, false);
+                return;
+            }
+            None => {}
+        }
+        if due {
+            self.capture_scroll_step(&ctx);
+        }
+        ctx.request_repaint_after(Duration::from_millis(80));
+    }
+
+    fn capture_scroll_step(&mut self, ctx: &egui::Context) {
+        let Some(mut sc) = self.scroll.take() else {
+            return;
+        };
+        sc.last_shot = Instant::now();
+        let status = egui::Rect::from_min_size(
+            sc.status_pos,
+            egui::vec2(Self::SCROLL_STATUS_W, Self::SCROLL_STATUS_H),
+        );
+        let sel_screen = egui::Rect::from_min_max(
+            pos2(
+                sc.bounds.x + sc.selection.x / sc.scale,
+                sc.bounds.y + sc.selection.y / sc.scale,
+            ),
+            pos2(
+                sc.bounds.x + (sc.selection.x + sc.selection.w) / sc.scale,
+                sc.bounds.y + (sc.selection.y + sc.selection.h) / sc.scale,
+            ),
+        );
+        let move_aside = status.intersects(sel_screen);
+        if move_aside {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(-4000.0, -4000.0)));
+            std::thread::sleep(Duration::from_millis(90));
+        }
+        let shot = padada_platform::capture_screen(sc.bounds);
+        if move_aside {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(sc.status_pos));
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        match shot {
+            Ok(snapshot) => {
+                if let Some(frame) = crop_frame(&snapshot.image, sc.selection) {
+                    match padada_core::stitch::step(&sc.prev, &frame) {
+                        padada_core::stitch::Step::Appended(img, added) => {
+                            if img.height() > 20_000 {
+                                sc.hint = Some("已达到最大高度，点击完成".into());
+                            } else {
+                                sc.stitched = img;
+                                sc.prev = frame;
+                                sc.frames += 1;
+                                sc.misses = 0;
+                                sc.hint = None;
+                                let _ = added;
+                            }
+                        }
+                        padada_core::stitch::Step::Unchanged => {
+                            sc.misses = 0;
+                            sc.hint = Some("请滚动页面，自动拼接中…".into());
+                        }
+                        padada_core::stitch::Step::NoOverlap => {
+                            sc.misses += 1;
+                            sc.hint = Some("没找到重叠，请慢一点滚动".into());
+                        }
+                    }
+                } else {
+                    sc.misses += 1;
+                    sc.hint = Some("选区超出屏幕".into());
+                }
+            }
+            Err(e) => {
+                sc.misses += 1;
+                sc.hint = Some(format!("抓屏失败：{e}"));
+            }
+        }
+        let stop = sc.misses >= 4;
+        self.scroll = Some(sc);
+        if stop {
+            self.finish_scroll(ctx, true);
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
+    fn finish_scroll(&mut self, ctx: &egui::Context, keep: bool) {
+        let Some(sc) = self.scroll.take() else {
+            return;
+        };
+        self.fill_screen(ctx, sc.bounds);
+        if keep && sc.frames > 0 {
+            self.open_image_doc(ctx, sc.stitched);
+            self.toast(format!("已拼接 {} 帧", sc.frames));
+        } else {
+            self.mode = Mode::Edit;
+            if keep {
+                self.toast("没有检测到滚动");
+            } else {
+                self.toast("已取消滚动截图");
+            }
         }
     }
 

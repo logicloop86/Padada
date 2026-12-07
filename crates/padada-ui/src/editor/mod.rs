@@ -41,6 +41,8 @@ pub enum EditorAction {
     ScreenshotTranslate,
     /// 把当前画布上传到设置页启用的图床。
     Upload,
+    /// 进入滚动截图（窗口缩成小浮窗，按间隔拼接）。
+    ScrollCapture,
     /// 开始/停止屏幕录制。
     Record,
     DeleteSelected,

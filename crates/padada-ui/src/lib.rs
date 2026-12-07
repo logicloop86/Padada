@@ -14,6 +14,7 @@ pub mod layout;
 pub mod map;
 pub mod nav_icons;
 pub mod overlay;
+pub mod scroll;
 pub mod settings_panel;
 pub mod tex;
 pub mod theme;
