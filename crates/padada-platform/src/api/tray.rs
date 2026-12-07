@@ -25,6 +25,8 @@ pub enum TrayAction {
     Record,
     /// 把剪贴板图片作为编辑源
     ClipboardImage,
+    /// 打开独立历史弹窗
+    History,
     /// 打开设置窗口
     Settings,
     /// 退出进程
@@ -41,6 +43,7 @@ pub struct TrayLabels {
     pub upload: String,
     pub record: String,
     pub clipboard_image: String,
+    pub history: String,
     pub settings: String,
     pub quit: String,
 }

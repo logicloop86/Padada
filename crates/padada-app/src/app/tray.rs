@@ -20,6 +20,7 @@ impl App {
                 upload: tr(lang, "上传当前截图", "Upload current capture").to_owned(),
                 record: tr(lang, "开始/停止录制", "Start/stop recording").to_owned(),
                 clipboard_image: tr(lang, "编辑剪贴板图片", "Edit clipboard image").to_owned(),
+                history: tr(lang, "历史面板", "History panel").to_owned(),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
@@ -55,6 +56,11 @@ impl App {
                     } else {
                         self.toast("请先进入编辑再录制");
                     }
+                }
+                TrayAction::History => {
+                    self.load_history();
+                    self.load_thumbs(ctx);
+                    self.history_popup = true;
                 }
                 TrayAction::ClipboardImage => {
                     match padada_platform::clipboard::read_clipboard_image() {

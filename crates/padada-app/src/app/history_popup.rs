@@ -1,0 +1,83 @@
+//! 独立历史弹窗（延迟视口）。
+//!
+//! 主窗口隐藏时也能显示：数据在开窗那一刻克隆，闭包只持有只读副本与
+//! 动作通道，用户操作回到主线程后再改业务状态。
+
+use std::sync::{Arc, Mutex};
+
+use egui::{Context, ViewportCommand, ViewportId};
+use padada_ui::history_panel::{self, HistoryPanelAction, HistoryPanelView};
+
+use super::App;
+
+fn history_id() -> ViewportId {
+    ViewportId::from_hash_of("padada-history-popup")
+}
+
+impl App {
+    pub(crate) fn show_history_popup(&mut self, ctx: &Context) {
+        if !self.history_popup {
+            return;
+        }
+        let entries = self.history.clone();
+        let thumbs = self.thumbs.clone();
+        let lang = self.settings.lang;
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let sink = actions.clone();
+        ctx.show_viewport_deferred(
+            history_id(),
+            egui::ViewportBuilder::default()
+                .with_title(padada_core::i18n::tr(lang, "历史", "History"))
+                .with_inner_size([padada_ui::layout::history_popup::WIDTH, padada_ui::layout::history_popup::HEIGHT])
+                .with_resizable(true)
+                .with_decorations(false)
+                .with_taskbar(false),
+            move |ctx, _class| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE.fill(padada_ui::theme::window_bg()))
+                    .show(ctx, |ui| {
+                        let view = HistoryPanelView {
+                            lang,
+                            entries: &entries,
+                            thumbs: &thumbs,
+                        };
+                        let acts = history_panel::show(ui, &view);
+                        if let Ok(mut a) = sink.lock() {
+                            a.extend(acts);
+                        }
+                    });
+                if ctx.input(|i| i.viewport().close_requested()) {
+                    if let Ok(mut a) = sink.lock() {
+                        a.push(HistoryPanelAction::Close);
+                    }
+                }
+            },
+        );
+
+        let acts = actions
+            .lock()
+            .map(|mut a| std::mem::take(&mut *a))
+            .unwrap_or_default();
+        for action in acts {
+            match action {
+                HistoryPanelAction::Close => {
+                    self.history_popup = false;
+                    ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                }
+                HistoryPanelAction::Copy(id) => self.copy_history(&id),
+                HistoryPanelAction::Edit(id) => {
+                    self.persist_settings();
+                    self.open_history_doc(ctx, &id);
+                    self.history_popup = false;
+                    ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                }
+                HistoryPanelAction::OpenSettings => {
+                    self.history_popup = false;
+                    ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                    self.settings_tab = padada_ui::settings_panel::SettingsTab::History;
+                    self.show_settings_window(ctx);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,166 @@
+//! 历史弹窗：独立窗口里的最近截图列表。
+
+use std::collections::HashMap;
+
+use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, TextureHandle, Ui};
+use padada_core::history::HistoryEntry;
+use padada_core::i18n::{tr, Lang};
+
+use crate::layout::history_popup as h;
+use crate::{theme, widgets};
+
+pub struct HistoryPanelView<'a> {
+    pub lang: Lang,
+    pub entries: &'a [HistoryEntry],
+    pub thumbs: &'a HashMap<String, TextureHandle>,
+}
+
+pub enum HistoryPanelAction {
+    Close,
+    Copy(String),
+    Edit(String),
+    OpenSettings,
+}
+
+pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
+    let mut actions = Vec::new();
+    ui.painter().rect_filled(ui.max_rect(), 0, theme::window_bg());
+    let full = ui.max_rect();
+
+    let title = Rect::from_min_max(
+        pos2(full.left() + h::PAD, full.top() + 12.0),
+        pos2(full.right() - 44.0, full.top() + h::HEADER_H),
+    );
+    widgets::text_ink_left(
+        ui.painter(),
+        title,
+        tr(view.lang, "历史", "History"),
+        theme::title_font(15.0),
+        theme::text(),
+        f32::INFINITY,
+    );
+
+    let header = Rect::from_min_max(
+        full.min,
+        pos2(full.right(), full.top() + h::HEADER_H),
+    );
+    let hresp = ui.interact(header, ui.scope_id().with("hp-drag"), Sense::click_and_drag());
+    if hresp.drag_started() {
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+
+    let close = Rect::from_min_size(
+        pos2(full.right() - 30.0, full.top() + 10.0),
+        vec2(20.0, 20.0),
+    );
+    let resp = ui.interact(close, ui.scope_id().with("hp-close"), Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(close, egui::CornerRadius::from(5), theme::tile_hover());
+    }
+    widgets::text_ink_centered(
+        ui.painter(),
+        close,
+        "×",
+        theme::font(14.0),
+        theme::text_dim(),
+        18.0,
+    );
+    if resp.clicked() {
+        actions.push(HistoryPanelAction::Close);
+    }
+
+    let list = Rect::from_min_max(
+        pos2(full.left() + h::PAD, full.top() + h::HEADER_H),
+        pos2(full.right() - h::PAD, full.bottom() - h::FOOTER_H),
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            for entry in view.entries {
+                let (row, resp) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), h::ROW_H), Sense::click());
+                if resp.hovered() {
+                    ui.painter()
+                        .rect_filled(row, egui::CornerRadius::from(7), theme::tile_hover());
+                }
+                let thumb = Rect::from_min_size(
+                    pos2(row.left() + 4.0, row.center().y - h::THUMB_H / 2.0),
+                    vec2(h::THUMB_W, h::THUMB_H),
+                );
+                if let Some(tex) = view.thumbs.get(&entry.id) {
+                    ui.painter().image(
+                        tex.id(),
+                        thumb,
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                } else {
+                    ui.painter()
+                        .rect_filled(thumb, egui::CornerRadius::from(4), theme::tile_hover());
+                    ui.painter().rect_stroke(
+                        thumb,
+                        egui::CornerRadius::from(4),
+                        Stroke::new(1.0, theme::stroke_subtle()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                let tx = thumb.right() + 10.0;
+                widgets::text_ink_left(
+                    ui.painter(),
+                    Rect::from_min_max(
+                        pos2(tx, row.top() + 10.0),
+                        pos2(row.right() - 8.0, row.top() + 30.0),
+                    ),
+                    &entry.time_label(),
+                    theme::font(12.0),
+                    theme::text(),
+                    f32::INFINITY,
+                );
+                let sub = if entry.kind == padada_core::history::HistoryKind::File {
+                    entry
+                        .path
+                        .as_deref()
+                        .and_then(|p| std::path::Path::new(p).file_name())
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| tr(view.lang, "文件", "File").to_owned())
+                } else {
+                    format!("{} × {}", entry.width, entry.height)
+                };
+                widgets::text_ink_left(
+                    ui.painter(),
+                    Rect::from_min_max(
+                        pos2(tx, row.top() + 31.0),
+                        pos2(row.right() - 8.0, row.top() + 49.0),
+                    ),
+                    &sub,
+                    theme::font(10.0),
+                    theme::text_dim(),
+                    f32::INFINITY,
+                );
+                if resp.double_clicked() {
+                    actions.push(HistoryPanelAction::Edit(entry.id.clone()));
+                } else if resp.clicked() {
+                    actions.push(HistoryPanelAction::Copy(entry.id.clone()));
+                }
+            }
+        });
+
+    let button = Rect::from_min_size(
+        pos2(full.left() + h::PAD, full.bottom() - h::FOOTER_H + 2.0),
+        vec2(120.0, 28.0),
+    );
+    let resp = ui.interact(button, ui.scope_id().with("hp-settings"), Sense::click());
+    widgets::paint_chip(
+        ui.painter(),
+        button,
+        tr(view.lang, "打开完整历史", "Open full history"),
+        resp.hovered(),
+    );
+    if resp.clicked() {
+        actions.push(HistoryPanelAction::OpenSettings);
+    }
+    actions
+}
