@@ -76,6 +76,8 @@ pub struct App {
     pub(crate) color: Color32,
     pub(crate) width: f32,
     pub(crate) font_size: f32,
+    /// 新画的矩形/椭圆是否填充（样式条按钮控制）。
+    pub(crate) filled: bool,
     pub(crate) active_id: Option<u64>,
     pub(crate) selected: Option<u64>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
@@ -212,6 +214,7 @@ impl App {
             color: theme::to_color(settings.default_color),
             width: settings.default_width,
             font_size: settings.default_font_size,
+            filled: false,
             settings,
             mode: Mode::Hidden,
             frozen: None,
