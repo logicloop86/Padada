@@ -892,7 +892,7 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
     label: impl Fn(&T) -> String,
     footer: Option<&str>,
 ) -> Option<Pick<T>> {
-    popup_choice_sized(
+    popup_choice_sized_bg(
         ui,
         id,
         width,
@@ -902,6 +902,7 @@ pub fn popup_choice<T: PartialEq + Clone + 'static>(
         items,
         label,
         footer,
+        None,
     )
 }
 
@@ -922,12 +923,32 @@ pub fn popup_choice_sized<T: PartialEq + Clone + 'static>(
     label: impl Fn(&T) -> String,
     footer: Option<&str>,
 ) -> Option<Pick<T>> {
+    popup_choice_sized_bg(ui, id, width, height, menu_w, current, items, label, footer, None)
+}
+
+/// `popup_choice_sized` 的**面底色可覆盖**版本：文字识别页的下拉浮在窗口底上
+/// （真机 (57,60,68)），行内下拉浮在卡片上（(65,67,74)），同一控件的底色随背景变，
+/// 所以底色是参数而不是常量。两者共用同一份绘制，不允许各写一遍。
+#[allow(clippy::too_many_arguments)]
+pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    height: f32,
+    menu_w: f32,
+    current: &T,
+    items: &[T],
+    label: impl Fn(&T) -> String,
+    footer: Option<&str>,
+    face_bg: Option<Color32>,
+) -> Option<Pick<T>> {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let base = face_bg.unwrap_or_else(theme::select_bg);
     let bg = if resp.hovered() {
         theme::control_bg_hover()
     } else {
-        theme::select_bg()
+        base
     };
     // 箭头也用前景白：真机箭头最亮像素 (219,219,220)，与下拉文字 (226,226,227) 同级，
     // 用 text_dim 会暗一大截（看起来像禁用）。

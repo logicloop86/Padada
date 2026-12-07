@@ -1891,9 +1891,10 @@ fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
 
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(pos2(x0, top.y + 9.5), pos2(x0 + w, page.min.y + 26.5)),
+        Rect::from_min_max(pos2(x0, top.y + 9.0), pos2(x0 + w, page.min.y + 26.5)),
         tr(lang, "OCR 提供商", "OCR provider"),
-        theme::text_link_regular(),
+        // 真机标题是小一号的中黑：墨迹 106..116、宽 55；12.5 常规会宽出 4px 且偏细
+        theme::title_font(12.0),
         theme::text(),
         f32::INFINITY,
     );
@@ -1907,7 +1908,7 @@ fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
             .max_rect(dd)
             .layout(Layout::top_down(Align::LEFT)),
     );
-    if let Some(widgets::Pick::Item(picked)) = widgets::popup_choice_sized(
+    if let Some(widgets::Pick::Item(picked)) = widgets::popup_choice_sized_bg(
         &mut child,
         "ocr-provider",
         w,
@@ -1917,6 +1918,7 @@ fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
         &items,
         |it| it.label(lang),
         None,
+        Some(theme::ocr_field_bg()),
     ) {
         view.settings.ocr_provider = picked;
         actions.push(SettingsAction::OcrProvider(picked));
@@ -1928,13 +1930,14 @@ fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsActio
     } else {
         tr(lang, "识别时会把这页图片上传给该提供商", "The image is uploaded to this provider")
     };
-    for (dy, text) in [(68.0, note1), (98.0, tr(lang, "设置自动保存 · 下次识别时生效", "Saved automatically · applies on next OCR"))]
+    // 真机两句说明是 12pt（墨迹宽 199 / 158）；用 NOTE(10.8) 会窄 19px
+    for (dy, text) in [(67.5, note1), (97.5, tr(lang, "设置自动保存 · 下次识别时生效", "Saved automatically · applies on next OCR"))]
     {
         widgets::text_ink_left(
             ui.painter(),
             Rect::from_min_max(pos2(x0, top.y + dy), pos2(x0 + w, top.y + dy + 22.0)),
             text,
-            theme::text_note(),
+            theme::text_small(),
             theme::text_desc(),
             f32::INFINITY,
         );
