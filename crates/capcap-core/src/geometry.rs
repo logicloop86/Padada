@@ -154,3 +154,86 @@ impl Rect {
         ]
     }
 }
+
+/// 拖动第 `handle` 个手柄后的新矩形（顺序同 [`Rect::handles`]：左上起顺时针）。
+///
+/// 角手柄在 `ratio` 约束下按「对角不动」保持比例，边手柄自由拉伸；
+/// 结果裁进 `bounds`，退化（宽或高不足 1px）时返回 `None`。
+///
+/// 框选态与编辑态共用这一份手柄算式，禁止任何一侧再抄一遍。
+pub fn resize_by_handle(
+    original: Rect,
+    handle: usize,
+    p: Pt,
+    bounds: Rect,
+    ratio: Option<f32>,
+) -> Option<Rect> {
+    let corner = matches!(handle, 0 | 2 | 4 | 6);
+    let r = if ratio.is_some() && corner {
+        let anchor = match handle {
+            0 => Pt::new(original.right(), original.bottom()),
+            2 => Pt::new(original.x, original.bottom()),
+            6 => Pt::new(original.right(), original.y),
+            _ => Pt::new(original.x, original.y),
+        };
+        crate::aspect::constrain(anchor, p, ratio)
+    } else {
+        let mut a = Pt::new(original.x, original.y);
+        let mut b = Pt::new(original.right(), original.bottom());
+        match handle {
+            0 => a = p,
+            1 => a.y = p.y,
+            2 => {
+                a.y = p.y;
+                b.x = p.x;
+            }
+            3 => b.x = p.x,
+            4 => b = p,
+            5 => b.y = p.y,
+            6 => {
+                a.x = p.x;
+                b.y = p.y;
+            }
+            _ => a.x = p.x,
+        }
+        Rect::from_points(a, b)
+    };
+    if r.is_empty() {
+        None
+    } else {
+        Some(r.clamp_to(bounds))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_corner_moves_only_that_corner() {
+        let r = Rect::new(10.0, 10.0, 100.0, 50.0);
+        let b = Rect::new(0.0, 0.0, 1000.0, 1000.0);
+        assert_eq!(
+            resize_by_handle(r, 4, Pt::new(150.0, 80.0), b, None),
+            Some(Rect::new(10.0, 10.0, 140.0, 70.0))
+        );
+    }
+
+    #[test]
+    fn resize_edge_keeps_other_axis() {
+        let r = Rect::new(10.0, 10.0, 100.0, 50.0);
+        let b = Rect::new(0.0, 0.0, 1000.0, 1000.0);
+        assert_eq!(
+            resize_by_handle(r, 3, Pt::new(200.0, 999.0), b, None),
+            Some(Rect::new(10.0, 10.0, 190.0, 50.0))
+        );
+    }
+
+    #[test]
+    fn resize_with_ratio_keeps_ratio() {
+        let r = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let b = Rect::new(0.0, 0.0, 1000.0, 1000.0);
+        let out = resize_by_handle(r, 4, Pt::new(200.0, 100.0), b, Some(2.0)).unwrap();
+        assert!((out.w / out.h - 2.0).abs() < 0.01, "{out:?}");
+    }
+}

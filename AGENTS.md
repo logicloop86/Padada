@@ -53,7 +53,7 @@
   | 选区宽高比约束、预设循环 | `capcap-core::aspect` |
   | 标注模型、命中测试 | `capcap-core::annotation` |
   | 文档 + 撤销快照 | `capcap-core::document` |
-  | 导出光栅化（文字、马赛克、模糊） | `capcap-core::export` |
+  | 导出光栅化（文字、马赛克、模糊、聚光灯） | `capcap-core::export` |
   | 中英文案 | `capcap-core::i18n` |
   | 设置模型与边界钳制 | `capcap-core::settings` |
   | 快捷键动作表、绑定序列化、默认绑定 | `capcap-core::shortcut` |
@@ -77,6 +77,8 @@
   | 图片 → egui 纹理 | `capcap-ui::tex` |
   | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |
   | 框选遮罩绘制 | `capcap-ui::overlay` |
+  | 选区外观（绿色虚线框 + 8 个圆手柄 + 尺寸标签） | `capcap-ui::widgets`（`paint_selection_border` / `paint_selection_handles` / `selection_handle_points` / `paint_size_chip`，框选态与浮动编辑态共用） |
+  | 手柄拖拽算式（角/边、比例约束、边界夹取） | `capcap-core::geometry::resize_by_handle` |
 | 渐变填充（竖/横，唯一 mesh 实现） | `capcap-ui::widgets::paint_gradient`（对外 `paint_vertical_gradient` / `paint_horizontal_gradient`） |
 | 渐变矩形四角削圆 | `capcap-ui::widgets::paint_corner_arcs` |
 | 两色线性插值 | `capcap-ui::theme::mix` |
@@ -1153,3 +1155,15 @@ x=648/664 那两块温差 330 就是它。
 **错误 87 · 开关「开」态用灰色，看起来像没开**：`switch_on` 抄了参考图里**窗口失焦**
 时的石墨灰 #4C4E53；真机聚焦态实测是 #397BF5。**教训**：参考图若是非前台窗口截的，
 控件强调色会整体降饱和——取色前先确认窗口处于聚焦态，或直接用实测聚焦值。
+
+**错误 88 · 纹理 tint 传黑色 = 把整张图画成纯黑**：编辑器背景想"压暗冻结帧"，
+写成 `painter.image(tex, full, uv, Color32::from_black_alpha(175))`。egui 的 tint 是
+**逐通道相乘**，黑色 tint（rgb=0）会把纹理乘成 0，整屏只剩纯黑（alpha 175 也挡不住）。
+正确做法：`Color32::WHITE` 原色画图，再用 `rect_filled(full, 0, Color32::from_black_alpha(140))`
+叠一层半透明黑。任何"给图片调色/调亮"都要记得 tint 是乘法，不是叠加。
+
+**错误 89 · 框选完成还要再按一次确认才出工具**：capcap 是"松手即出浮动工具栏"，
+我们却是松手只画选区，要双击/Enter 才进编辑。用户直接问"绿框拉出来之后设置项是不是
+就该出来？"。**教训**：交互流程要与原版逐步对照——README 的三步流程里没有"确认"这一步。
+现由 `capture.rs` 的松手分支直接调 `confirm_selection` 兜住，配套把画布改成
+"就地贴选区"（`EditorView.preferred_rect`），不再跳到屏幕中央放大。

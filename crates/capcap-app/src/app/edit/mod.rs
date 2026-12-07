@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use capcap_core::{AnnotationKind, Pt, Tool};
+use capcap_core::{AnnotationKind, Pt, Rect, Tool};
 use capcap_platform::clipboard;
 use capcap_ui::editor::{self, EditorAction, EditorFrame, EditorView};
 use capcap_ui::map::ImageMap;
@@ -15,8 +15,12 @@ use super::{App, Drag};
 pub(crate) struct TextEditor {
     pub(crate) id: u64,
     pub(crate) buffer: String,
-    /// 输入浮层的矩形（屏幕坐标，上一帧测得的），用于"点框外即提交"。
+    /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
+    pub(crate) got_focus: bool,
+    /// 输入框上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
     pub(crate) rect: Option<egui::Rect>,
+    /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。
+    pub(crate) is_new: bool,
 }
 
 impl App {
@@ -25,6 +29,13 @@ impl App {
     // ------------------------------------------------------------------
 
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
+        // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
+        if matches!(
+            self.drag,
+            Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
+        ) {
+            return;
+        }
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
         let image_rect = frame.image_rect;
         let pointer = ctx.input(|i| i.pointer.hover_pos());
@@ -35,8 +46,6 @@ impl App {
                 i.pointer.primary_released(),
             )
         });
-        // egui 在**松开**那一帧报双击；文字工具据此进入编辑。
-        let double_click = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
 
         let tool = self.tool;
         let color = theme::to_rgba(self.color);
@@ -45,26 +54,27 @@ impl App {
         let mut dirty = false;
         let mut sample: Option<[u8; 3]> = None;
 
-        // 文字输入期间，画布输入一律让位给浮层：
-        // 点输入框外 = 提交（这一次点击不再落到画布上，避免"提交完顺手又新建一条"），
-        // 点框内交给 TextEdit 自己定位光标。
+        // 输入框开着时，画布输入全部让位给浮层：
+        // 点框内交给 TextEdit 定位光标；点框外 = 提交，并且这一次点击**不再落到画布**，
+        // 否则「点空白提交」会顺手又新建一条空文字。
         if self.text_editor.is_some() {
             if pressed {
-                let outside = match (pointer, self.text_editor.as_ref().and_then(|e| e.rect)) {
-                    (Some(p), Some(r)) => !r.contains(p),
-                    // 浮层刚创建的那一帧还没有矩形记录，等下一帧再判断。
-                    _ => false,
-                };
-                if outside {
-                    self.commit_text_edit();
+                let in_box = pointer.is_some_and(|p| {
+                    self.text_editor
+                        .as_ref()
+                        .and_then(|e| e.rect)
+                        .is_some_and(|r| r.contains(p))
+                });
+                if !in_box {
+                    self.commit_text_buffer();
                 }
             }
             return;
         }
 
         // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
-        // 文字工具刚提交完仍保持选中框可见，所以这里不限定工具：
-        // 只要按中的是当前选中文字的手柄，就优先进入缩放，避免又新建一条文字。
+        // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
+        // 只要按中的是当前选中文字的手柄，就优先进入缩放。
         let text_resize = if pressed {
             pointer
                 .filter(|p| image_rect.contains(*p))
@@ -72,6 +82,36 @@ impl App {
         } else {
             None
         };
+
+        // 双击已有文字：重新打开输入框编辑（capcap 的「双击改字」）。
+        // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
+        let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+        if double && matches!(tool, Tool::Select | Tool::Text) {
+            let reopen = pointer.and_then(|p| {
+                let ip = map.to_image(p);
+                let doc = self.doc.as_ref()?;
+                let id = doc.hit_test_text(ip, 4.0 / map.scale)?;
+                let ann = doc.get(id)?;
+                if let AnnotationKind::Text(t) = &ann.kind {
+                    Some((id, t.clone()))
+                } else {
+                    None
+                }
+            });
+            if let Some((id, buffer)) = reopen {
+                self.text_editor = Some(TextEditor {
+                    id,
+                    buffer,
+                    got_focus: false,
+                    rect: None,
+                    is_new: false,
+                });
+                self.selected = Some(id);
+                self.drag = Drag::None;
+                self.active_id = None;
+                return;
+            }
+        }
 
         {
             let Some(doc) = self.doc.as_mut() else { return };
@@ -119,8 +159,7 @@ impl App {
                                         start_dist,
                                     };
                                 } else if let Some(id) = doc.hit_test_text(ip, 4.0 / map.scale) {
-                                    // 点在已有文字上：选中并允许拖动；双击（松开帧）再进编辑，
-                                    // 不再叠一条新的空文字。
+                                    // 点在已有文字上：选中并可拖动；双击（松开帧）进编辑。
                                     self.selected = Some(id);
                                     self.drag = Drag::MovingAnnotation { id, last: ip };
                                 } else if let Some(id) =
@@ -129,7 +168,9 @@ impl App {
                                     self.text_editor = Some(TextEditor {
                                         id,
                                         buffer: String::new(),
+                                        got_focus: false,
                                         rect: None,
+                                        is_new: true,
                                     });
                                     self.selected = Some(id);
                                 }
@@ -193,11 +234,12 @@ impl App {
 
                     if let Some(id) = self.active_id {
                         if let Some(a) = doc.get_mut(id) {
-                            if a.points.len() >= 2 {
-                                a.points[1] = ip;
-                            }
+                            // 自由绘制只追加轨迹点；拖拽形状才把第 2 点拉到当前指针。
+                            // （两者都做会让画笔轨迹每帧覆盖 points[1]，画出来来回折。）
                             if matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter) {
                                 a.points.push(ip);
+                            } else if a.points.len() >= 2 {
+                                a.points[1] = ip;
                             }
                         }
                     }
@@ -217,28 +259,6 @@ impl App {
             }
 
             if released {
-                // 双击文字 = 进入编辑（带上原内容）。选一次只出边框、可拖动。
-                if double_click {
-                    if let Some(p) = pointer {
-                        if image_rect.contains(p) {
-                            let ip = map.to_image(p);
-                            if let Some(id) = doc.hit_test_text(ip, 6.0 / map.scale) {
-                                let text = doc.get(id).and_then(|a| match &a.kind {
-                                    AnnotationKind::Text(t) => Some(t.clone()),
-                                    _ => None,
-                                });
-                                if let Some(text) = text {
-                                    self.text_editor = Some(TextEditor {
-                                        id,
-                                        buffer: text,
-                                        rect: None,
-                                    });
-                                    self.selected = Some(id);
-                                }
-                            }
-                        }
-                    }
-                }
                 if self.active_id.is_some()
                     || matches!(
                         self.drag,
@@ -300,6 +320,37 @@ impl App {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
                 }
+                EditorAction::Rotate => {
+                    // 底图与标注一起顺时针转 90°；浮动画布的屏幕矩形随之宽高互换，
+                    // 保持选区中心不动并夹进冻结帧范围。
+                    if let Some(doc) = self.doc.as_mut() {
+                        let old = doc.size();
+                        doc.rotate_cw();
+                        let new = doc.size();
+                        if let (Some(sel), Some(frozen)) =
+                            (self.selection, self.frozen.as_ref())
+                        {
+                            let spx = if old.0 > 0 {
+                                sel.w / old.0 as f32
+                            } else {
+                                1.0
+                            };
+                            let cx = sel.x + sel.w / 2.0;
+                            let cy = sel.y + sel.h / 2.0;
+                            let bw = frozen.width() as f32;
+                            let bh = frozen.height() as f32;
+                            let w = (new.0 as f32 * spx).min(bw);
+                            let h = (new.1 as f32 * spx).min(bh);
+                            let x = (cx - w / 2.0).clamp(0.0, (bw - w).max(0.0));
+                            let y = (cy - h / 2.0).clamp(0.0, (bh - h).max(0.0));
+                            self.selection = Some(Rect::new(x, y, w, h));
+                        }
+                    }
+                    self.selected = None;
+                    self.active_id = None;
+                    self.text_editor = None;
+                    self.preview_dirty = true;
+                }
                 EditorAction::DeleteSelected => {
                     if let Some(id) = self.selected {
                         if let Some(doc) = self.doc.as_mut() {
@@ -320,6 +371,28 @@ impl App {
                 }
             }
         }
+    }
+
+    /// 把输入框里的文字写回标注并关闭输入框（点框外 / 换工具时用）。
+    /// 空文字不留空标注。
+    pub(crate) fn commit_text_buffer(&mut self) {
+        let Some(ed) = self.text_editor.take() else {
+            return;
+        };
+        if let Some(doc) = self.doc.as_mut() {
+            // 重编辑已有文字：先把旧内容记进撤销栈（新建那一步已经快照过）。
+            if !ed.is_new {
+                doc.snapshot();
+            }
+            if ed.buffer.trim().is_empty() {
+                doc.remove(ed.id);
+            } else if let Some(a) = doc.get_mut(ed.id) {
+                if let AnnotationKind::Text(t) = &mut a.kind {
+                    *t = ed.buffer;
+                }
+            }
+        }
+        self.preview_dirty = true;
     }
 
     /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。
@@ -391,14 +464,28 @@ impl App {
         let full = ui.max_rect();
         let painter = ui.painter_at(full);
 
-        // 背景：冻结帧压暗（无冻结帧时纯黑）
+        // 浮动编辑（capcap 流程）：画布就地贴在选区上；历史图再编辑没有冻结帧，
+        // 走原来的居中自适应布局。
+        let capture_rect = match (self.frozen_tex.as_ref(), self.frozen.as_ref(), self.selection) {
+            (Some(_), Some(frozen), Some(sel)) => {
+                let map = ImageMap::from_rect(full, (frozen.width(), frozen.height()));
+                Some(map.rect_to_screen(sel))
+            }
+            _ => None,
+        };
+
+        // 背景：冻结帧压暗（无冻结帧时纯黑）。
+        // 注意：**不能**给纹理 tint 传黑色——egui 的纹理会乘以 tint 的 rgb，
+        // 黑色 tint 会把整张冻结帧乘成纯黑（旧实现就是黑屏）。
+        // 正确做法：原色画图，再叠一层半透明黑。
         if let Some(bg) = &self.frozen_tex {
             painter.image(
                 bg.id(),
                 full,
                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::from_black_alpha(175),
+                Color32::WHITE,
             );
+            painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
         } else {
             painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_rgb(0x0B, 0x0B, 0x0C));
         }
@@ -406,6 +493,8 @@ impl App {
         let view = EditorView {
             texture: &tex_handle,
             image_size: (w, h),
+            preferred_rect: capture_rect,
+            toolbar: &self.settings.toolbar,
             tool: self.tool,
             color: self.color,
             width: self.width,
@@ -425,6 +514,9 @@ impl App {
             let map = ImageMap::new(frame.image_rect.min, frame.spx);
             editor::paint_selection_box(ui.painter(), b, &|p| map.to_screen(p));
         }
+
+        // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。
+        self.capture_resize_input(&ctx, &frame);
 
         let (esc, enter, undo, redo, save, pin, del) = ctx.input(|i| {
             (

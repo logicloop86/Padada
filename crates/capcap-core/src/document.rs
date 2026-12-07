@@ -35,6 +35,34 @@ impl Doc {
         self.image.dimensions()
     }
 
+    /// 换底图（浮动编辑里改选区时用）：标注坐标由调用方平移。
+    /// 撤销栈存的是旧坐标空间里的标注，换图后直接清空，避免撤销把标注拉回错位。
+    pub fn replace_image(&mut self, image: RgbaImage) {
+        self.image = image;
+        self.undo.clear();
+        self.redo.clear();
+    }
+
+    /// 顺时针旋转 90°：底图与标注一起转（文字/序号仍按水平绘制）。
+    ///
+    /// 连续坐标映射 `(x, y) → (H − y, x)`（H 为旋转前高），
+    /// 正好把 `[0,W]×[0,H]` 映射到 `[0,H]×[0,W]`，矩形四角随图走。
+    /// 撤销栈只存标注、不存底图，这里和 `replace_image` 一样清空。
+    pub fn rotate_cw(&mut self) {
+        let (_, h) = self.image.dimensions();
+        let hf = h as f32;
+        self.image = image::imageops::rotate90(&self.image);
+        for a in &mut self.annotations {
+            for p in &mut a.points {
+                let (x, y) = (p.x, p.y);
+                p.x = hf - y;
+                p.y = x;
+            }
+        }
+        self.undo.clear();
+        self.redo.clear();
+    }
+
     pub fn bounds(&self) -> Rect {
         let (w, h) = self.size();
         Rect::new(0.0, 0.0, w as f32, h as f32)
@@ -88,6 +116,7 @@ impl Doc {
             Tool::Highlighter => AnnotationKind::Highlighter,
             Tool::Mosaic => AnnotationKind::Mosaic,
             Tool::Blur => AnnotationKind::Blur,
+            Tool::Spotlight => AnnotationKind::Spotlight,
             Tool::Text => AnnotationKind::Text(String::new()),
             Tool::Number => {
                 let n = self.next_number();
@@ -221,5 +250,31 @@ mod tests {
         let on_rect = Pt::new(40.0, 40.0);
         assert_eq!(doc.hit_test(on_rect, 2.0), Some(rect_id));
         assert_eq!(doc.hit_test_text(on_rect, 2.0), None);
+    }
+
+
+    use super::*;
+
+    #[test]
+    fn rotate_cw_swaps_size_and_moves_points() {
+        let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 20, 30, 255]));
+        let mut doc = Doc::new(img);
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Rect,
+            vec![Pt::new(1.0, 0.5), Pt::new(3.0, 1.5)],
+        );
+        a.width = 2.0;
+        doc.annotations.push(a);
+
+        doc.rotate_cw();
+
+        assert_eq!(doc.size(), (2, 4), "宽高应互换");
+        let a = &doc.annotations[0];
+        // (x, y) → (H − y, x)，H = 2。
+        assert!((a.points[0].x - 1.5).abs() < 1e-4);
+        assert!((a.points[0].y - 1.0).abs() < 1e-4);
+        assert!((a.points[1].x - 0.5).abs() < 1e-4);
+        assert!((a.points[1].y - 3.0).abs() < 1e-4);
     }
 }

@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
-use capcap_core::{aspect, crop_to_doc, Doc, Pt, Rect, Tool};
+use capcap_core::{aspect, crop_to_doc, geometry, Doc, Pt, Rect, Tool};
 use capcap_platform::windows as platform_windows;
+use capcap_ui::editor::EditorFrame;
 use capcap_ui::map::ImageMap;
 use capcap_ui::overlay::{self, OverlayView};
-use capcap_ui::tex;
+use capcap_ui::{tex, widgets};
 use egui::{Color32, Context, Key, Ui};
 
 use super::{App, Drag, Mode};
@@ -224,38 +225,10 @@ impl App {
                     Drag::ResizingSelection { handle, original } => {
                         // 角手柄在锁定比例时按「对角不动的比例约束」处理；
                         // 边手柄保持自由拉伸（与 capcap 一致：锁比例只锁对角）。
-                        let corner = matches!(handle, 0 | 2 | 4 | 6);
-                        let r = if ratio.is_some() && corner {
-                            let anchor = match handle {
-                                0 => Pt::new(original.right(), original.bottom()),
-                                2 => Pt::new(original.x, original.bottom()),
-                                6 => Pt::new(original.right(), original.y),
-                                _ => Pt::new(original.x, original.y),
-                            };
-                            aspect::constrain(anchor, ip, ratio)
-                        } else {
-                            let mut a = Pt::new(original.x, original.y);
-                            let mut b = Pt::new(original.right(), original.bottom());
-                            match handle {
-                                0 => a = ip,
-                                1 => a.y = ip.y,
-                                2 => {
-                                    a.y = ip.y;
-                                    b.x = ip.x;
-                                }
-                                3 => b.x = ip.x,
-                                4 => b = ip,
-                                5 => b.y = ip.y,
-                                6 => {
-                                    a.x = ip.x;
-                                    b.y = ip.y;
-                                }
-                                _ => a.x = ip.x,
-                            }
-                            Rect::from_points(a, b)
-                        };
-                        if !r.is_empty() {
-                            self.selection = Some(r.clamp_to(bounds));
+                        if let Some(r) =
+                            geometry::resize_by_handle(*original, *handle, ip, bounds, ratio)
+                        {
+                            self.selection = Some(r);
                         }
                     }
                     _ => {}
@@ -270,7 +243,146 @@ impl App {
                 self.selection = self.hover_window.clone().map(|(r, _)| r);
             }
             self.drag = Drag::None;
+            // capcap 流程：选区一旦成形就进入浮动编辑（工具/颜色/保存立刻可用），
+            // 不需要再按一次确认键。窗口点选也一样，松手即出工具栏。
+            if self.selection.is_some() {
+                self.confirm_selection(ctx);
+            }
         }
+    }
+
+    /// 浮动编辑态里拖动 8 个手柄重新框选。
+    ///
+    /// 选区一变，文档坐标原点跟着移动；已有标注按差值平移，
+    /// 视觉效果是标注钉在屏幕原处不动。手柄命中与框选态共用
+    /// `capcap_ui::widgets::selection_handle_points`，算式共用
+    /// `capcap_core::geometry::resize_by_handle`（全项目唯一）。
+    pub(crate) fn capture_resize_input(&mut self, ctx: &Context, frame: &EditorFrame) {
+        let (Some(frozen), Some(sel)) = (self.frozen.as_ref(), self.selection) else {
+            return;
+        };
+        let (pressed, down, released) = ctx.input(|i| {
+            (
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.primary_released(),
+            )
+        });
+        let shift = ctx.input(|i| i.modifiers.shift);
+        let ratio = if shift { Some(1.0) } else { self.settings.aspect_lock };
+
+        if pressed {
+            if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
+                // 「移动选区」是 DragHandle：按住手柄拖动整个选区（不是点击态）。
+                if frame.move_grab.is_some_and(|r| r.contains(p)) {
+                    let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                    let ip = map.to_image(p);
+                    self.drag = Drag::MovingCapture {
+                        grab: Pt::new(ip.x + sel.x, ip.y + sel.y),
+                        original: sel,
+                    };
+                } else {
+                    let mut hit = None;
+                    for (i, h) in widgets::selection_handle_points(frame.image_rect)
+                        .iter()
+                        .enumerate()
+                    {
+                        if h.distance(p) <= 7.0 {
+                            hit = Some(i);
+                            break;
+                        }
+                    }
+                    if let Some(handle) = hit {
+                        self.drag = Drag::ResizingSelection {
+                            handle,
+                            original: sel,
+                        };
+                    }
+                }
+            }
+        }
+
+        if down {
+            match self.drag {
+                Drag::ResizingSelection { handle, original } => {
+                    if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
+                        // 指针是文档坐标 → 冻结帧坐标（选区原点加回来）。
+                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                        let ip = map.to_image(p);
+                        let fp = Pt::new(ip.x + original.x, ip.y + original.y);
+                        let bounds =
+                            Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
+                        if let Some(new_sel) =
+                            geometry::resize_by_handle(original, handle, fp, bounds, ratio)
+                        {
+                            if Some(new_sel) != self.selection {
+                                let old_min = self
+                                    .selection
+                                    .map(|s| Pt::new(s.x, s.y))
+                                    .unwrap_or(Pt::ZERO);
+                                self.selection = Some(new_sel);
+                                self.recrop_doc(old_min);
+                            }
+                        }
+                    }
+                }
+                Drag::MovingCapture { grab, original } => {
+                    if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
+                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                        let ip = map.to_image(p);
+                        let fp = Pt::new(ip.x + sel.x, ip.y + sel.y);
+                        let bounds =
+                            Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
+                        let new_sel = Rect::new(
+                            original.x + (fp.x - grab.x),
+                            original.y + (fp.y - grab.y),
+                            original.w,
+                            original.h,
+                        )
+                        .clamp_to(bounds);
+                        if Some(new_sel) != self.selection {
+                            let old_min = self
+                                .selection
+                                .map(|s| Pt::new(s.x, s.y))
+                                .unwrap_or(Pt::ZERO);
+                            self.selection = Some(new_sel);
+                            self.recrop_doc(old_min);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if released
+            && matches!(
+                self.drag,
+                Drag::ResizingSelection { .. } | Drag::MovingCapture { .. }
+            )
+        {
+            self.drag = Drag::None;
+        }
+    }
+
+    /// 选区变化后重新裁底图，并把已有标注平移到新坐标原点。
+    fn recrop_doc(&mut self, old_min: Pt) {
+        let (Some(frozen), Some(sel), Some(doc)) =
+            (self.frozen.as_ref(), self.selection, self.doc.as_mut())
+        else {
+            return;
+        };
+        let Some(new_doc) = crop_to_doc(frozen, Pt::new(0.0, 0.0), sel) else {
+            return;
+        };
+        let dx = old_min.x - sel.x;
+        let dy = old_min.y - sel.y;
+        doc.replace_image(new_doc.image);
+        for a in &mut doc.annotations {
+            a.translate(dx, dy);
+        }
+        self.selected = None;
+        self.active_id = None;
+        self.preview_dirty = true;
     }
 
     pub(crate) fn frozen_w(&self) -> f32 {

@@ -47,6 +47,12 @@ pub fn apply_style(ctx: &egui::Context) {
         style.visuals.widgets.active.corner_radius = cr(8);
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        // 悬停提示（Tooltip）：egui 默认要求指针「完全静止」0.5s 才弹。
+        // 真鼠标/触控板持续有 1px 级抖动，`is_still()` 永远为 false，
+        // 结果是提示一次都不出现（用 SetCursorPos 无抖动时却能弹出）。
+        // 关掉「必须静止」，延迟压到 0.35s，与常见工具栏的手感一致。
+        style.interaction.show_tooltips_only_when_still = false;
+        style.interaction.tooltip_delay = 0.35;
         // 滚动条：原版是常显的实心细条（x 732..746，宽 14，浅灰），
         // 不是 egui 默认的"悬停才出现的浮条"。这条属全局 Style，页面不许各写一套。
         // egui 自带滚动条一律隐藏，滚动条由 `widgets::paint_scrollbar` 统一画。
