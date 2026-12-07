@@ -189,7 +189,18 @@ pub fn scrollbar_interact(
         ui.scope_id().with("ccwin-scrollbar"),
         Sense::click_and_drag(),
     );
-    if !resp.is_pointer_button_down_on() && !resp.dragged() {
+    // **点轨道要能跳**：单击是「按下 + 抬起」两个事件，抬起那一帧
+    // `is_pointer_button_down_on()` 已经是 false、`dragged()` 也是 false，
+    // 只有 `clicked()` 为真。旧写法在这里直接 return None，于是点滚动条
+    // 完全没反应（只能拖、不能点）。
+    let clicked = resp.clicked();
+    let holding = resp.is_pointer_button_down_on() || resp.dragged();
+    if !holding && !clicked {
+        return None;
+    }
+    // **只吃左键**：`is_pointer_button_down_on` 不区分按键，右键按住轨道
+    // 也会被当成拖动（右键本该什么都不做——原版 NSScroller 就是只认左键）。
+    if holding && !ui.input(|i| i.pointer.primary_down()) && !clicked {
         return None;
     }
     let pos = ui.input(|i| i.pointer.interact_pos())?;
