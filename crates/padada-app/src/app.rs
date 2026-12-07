@@ -32,7 +32,7 @@ use padada_platform::hotkey::{HotkeyControl, HotkeyEvent};
 use padada_platform::tray::TrayControl;
 use std::time::{Duration, Instant};
 
-use padada_core::{Doc, Pt, Rect, Settings, Tool};
+use padada_core::{Annotation, Doc, Pt, Rect, Settings, Tool};
 use padada_platform::storage;
 use padada_ui::settings_panel::SettingsTab;
 use padada_ui::theme;
@@ -78,6 +78,8 @@ pub struct App {
     pub(crate) font_size: f32,
     pub(crate) active_id: Option<u64>,
     pub(crate) selected: Option<u64>,
+    /// 标注剪贴板（Ctrl+C / Ctrl+V）。
+    pub(crate) annotation_clipboard: Option<Annotation>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
     pub(crate) crop_draft: Option<Rect>,
     pub(crate) crop_anchor: Option<Pt>,
@@ -207,6 +209,7 @@ impl App {
             preview_dirty: false,
             active_id: None,
             selected: None,
+            annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,
             emoji: "😀".to_string(),

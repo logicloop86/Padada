@@ -210,6 +210,15 @@ impl Doc {
         Some(id)
     }
 
+    /// 插入一条已有标注（复制/粘贴用），分配新 id。
+    pub fn insert_annotation(&mut self, mut a: Annotation) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        a.id = id;
+        self.annotations.push(a);
+        id
+    }
+
     /// 插入一张图片标注（矩形范围 + 像素数据），返回 id。
     pub fn add_image(&mut self, image: std::sync::Arc<image::RgbaImage>, rect: Rect) -> u64 {
         let id = self.next_id;
@@ -365,6 +374,19 @@ mod tests {
         // 镜片左边缘应被描边染红。
         let ring = out.get_pixel(16, 30);
         assert!(ring[0] > 100, "外圈应可见: {:?}", ring);
+    }
+
+    #[test]
+    fn inserted_annotation_gets_a_new_id() {
+        let mut doc = Doc::new(image::RgbaImage::new(10, 10));
+        let a = Annotation::new(
+            99,
+            AnnotationKind::Rect,
+            vec![Pt::new(1.0, 1.0), Pt::new(4.0, 4.0)],
+        );
+        let id = doc.insert_annotation(a);
+        assert_ne!(id, 99);
+        assert_eq!(doc.get(id).unwrap().kind, AnnotationKind::Rect);
     }
 
     #[test]
