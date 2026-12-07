@@ -84,6 +84,7 @@ impl App {
                 settings: &mut self.settings,
                 history: &self.history,
                 thumbs: &self.thumbs,
+                history_selected: &self.history_selected,
                 tab: &mut self.settings_tab,
                 version: APP_VERSION,
                 data_dir: &data_dir,
@@ -183,6 +184,7 @@ impl App {
                     storage::clear_history();
                     self.history.clear();
                     self.thumbs.clear();
+                    self.history_selected.clear();
                 }
                 SettingsAction::CopyHistory(id) => {
                     if let Some(e) = self.history.iter().find(|e| e.id == id) {
@@ -198,6 +200,28 @@ impl App {
                     self.persist_settings();
                     self.open_history_doc(&ctx, &id);
                 }
+                SettingsAction::ToggleHistorySelected(id) => {
+                    if !self.history_selected.remove(&id) {
+                        self.history_selected.insert(id);
+                    }
+                }
+                SettingsAction::SelectAllHistory => {
+                    self.history_selected = self.history.iter().map(|e| e.id.clone()).collect();
+                }
+                SettingsAction::ClearHistorySelection => {
+                    self.history_selected.clear();
+                }
+                SettingsAction::DeleteSelectedHistory => {
+                    let ids: Vec<String> = self.history_selected.iter().cloned().collect();
+                    for id in ids {
+                        if let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() {
+                            storage::delete_history(&entry);
+                            self.history.retain(|e| e.id != id);
+                            self.thumbs.remove(&id);
+                        }
+                    }
+                    self.history_selected.clear();
+                }
                 SettingsAction::ToggleHistoryStar(id) => {
                     if let Some(starred) = storage::toggle_history_star(&id) {
                         if let Some(entry) = self.history.iter_mut().find(|e| e.id == id) {
@@ -210,6 +234,7 @@ impl App {
                         storage::delete_history(&entry);
                         self.history.retain(|e| e.id != id);
                         self.thumbs.remove(&id);
+                        self.history_selected.remove(&id);
                     }
                 }
                 SettingsAction::ChooseSaveDir => {

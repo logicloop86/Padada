@@ -133,7 +133,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         p,
         Rect::from_min_max(
             pos2(card3.left() + h::LIST_PAD, card3.top() + 10.0),
-            pos2(card3.right() - 96.0, card3.top() + 34.0),
+            pos2(card3.right() - 236.0, card3.top() + 34.0),
         ),
         tr(lang, "最近截图", "Recent captures"),
         theme::text_link_medium(),
@@ -144,7 +144,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         p,
         Rect::from_min_max(
             pos2(card3.left() + h::LIST_PAD, card3.top() + 30.0),
-            pos2(card3.right() - 96.0, card3.top() + 46.0),
+            pos2(card3.right() - 236.0, card3.top() + 46.0),
         ),
         &format!("{} {}", rows, tr(lang, "条", "items")),
         theme::text_note(),
@@ -153,13 +153,55 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     );
     if rows > 0 {
         let clear = Rect::from_min_size(
-            pos2(card3.right() - h::LIST_PAD - 64.0, card3.top() + 10.0),
-            vec2(64.0, 24.0),
+            pos2(card3.right() - h::LIST_PAD - 56.0, card3.top() + 10.0),
+            vec2(56.0, 24.0),
         );
         let resp = ui.interact(clear, ui.scope_id().with("history-clear"), Sense::click());
         widgets::paint_chip(p, clear, tr(lang, "清空", "Clear"), resp.hovered());
         if resp.clicked() {
             actions.push(SettingsAction::ClearHistory);
+        }
+
+        let all = view.history_selected.len() >= rows;
+        let select = Rect::from_min_size(
+            pos2(clear.left() - 6.0 - 56.0, card3.top() + 10.0),
+            vec2(56.0, 24.0),
+        );
+        let resp = ui.interact(select, ui.scope_id().with("history-select-all"), Sense::click());
+        widgets::paint_chip(
+            p,
+            select,
+            if all {
+                tr(lang, "取消", "None")
+            } else {
+                tr(lang, "全选", "All")
+            },
+            resp.hovered(),
+        );
+        if resp.clicked() {
+            actions.push(if all {
+                SettingsAction::ClearHistorySelection
+            } else {
+                SettingsAction::SelectAllHistory
+            });
+        }
+
+        let n = view.history_selected.len();
+        if n > 0 {
+            let del = Rect::from_min_size(
+                pos2(select.left() - 6.0 - 76.0, card3.top() + 10.0),
+                vec2(76.0, 24.0),
+            );
+            let resp = ui.interact(del, ui.scope_id().with("history-delete-selected"), Sense::click());
+            widgets::paint_chip(
+                p,
+                del,
+                &format!("{} {n}", tr(lang, "删除", "Delete")),
+                resp.hovered(),
+            );
+            if resp.clicked() {
+                actions.push(SettingsAction::DeleteSelectedHistory);
+            }
         }
     }
 
@@ -185,8 +227,48 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             ),
             vec2(card3.width() - h::LIST_PAD * 2.0, h::LIST_ROW_H),
         );
+        let check = Rect::from_min_size(
+            pos2(row.left(), row.center().y - 8.0),
+            vec2(16.0, 16.0),
+        );
+        let checked = view.history_selected.contains(&entry.id);
+        let resp = ui.interact(
+            check,
+            ui.scope_id().with(("history-check", &entry.id)),
+            Sense::click(),
+        );
+        p.rect_filled(
+            check,
+            egui::CornerRadius::from(4),
+            if checked {
+                theme::accent()
+            } else {
+                theme::control_bg()
+            },
+        );
+        p.rect_stroke(
+            check,
+            egui::CornerRadius::from(4),
+            egui::Stroke::new(1.0, if checked { theme::accent() } else { theme::row_sep() }),
+            egui::StrokeKind::Inside,
+        );
+        if checked {
+            let c = check.center();
+            p.line_segment(
+                [pos2(c.x - 4.0, c.y), pos2(c.x - 1.0, c.y + 4.0)],
+                egui::Stroke::new(1.5, egui::Color32::WHITE),
+            );
+            p.line_segment(
+                [pos2(c.x - 1.0, c.y + 4.0), pos2(c.x + 5.0, c.y - 4.0)],
+                egui::Stroke::new(1.5, egui::Color32::WHITE),
+            );
+        }
+        if resp.clicked() {
+            actions.push(SettingsAction::ToggleHistorySelected(entry.id.clone()));
+        }
+
         let thumb = Rect::from_min_size(
-            pos2(row.left(), row.center().y - h::LIST_THUMB_H / 2.0),
+            pos2(row.left() + 24.0, row.center().y - h::LIST_THUMB_H / 2.0),
             vec2(h::LIST_THUMB_W, h::LIST_THUMB_H),
         );
         if let Some(tex) = view.thumbs.get(&entry.id) {
