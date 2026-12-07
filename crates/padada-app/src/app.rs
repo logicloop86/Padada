@@ -112,6 +112,8 @@ pub struct App {
     pub(crate) history_popup: bool,
     /// 历史弹窗键盘光标。
     pub(crate) history_popup_cursor: usize,
+    /// 刘海面板位置缓存：只在打开时取一次主屏，避免每帧枚举显示器。
+    pub(crate) history_popup_pos: Option<[f32; 2]>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
     pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
@@ -289,6 +291,7 @@ impl App {
             history_kind: None,
             history_popup: false,
             history_popup_cursor: 0,
+            history_popup_pos: None,
             annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,
