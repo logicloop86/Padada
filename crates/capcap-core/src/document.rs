@@ -209,6 +209,23 @@ impl Doc {
         Some(id)
     }
 
+    /// 插入一张图片标注（矩形范围 + 像素数据），返回 id。
+    pub fn add_image(&mut self, image: std::sync::Arc<image::RgbaImage>, rect: Rect) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut a = Annotation::new(
+            id,
+            AnnotationKind::Image,
+            vec![
+                Pt::new(rect.x, rect.y),
+                Pt::new(rect.right(), rect.bottom()),
+            ],
+        );
+        a.image = Some(image);
+        self.annotations.push(a);
+        id
+    }
+
     fn next_number(&self) -> u32 {
         self.annotations
             .iter()
@@ -325,6 +342,27 @@ mod tests {
         let on_rect = Pt::new(40.0, 40.0);
         assert_eq!(doc.hit_test(on_rect, 2.0), Some(rect_id));
         assert_eq!(doc.hit_test_text(on_rect, 2.0), None);
+    }
+
+    #[test]
+    fn image_annotation_is_rendered_and_undoable() {
+        let mut doc = Doc::new(image::RgbaImage::from_pixel(80, 60, image::Rgba([0, 0, 0, 255])));
+        doc.snapshot();
+        let src = std::sync::Arc::new(image::RgbaImage::from_pixel(
+            10,
+            10,
+            image::Rgba([255, 0, 0, 255]),
+        ));
+        doc.add_image(src, Rect::new(20.0, 15.0, 10.0, 10.0));
+
+        let out = crate::export::render(&doc);
+        let p = out.get_pixel(25, 20);
+        assert!(p[0] > 200 && p[1] < 40, "插入图片应被烘焙: {:?}", p);
+
+        assert!(doc.undo());
+        let out = crate::export::render(&doc);
+        let p = out.get_pixel(25, 20);
+        assert!(p[0] < 40, "撤销后应恢复黑底: {:?}", p);
     }
 
     #[test]

@@ -3,6 +3,9 @@
 //! 设计要点（照搬 capcap 的核心思路）：标注是**独立可编辑的数据**，不是画进位图的像素。
 //! 渲染只是模型的投影，因此「放下之后还能选中、拖动、改样式、撤销」。
 
+use std::sync::Arc;
+
+use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Pt, Rect};
@@ -78,6 +81,8 @@ pub enum AnnotationKind {
     Spotlight,
     Text(String),
     Number(u32),
+    /// 插入的图片：像素数据放在 Annotation::image 里，points 是目标矩形。
+    Image,
 }
 
 /// 聚光灯外部压暗的 alpha（导出与编辑器预览共用）。
@@ -102,6 +107,7 @@ impl AnnotationKind {
                 | AnnotationKind::Mosaic
                 | AnnotationKind::Blur
                 | AnnotationKind::Spotlight
+                | AnnotationKind::Image
         )
     }
 }
@@ -125,6 +131,10 @@ pub struct Annotation {
     pub font_size: f32,
     /// 马赛克块尺寸
     pub block: f32,
+    /// 插入图片的像素（只有 AnnotationKind::Image 使用）。
+    /// 不进序列化：截图文档本身不落盘，撤销栈用 Arc 共享，复制成本是一次引用计数。
+    #[serde(skip)]
+    pub image: Option<Arc<RgbaImage>>,
 }
 
 impl Annotation {
@@ -138,6 +148,7 @@ impl Annotation {
             filled: false,
             font_size: 20.0,
             block: 10.0,
+            image: None,
         }
     }
 
@@ -196,7 +207,8 @@ impl Annotation {
             AnnotationKind::Rect
             | AnnotationKind::Mosaic
             | AnnotationKind::Blur
-            | AnnotationKind::Spotlight => self.bounds().expand(tolerance).contains(p),
+            | AnnotationKind::Spotlight
+            | AnnotationKind::Image => self.bounds().expand(tolerance).contains(p),
             AnnotationKind::Ellipse => {
                 let b = self.bounds();
                 if b.w <= 0.0 || b.h <= 0.0 {
