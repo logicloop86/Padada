@@ -62,5 +62,12 @@ pub enum Drag {
         /// 按下时"手柄到定点"的距离，用于求缩放比
         start_dist: f32,
     },
+    /// 拖区域类标注的角手柄缩放（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）。
+    ResizingShape {
+        id: u64,
+        /// 0/2/4/6，对应左上/右上/右下/左下。
+        handle: usize,
+        original: Rect,
+    },
     Erasing,
 }

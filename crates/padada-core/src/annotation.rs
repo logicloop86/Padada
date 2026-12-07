@@ -172,6 +172,15 @@ impl Annotation {
     }
 
     /// 轴对齐包围盒（用于命中与裁剪）。
+    /// 把区域类标注（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）改成新的外接矩形。
+    pub fn set_bounds(&mut self, r: Rect) {
+        if !self.kind.is_area() || self.points.len() < 2 {
+            return;
+        }
+        self.points[0] = Pt::new(r.x, r.y);
+        self.points[1] = Pt::new(r.right(), r.bottom());
+    }
+
     pub fn bounds(&self) -> Rect {
         match &self.kind {
             AnnotationKind::Text(t) => {
