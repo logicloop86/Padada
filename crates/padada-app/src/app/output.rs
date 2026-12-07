@@ -110,7 +110,7 @@ impl App {
     ///
     /// 时间来自平台层的本地墙上时钟；{daily:N} 用目录里已有的同日文件数 +1，
     /// 这样用户删掉几张后编号仍然接着走，不会覆盖旧文件。
-    fn expanded_image_name(&self, dir: &Path, img: &image::RgbaImage) -> String {
+    pub(crate) fn expanded_image_name(&self, dir: &Path, img: &image::RgbaImage) -> String {
         let now = padada_platform::local_now();
         let date = now.date_stamp();
         let daily = count_dated_files(dir, &date) + 1;
