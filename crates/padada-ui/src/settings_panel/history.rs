@@ -215,7 +215,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             p,
             Rect::from_min_max(
                 pos2(tx, row.top() + 14.0),
-                pos2(row.right() - 180.0, row.top() + 32.0),
+                pos2(row.right() - 248.0, row.top() + 32.0),
             ),
             &entry.time_label(),
             theme::text_label(),
@@ -226,7 +226,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             p,
             Rect::from_min_max(
                 pos2(tx, row.top() + 34.0),
-                pos2(row.right() - 180.0, row.top() + 52.0),
+                pos2(row.right() - 248.0, row.top() + 52.0),
             ),
             &format!("{} × {}", entry.width, entry.height),
             theme::text_note(),
@@ -234,10 +234,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             f32::INFINITY,
         );
 
+        let star = if entry.starred { "★" } else { "☆" };
         let labels = [
             (tr(lang, "复制", "Copy"), 0u8),
             (tr(lang, "编辑", "Edit"), 1),
             (tr(lang, "删除", "Delete"), 2),
+            (star, 3u8),
         ];
         for (j, (label, kind)) in labels.iter().enumerate() {
             let btn = Rect::from_min_size(
@@ -257,7 +259,8 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 match kind {
                     0 => actions.push(SettingsAction::CopyHistory(entry.id.clone())),
                     1 => actions.push(SettingsAction::EditHistory(entry.id.clone())),
-                    _ => actions.push(SettingsAction::DeleteHistory(entry.id.clone())),
+                    2 => actions.push(SettingsAction::DeleteHistory(entry.id.clone())),
+                    _ => actions.push(SettingsAction::ToggleHistoryStar(entry.id.clone())),
                 }
             }
         }

@@ -133,6 +133,7 @@ pub enum SettingsAction {
     CopyHistory(String),
     EditHistory(String),
     DeleteHistory(String),
+    ToggleHistoryStar(String),
     ChooseSaveDir,
     ResetSaveDir,
     OpenSaveDir,
