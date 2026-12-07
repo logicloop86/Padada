@@ -56,6 +56,11 @@ impl App {
             return;
         };
         self.pin_image(ctx, &img);
+        // 钉图后收起编辑器，让贴图窗口真正可操作（尤其是 Ctrl+拖动拖出）。
+        // 录制中保留编辑器，避免打断录制控制。
+        if self.recorder.is_none() {
+            self.go_hidden(ctx);
+        }
     }
 
     /// 把任意一张图钉到屏幕上（编辑器、剪贴板、历史共用这一份）。
@@ -332,14 +337,12 @@ impl App {
 
                             if resp.drag_started() && !rz.hovered() && !bar_hover {
                                 if ui.input(|i| i.modifiers.command) {
-                                    if let Err(e) =
-                                        padada_platform::drag::drag_out(&title, &image)
-                                    {
+                                    let out = padada_platform::drag::drag_out(&title, &image);
+                                    if let Err(e) = out {
                                         *status
                                             .lock()
                                             .unwrap_or_else(|e| e.into_inner()) =
                                             Some((format!("拖出失败：{e}"), Instant::now()));
-                                        ui.ctx().request_repaint();
                                     }
                                 } else {
                                     ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);

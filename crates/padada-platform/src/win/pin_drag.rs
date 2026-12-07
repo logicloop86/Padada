@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use image::RgbaImage;
 use windows::core::{BOOL, GUID, HRESULT, HSTRING, Interface};
 use windows::Win32::Foundation::{
-    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, E_NOINTERFACE, HWND, S_OK,
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, E_NOINTERFACE, S_OK,
 };
 use windows::Win32::System::Com::{CoInitializeEx, IDataObject, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Ole::{
@@ -20,8 +20,10 @@ use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{
     SHCreateItemFromParsingName, SHDoDragDrop, BHID_DataObject, IShellItem,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
 
 use crate::api::{DragBackend, PlatformError};
 
@@ -118,15 +120,7 @@ impl DragBackend for WinDrag {
         true
     }
 
-    fn drag_out(&self, title: &str, image: &RgbaImage) -> Result<(), PlatformError> {
-        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-        let raw = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
-        if raw.is_null() {
-            return Err(PlatformError::Failed(anyhow::Error::msg(
-                "贴图窗口尚未创建",
-            )));
-        }
-        let hwnd = HWND(raw);
+    fn drag_out(&self, _title: &str, image: &RgbaImage) -> Result<(), PlatformError> {
 
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -146,6 +140,26 @@ impl DragBackend for WinDrag {
             let _ = OleInitialize(None);
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
+            let class = HSTRING::from("STATIC");
+            let win_title = HSTRING::from("padada-drag-source");
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                &class,
+                &win_title,
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+            .map_err(|e| {
+                PlatformError::Failed(anyhow::Error::msg(format!("创建拖放窗口失败：{e}")))
+            })?;
+
             let item: IShellItem = SHCreateItemFromParsingName(&path_h, None).map_err(|e| {
                 PlatformError::Failed(anyhow::Error::msg(format!("创建拖放项失败：{e}")))
             })?;
@@ -153,9 +167,12 @@ impl DragBackend for WinDrag {
                 PlatformError::Failed(anyhow::Error::msg(format!("取拖放数据失败：{e}")))
             })?;
             let source = drop_source();
-            SHDoDragDrop(Some(hwnd), &data, &source, DROPEFFECT_COPY).map_err(|e| {
-                PlatformError::Failed(anyhow::Error::msg(format!("拖放失败：{e}")))
-            })?
+            let effect =
+                SHDoDragDrop(Some(hwnd), &data, &source, DROPEFFECT_COPY).map_err(|e| {
+                    PlatformError::Failed(anyhow::Error::msg(format!("拖放失败：{e}")))
+                });
+            let _ = DestroyWindow(hwnd);
+            effect?
         };
 
         std::thread::spawn(move || {
