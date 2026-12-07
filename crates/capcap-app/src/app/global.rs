@@ -8,7 +8,7 @@ use capcap_core::shortcut::Action;
 use capcap_core::{Doc, Rect};
 use capcap_platform::hotkey::HotkeyEvent;
 use capcap_ui::tex;
-use egui::{pos2, Align2, Color32, FontId, Key, Ui};
+use egui::{Key, Ui};
 
 use super::{App, Mode};
 
@@ -90,60 +90,49 @@ impl App {
             self.toast("抓屏失败");
             return;
         };
+        // 先抓冻结帧、再倒数：倒数窗口本身是全屏置顶的，如果等倒数结束再抓，
+        // 抓到的是我们自己的黑窗口。先冻结既避开自我捕获，也让用户看到"这一刻"。
+        self.begin_capture_on(ctx, target.bounds);
+        if self.mode != Mode::Capture {
+            return;
+        }
         let secs = self.settings.countdown_secs.max(1);
         self.countdown_total = secs;
         self.countdown_bounds = Some(target.bounds);
         self.countdown_until = Some(Instant::now() + Duration::from_secs(secs as u64));
         self.mode = Mode::Countdown;
-        self.fill_screen(ctx, target.bounds);
         ctx.request_repaint();
     }
 
     pub(crate) fn view_countdown(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let full = ui.max_rect();
-        ui.painter()
-            .rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(150));
-
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.cancel_countdown(&ctx);
             return;
         }
-
-        let now = Instant::now();
         let Some(until) = self.countdown_until else {
             self.cancel_countdown(&ctx);
             return;
         };
-        let remain = until.saturating_duration_since(now).as_secs_f32().ceil() as u32;
+        let remain = until.saturating_duration_since(Instant::now()).as_secs_f32().ceil() as u32;
         if remain == 0 {
-            let Some(bounds) = self.countdown_bounds else {
-                self.cancel_countdown(&ctx);
-                return;
-            };
+            // 冻结帧已经抓好了，直接回到框选态，不再抓第二次。
             self.countdown_until = None;
-            self.begin_capture_on(&ctx, bounds);
+            self.mode = Mode::Capture;
+            ctx.request_repaint();
             return;
         }
-        let painter = ui.painter();
-        painter.text(
-            pos2(full.center().x, full.center().y - 10.0),
-            Align2::CENTER_CENTER,
-            remain.to_string(),
-            FontId::proportional(96.0),
-            Color32::WHITE,
-        );
-        painter.text(
-            pos2(full.center().x, full.center().y + 62.0),
-            Align2::CENTER_CENTER,
-            format!(
-                "{} · {}",
-                capcap_core::i18n::tr(self.settings.lang, "准备截图", "Get ready"),
-                capcap_core::i18n::tr(self.settings.lang, "按 Esc 取消", "Press Esc to cancel")
-            ),
-            FontId::proportional(14.0),
-            Color32::from_white_alpha(210),
-        );
+        let Some(texture) = self.frozen_tex.as_ref() else {
+            self.cancel_countdown(&ctx);
+            return;
+        };
+        let view = capcap_ui::countdown::CountdownView {
+            texture,
+            remaining: remain,
+            total: self.countdown_total,
+            lang: self.settings.lang,
+        };
+        capcap_ui::countdown::show(ui, &view);
         ctx.request_repaint_after(Duration::from_millis(40));
     }
 
