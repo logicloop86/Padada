@@ -20,6 +20,8 @@ pub enum Capability {
     MenuBar,
     /// 文件管理器集成（打开目录 / 定位文件）。
     Shell,
+    /// 本机文字识别。
+    Ocr,
 }
 
 impl Capability {
@@ -35,6 +37,7 @@ impl Capability {
             Self::Permission => "授权状态",
             Self::MenuBar => "菜单栏图标",
             Self::Shell => "文件管理器",
+            Self::Ocr => "文字识别",
         }
     }
 }

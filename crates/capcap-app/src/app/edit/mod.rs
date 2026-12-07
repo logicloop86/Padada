@@ -389,6 +389,7 @@ impl App {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
                 }
+                EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::Emoji(e) => {
                     self.emoji = e;
                 }

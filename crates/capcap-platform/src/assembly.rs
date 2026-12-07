@@ -21,7 +21,7 @@ use image::RgbaImage;
 use crate::api::{
     AudioBackend,
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
-    ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
+    ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
     WindowBackend, WindowInfo,
 };
@@ -43,6 +43,7 @@ struct Backend {
     audio: Box<dyn AudioBackend>,
     pointer: Box<dyn PointerBackend>,
     shell: Box<dyn ShellBackend>,
+    ocr: Box<dyn OcrBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -56,7 +57,7 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
@@ -66,10 +67,11 @@ fn assemble() -> Backend {
         Box::new(crate::win::WinPointer) as Box<dyn PointerBackend>,
         Box::new(crate::win::WinAudio) as Box<dyn AudioBackend>,
         Box::new(crate::win::WinShell) as Box<dyn ShellBackend>,
+        Box::new(crate::win::WinOcr) as Box<dyn OcrBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
@@ -79,10 +81,11 @@ fn assemble() -> Backend {
         Box::new(crate::macos::MacPointer) as Box<dyn PointerBackend>,
         Box::new(crate::macos::MacAudio) as Box<dyn AudioBackend>,
         Box::new(crate::macos::MacShell) as Box<dyn ShellBackend>,
+        Box::new(crate::macos::MacOcr) as Box<dyn OcrBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
@@ -92,6 +95,7 @@ fn assemble() -> Backend {
         Box::new(crate::stub::StubPointer) as Box<dyn PointerBackend>,
         Box::new(crate::stub::StubAudio) as Box<dyn AudioBackend>,
         Box::new(crate::stub::StubShell) as Box<dyn ShellBackend>,
+        Box::new(crate::stub::StubOcr) as Box<dyn OcrBackend>,
     );
 
     Backend {
@@ -107,6 +111,7 @@ fn assemble() -> Backend {
         pointer,
         audio,
         shell,
+        ocr,
     }
 }
 
@@ -138,6 +143,17 @@ fn screen_bounds_unit() -> BoundsUnit {
 /// 自己不写平台判断（铁律五）。
 pub fn window_controls_on_left() -> bool {
     cfg!(target_os = "macos")
+}
+
+// ===================== 文字识别 =====================
+
+pub fn ocr_supported() -> bool {
+    backend().ocr.supported()
+}
+
+/// 识别文字。调用方必须放到后台线程：这是同步阻塞的。
+pub fn recognize_text(img: &image::RgbaImage) -> Result<String, PlatformError> {
+    backend().ocr.recognize(img)
 }
 
 // ===================== 文件管理器 =====================
@@ -291,6 +307,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::ScreenCapture | Capability::WindowEnum | Capability::Clipboard => true,
         Capability::TextRender => true,
         Capability::Shell => true,
+        Capability::Ocr => ocr_supported(),
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),
