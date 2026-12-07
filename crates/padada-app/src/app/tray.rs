@@ -19,6 +19,7 @@ impl App {
                 qrcode: tr(lang, "文本二维码", "Text QR code").to_owned(),
                 upload: tr(lang, "上传当前截图", "Upload current capture").to_owned(),
                 record: tr(lang, "开始/停止录制", "Start/stop recording").to_owned(),
+                clipboard_image: tr(lang, "编辑剪贴板图片", "Edit clipboard image").to_owned(),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
@@ -53,6 +54,13 @@ impl App {
                         self.toggle_recording(ctx);
                     } else {
                         self.toast("请先进入编辑再录制");
+                    }
+                }
+                TrayAction::ClipboardImage => {
+                    match padada_platform::clipboard::read_clipboard_image() {
+                        Ok(Some(img)) => self.open_image_doc(ctx, img),
+                        Ok(None) => self.toast("剪贴板里没有图片"),
+                        Err(e) => self.toast(format!("读取剪贴板失败：{e}")),
                     }
                 }
                 TrayAction::Settings => {
