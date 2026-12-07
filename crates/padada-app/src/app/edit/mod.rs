@@ -632,6 +632,26 @@ impl App {
                         } else {
                             hits.last().copied()
                         };
+                        if let Some(id) = self.selected {
+                            if let Some(a) = doc.get(id) {
+                                self.color = padada_ui::theme::to_color(a.color);
+                                self.width = a.width;
+                                self.font_size = a.font_size;
+                                if a.kind.is_area() {
+                                    self.filled = a.filled;
+                                }
+                                if matches!(a.kind, AnnotationKind::Text(_)) {
+                                    self.bold = a.bold;
+                                    self.outline = a.outline;
+                                }
+                                if matches!(a.kind, AnnotationKind::Rect) {
+                                    self.rounded = a.corner > 0.5;
+                                }
+                                if matches!(a.kind, AnnotationKind::Pen) {
+                                    self.sketch = a.sketch;
+                                }
+                            }
+                        }
                     } else if !additive {
                         self.selected = None;
                         self.multi.clear();
