@@ -25,7 +25,7 @@
 | 屏幕录制（MP4/GIF、选区、麦克风） | ✅ 依赖 ffmpeg | ✅ 依赖 ffmpeg | ❌ 未接 AVFoundation | ❌ | toast「当前系统不支持屏幕录制」/启动 ffmpeg 失败 |
 | 系统声音录制 | ❌ | ❌ | ❌ | ❌ | 开始录制时提示「系统声音暂不支持」 |
 | 麦克风设备枚举 | ✅ winmm | ✅ | ✅ CoreAudio | ❌ 空列表 | 下拉只有「系统默认」 |
-| 贴图跨虚拟桌面 | ❌ 当前未做 | ✅ 24H2+（winvd，未公开接口） | ❌ 未接 canJoinAllSpaces | ❌ | 静默降级：贴图仍置顶，但不跨桌面 |
+| 贴图跨虚拟桌面 | ✅ 跟随当前桌面（公开 IVirtualDesktopManager） | ✅ 24H2+ 原生 pin；旧版跟随 | ❌ 未接 canJoinAllSpaces | ❌ | 静默降级：贴图仍置顶，但不跨桌面 |
 | 文件管理器定位 | ✅ explorer /select | ✅ | ✅ open -R | ✅ xdg-open（定位退化为打开目录） | toast |
 | 本地时钟/时区 | ✅ | ✅ | ✅ | ✅（Unix） | 文件名时间退回默认值 |
 | 单实例 | ✅ | ✅ | ✅ | ✅ | 锁不可用时允许多开并写日志 |
@@ -48,11 +48,19 @@
 | 贴图跨桌面 | ❌ | `macos/window_pin.rs` + NSPanel `canJoinAllSpaces` | 返回 `Unsupported` |
 | Apple 端侧翻译 | ❌ | `portable/translate.rs` 增加 apple 分支 | 当前直接跳过 |
 
+### Windows 7
+
+Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念，也没有可迁移的桌面 GUID；因此跨桌面贴图无法实现，不是缺一个 API 的问题。
+
+- 本项目的平台基线是 Windows 10/11（见 AGENTS.md）；Windows 7 不在支持矩阵内。
+- 应用依赖的 WinRT OCR、DWM 等能力在 Windows 7 上不可用；即使二进制能启动，也必然降级。
+- Windows 7 上贴图只剩“置顶窗口”语义，没有桌面可跟随。
+
 ### Windows 10
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| 贴图跨虚拟桌面 | ❌ | 没有“所有桌面”状态；可用公开 `IVirtualDesktopManager` 做“跟随当前桌面”的轮询迁移（待评估/实现） |
+| 贴图跨虚拟桌面 | ✅ | 用公开 `IVirtualDesktopManager` 轮询前台窗口所在桌面，把贴图窗口迁移过去；约 400ms 跟随延迟，不是原生“同时显示在所有桌面” |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
 | 屏幕录制 | ✅ 但依赖 ffmpeg | ffmpeg 不在 PATH 时启动失败 |
 | 系统声音 | ❌ | 需要回环/虚拟声卡 |
