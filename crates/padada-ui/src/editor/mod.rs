@@ -12,7 +12,7 @@ use egui::{Color32, Rect as ERect};
 mod annotation;
 mod view;
 
-pub use annotation::{paint_annotation, paint_selection_box, selection_handles, tool_name};
+pub use annotation::{paint_annotation, paint_selection_box, paint_selection_frame, selection_handles, tool_name};
 pub use view::{show, toolbar_action};
 
 #[derive(Clone, Debug, PartialEq)]

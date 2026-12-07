@@ -42,6 +42,7 @@ impl App {
         ) {
             return;
         }
+        self.sync_multi();
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
         let image_rect = frame.image_rect;
         let pointer = ctx.input(|i| i.pointer.hover_pos());
@@ -199,15 +200,37 @@ impl App {
                                     };
                                 } else {
                                     let hit = doc.hit_test(ip, 4.0 / map.scale);
-                                    self.selected = hit;
+                                    let additive =
+                                        ctx.input(|i| i.modifiers.shift || i.modifiers.command);
                                     if let Some(id) = hit {
+                                        if additive {
+                                            if self.multi.remove(&id) {
+                                                if self.selected == Some(id) {
+                                                    self.selected =
+                                                        self.multi.iter().next().copied();
+                                                }
+                                            } else {
+                                                self.multi.insert(id);
+                                                self.selected = Some(id);
+                                            }
+                                        } else {
+                                            self.selected = Some(id);
+                                            self.multi.clear();
+                                            self.multi.insert(id);
+                                        }
                                         if let Some(a) = doc.get(id) {
                                             if a.kind.is_area() {
                                                 self.filled = a.filled;
                                             }
                                         }
-                                        doc.snapshot();
-                                        self.drag = Drag::MovingAnnotation { id, last: ip };
+                                        if !additive {
+                                            doc.snapshot();
+                                            let ids: Vec<u64> = self.multi.iter().copied().collect();
+                                            self.drag = Drag::MovingAnnotations { ids, last: ip };
+                                        }
+                                    } else {
+                                        self.selected = None;
+                                        self.multi.clear();
                                     }
                                 }
                             }
@@ -248,8 +271,23 @@ impl App {
                                     };
                                 } else if let Some(id) = doc.hit_test_text(ip, 4.0 / map.scale) {
                                     // 点在已有文字上：选中并可拖动；双击（松开帧）进编辑。
-                                    self.selected = Some(id);
-                                    self.drag = Drag::MovingAnnotation { id, last: ip };
+                                    let additive =
+                                        ctx.input(|i| i.modifiers.shift || i.modifiers.command);
+                                    if additive {
+                                        if self.multi.remove(&id) {
+                                            if self.selected == Some(id) {
+                                                self.selected = self.multi.iter().next().copied();
+                                            }
+                                        } else {
+                                            self.multi.insert(id);
+                                            self.selected = Some(id);
+                                        }
+                                    } else {
+                                        self.selected = Some(id);
+                                        self.multi.clear();
+                                        self.multi.insert(id);
+                                        self.drag = Drag::MovingAnnotations { ids: vec![id], last: ip };
+                                    }
                                 } else if let Some(id) =
                                     doc.create(Tool::Text, vec![ip], color, width, font_size)
                                 {
@@ -292,11 +330,13 @@ impl App {
                 if let Some(p) = pointer {
                     let ip = map.to_image(p);
                     match self.drag.clone() {
-                        Drag::MovingAnnotation { id, last } => {
-                            if let Some(a) = doc.get_mut(id) {
-                                a.translate(ip.x - last.x, ip.y - last.y);
+                        Drag::MovingAnnotations { ids, last } => {
+                            for id in &ids {
+                                if let Some(a) = doc.get_mut(*id) {
+                                    a.translate(ip.x - last.x, ip.y - last.y);
+                                }
                             }
-                            self.drag = Drag::MovingAnnotation { id, last: ip };
+                            self.drag = Drag::MovingAnnotations { ids, last: ip };
                             // 拖动期间逐帧重烘焙：否则预览里的字形停在原地，
                             // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
                             dirty = true;
@@ -371,7 +411,7 @@ impl App {
                 if self.active_id.is_some()
                     || matches!(
                         self.drag,
-                        Drag::MovingAnnotation { .. }
+                        Drag::MovingAnnotations { .. }
                             | Drag::ResizingText { .. }
                             | Drag::ResizingShape { .. }
                     )
@@ -494,12 +534,20 @@ impl App {
                     self.preview_dirty = true;
                 }
                 EditorAction::DeleteSelected => {
-                    if let Some(id) = self.selected {
+                    let ids: Vec<u64> = if self.multi.is_empty() {
+                        self.selected.into_iter().collect()
+                    } else {
+                        self.multi.iter().copied().collect()
+                    };
+                    if !ids.is_empty() {
                         if let Some(doc) = self.doc.as_mut() {
                             doc.snapshot();
-                            doc.remove(id);
+                            for id in ids {
+                                doc.remove(id);
+                            }
                         }
                         self.selected = None;
+                        self.multi.clear();
                         self.preview_dirty = true;
                     }
                 }
@@ -553,15 +601,26 @@ impl App {
 
     /// 微调选中的标注。每次按键记一步撤销，长按连发也能逐步回退。
     fn nudge_selected(&mut self, dx: f32, dy: f32) {
-        let Some(id) = self.selected else {
-            return;
+        let ids: Vec<u64> = if self.multi.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            self.multi.iter().copied().collect()
         };
+        if ids.is_empty() {
+            return;
+        }
         let Some(doc) = self.doc.as_mut() else {
             return;
         };
         doc.snapshot();
-        if let Some(a) = doc.get_mut(id) {
-            a.translate(dx, dy);
+        let mut changed = false;
+        for id in ids {
+            if let Some(a) = doc.get_mut(id) {
+                a.translate(dx, dy);
+                changed = true;
+            }
+        }
+        if changed {
             self.preview_dirty = true;
         }
     }
@@ -587,13 +646,62 @@ impl App {
         self.preview_dirty = true;
     }
 
-    /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。
-    fn restyle_selected(&mut self, f: impl FnOnce(&mut padada_core::Annotation)) {
-        let (Some(id), Some(doc)) = (self.selected, self.doc.as_mut()) else {
+    /// 让多选集合与文档/primary 保持一致。
+    ///
+    /// 直接改 selected 的旧代码不需要逐个维护 multi：下一帧这里会自动
+    /// 把 multi 收敛成 primary 单值，只有 Shift 点击明确加进来的 id 会保留。
+    fn sync_multi(&mut self) {
+        {
+            let Some(doc) = self.doc.as_ref() else {
+                self.selected = None;
+                self.multi.clear();
+                return;
+            };
+            self.multi.retain(|id| doc.get(*id).is_some());
+            if let Some(id) = self.selected {
+                if doc.get(id).is_none() {
+                    self.selected = None;
+                }
+            }
+        }
+        match self.selected {
+            Some(id) => {
+                if !self.multi.contains(&id) {
+                    self.multi.clear();
+                    self.multi.insert(id);
+                }
+            }
+            None => {
+                self.selected = self.multi.iter().next().copied();
+                if self.selected.is_none() {
+                    self.multi.clear();
+                }
+            }
+        }
+    }
+
+    /// 对当前所有选中标注应用一次样式修改（唯一的样式回写入口）。
+    fn restyle_selected(&mut self, f: impl Fn(&mut padada_core::Annotation)) {
+        let ids: Vec<u64> = if self.multi.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            self.multi.iter().copied().collect()
+        };
+        if ids.is_empty() {
+            return;
+        }
+        let Some(doc) = self.doc.as_mut() else {
             return;
         };
-        if let Some(a) = doc.get_mut(id) {
-            f(a);
+        doc.snapshot();
+        let mut changed = false;
+        for id in ids {
+            if let Some(a) = doc.get_mut(id) {
+                f(a);
+                changed = true;
+            }
+        }
+        if changed {
             self.preview_dirty = true;
         }
     }
@@ -665,13 +773,24 @@ impl App {
         // 文字就地编辑时框不画在标注上：编辑期间标注文字被临时清空，
         // `bounds()` 会塌成 0。改由输入层的屏幕矩形反算图像坐标（见下），
         // 绿框因此会跟着输入内容变宽，而不是消失。
-        let selected_bounds = if self.text_editor.is_some() {
-            None
+        let selected_frames: Vec<(u64, Rect)> = if self.text_editor.is_some() {
+            Vec::new()
         } else {
-            self.selected
-                .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
-                .map(|a| a.bounds())
+            let ids: Vec<u64> = if self.multi.is_empty() {
+                self.selected.into_iter().collect()
+            } else {
+                self.multi.iter().copied().collect()
+            };
+            ids.iter()
+                .filter_map(|id| {
+                    self.doc
+                        .as_ref()
+                        .and_then(|d| d.get(*id))
+                        .map(|a| (*id, a.bounds()))
+                })
+                .collect()
         };
+        
         let can_undo = self.doc.as_ref().map(|d| d.can_undo()).unwrap_or(false);
         let can_redo = self.doc.as_ref().map(|d| d.can_redo()).unwrap_or(false);
 
@@ -730,9 +849,15 @@ impl App {
 
         // 文字就地编辑的绿框由 `text_editor_ui` 在同一帧内自己画（框要包住光标），
         // 这里只画「没有在输入时」的选中框。
-        if let Some(b) = selected_bounds {
+        if !selected_frames.is_empty() {
             let map = ImageMap::new(frame.image_rect.min, frame.spx);
-            editor::paint_selection_box(ui.painter(), b, &|p| map.to_screen(p));
+            for (id, b) in &selected_frames {
+                if Some(*id) == self.selected {
+                    editor::paint_selection_box(ui.painter(), *b, &|p| map.to_screen(p));
+                } else {
+                    editor::paint_selection_frame(ui.painter(), *b, &|p| map.to_screen(p));
+                }
+            }
         }
 
         // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。

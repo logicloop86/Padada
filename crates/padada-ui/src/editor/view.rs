@@ -325,7 +325,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 底部快捷键提示 ----------
     let hint = view
         .scale_hint
-        .unwrap_or_else(|| tr(view.lang, "Enter 复制 · Ctrl+S 保存 · Esc 取消", "Enter to copy · Ctrl+S save · Esc cancel"));
+        .unwrap_or_else(|| {
+            tr(
+                view.lang,
+                "Shift 多选 · Enter 复制 · Ctrl+S 保存 · Esc 取消",
+                "Shift multi-select · Enter copy · Ctrl+S save · Esc cancel",
+            )
+        });
     let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::text_dim());
     painter.galley(
         pos2(full.center().x - galley.size().x / 2.0, full.max.y - 28.0),
