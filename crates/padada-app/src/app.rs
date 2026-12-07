@@ -130,6 +130,8 @@ pub struct App {
     pub(crate) record_started: Option<Instant>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
     pub(crate) record_output: Option<PathBuf>,
+    /// 剪贴板文本变化（后台线程轮询，主线程只收结果）。
+    pub(crate) clipboard_rx: Receiver<String>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
     pub(crate) current_history: Option<String>,
 
@@ -174,6 +176,20 @@ impl App {
         theme::apply_style(&cc.egui_ctx);
 
         let settings = storage::load_settings();
+        // 剪贴板文本监听：系统调用放在后台线程，UI 帧内只做非阻塞收包。
+        let (clipboard_tx, clipboard_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut last = String::new();
+            loop {
+                std::thread::sleep(Duration::from_millis(900));
+                if let Ok(Some(text)) = padada_platform::clipboard::read_clipboard_text() {
+                    if !text.trim().is_empty() && text != last {
+                        last = text.clone();
+                        let _ = clipboard_tx.send(text);
+                    }
+                }
+            }
+        });
         // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
         // 用户哪怕直接强杀进程，磁盘上的配置也不会再出现别的项目名。
         let _ = storage::save_settings(&settings);
@@ -243,6 +259,7 @@ impl App {
             record_started: None,
             record_rx: None,
             record_output: None,
+            clipboard_rx,
             current_history: None,
             pins: Vec::new(),
             pin_counter: 0,
@@ -290,6 +307,9 @@ impl eframe::App for App {
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_record(&ctx);
+        while let Ok(text) = self.clipboard_rx.try_recv() {
+            self.record_clipboard_text(&ctx, &text);
+        }
         self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
         // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
