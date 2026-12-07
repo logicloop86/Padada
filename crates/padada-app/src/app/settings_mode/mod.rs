@@ -211,6 +211,10 @@ impl App {
                 SettingsAction::SetHistoryKind(kind) => {
                     self.history_kind = kind;
                 }
+                SettingsAction::ToggleHistoryLock => {
+                    self.settings.history_locked = !self.settings.history_locked;
+                    self.persist_settings();
+                }
                 SettingsAction::HistoryActivate => {
                     if let Some(id) = self.history_cursor.clone() {
                         self.copy_history(&id);
