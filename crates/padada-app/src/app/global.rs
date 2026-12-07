@@ -100,7 +100,8 @@ impl App {
                     self.toast("请先进入编辑");
                 }
             }
-            MergeImages | PinClipboardText => {
+            MergeImages => self.merge_images(ctx),
+            PinClipboardText => {
                 // 这些动作的入口已存在，底层能力（上传 / OCR / 录制 / 合并）还没接，
                 // 明确告知用户而不是静默失败。
                 self.toast(format!("{} 暂不可用", ev.action.name(self.settings.lang)));
@@ -251,6 +252,37 @@ impl App {
         self.current_history = None;
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
+    }
+
+    /// 合并图片：多选文件 → 竖向拼接 → 进编辑器。
+    fn merge_images(&mut self, ctx: &egui::Context) {
+        let Some(paths) = rfd::FileDialog::new()
+            .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+            .pick_files()
+        else {
+            return;
+        };
+        if paths.is_empty() {
+            return;
+        }
+        let mut images = Vec::new();
+        for path in &paths {
+            match image::open(path) {
+                Ok(img) => images.push(img.to_rgba8()),
+                Err(e) => {
+                    self.toast(format!("打开 {} 失败：{e}", path.display()));
+                    return;
+                }
+            }
+        }
+        if images.len() == 1 {
+            self.open_image_doc(ctx, images.remove(0));
+            return;
+        }
+        match padada_core::merge::stack_vertical(&images, 12, [255, 255, 255, 255]) {
+            Some(merged) => self.open_image_doc(ctx, merged),
+            None => self.toast("图片过多或尺寸过大，无法合并"),
+        }
     }
 
     /// 录制按钮：未录制则开始，正在录制则停止并保存。
