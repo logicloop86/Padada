@@ -68,6 +68,12 @@ pub enum Drag {
         /// 按下时"手柄到定点"的距离，用于求缩放比
         start_dist: f32,
     },
+    /// 拖多选包围盒的角手柄，整体缩放选中的标注。
+    ResizingGroup {
+        handle: usize,
+        original: Rect,
+        originals: Vec<(u64, Vec<Pt>, f32)>,
+    },
     /// 拖区域类标注的角手柄缩放（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）。
     ResizingShape {
         id: u64,
