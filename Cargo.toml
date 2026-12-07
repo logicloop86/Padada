@@ -34,7 +34,9 @@ egui = "=0.37.0"
 pollster = "0.3"
 ureq = { version = "2", features = ["json"] }
 hmac = "0.12"
+sha1 = "0.10"
 sha2 = "0.10"
+base64 = "0.22"
 windows = { version = "0.62", features = [
     "Foundation",
     "Globalization",

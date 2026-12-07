@@ -14,6 +14,9 @@ impl UploadBackend for PortableUpload {
         match req.provider.as_str() {
             "custom-http" => custom_http(req),
             "amazon-s3" | "cloudflare-r2" => s3_compatible(req),
+            "qiniu-kodo" => qiniu(req),
+            "aliyun-oss" => aliyun_oss(req),
+            "tencent-cos" => tencent_cos(req),
             _ => Err(PlatformError::Unsupported(Capability::Upload)),
         }
     }
@@ -252,6 +255,250 @@ fn uri_encode(s: &str, encode_slash: bool) -> String {
         }
     }
     out
+}
+
+
+fn object_key(req: &UploadRequest) -> String {
+    let dir = value(&req.values, "path").trim_matches('/');
+    if dir.is_empty() {
+        req.file_name.clone()
+    } else {
+        format!("{dir}/{}", req.file_name)
+    }
+}
+
+// ---------------- 七牛云 Kodo ----------------
+
+fn qiniu(req: &UploadRequest) -> Result<String, PlatformError> {
+    let ak = value(&req.values, "accessKey");
+    let sk = value(&req.values, "secretKey");
+    let bucket = value(&req.values, "bucket");
+    let domain = value(&req.values, "domain");
+    if ak.is_empty() || sk.is_empty() || bucket.is_empty() || domain.is_empty() {
+        return Err(failed("缺少 AccessKey / SecretKey / 存储空间 / 外链域名"));
+    }
+    let key = object_key(req);
+    let token = qiniu_token(ak, sk, bucket, &key);
+    let host = match value(&req.values, "region") {
+        "z1" => "upload-z1.qiniup.com",
+        "z2" => "upload-z2.qiniup.com",
+        "na0" => "upload-na0.qiniup.com",
+        "as0" => "upload-as0.qiniup.com",
+        "cn-east-2" => "upload-cn-east-2.qiniup.com",
+        _ => "upload.qiniup.com",
+    };
+    let boundary = format!("----Padada{}", unique_suffix());
+    let mut body = Vec::new();
+    multipart_text(&mut body, &boundary, "token", &token);
+    multipart_text(&mut body, &boundary, "key", &key);
+    multipart_file(&mut body, &boundary, "file", &req.file_name, &req.content_type, &req.bytes);
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+
+    let resp = ureq::post(&format!("https://{host}/"))
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={boundary}"),
+        )
+        .send_bytes(&body)
+        .map_err(http_err)?;
+    let json: serde_json::Value = resp
+        .into_json()
+        .map_err(|e| failed(&format!("解析七牛响应失败：{e}")))?;
+    let returned_key = json["key"].as_str().unwrap_or(&key);
+    let base = if domain.starts_with("http") {
+        domain.trim_end_matches('/').to_owned()
+    } else {
+        format!("https://{}", domain.trim_end_matches('/'))
+    };
+    Ok(format!("{base}/{returned_key}"))
+}
+
+fn qiniu_token(ak: &str, sk: &str, bucket: &str, key: &str) -> String {
+    let scope = format!("{bucket}:{key}");
+    format!("{ak}:{}", b64_url_nopad(&hmac_sha1(sk.as_bytes(), scope.as_bytes())))
+}
+
+fn multipart_text(body: &mut Vec<u8>, boundary: &str, name: &str, value: &str) {
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+    );
+    body.extend_from_slice(value.as_bytes());
+    body.extend_from_slice(b"\r\n");
+}
+
+fn multipart_file(
+    body: &mut Vec<u8>,
+    boundary: &str,
+    name: &str,
+    file_name: &str,
+    content_type: &str,
+    bytes: &[u8],
+) {
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"{name}\"; filename=\"{file_name}\"\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(format!("Content-Type: {content_type}\r\n\r\n").as_bytes());
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(b"\r\n");
+}
+
+// ---------------- 阿里云 OSS ----------------
+
+fn aliyun_oss(req: &UploadRequest) -> Result<String, PlatformError> {
+    let ak = value(&req.values, "accessKeyId");
+    let sk = value(&req.values, "accessKeySecret");
+    let bucket = value(&req.values, "bucket");
+    let region = value(&req.values, "endpointRegion");
+    if ak.is_empty() || sk.is_empty() || bucket.is_empty() || region.is_empty() {
+        return Err(failed("缺少 AccessKey / Secret / 存储桶 / Endpoint 地域"));
+    }
+    let key = object_key(req);
+    let host = format!("{bucket}.{region}.aliyuncs.com");
+    let encoded = uri_encode(&key, false);
+    let date = http_date();
+    let string_to_sign = format!("PUT\n\n{}\n{date}\n/{bucket}/{key}", req.content_type);
+    let signature = b64_std(&hmac_sha1(sk.as_bytes(), string_to_sign.as_bytes()));
+    let url = format!("https://{host}/{encoded}");
+    let resp = ureq::put(&url)
+        .set("Date", &date)
+        .set("Content-Type", &req.content_type)
+        .set("Authorization", &format!("OSS {ak}:{signature}"))
+        .send_bytes(&req.bytes)
+        .map_err(http_err)?;
+    let _ = resp.into_string();
+    Ok(public_url(req, &format!("https://{host}/{encoded}"), &key))
+}
+
+// ---------------- 腾讯云 COS ----------------
+
+fn tencent_cos(req: &UploadRequest) -> Result<String, PlatformError> {
+    let secret_id = value(&req.values, "secretId");
+    let secret_key = value(&req.values, "secretKey");
+    let bucket = value(&req.values, "bucket");
+    let region = value(&req.values, "region");
+    if secret_id.is_empty() || secret_key.is_empty() || bucket.is_empty() || region.is_empty() {
+        return Err(failed("缺少 SecretId / SecretKey / 存储桶 / 地域"));
+    }
+    let key = object_key(req);
+    let host = format!("{bucket}.cos.{region}.myqcloud.com");
+    let encoded = uri_encode(&key, false);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let sign_time = format!("{now};{}", now + 3600);
+    let http_string = format!("put\n/{key}\n\nhost={host}\n");
+    let string_to_sign = format!(
+        "sha1\n{sign_time}\n{}\n",
+        sha1_hex(http_string.as_bytes())
+    );
+    let signature = hex(&hmac_sha1(secret_key.as_bytes(), string_to_sign.as_bytes()));
+    let authorization = format!(
+        "q-sign-algorithm=sha1&q-ak={secret_id}&q-sign-time={sign_time}&q-key-time={sign_time}&q-header-list=host&q-url-param-list=&q-signature={signature}"
+    );
+    let url = format!("https://{host}/{encoded}");
+    let resp = ureq::put(&url)
+        .set("Authorization", &authorization)
+        .send_bytes(&req.bytes)
+        .map_err(http_err)?;
+    let _ = resp.into_string();
+    Ok(public_url(req, &format!("https://{host}/{encoded}"), &key))
+}
+
+fn public_url(req: &UploadRequest, fallback: &str, key: &str) -> String {
+    if let Some(custom) = non_empty(value(&req.values, "customUrl")) {
+        format!("{}/{key}", custom.trim_end_matches('/'))
+    } else {
+        fallback.to_owned()
+    }
+}
+
+// ---------------- 签名与时间工具 ----------------
+
+fn hmac_sha1(key: &[u8], data: &[u8]) -> Vec<u8> {
+    use hmac::{Hmac, Mac};
+    use sha1::Sha1;
+    let mut mac = Hmac::<Sha1>::new_from_slice(key).expect("HMAC accepts any key length");
+    mac.update(data);
+    mac.finalize().into_bytes().to_vec()
+}
+
+fn sha1_hex(data: &[u8]) -> String {
+    use sha1::{Digest, Sha1};
+    let mut hasher = Sha1::new();
+    hasher.update(data);
+    hex(&hasher.finalize())
+}
+
+fn b64_std(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn b64_url_nopad(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn http_date() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    http_date_at(secs)
+}
+
+fn http_date_at(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let sod = secs % 86_400;
+    let (y, m, d) = civil_from_days(days);
+    let weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        [(days + 4).rem_euclid(7) as usize];
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ][(m - 1) as usize];
+    format!(
+        "{weekday}, {d:02} {month} {y:04} {:02}:{:02}:{:02} GMT",
+        sod / 3600,
+        (sod / 60) % 60,
+        sod % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hmac_sha1_matches_known_vector() {
+        let sig = hmac_sha1(b"key", b"The quick brown fox jumps over the lazy dog");
+        assert_eq!(hex(&sig), "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9");
+    }
+
+    #[test]
+    fn qiniu_token_matches_reference() {
+        assert_eq!(
+            qiniu_token("ak", "sk", "b", "k.png"),
+            "ak:TnTWp6BI48mWjcv2DoT9rSZb-TU"
+        );
+    }
+
+    #[test]
+    fn base64_url_is_unpadded() {
+        assert_eq!(b64_url_nopad(&[0xfb, 0xff]), "-_8");
+    }
+
+    #[test]
+    fn http_date_formats_fixed_instant() {
+        // 2026-12-07T11:53:43Z
+        assert_eq!(
+            http_date_at(1_796_644_423),
+            "Mon, 07 Dec 2026 11:53:43 GMT"
+        );
+    }
 }
 
 fn parse_headers(raw: &str) -> Vec<(String, String)> {

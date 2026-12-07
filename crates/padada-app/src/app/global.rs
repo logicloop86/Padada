@@ -259,10 +259,6 @@ impl App {
             return;
         };
         let provider_id = provider.id().to_owned();
-        if provider != padada_core::imagehost::Provider::CustomHttp {
-            self.toast("该图床的签名上传尚未实现（当前支持自定义 HTTP）");
-            return;
-        }
         let mut bytes = Vec::new();
         {
             let mut cursor = std::io::Cursor::new(&mut bytes);
