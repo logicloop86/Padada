@@ -1256,6 +1256,54 @@ impl App {
                 }
             }
 
+            // 标注层级：Ctrl/Cmd+] 上移一层，Ctrl/Cmd+[ 下移一层。
+            if command {
+                let (raise, lower) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::CloseBracket),
+                        i.key_pressed(Key::OpenBracket),
+                    )
+                });
+                if (raise || lower) && self.selected.is_some() {
+                    let mut ids: Vec<u64> = if self.multi.is_empty() {
+                        self.selected.into_iter().collect()
+                    } else {
+                        self.multi.iter().copied().collect()
+                    };
+                    if let Some(doc) = self.doc.as_mut() {
+                        ids.sort_by_key(|id| {
+                            doc.annotations
+                                .iter()
+                                .position(|a| a.id == *id)
+                                .unwrap_or(0)
+                        });
+                        if raise {
+                            ids.reverse();
+                        }
+                        let len = doc.annotations.len();
+                        let movable = ids.iter().any(|id| {
+                            doc.annotations
+                                .iter()
+                                .position(|a| a.id == *id)
+                                .map(|i| if raise { i + 1 < len } else { i > 0 })
+                                .unwrap_or(false)
+                        });
+                        if movable {
+                            doc.snapshot();
+                            for id in ids {
+                                if raise {
+                                    doc.raise_annotation(id);
+                                } else {
+                                    doc.lower_annotation(id);
+                                }
+                            }
+                            self.preview_dirty = true;
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+            }
+
             // 方向键微调：1px；按住 Shift 是 10px。步长按物理像素算，
             // 与标注坐标系一致，不会因为屏幕缩放而"调不动"。
             if self.selected.is_some() {

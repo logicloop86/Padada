@@ -261,6 +261,30 @@ impl Doc {
         self.renumber();
     }
 
+    /// 把标注上移一层（靠近最后绘制的一层）。返回是否发生变化。
+    pub fn raise_annotation(&mut self, id: u64) -> bool {
+        let Some(i) = self.annotations.iter().position(|a| a.id == id) else {
+            return false;
+        };
+        if i + 1 >= self.annotations.len() {
+            return false;
+        }
+        self.annotations.swap(i, i + 1);
+        true
+    }
+
+    /// 把标注下移一层。返回是否发生变化。
+    pub fn lower_annotation(&mut self, id: u64) -> bool {
+        let Some(i) = self.annotations.iter().position(|a| a.id == id) else {
+            return false;
+        };
+        if i == 0 {
+            return false;
+        }
+        self.annotations.swap(i, i - 1);
+        true
+    }
+
     /// 自上向下命中测试，返回最上层标注 id。
     pub fn hit_test(&self, p: Pt, tolerance: f32) -> Option<u64> {
         self.annotations
@@ -436,6 +460,20 @@ mod tests {
     }
 
      #[test]
+    fn layer_order_can_be_raised_and_lowered() {
+        let img = image::RgbaImage::from_pixel(10, 10, image::Rgba([0, 0, 0, 255]));
+        let mut doc = Doc::new(img);
+        doc.annotations.push(Annotation::new(1, AnnotationKind::Rect, vec![]));
+        doc.annotations.push(Annotation::new(2, AnnotationKind::Rect, vec![]));
+        assert!(doc.raise_annotation(1));
+        assert_eq!(doc.annotations.iter().map(|a| a.id).collect::<Vec<_>>(), vec![2, 1]);
+        assert!(doc.lower_annotation(1));
+        assert_eq!(doc.annotations.iter().map(|a| a.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert!(!doc.lower_annotation(1));
+        assert!(!doc.raise_annotation(2));
+    }
+
+    #[test]
     fn rotate_is_undoable_and_redoable() {
         let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([1, 2, 3, 255]));
         let mut doc = Doc::new(img);
