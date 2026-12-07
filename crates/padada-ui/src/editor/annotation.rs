@@ -343,9 +343,15 @@ pub fn paint_annotation(
                 } else {
                     FontId::proportional(fs)
                 };
+                let pivot = to_screen(a.rotation_center());
                 let text_shape = |offset: egui::Vec2, color: Color32| {
                     let galley = painter.layout_no_wrap(display.to_owned(), font.clone(), color);
-                    egui::epaint::TextShape::new(pos + offset, galley, color)
+                    let p = if a.rotation.abs() > 0.001 {
+                        pivot + offset - galley.size() / 2.0
+                    } else {
+                        pos + offset
+                    };
+                    egui::epaint::TextShape::new(p, galley, color)
                         .with_angle_and_anchor(a.rotation, Align2::CENTER_CENTER)
                 };
                 if a.outline {
