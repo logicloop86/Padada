@@ -252,9 +252,6 @@ mod tests {
         assert_eq!(doc.hit_test_text(on_rect, 2.0), None);
     }
 
-
-    use super::*;
-
     #[test]
     fn rotate_cw_swaps_size_and_moves_points() {
         let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 20, 30, 255]));

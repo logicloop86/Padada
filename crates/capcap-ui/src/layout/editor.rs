@@ -21,17 +21,3 @@ pub const ACTION_COUNT: f32 = 7.0;
 
 /// 竖栏总高（7 个槽 + 上下内边距）
 pub const ACTION_H: f32 = ACTION_PAD * 2.0 + ACTION_COUNT * ACTION_SLOT;
-
-// ---------- 文字输入浮层 ----------
-/// 输入框高度（与工具栏格同一视觉重量）
-pub const TEXT_FIELD_H: f32 = 24.0;
-/// 输入框最小宽度（空框也要容得下占位提示）
-pub const TEXT_FIELD_MIN_W: f32 = 150.0;
-/// 输入框最大宽度（再长就框内横向滚动，不许撑出屏幕）
-pub const TEXT_FIELD_MAX_W: f32 = 340.0;
-/// 浮层左右内边距
-pub const TEXT_PAD: i8 = 6;
-/// 浮层上下内边距
-pub const TEXT_PAD_Y: i8 = 4;
-/// 浮层圆角
-pub const TEXT_RADIUS: u8 = 8;

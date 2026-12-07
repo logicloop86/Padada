@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
 
+/// 标注字号范围（图像像素）。滑块、拖角缩放、设置钳制共用这一份。
+/// capcap 原版是 10–100；100 在大图上不够用，放宽到 200（2026-12-07 用户确认）。
+pub const FONT_SIZE_MIN: f32 = 10.0;
+pub const FONT_SIZE_MAX: f32 = 200.0;
+
 /// 输出图片质量。真机下拉只有两项：「原图」「压缩」。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum OutputQuality {
@@ -239,7 +244,7 @@ impl Settings {
         self.history_text_limit = self.history_text_limit.clamp(10, 800);
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
         self.default_width = self.default_width.clamp(1.0, 16.0);
-        self.default_font_size = self.default_font_size.clamp(10.0, 100.0);
+        self.default_font_size = self.default_font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
     }
@@ -278,6 +283,19 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"lang":"Zh","copy_toast":false}"#).unwrap();
         assert!(!s.show_menu_bar_icon);
         assert!(!s.copy_toast);
+    }
+
+    #[test]
+    fn font_size_clamped_to_shared_bounds() {
+        let mut s = Settings {
+            default_font_size: 1000.0,
+            ..Default::default()
+        };
+        s.clamp();
+        assert_eq!(s.default_font_size, FONT_SIZE_MAX);
+        s.default_font_size = 0.0;
+        s.clamp();
+        assert_eq!(s.default_font_size, FONT_SIZE_MIN);
     }
 
     #[test]

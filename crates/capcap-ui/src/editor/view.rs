@@ -1,6 +1,7 @@
 //! 编辑器主视图：画布布局、浮动工具栏、侧栏与样式条。
 
 use capcap_core::i18n::tr;
+use capcap_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use capcap_core::toolbar::ToolbarItem;
 use capcap_core::{Pt, Tool};
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui};
@@ -189,7 +190,14 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             vec2(84.0, 4.0),
         );
         if view.tool.is_text_like() {
-            let val = slider_value(ui, slider_rect, view.font_size, 10.0, 100.0, Id::unique("fontsize"));
+            let val = slider_value(
+                ui,
+                slider_rect,
+                view.font_size,
+                FONT_SIZE_MIN,
+                FONT_SIZE_MAX,
+                Id::unique("fontsize"),
+            );
             if (val - view.font_size).abs() > 0.01 {
                 actions.push(EditorAction::FontSize(val));
             }

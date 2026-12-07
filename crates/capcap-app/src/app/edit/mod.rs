@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use capcap_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use capcap_core::{AnnotationKind, Pt, Rect, Tool};
 use capcap_platform::clipboard;
 use capcap_ui::editor::{self, EditorAction, EditorFrame, EditorView};
@@ -15,9 +16,11 @@ use super::{App, Drag};
 pub(crate) struct TextEditor {
     pub(crate) id: u64,
     pub(crate) buffer: String,
+    /// 重编辑前的原文：编辑期间画布上的文字被临时清空，Esc 取消要能恢复。
+    pub(crate) original: String,
     /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
     pub(crate) got_focus: bool,
-    /// 输入框上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
+    /// 输入层上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
     pub(crate) rect: Option<egui::Rect>,
     /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。
     pub(crate) is_new: bool,
@@ -99,8 +102,17 @@ impl App {
                 }
             });
             if let Some((id, buffer)) = reopen {
+                // 就地编辑：先清空画布上的旧文字，避免预览与输入层重复绘制；
+                // 原文留在 `original` 里，Esc 取消时恢复。
+                if let Some(a) = self.doc.as_mut().and_then(|d| d.get_mut(id)) {
+                    if let AnnotationKind::Text(t) = &mut a.kind {
+                        *t = String::new();
+                    }
+                }
+                self.preview_dirty = true;
                 self.text_editor = Some(TextEditor {
                     id,
+                    original: buffer.clone(),
                     buffer,
                     got_focus: false,
                     rect: None,
@@ -168,6 +180,7 @@ impl App {
                                     self.text_editor = Some(TextEditor {
                                         id,
                                         buffer: String::new(),
+                                        original: String::new(),
                                         got_focus: false,
                                         rect: None,
                                         is_new: true,
@@ -214,7 +227,7 @@ impl App {
                             start_dist,
                         } => {
                             let d = ip.distance(fixed).max(1.0);
-                            let font = (font0 * d / start_dist).clamp(10.0, 100.0);
+                            let font = (font0 * d / start_dist).clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
                             if let Some(a) = doc.get_mut(id) {
                                 a.font_size = font;
                             }
@@ -454,10 +467,16 @@ impl App {
             .active_id
             .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
             .cloned();
-        let selected_bounds = self
-            .selected
-            .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
-            .map(|a| a.bounds());
+        // 文字就地编辑时框不画在标注上：编辑期间标注文字被临时清空，
+        // `bounds()` 会塌成 0。改由输入层的屏幕矩形反算图像坐标（见下），
+        // 绿框因此会跟着输入内容变宽，而不是消失。
+        let selected_bounds = if self.text_editor.is_some() {
+            None
+        } else {
+            self.selected
+                .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
+                .map(|a| a.bounds())
+        };
         let can_undo = self.doc.as_ref().map(|d| d.can_undo()).unwrap_or(false);
         let can_redo = self.doc.as_ref().map(|d| d.can_redo()).unwrap_or(false);
 
@@ -510,6 +529,8 @@ impl App {
         };
         let frame = editor::show(ui, &view);
 
+        // 文字就地编辑的绿框由 `text_editor_ui` 在同一帧内自己画（框要包住光标），
+        // 这里只画「没有在输入时」的选中框。
         if let Some(b) = selected_bounds {
             let map = ImageMap::new(frame.image_rect.min, frame.spx);
             editor::paint_selection_box(ui.painter(), b, &|p| map.to_screen(p));
