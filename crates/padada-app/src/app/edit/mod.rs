@@ -509,6 +509,14 @@ impl App {
                                         if matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
                                             a.bend *= (sx + sy) / 2.0;
                                         }
+                                        if matches!(a.kind, AnnotationKind::Rect) && a.corner > 0.0 {
+                                            let avg = (sx + sy) / 2.0;
+                                            let max_r = a
+                                                .bounds_rect()
+                                                .map(|r| r.w.min(r.h) * 0.5)
+                                                .unwrap_or(a.corner);
+                                            a.corner = (a.corner * avg).min(max_r);
+                                        }
                                     }
                                 }
                                 dirty = true;
