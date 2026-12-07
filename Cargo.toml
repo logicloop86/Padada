@@ -31,9 +31,11 @@ eframe = { version = "=0.37.0", default-features = false, features = ["glow", "d
 egui = "=0.37.0"
 windows-sys = { version = "0.60", features = [
     "Win32_Foundation",
+    "Win32_System_SystemInformation",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+libc = "0.2"
 
 [profile.release]
 opt-level = 3

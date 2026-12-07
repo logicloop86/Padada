@@ -18,8 +18,12 @@ mod error;
 mod types;
 
 pub use error::{Capability, PlatformError};
-pub use types::{monitor_at, window_at, MonitorInfo, Snapshot, WindowInfo};
+pub use types::{
+    monitor_at, window_at, BoundsUnit, CivilTime, MonitorInfo, PermissionKind, PermissionState,
+    Snapshot, WindowInfo,
+};
 
+use capcap_core::Rect;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 #[cfg(not(windows))]
@@ -27,9 +31,32 @@ use std::sync::mpsc::channel;
 
 use image::RgbaImage;
 
-/// 屏幕采集与多显示器几何。坐标一律物理像素。
+/// 屏幕采集与多显示器几何。
+///
+/// # 坐标单位：一律逻辑点
+///
+/// [`MonitorInfo::bounds`] 与 [`Snapshot::bounds`] 都是逻辑点，与 egui 的
+/// 几何同一单位。**上层不需要也不允许再用 `pixels_per_point` 换算一次**——
+/// 曾经这么做，导致虚拟桌面 3360×1080 被除成 1680×540，框选窗口只盖住半个屏。
+///
+/// 各平台原生 API 的单位并不一致（macOS 给 points、Windows 给物理像素），
+/// 所以每个后端在**构造时**用 [`BoundsUnit`] 自报单位并在内部归一；
+/// 归一之后 trait 的调用方再也看不到这个差异。抓图返回的图像是物理像素，
+/// 与几何之间的倍率由 [`Snapshot::image_scale`] 与图像尺寸本身承载。
 pub trait ScreenBackend: Send + Sync {
     fn monitors(&self) -> Vec<MonitorInfo>;
+
+    /// 抓**一块**屏，返回该屏的原始分辨率图像（Retina 上是 2x）。
+    ///
+    /// 框选窗口只铺一块屏，所以正常路径只走这里：既不抓用不到的屏，
+    /// 也不会因为把多块异倍率的屏拼进同一张画布而丢掉 Retina 清晰度。
+    fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError>;
+
+    /// 抓整个虚拟桌面并拼成一张图。
+    ///
+    /// 语义是"跨屏一张图"，多屏不同倍率时按主屏倍率统一采样，
+    /// 因此**非主屏的清晰度会退化**。只给"整张桌面"类功能用；
+    /// 框选请用 [`ScreenBackend::capture_monitor`]。
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError>;
 }
 
@@ -45,6 +72,31 @@ pub trait ClipboardBackend: Send + Sync {
     fn copy_text(&self, text: &str) -> Result<(), PlatformError>;
 }
 
+/// 鼠标指针当前在哪块屏上。
+///
+/// # 为什么这件事必须由平台层回答
+///
+/// 框选窗口只能覆盖**一块**屏，不能覆盖整个虚拟桌面：
+///
+/// - macOS 的窗口在某个方向上大于单块屏时，AppKit 会把 frame 拽回可见区域
+///   （实测：3360×1080 的窗口请求摆在 `(-1440,0)`，落地成 `(0,180)`；
+///   同样位置放 400×300 的小窗则纹丝不动）。也就是说 `VirtualBounds`
+///   这种"跨屏大窗"在 macOS 上**根本摆不出来**。
+/// - Windows 允许负坐标与大窗口，但多屏不同 DPI 时"逻辑坐标"本身不唯一。
+///
+/// 所以统一口径：**框选窗口铺满指针所在的那块屏**，冻结帧按该屏裁剪显示。
+/// 单屏时与整屏框选完全等价（真机基准就是单屏）。
+///
+/// "指针位置怎么读、怎么换算"属于平台细节（`CGEventGetLocation` 给点，
+/// `GetCursorPos` 给像素），一律封在平台层，接口只暴露"哪块屏"。
+pub trait PointerBackend: Send + Sync {
+    /// 指针所在的显示器；指针读不到时返回 `None`，调用方回退到主屏。
+    ///
+    /// `monitors` 由调用方传入（平台层内部已有归一好的列表，避免二次查询
+    /// 与两套 monitor 列表不一致）。
+    fn pointer_monitor(&self, monitors: &[MonitorInfo]) -> Option<MonitorInfo>;
+}
+
 /// 全局触发（默认是双击 Ctrl）。
 pub trait HotkeyBackend: Send + Sync {
     /// 此系统是否支持全局按键监听。UI 据此决定是否置灰相关设置项。
@@ -53,6 +105,14 @@ pub trait HotkeyBackend: Send + Sync {
     /// 启动监听，返回事件通道。不支持时返回一个已关闭的通道，
     /// 调用方的 `for _ in rx` 会立即正常结束，不会 panic。
     fn spawn_double_ctrl(&self) -> Receiver<()>;
+}
+
+/// 本地墙上时间。
+///
+/// 为什么这是一项"平台能力"而不是 `std::time`：`std::time` 只有 UTC 秒，
+/// 而 `{date}` / `{time}` 要的是用户眼里那个时钟。时区数据库属于操作系统。
+pub trait ClockBackend: Send + Sync {
+    fn local_now(&self) -> CivilTime;
 }
 
 /// 开机自启。
@@ -67,6 +127,72 @@ pub trait PathsBackend: Send + Sync {
     fn data_dir(&self) -> PathBuf;
     /// 默认截图保存目录。
     fn save_dir(&self) -> PathBuf;
+}
+
+/// 字体位置。中文字体在三个系统上路径完全不同，且 macOS 没有 `msyh`，
+/// 这是最常见的「Windows 上好看、Mac 上全是方块」的根因。
+///
+/// 只暴露路径列表；「逐个尝试、读取、缓存」的循环是通用逻辑，写在装配点里。
+/// 一个字体字面：文件路径 + 字体集合内的索引。
+///
+/// 中文字体在 macOS 上是 `.ttc` 集合，粗体字面是同一文件里的另一个 index，
+/// 所以「粗体」不能只用一个路径表达。
+#[derive(Clone, Copy, Debug)]
+pub struct FontFile {
+    pub path: &'static str,
+    pub index: u32,
+}
+
+pub trait FontsBackend: Send + Sync {
+    /// 候选 CJK 字体路径，按优先级从高到低。
+    fn cjk_font_candidates(&self) -> &'static [&'static str];
+
+    /// CJK 常规字面。默认取候选表第一项 + index 0；
+    /// 平台若需要指定字体集合里的某一面（如苹方 SC Regular = index 3），覆盖本方法。
+    ///
+    /// 这里给的是「路径 + index」，不是字节：读文件与缓存只在 `assembly` 里写一次。
+    fn cjk_face(&self) -> Option<FontFile> {
+        self.cjk_font_candidates()
+            .first()
+            .map(|path| FontFile { path, index: 0 })
+    }
+
+    /// 候选「符号字体」路径（含 ⌘ ⇧ ⌥ ⌃ 等修饰键字形）。
+    /// 中文字体普遍缺这些字形，必须单独挂一份，否则快捷键胶囊里全是方块。
+    fn symbol_font_candidates(&self) -> &'static [&'static str];
+
+    /// 粗体字面（页面标题、版本号等处需要 semibold）。
+    ///
+    /// 拿不到就返回 `None`：界面退回常规字重，属于能力降级，不 panic。
+    /// 默认 `None`，由各平台按自己的字体体系覆盖。
+    fn cjk_bold_face(&self) -> Option<FontFile> {
+        None
+    }
+}
+
+/// 音频设备枚举。
+///
+/// 为什么在平台层：macOS 要问 CoreAudio（`AudioObjectGetPropertyData`），
+/// Windows 要问 `waveInGetNumDevs`，UI 层一个系统调用都不许有（铁律三）。
+///
+/// 只列**输入**设备（录制麦克风用），输出设备不在此列。
+pub trait AudioBackend: Send + Sync {
+    /// 输入设备名（人类可读）。不含「系统默认」这一项——那是 UI 层的选项，
+    /// 语义是 `mic_device = None`，不是一台真实设备。
+    fn input_devices(&self) -> Vec<String>;
+}
+
+/// 系统授权状态查询与跳转。
+///
+/// 为什么单独成 trait：设置界面要逐项展示「辅助功能 / 屏幕录制 / 麦克风」，
+/// 三者在各平台的含义完全不同（Windows 抓屏不需要授权），
+/// 混进 `ScreenBackend` 会让「抓屏」这一件事背上权限语义。
+pub trait PermissionBackend: Send + Sync {
+    /// 查询单项权限。不支持的平台返回 `Unsupported`，不返回错误。
+    fn state(&self, kind: PermissionKind) -> PermissionState;
+
+    /// 打开系统设置里对应的面板。返回 `Unsupported` 表示该平台没有这个概念。
+    fn open_settings(&self, kind: PermissionKind) -> Result<(), PlatformError>;
 }
 
 /// 构造一个「永不触发」的按键通道，供不支持的平台复用。

@@ -259,7 +259,7 @@ impl App {
                 egui::Frame::NONE
                     .fill(Color32::from_rgb(0x1C, 0x1C, 0x1E))
                     .corner_radius(egui::CornerRadius::same(6))
-                    .stroke(egui::Stroke::new(1.0_f32, theme::TOOLBAR_BORDER))
+                    .stroke(egui::Stroke::new(1.0_f32, theme::toolbar_border()))
                     .inner_margin(egui::Margin::symmetric(6, 4))
                     .show(ui, |ui| {
                         let resp = ui.add_sized(

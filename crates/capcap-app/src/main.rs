@@ -8,6 +8,18 @@
 //!
 //! 之所以不真的 `Visible(false)`：Windows 下隐藏窗口会停止重绘回调，
 //! 双击 Ctrl 的轮询与剪贴板事件就会「睡死」，这在实践中是常见坑。
+//!
+//! # 调试入口（仅开发期使用，正常启动不带参数）
+//!
+//! ```text
+//! ccwin --settings            直接打开设置窗口
+//! ccwin --settings --tab=shortcuts   打开设置并定位到指定页
+//! ccwin --capture             直接进入框选态
+//! ```
+//!
+//! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
+//! 没有这两个开关就无法对界面做验收。它只决定「启动后进入哪个模式」，
+//! 不改变任何业务行为。
 
 use capcap_core::export;
 use capcap_platform::hotkey;
@@ -15,25 +27,133 @@ use egui::ViewportBuilder;
 
 mod app;
 
+
+/// 单实例锁文件的位置：跟着数据目录走（每台机器一份）。
+fn instance_lock_path() -> std::path::PathBuf {
+    capcap_platform::data_dir().join(capcap_platform::single_instance::lock_file_name())
+}
+
+/// 第二个实例被拒后，给已有的那一个留个"露个脸"的请求。
+///
+/// 只是一个时间戳文件：主实例每 300ms 看一次变化，看到就切到设置窗并抢焦点。
+/// 不做 IPC 管道，是因为这一件事只需一个 bit，文件最省事也最不容易卡死。
+fn request_show_settings() {
+    let path = capcap_platform::data_dir()
+        .join(capcap_platform::single_instance::show_request_file_name());
+    let _ = std::fs::write(&path, b"1");
+}
+
+/// 解析调试入口参数。无参数即正常隐藏态启动。
+/// 解析 `--tab=<id>`，用于界面对比/截图时直接落到某一页。
+fn initial_tab() -> Option<capcap_ui::SettingsTab> {
+    for arg in std::env::args().skip(1) {
+        if let Some(id) = arg.strip_prefix("--tab=") {
+            return capcap_ui::SettingsTab::from_id(id);
+        }
+    }
+    None
+}
+
+/// 解析 `--scroll=<px>`：打开设置后把内容区滚到指定偏移（截图/测量用）。
+fn initial_scroll() -> Option<f32> {
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--scroll=") {
+            return v.parse::<f32>().ok();
+        }
+    }
+    None
+}
+
+fn initial_mode() -> Option<app::Mode> {
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--settings" | "-s" => return Some(app::Mode::Settings),
+            "--capture" | "-c" => return Some(app::Mode::Capture),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn main() -> eframe::Result<()> {
-    // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」
-    export::init_fonts();
+    // ---- 单实例：同一台机器只允许一个 ccWin ----
+    // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
+    // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
+    let _instance = match capcap_platform::single_instance::acquire(&instance_lock_path()) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            // 已经有实例在跑：把它的设置窗叫到前台，然后自己安静退出。
+            request_show_settings();
+            return Ok(());
+        }
+        Err(e) => {
+            // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
+            // 只是退化成"允许多开"，并把原因写进日志。
+            eprintln!("{}: 单实例锁不可用（{e}），继续启动", capcap_core::brand::NAME);
+            None
+        }
+    };
+
+    // 改名前的遗留文件（ccwin.lock / show-settings.req）：留着会让"谁是主实例"
+    // 看起来有两份，顺手清掉。只删这两个固定名字，不碰用户数据。
+    {
+        let dir = capcap_platform::data_dir();
+        for legacy in ["ccwin.lock", "show-settings.req"] {
+            let p = dir.join(legacy);
+            if p.exists() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+
+    // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」。
+    // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
+    export::init_fonts(capcap_platform::cjk_font().map(|(b, _)| b));
+
+    // 换肤：`--skin=light` / `--skin=/path/theme.json`，或环境变量 CCWIN_SKIN，
+    // 或 <数据目录>/theme.json（有就用）。失败只提示，不阻止启动。
+    let skin_spec = std::env::args()
+        .find_map(|a| a.strip_prefix("--skin=").map(str::to_owned))
+        .or_else(|| std::env::var("CCWIN_SKIN").ok())
+        .or_else(|| {
+            let p = capcap_platform::storage::data_dir().join("theme.json");
+            p.exists().then(|| p.display().to_string())
+        });
+    if let Some(spec) = skin_spec {
+        match capcap_ui::theme::apply_skin(&spec) {
+            Ok(how) => eprintln!("[{}] 皮肤已应用（{how}）：{spec}", capcap_core::brand::NAME),
+            Err(e) => eprintln!("[{}] 皮肤未应用：{e}（继续用默认深色）", capcap_core::brand::NAME),
+        }
+    }
 
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("ccWin")
+            .with_title(capcap_core::brand::NAME)
             .with_inner_size([220.0, 120.0])
             .with_position([-4000.0, -4000.0])
             .with_decorations(false)
             .with_resizable(false)
             .with_taskbar(false)
+            // 圆角靠自绘，窗口本身必须透明，否则四角会露出发黑的方角
+            .with_transparent(true)
             .with_always_on_top(),
         ..Default::default()
     };
 
+    let initial = initial_mode();
+    let initial_tab = initial_tab();
+    let initial_scroll = initial_scroll();
     eframe::run_native(
         "ccWin",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, hotkey::spawn_double_ctrl())))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                hotkey::spawn_double_ctrl(),
+                initial,
+                initial_tab,
+                initial_scroll,
+            )))
+        }),
     )
 }

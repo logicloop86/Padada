@@ -2,19 +2,29 @@
 
 use capcap_core::Rect;
 use capcap_platform::monitors;
-use capcap_ui::map::physical_to_points;
 use egui::{pos2, vec2, Context, ViewportCommand, WindowLevel};
 
 use super::{Drag, Mode};
 
 const HIDDEN_POS: f32 = -4000.0;
-const SETTINGS_MAX: (f32, f32) = (920.0, 640.0);
-const SETTINGS_MIN: (f32, f32) = (680.0, 480.0);
+/// 设置窗口固定尺寸：与 capcap 真机实测一致（760×560，不可缩放）。
+/// 界面按这个尺寸做逐像素对齐，因此不提供缩放，避免布局漂移。
+const SETTINGS_SIZE: (f32, f32) = (760.0, 560.0);
 
 impl super::App {
-    /// 把窗口铺满给定的物理像素矩形，并置顶、去边框、锁定尺寸。
+    /// 把窗口铺满给定的矩形，并置顶、去边框、锁定尺寸。
+    ///
+    /// `bounds` 是**逻辑点**（[`capcap_platform::monitors`] 与
+    /// [`capcap_platform::capture_virtual_screen`] 都已归一），
+    /// egui 的 `ViewportCommand` 也吃逻辑点，因此这里**原样透传**。
+    ///
+    /// 历史事故：这里曾调 `physical_to_points(ctx.pixels_per_point(), bounds)`
+    /// 再除一次，双屏虚拟桌面 3360×1080 被除成 1680×540，框选窗口只盖住半屏。
+    /// 教训：**“上游已给的单位”和“下游要的单位”必须显式对齐，
+    /// 任何一次多余的换算都会在 Retina/多屏上被放大成灾难。**
     pub(crate) fn fill_screen(&self, ctx: &Context, bounds: Rect) {
-        let (pos, size) = physical_to_points(ctx.pixels_per_point(), bounds);
+        let pos = pos2(bounds.x, bounds.y);
+        let size = vec2(bounds.w, bounds.h);
         ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
@@ -53,16 +63,17 @@ impl super::App {
             .find(|m| m.primary)
             .map(|m| m.bounds)
             .unwrap_or(Rect::new(0.0, 0.0, 1920.0, 1080.0));
-        let ppp = ctx.pixels_per_point().max(0.1);
-        let w = SETTINGS_MAX.0.min(bounds.w / ppp - 80.0).max(SETTINGS_MIN.0);
-        let h = SETTINGS_MAX.1.min(bounds.h / ppp - 80.0).max(SETTINGS_MIN.1);
+        let (w, h) = SETTINGS_SIZE;
+        // bounds 已是逻辑点；egui 的视口命令也是逻辑点，直接把窗口摆到
+        // 主屏逻辑中心即可，不需要 `pixels_per_point` 参与。
         let center = pos2(
-            (bounds.x + bounds.w / 2.0) / ppp - w / 2.0,
-            (bounds.y + bounds.h / 2.0) / ppp - h / 2.0,
+            bounds.x + bounds.w / 2.0 - w / 2.0,
+            bounds.y + bounds.h / 2.0 - h / 2.0,
         );
 
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
-        ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
+        // capcap 设置窗口没有系统标题栏，顶栏由界面自绘
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(center));

@@ -128,8 +128,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         vec2(bar_w, bar_h),
     );
 
-    painter.rect_filled(bar, cr(12), theme::TOOLBAR_BG);
-    painter.rect_stroke(bar, cr(12), Stroke::new(1.0, theme::TOOLBAR_BORDER), egui::StrokeKind::Inside);
+    painter.rect_filled(bar, cr(12), theme::toolbar_bg());
+    painter.rect_stroke(bar, cr(12), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
     let mut x = bar.min.x + PAD;
     let y = bar.min.y + PAD;
@@ -168,14 +168,14 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let copy_rect = ERect::from_min_size(pos2(x, y), vec2(TILE, TILE));
     let copy_resp = ui.interact(copy_rect, Id::unique("copy"), Sense::click());
     if copy_resp.hovered() {
-        painter.rect_filled(copy_rect, cr(8), theme::TILE_HOVER);
+        painter.rect_filled(copy_rect, cr(8), theme::tile_hover());
     }
-    painter.circle_filled(copy_rect.center(), TILE * 0.44, theme::ACCENT);
+    painter.circle_filled(copy_rect.center(), TILE * 0.44, theme::accent());
     icons::paint(
         &painter,
         Icon::Check,
         ERect::from_center_size(copy_rect.center(), vec2(TILE * 0.52, TILE * 0.52)),
-        Color32::from_rgb(0x0B, 0x2E, 0x12),
+        theme::badge_bg(),
     );
     if copy_resp
         .on_hover_text(tr(view.lang, "复制到剪贴板 (Enter)", "Copy (Enter)"))
@@ -218,8 +218,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 vec2(style_w, style_h),
             )
         };
-        painter.rect_filled(style_bar, cr(10), theme::TOOLBAR_BG);
-        painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::TOOLBAR_BORDER), egui::StrokeKind::Inside);
+        painter.rect_filled(style_bar, cr(10), theme::toolbar_bg());
+        painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
         let mut sx = style_bar.min.x + PAD;
         let sy = style_bar.min.y + (style_h - 20.0) / 2.0;
@@ -252,7 +252,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 Align2::LEFT_CENTER,
                 format!("{:.0}", view.font_size),
                 FontId::proportional(11.0),
-                theme::TEXT_DIM,
+                theme::text_dim(),
             );
         } else {
             let val = slider_value(ui, slider_rect, view.width, 1.0, 16.0, Id::unique("width"));
@@ -273,8 +273,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let side_h = 4.0 * (TILE + GAP) + PAD * 2.0;
     let side_x = (image_rect.min.x - side_w - 12.0).max(full.min.x + 8.0);
     let side = ERect::from_min_size(pos2(side_x, image_rect.min.y), vec2(side_w, side_h));
-    painter.rect_filled(side, cr(12), theme::TOOLBAR_BG);
-    painter.rect_stroke(side, cr(12), Stroke::new(1.0, theme::TOOLBAR_BORDER), egui::StrokeKind::Inside);
+    painter.rect_filled(side, cr(12), theme::toolbar_bg());
+    painter.rect_stroke(side, cr(12), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
     let mut sy2 = side.min.y + PAD;
     let sx2 = side.min.x + PAD;
@@ -301,23 +301,23 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let hint = view
         .scale_hint
         .unwrap_or_else(|| tr(view.lang, "Enter 复制 · Ctrl+S 保存 · Esc 取消", "Enter to copy · Ctrl+S save · Esc cancel"));
-    let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::TEXT_DIM);
+    let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::text_dim());
     painter.galley(
         pos2(full.center().x - galley.size().x / 2.0, full.max.y - 28.0),
         galley,
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
 
     // ---------- toast ----------
     if let Some(msg) = view.toast {
-        let galley = painter.layout_no_wrap(msg.to_string(), FontId::proportional(12.0), theme::TEXT);
+        let galley = painter.layout_no_wrap(msg.to_string(), FontId::proportional(12.0), theme::text());
         let chip = ERect::from_center_size(
             pos2(full.center().x, full.max.y - 64.0),
             galley.size() + vec2(24.0, 14.0),
         );
-        painter.rect_filled(chip, cr(8), theme::TOOLBAR_BG);
-        painter.rect_stroke(chip, cr(8), Stroke::new(1.0, theme::TOOLBAR_BORDER), egui::StrokeKind::Inside);
-        painter.galley(chip.min + vec2(12.0, 7.0), galley, theme::TEXT);
+        painter.rect_filled(chip, cr(8), theme::toolbar_bg());
+        painter.rect_stroke(chip, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+        painter.galley(chip.min + vec2(12.0, 7.0), galley, theme::text());
     }
 
     EditorFrame {
@@ -330,7 +330,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 fn separator(painter: &egui::Painter, x: f32, y: f32, h: f32) {
     painter.line_segment(
         [pos2(x, y + 6.0), pos2(x, y + h - 6.0)],
-        Stroke::new(1.0, theme::TOOLBAR_BORDER),
+        Stroke::new(1.0, theme::toolbar_border()),
     );
 }
 
@@ -348,16 +348,16 @@ fn tile(
     let resp = ui.interact(rect, id, Sense::click());
     let hovered = resp.hovered() && enabled;
     if active {
-        painter.rect_filled(rect, cr(8), theme::TILE_ACTIVE);
+        painter.rect_filled(rect, cr(8), theme::tile_active());
     } else if hovered {
-        painter.rect_filled(rect, cr(8), theme::TILE_HOVER);
+        painter.rect_filled(rect, cr(8), theme::tile_hover());
     }
     let color = if !enabled {
-        theme::TEXT_DIM.gamma_multiply(0.45)
+        theme::text_dim().gamma_multiply(0.45)
     } else if active {
-        theme::ACCENT
+        theme::accent()
     } else {
-        theme::TEXT
+        theme::text()
     };
     icons::paint(painter, icon, rect, color);
     if active {
@@ -365,7 +365,7 @@ fn tile(
         painter.rect_filled(
             ERect::from_min_size(pos2(rect.min.x + 1.0, rect.center().y - 7.0), vec2(2.0, 14.0)),
             cr(1),
-            theme::ACCENT,
+            theme::accent(),
         );
     }
     if enabled {
@@ -386,11 +386,11 @@ fn tile_swatch(
 ) -> bool {
     let resp = ui.interact(rect, id, Sense::click());
     if resp.hovered() {
-        painter.rect_filled(rect.expand(2.0), cr(6), theme::TILE_HOVER);
+        painter.rect_filled(rect.expand(2.0), cr(6), theme::tile_hover());
     }
     painter.circle_filled(rect.center(), rect.width() * 0.42, color);
     if selected {
-        painter.circle_stroke(rect.center(), rect.width() * 0.52, Stroke::new(2.0, theme::ACCENT));
+        painter.circle_stroke(rect.center(), rect.width() * 0.52, Stroke::new(2.0, theme::accent()));
     }
     resp.clicked()
 }
@@ -416,7 +416,7 @@ fn slider_value(ui: &mut Ui, rect: ERect, value: f32, min: f32, max: f32, id: Id
     let knob = pos2(rect.min.x + rect.width() * t, rect.center().y);
     painter.line_segment(
         [rect.left_center(), pos2(knob.x, knob.y)],
-        Stroke::new(3.0, theme::ACCENT.gamma_multiply(0.9)),
+        Stroke::new(3.0, theme::accent().gamma_multiply(0.9)),
     );
     painter.circle_filled(knob, 6.0, Color32::WHITE);
     v
@@ -590,7 +590,7 @@ pub fn paint_selection_box(painter: &egui::Painter, bounds: Rect, to_screen: &im
     painter.rect_stroke(
         r.expand(3.0),
         cr(2),
-        Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.9)),
+        Stroke::new(1.0, theme::accent().gamma_multiply(0.9)),
         egui::StrokeKind::Outside,
     );
     let outer = r.expand(3.0);
@@ -600,6 +600,6 @@ pub fn paint_selection_box(painter: &egui::Painter, bounds: Rect, to_screen: &im
         outer.right_bottom(),
         outer.left_bottom(),
     ] {
-        painter.rect_filled(ERect::from_center_size(p, vec2(5.0, 5.0)), cr(0), theme::ACCENT);
+        painter.rect_filled(ERect::from_center_size(p, vec2(5.0, 5.0)), cr(0), theme::accent());
     }
 }

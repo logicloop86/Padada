@@ -97,7 +97,7 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             dim,
         );
         // 选区边框
-        painter.rect_stroke(r, 0, Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Outside);
+        painter.rect_stroke(r, 0, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Outside);
 
         if !view.confirmed {
             // 8 个手柄
@@ -111,7 +111,7 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
                 painter.rect_stroke(
                     egui::Rect::from_center_size(*h, vec2(7.0, 7.0)),
                     cr(1),
-                    Stroke::new(1.0, theme::ACCENT),
+                    Stroke::new(1.0, theme::accent()),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -124,18 +124,18 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
     if view.selection.is_none() {
         if let Some((rect, title)) = &view.hover {
             let r = view.rect_to_screen(base, *rect);
-            painter.rect_filled(r, cr(2), Color32::from_rgba_unmultiplied(50, 215, 75, 26));
-            painter.rect_stroke(r, cr(2), Stroke::new(1.5, theme::ACCENT), egui::StrokeKind::Outside);
+            painter.rect_filled(r, cr(2), theme::sel_hint());
+            painter.rect_stroke(r, cr(2), Stroke::new(1.5, theme::accent()), egui::StrokeKind::Outside);
 
             let label = if title.is_empty() { "窗口" } else { title.as_str() };
             let short: String = label.chars().take(28).collect();
-            let galley = painter.layout_no_wrap(short, FontId::proportional(11.5), theme::TEXT);
+            let galley = painter.layout_no_wrap(short, FontId::proportional(11.5), theme::text());
             let chip = egui::Rect::from_min_size(
                 pos2(r.min.x, (r.min.y - 22.0).max(base.y + 2.0)),
                 galley.size() + vec2(14.0, 8.0),
             );
-            painter.rect_filled(chip, cr(4), theme::TOOLBAR_BG);
-            painter.galley(chip.min + vec2(7.0, 4.0), galley, theme::TEXT);
+            painter.rect_filled(chip, cr(4), theme::toolbar_bg());
+            painter.galley(chip.min + vec2(7.0, 4.0), galley, theme::text());
         }
     }
 
@@ -152,13 +152,13 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
         if let Some(sel) = view.selection {
             let r = view.rect_to_screen(base, sel);
             let text = format!("{} × {}", sel.w.round() as i32, sel.h.round() as i32);
-            let galley = painter.layout_no_wrap(text, FontId::proportional(11.5), theme::TEXT);
+            let galley = painter.layout_no_wrap(text, FontId::proportional(11.5), theme::text());
             let chip = egui::Rect::from_min_size(
                 pos2(r.min.x, (r.min.y - 24.0).max(base.y + 2.0)),
                 galley.size() + vec2(14.0, 8.0),
             );
-            painter.rect_filled(chip, cr(4), theme::TOOLBAR_BG);
-            painter.galley(chip.min + vec2(7.0, 4.0), galley, theme::TEXT);
+            painter.rect_filled(chip, cr(4), theme::toolbar_bg());
+            painter.galley(chip.min + vec2(7.0, 4.0), galley, theme::text());
         }
     }
 
@@ -168,14 +168,14 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             None => tr(view.lang, "拖拽选择区域 · 单击选中窗口 · Esc 退出", "Drag to select · Click a window · Esc to exit"),
             Some(_) => tr(view.lang, "拖动调整 · 双击确认 · Esc 取消", "Drag to adjust · Double-click to confirm · Esc to cancel"),
         };
-        let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(12.0), theme::TEXT);
+        let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(12.0), theme::text());
         let chip = egui::Rect::from_center_size(
             pos2(full.center().x, full.max.y - 44.0),
             galley.size() + vec2(22.0, 12.0),
         );
-        painter.rect_filled(chip, cr(8), theme::TOOLBAR_BG);
-        painter.rect_stroke(chip, cr(8), Stroke::new(1.0, theme::TOOLBAR_BORDER), egui::StrokeKind::Inside);
-        painter.galley(chip.min + vec2(11.0, 6.0), galley, theme::TEXT);
+        painter.rect_filled(chip, cr(8), theme::toolbar_bg());
+        painter.rect_stroke(chip, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+        painter.galley(chip.min + vec2(11.0, 6.0), galley, theme::text());
 
         // 锁定比例时在上方多一条状态条，明确当前比例与切换键
         if let Some(ratio) = view.aspect {
@@ -184,14 +184,14 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
                 tr(view.lang, "锁定比例", "Ratio locked"),
                 capcap_core::aspect::label(ratio)
             );
-            let g = painter.layout_no_wrap(text, FontId::proportional(12.0), theme::ACCENT);
+            let g = painter.layout_no_wrap(text, FontId::proportional(12.0), theme::accent());
             let c = egui::Rect::from_center_size(
                 pos2(full.center().x, full.max.y - 76.0),
                 g.size() + vec2(18.0, 10.0),
             );
-            painter.rect_filled(c, cr(8), theme::TOOLBAR_BG);
-            painter.rect_stroke(c, cr(8), Stroke::new(1.0, theme::ACCENT_DIM), egui::StrokeKind::Inside);
-            painter.galley(c.min + vec2(9.0, 5.0), g, theme::ACCENT);
+            painter.rect_filled(c, cr(8), theme::toolbar_bg());
+            painter.rect_stroke(c, cr(8), Stroke::new(1.0, theme::accent_dim()), egui::StrokeKind::Inside);
+            painter.galley(c.min + vec2(9.0, 5.0), g, theme::accent());
         }
     }
 
@@ -234,14 +234,14 @@ fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect,
     let u1 = ((c.x + half_w) / iw).clamp(0.0, 1.0);
     let v1 = ((c.y + half_h) / ih).clamp(0.0, 1.0);
 
-    painter.rect_filled(rect.expand(2.0), cr(6), theme::TOOLBAR_BG);
+    painter.rect_filled(rect.expand(2.0), cr(6), theme::toolbar_bg());
     painter.image(
         view.texture.id(),
         rect,
         egui::Rect::from_min_max(pos2(u0, v0), pos2(u1, v1)),
         Color32::WHITE,
     );
-    painter.rect_stroke(rect, cr(4), Stroke::new(1.0, theme::TOOLBAR_BORDER), egui::StrokeKind::Inside);
+    painter.rect_stroke(rect, cr(4), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
     // 中心准星
     let ctr = rect.center();
@@ -259,13 +259,13 @@ fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect,
         painter.rect_filled(sw, cr(2), px);
         painter.rect_stroke(sw, cr(2), Stroke::new(1.0, Color32::from_white_alpha(120)), egui::StrokeKind::Inside);
     }
-    let galley = painter.layout_no_wrap(info, FontId::proportional(11.0), theme::TEXT);
+    let galley = painter.layout_no_wrap(info, FontId::proportional(11.0), theme::text());
     let bar = egui::Rect::from_min_size(
         pos2(rect.min.x, rect.max.y + 4.0),
         galley.size() + vec2(12.0, 6.0),
     );
-    painter.rect_filled(bar, cr(4), theme::TOOLBAR_BG);
-    painter.galley(bar.min + vec2(6.0, 3.0), galley, theme::TEXT);
+    painter.rect_filled(bar, cr(4), theme::toolbar_bg());
+    painter.galley(bar.min + vec2(6.0, 3.0), galley, theme::text());
 
     // 十字对准提示（居中锚点）
     painter.text(
@@ -273,6 +273,6 @@ fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect,
         Align2::CENTER_CENTER,
         "◎",
         FontId::proportional(10.0),
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
 }

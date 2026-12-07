@@ -43,7 +43,13 @@ pub struct App {
     // 框选态
     pub(crate) frozen: Option<image::RgbaImage>,
     pub(crate) frozen_tex: Option<TextureHandle>,
+    /// 冻结帧在桌面上的逻辑点外接矩形。
     pub(crate) screen_bounds: Rect,
+    /// 冻结帧每逻辑点占多少像素（= image 尺寸 / bounds 尺寸）。
+    ///
+    /// 三者是三个坐标空间，换算必须走这个值，不许凭 `pixels_per_point` 猜：
+    /// 桌面逻辑点（`screen_bounds` / 窗口枚举）→ 冻结帧像素（`selection`）。
+    pub(crate) screen_scale: f32,
     pub(crate) selection: Option<Rect>,
     pub(crate) drag: Drag,
     pub(crate) hover_window: Option<(Rect, String)>,
@@ -70,6 +76,20 @@ pub struct App {
     pub(crate) history: Vec<capcap_core::history::HistoryEntry>,
     pub(crate) thumbs: HashMap<String, TextureHandle>,
     pub(crate) settings_tab: SettingsTab,
+    /// 正在录制的快捷键动作（设置页「录制」按钮触发）
+    pub(crate) recording: Option<capcap_core::shortcut::Action>,
+    /// 正在录制的工具快捷键（工具栏页点格子触发）
+    pub(crate) recording_tool: Option<capcap_core::toolbar::ToolbarItem>,
+    /// 工具栏页正在拖拽的格子（拖拽期间的瞬态，不落盘）
+    pub(crate) toolbar_drag: Option<capcap_ui::settings_panel::ToolbarDrag>,
+    /// 工具栏页右键菜单（None = 没打开）
+    pub(crate) toolbar_menu: Option<capcap_ui::settings_panel::ToolbarMenu>,
+    /// 首帧设置内容区滚动偏移（`--scroll=`，用掉即清空）
+    pub(crate) scroll_init: Option<f32>,
+    /// 文件名「变量」按钮当前插入目标：0 = 图片模板，1 = 录制模板（跨帧记住）
+    pub(crate) naming_target: u8,
+    /// 最近一次截图的像素尺寸（文件名预览里 `{width}x{height}` 用它）
+    pub(crate) last_capture_size: Option<(u32, u32)>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -77,11 +97,38 @@ pub struct App {
 
     // 数据目录缓存（避免每帧重新拼路径）
     pub(crate) data_dir: PathBuf,
+
+    /// 启动时指定的初始模式（调试入口 `--settings` / `--capture`），只消费一次。
+    pub(crate) pending_initial: Option<Mode>,
+
+    /// 帧时间探针（`--bench`）。只统计，不改变任何业务行为。
+    pub(crate) bench: Option<Bench>,
+
+    /// 系统授权状态（后台线程查、主线程只读缓存）。
+    ///
+    /// 绝不能改成每帧直接 `permission_states()`：那是三次同步 XPC 到 tccd，
+    /// 实测 21.5ms/帧，会把整窗帧率从 82 拖到 37。详见 `permission_watch.rs`。
+    pub(crate) perm: capcap_platform::PermissionWatch,
+
+    /// `show-settings.req` 的轮询节流与上次看到的时间戳。
+    last_show_req: Instant,
+    show_req_seen: Option<std::time::SystemTime>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, trigger: Receiver<()>) -> Self {
-        theme::install_fonts(&cc.egui_ctx);
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        trigger: Receiver<()>,
+        initial: Option<Mode>,
+        initial_tab: Option<SettingsTab>,
+        scroll_init: Option<f32>,
+    ) -> Self {
+        theme::install_fonts(
+            &cc.egui_ctx,
+            capcap_platform::cjk_font(),
+            capcap_platform::symbol_font(),
+            capcap_platform::cjk_bold_font(),
+        );
         theme::apply_style(&cc.egui_ctx);
 
         let settings = storage::load_settings();
@@ -96,6 +143,7 @@ impl App {
             frozen: None,
             frozen_tex: None,
             screen_bounds: Rect::ZERO,
+            screen_scale: 1.0,
             selection: None,
             drag: Drag::None,
             hover_window: None,
@@ -111,22 +159,63 @@ impl App {
             hide_at: None,
             history: Vec::new(),
             thumbs: HashMap::new(),
-            settings_tab: SettingsTab::General,
+            settings_tab: initial_tab.unwrap_or(SettingsTab::General),
+            recording: None,
+            recording_tool: None,
+            toolbar_drag: None,
+            toolbar_menu: None,
+            scroll_init,
+            last_show_req: Instant::now(),
+            show_req_seen: show_request_mtime(),
+            naming_target: 0,
+            last_capture_size: None,
             pins: Vec::new(),
             pin_counter: 0,
             data_dir: storage::data_dir(),
+            pending_initial: initial,
+            bench: std::env::args().any(|a| a == "--bench").then(Bench::default),
+            perm: capcap_platform::PermissionWatch::spawn(),
         }
     }
 }
 
 impl eframe::App for App {
+    /// 窗口是透明的（自绘圆角），所以清屏必须是全透明，不能铺 egui 默认面板色。
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
     /// 根视口每帧入口。0.37 起 `App::update` 已被 `App::ui` 取代。
     ///
     /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let t_frame = Instant::now();
+        // 调试入口：首帧消费一次，之后完全走正常流程。
+        if let Some(initial) = self.pending_initial.take() {
+            match initial {
+                Mode::Settings => self.show_settings_window(&ctx),
+                Mode::Capture => self.begin_capture(&ctx),
+                Mode::Hidden => self.go_hidden(&ctx),
+                Mode::Edit => {}
+            }
+        }
         if self.trigger.try_recv().is_ok() && self.mode == Mode::Hidden {
             self.begin_capture(&ctx);
+        }
+        // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
+        // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
+        if self.mode != Mode::Settings
+            && self.last_show_req.elapsed() > Duration::from_millis(300)
+        {
+            self.last_show_req = Instant::now();
+            if let Some(t) = show_request_mtime() {
+                if Some(t) != self.show_req_seen {
+                    self.show_req_seen = Some(t);
+                    self.show_settings_window(&ctx);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+            }
         }
         self.expire_toast();
 
@@ -141,5 +230,71 @@ impl eframe::App for App {
         }
 
         self.update_pins(&ctx);
+
+        if let Some(b) = &mut self.bench {
+            b.record(t_frame.elapsed());
+            ctx.request_repaint();
+        }
     }
+}
+
+/// 帧时间探针。
+///
+/// 存在的理由：性能问题不能靠"感觉卡"来定位。这里把两件事分开量：
+/// - `cpu`：本帧从进入 `ui()` 到提交完 shape 的耗时（布局 + 文本 + tessellation 前的构建）
+/// - `gap`：与上一帧的间隔（受 vsync / 合成器限制）
+///
+/// 判定口径：cpu 逼近 gap 说明「绘制本身重」；cpu 远小于 gap 说明「在等 vsync」，
+/// 那卡的根因就在合成/窗口层，不在绘制代码里。
+#[derive(Default)]
+pub(crate) struct Bench {
+    last: Option<Instant>,
+    cpu: Vec<Duration>,
+    gap: Vec<Duration>,
+    frames: u32,
+    started: Option<Instant>,
+}
+
+impl Bench {
+    fn record(&mut self, cpu: Duration) {
+        let now = Instant::now();
+        if let Some(prev) = self.last {
+            self.gap.push(now - prev);
+        }
+        self.last = Some(now);
+        self.cpu.push(cpu);
+        self.frames += 1;
+        let s = *self.started.get_or_insert(now);
+        if s.elapsed() >= Duration::from_secs(2) {
+            let pct = |v: &mut Vec<Duration>, p: f32| {
+                v.sort_unstable();
+                v.get(((v.len() as f32 - 1.0) * p) as usize).copied().unwrap_or_default()
+            };
+            let (c50, c95, cmax) = (pct(&mut self.cpu.clone(), 0.5), pct(&mut self.cpu.clone(), 0.95),
+                                    self.cpu.iter().copied().max().unwrap_or_default());
+            let (g50, g95, gmax) = (pct(&mut self.gap.clone(), 0.5), pct(&mut self.gap.clone(), 0.95),
+                                    self.gap.iter().copied().max().unwrap_or_default());
+            let fps = self.frames as f32 / s.elapsed().as_secs_f32();
+            eprintln!(
+                "[bench] fps={fps:5.1}  cpu p50={:5.2} p95={:5.2} max={:5.2}  gap p50={:5.2} p95={:5.2} max={:5.2} (ms)",
+                ms(c50), ms(c95), ms(cmax), ms(g50), ms(g95), ms(gmax)
+            );
+            self.cpu.clear();
+            self.gap.clear();
+            self.frames = 0;
+            self.started = Some(now);
+        }
+    }
+}
+
+fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
+
+
+/// 请求文件的时间戳。文件不存在 = `None`（未请求过）。
+fn show_request_mtime() -> Option<std::time::SystemTime> {
+    std::fs::metadata(
+        capcap_platform::data_dir().join(capcap_platform::single_instance::show_request_file_name()),
+    )
+        .ok()
+        .and_then(|m| m.modified().ok())
 }

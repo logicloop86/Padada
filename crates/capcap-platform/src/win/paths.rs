@@ -15,14 +15,14 @@ impl PathsBackend for WinPaths {
         std::env::var("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."))
-            .join("ccWin")
+            .join(capcap_core::brand::NAME)
     }
 
     fn save_dir(&self) -> PathBuf {
         let base = std::env::var("USERPROFILE")
             .map(PathBuf::from)
             .unwrap_or_else(|_| self.data_dir());
-        let pics = base.join("Pictures").join("ccWin");
+        let pics = base.join("Documents").join("screenshots");
         if std::fs::create_dir_all(&pics).is_ok() {
             return pics;
         }

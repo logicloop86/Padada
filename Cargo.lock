@@ -298,6 +298,7 @@ dependencies = [
  "arboard",
  "capcap-core",
  "image",
+ "libc",
  "serde",
  "serde_json",
  "windows-sys 0.60.2",
@@ -311,6 +312,8 @@ dependencies = [
  "capcap-core",
  "egui",
  "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

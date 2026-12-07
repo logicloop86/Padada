@@ -6,10 +6,14 @@
 //! 纪律：能放这一层的，绝不放进 `win/` 或 `macos/`，否则就是重复代码。
 //! 判断标准：这段逻辑在另一个系统上是否需要改一行？不需要 → 属于这里。
 
+#[cfg(unix)]
+mod clock;
 mod clipboard;
 mod screen;
 mod window;
 
+#[cfg(unix)]
+pub use clock::unix_local_now;
 pub use clipboard::PortableClipboard;
 pub use screen::PortableScreen;
 pub use window::PortableWindow;
