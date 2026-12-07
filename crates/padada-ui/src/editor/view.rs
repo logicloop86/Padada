@@ -465,6 +465,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Magnifier
             | Emoji
             | Ocr
+            | ScreenshotTranslate
             | ColorPicker
             | Undo
             | Redo
@@ -509,6 +510,7 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
         ToolbarItem::Beautify => Some(EditorAction::Beautify),
         ToolbarItem::InsertImage => Some(EditorAction::InsertImage),
         ToolbarItem::Ocr => Some(EditorAction::Ocr),
+        ToolbarItem::ScreenshotTranslate => Some(EditorAction::ScreenshotTranslate),
         ToolbarItem::Save => Some(EditorAction::Save),
         ToolbarItem::Pin => Some(EditorAction::Pin),
         ToolbarItem::Close => Some(EditorAction::Cancel),

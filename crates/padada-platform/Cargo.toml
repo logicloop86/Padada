@@ -22,3 +22,4 @@ libc = { workspace = true }
 windows = { workspace = true }
 windows-sys = { workspace = true }
 pollster = { workspace = true }
+ureq = { workspace = true }

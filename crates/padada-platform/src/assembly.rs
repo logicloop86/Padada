@@ -23,9 +23,9 @@ use crate::api::{
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
-    WindowBackend, WindowInfo,
+    TranslateBackend, TranslateRequest, WindowBackend, WindowInfo,
 };
-use crate::portable::{PortableClipboard, PortableScreen, PortableWindow};
+use crate::portable::{PortableClipboard, PortableScreen, PortableTranslate, PortableWindow};
 
 /// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
 struct Backend {
@@ -44,6 +44,7 @@ struct Backend {
     pointer: Box<dyn PointerBackend>,
     shell: Box<dyn ShellBackend>,
     ocr: Box<dyn OcrBackend>,
+    translate: Box<dyn TranslateBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -112,6 +113,7 @@ fn assemble() -> Backend {
         audio,
         shell,
         ocr,
+        translate: Box::new(PortableTranslate),
     }
 }
 
@@ -154,6 +156,11 @@ pub fn ocr_supported() -> bool {
 /// 识别文字。调用方必须放到后台线程：这是同步阻塞的。
 pub fn recognize_text(img: &image::RgbaImage) -> Result<String, PlatformError> {
     backend().ocr.recognize(img)
+}
+
+/// 在线翻译。同步阻塞，调用方必须放到后台线程。
+pub fn translate_text(req: &TranslateRequest) -> Result<String, PlatformError> {
+    backend().translate.translate(req)
 }
 
 // ===================== 文件管理器 =====================
@@ -308,6 +315,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::TextRender => true,
         Capability::Shell => true,
         Capability::Ocr => ocr_supported(),
+        Capability::Translate => true,
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),
