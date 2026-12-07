@@ -12,6 +12,7 @@ use super::App;
 /// 一张已经钉住的图。
 pub(crate) struct PinWindow {
     pub(crate) id: egui::ViewportId,
+    pub(crate) title: String,
     pub(crate) texture: egui::TextureHandle,
     pub(crate) size: egui::Vec2,
     pub(crate) alive: Arc<AtomicBool>,
@@ -19,6 +20,22 @@ pub(crate) struct PinWindow {
 
 const PIN_MAX_W: u32 = 1400;
 const PIN_MAX_POINTS: f32 = 560.0;
+
+/// 窗口是 deferred viewport 创建的，HWND 可能晚于首帧；按标题重试。
+fn pin_title_when_ready(title: String, pinned: bool) {
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        match padada_platform::window_pin::set_window_pinned(&title, pinned) {
+            Ok(()) => return,
+            Err(e) => {
+                if !pinned && e.to_string().contains("尚未创建") {
+                    return;
+                }
+            }
+        }
+    }
+    eprintln!("[pin] 跨桌面显示设置失败：{title} pinned={pinned}");
+}
 
 impl App {
     /// 把当前编辑结果钉到屏幕上。
@@ -37,11 +54,14 @@ impl App {
         self.pin_counter += 1;
         let seq = self.pin_counter;
         let id = egui::ViewportId::from_hash_of(format!("pin-{seq}"));
+        let title = format!("{}-pin-{seq}", padada_core::brand::NAME);
+        let pin_all = self.settings.pin_all_spaces;
         let texture = tex::upload(ctx, format!("pin-{seq}"), thumb);
 
         let ppp = ctx.pixels_per_point().max(0.1);
         self.pins.push(PinWindow {
             id,
+            title: title.clone(),
             texture,
             size: vec2(
                 (thumb.width() as f32 / ppp).min(PIN_MAX_POINTS),
@@ -49,8 +69,19 @@ impl App {
             ),
             alive: Arc::new(AtomicBool::new(true)),
         });
+        if pin_all {
+            std::thread::spawn(move || pin_title_when_ready(title, true));
+        }
         self.toast("已钉在屏幕上");
         ctx.request_repaint();
+    }
+
+    /// 设置页切换「在所有桌面显示」时，对所有已有贴图重设。
+    pub(crate) fn apply_pin_all_spaces(&mut self, on: bool) {
+        let titles: Vec<String> = self.pins.iter().map(|p| p.title.clone()).collect();
+        for title in titles {
+            std::thread::spawn(move || pin_title_when_ready(title, on));
+        }
     }
 
     /// 每帧刷新所有贴图窗口，并回收已关闭的。
@@ -62,7 +93,7 @@ impl App {
             ctx.show_viewport_deferred(
                 pin.id,
                 egui::ViewportBuilder::default()
-                    .with_title(padada_core::brand::NAME)
+                    .with_title(pin.title.clone())
                     .with_decorations(false)
                     .with_always_on_top()
                     .with_inner_size(size)

@@ -28,6 +28,8 @@ pub enum Capability {
     Upload,
     /// 屏幕录制。
     Record,
+    /// 跨虚拟桌面贴图。
+    WindowPin,
 }
 
 impl Capability {
@@ -47,6 +49,7 @@ impl Capability {
             Self::Translate => "翻译",
             Self::Upload => "图床上传",
             Self::Record => "屏幕录制",
+            Self::WindowPin => "跨桌面贴图",
         }
     }
 }

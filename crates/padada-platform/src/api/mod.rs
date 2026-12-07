@@ -22,6 +22,7 @@ pub(crate) mod tray;
 pub(crate) mod translate;
 pub(crate) mod upload;
 pub(crate) mod record;
+pub(crate) mod window_pin;
 mod types;
 
 pub use error::{Capability, PlatformError};
@@ -30,6 +31,7 @@ pub use ocr::OcrBackend;
 pub use translate::{TranslateBackend, TranslateRequest};
 pub use upload::{UploadBackend, UploadRequest};
 pub use record::{RecordRegion, RecordRequest, Recorder, RecorderBackend};
+pub use window_pin::WindowPinBackend;
 pub use shell::ShellBackend;
 pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{

@@ -82,6 +82,11 @@ pub mod ocr {
     pub use crate::assembly::{ocr_supported, recognize_text};
 }
 
+/// 跨虚拟桌面贴图。
+pub mod window_pin {
+    pub use crate::assembly::{set_window_pinned, window_pin_supported};
+}
+
 /// 屏幕录制。
 pub mod record {
     pub use crate::api::{RecordRegion, RecordRequest, Recorder};

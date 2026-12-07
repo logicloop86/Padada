@@ -22,6 +22,7 @@ mod ocr;
 mod pointer;
 mod record;
 mod shell;
+mod window_pin;
 mod tray;
 
 pub use audio::StubAudio;
@@ -32,6 +33,7 @@ pub use ocr::StubOcr;
 pub use pointer::StubPointer;
 pub use record::StubRecorder;
 pub use shell::StubShell;
+pub use window_pin::StubWindowPin;
 pub use tray::StubTray;
 
 use crate::api::hotkey::closed_hotkey_service;

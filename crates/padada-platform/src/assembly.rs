@@ -24,7 +24,7 @@ use crate::api::{
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, RecordRequest, RecorderBackend, ScreenBackend,
     ShellBackend, Snapshot, TranslateBackend, TranslateRequest, UploadBackend, UploadRequest,
-    WindowBackend, WindowInfo,
+    WindowBackend, WindowInfo, WindowPinBackend,
 };
 use crate::portable::{
     PortableClipboard, PortableScreen, PortableTranslate, PortableUpload, PortableWindow,
@@ -50,6 +50,7 @@ struct Backend {
     translate: Box<dyn TranslateBackend>,
     upload: Box<dyn UploadBackend>,
     recorder: Box<dyn RecorderBackend>,
+    window_pin: Box<dyn WindowPinBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -76,6 +77,8 @@ fn assemble() -> Backend {
         Box::new(crate::win::WinOcr) as Box<dyn OcrBackend>,
         Box::new(crate::win::WinRecorder) as Box<dyn RecorderBackend>,
     );
+    #[cfg(windows)]
+    let window_pin = Box::new(crate::win::WinWindowPin) as Box<dyn WindowPinBackend>;
 
     #[cfg(target_os = "macos")]
     let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
@@ -91,6 +94,8 @@ fn assemble() -> Backend {
         Box::new(crate::macos::MacOcr) as Box<dyn OcrBackend>,
         Box::new(crate::macos::MacRecorder) as Box<dyn RecorderBackend>,
     );
+    #[cfg(target_os = "macos")]
+    let window_pin = Box::new(crate::macos::MacWindowPin) as Box<dyn WindowPinBackend>;
 
     #[cfg(not(any(windows, target_os = "macos")))]
     let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
@@ -106,6 +111,8 @@ fn assemble() -> Backend {
         Box::new(crate::stub::StubOcr) as Box<dyn OcrBackend>,
         Box::new(crate::stub::StubRecorder) as Box<dyn RecorderBackend>,
     );
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let window_pin = Box::new(crate::stub::StubWindowPin) as Box<dyn WindowPinBackend>;
 
     Backend {
         screen: Box::new(PortableScreen::new(screen_bounds_unit())),
@@ -124,6 +131,7 @@ fn assemble() -> Backend {
         translate: Box::new(PortableTranslate),
         upload: Box::new(PortableUpload),
         recorder,
+        window_pin,
     }
 }
 
@@ -176,6 +184,16 @@ pub fn translate_text(req: &TranslateRequest) -> Result<String, PlatformError> {
 /// 上传图片到图床。同步阻塞，调用方必须放到后台线程。
 pub fn upload_image(req: &UploadRequest) -> Result<String, PlatformError> {
     backend().upload.upload(req)
+}
+
+// ===================== 跨桌面贴图 =====================
+
+pub fn window_pin_supported() -> bool {
+    backend().window_pin.supported()
+}
+
+pub fn set_window_pinned(title: &str, pinned: bool) -> Result<(), PlatformError> {
+    backend().window_pin.set_pinned(title, pinned)
 }
 
 // ===================== 录屏 =====================
@@ -346,6 +364,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::Translate => true,
         Capability::Upload => true,
         Capability::Record => record_supported(),
+        Capability::WindowPin => window_pin_supported(),
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),

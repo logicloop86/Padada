@@ -311,6 +311,7 @@ impl App {
                 }
                 SettingsAction::PinAllSpaces(on) => {
                     self.settings.pin_all_spaces = on;
+                    self.apply_pin_all_spaces(on);
                     self.persist_settings();
                 }
                 SettingsAction::AutoStart(enabled) => {
