@@ -512,6 +512,115 @@ pub fn row_toggle_h(
     changed
 }
 
+/// 指定行高**且指定两行文字纵向位置**的开关行。
+///
+/// 历史记录页的行是 52 高（标题中心 +21、副标题 +38），与通用页 58 高的
+/// +18.5/+39 不是一套；行高和位置都由 `layout` 给。
+/// 历史页大行开关相对行盒中心的下移量（真机实测 3px）
+const TOGGLE_DY: f32 = 3.0;
+
+pub fn row_toggle_h2(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: Option<&str>,
+    h: f32,
+    title_dy: f32,
+    sub_dy: f32,
+    on: &mut bool,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let mut changed = false;
+    if resp.clicked() {
+        *on = !*on;
+        changed = true;
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let p = ui.painter();
+    if let Some(sub) = subtitle {
+        paint_row_two_lines(p, rect, title, sub, title_dy, sub_dy);
+    } else {
+        text_ink_left(
+            p,
+            Rect::from_min_max(
+                pos2(rect.min.x + ROW_PAD, rect.min.y),
+                pos2(rect.max.x, rect.max.y),
+            ),
+            title,
+            theme::text_link_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+    }
+    // 真机历史页的开关比行盒中心低 3px（行 1 轨道 114..133、行 3 247..262，
+    // 行盒中心分别在 121 / 252），差值是统一的，故按常量下移。
+    let trect = Rect::from_center_size(
+        pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y + TOGGLE_DY),
+        vec2(TOGGLE_W, TOGGLE_H),
+    );
+    let shape = if h >= 50.0 {
+        ToggleShape::Pill
+    } else {
+        ToggleShape::Circle
+    };
+    paint_toggle_shaped(p, trect, *on, t, shape);
+    changed
+}
+
+/// 「标题 + 右侧数值 + 下方滑杆」的一行（历史记录页的两条数量滑杆）。
+///
+/// 滑杆走 `crate::slider::show_in_ticks`（唯一实现），本函数只管这一行的排版：
+/// 标题墨迹顶 = 行顶 + `title_dy`、数值右对齐同基线、滑杆矩形顶 = 行顶 + `slider_dy`。
+pub struct SliderRow<'a> {
+    pub title: &'a str,
+    pub value: f32,
+    pub range: (f32, f32),
+    pub style: crate::slider::Style,
+    pub ticks: crate::slider::Ticks,
+    pub h: f32,
+    pub title_dy: f32,
+    pub slider_dy: f32,
+    pub id: &'a str,
+}
+
+impl SliderRow<'_> {
+    /// 返回值变化（拖拽/点击改了数值）。
+    pub fn show(self, ui: &mut Ui) -> (bool, f32) {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), self.h), Sense::hover());
+        let p = ui.painter();
+        let title_rect = Rect::from_min_max(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + self.title_dy),
+            pos2(rect.max.x - ROW_PAD, rect.min.y + self.title_dy + 18.0),
+        );
+        let label = format!("{}", self.value as i64);
+        text_ink_left(
+            p,
+            title_rect,
+            self.title,
+            theme::text_link_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        text_ink_right(
+            p,
+            title_rect,
+            &label,
+            theme::text_link_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+
+        let track = Rect::from_min_max(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + self.slider_dy),
+            pos2(rect.max.x - ROW_PAD, rect.min.y + self.slider_dy + crate::slider::metrics::H),
+        );
+        let mut v = self.value;
+        let (_, changed) = crate::slider::show_in_ticks(
+            ui, self.id, track, &mut v, self.range, self.style, self.ticks,
+        );
+        (changed, v)
+    }
+}
+
 /// 「标题 + 副标题」两行文字在行内的**唯一**绘制实现。
 ///
 /// 两个 `dy` 都是**字形中心相对行顶**：真机 58 高的行是 18.5 / 39，
@@ -534,7 +643,7 @@ pub fn paint_row_two_lines(
             pos2(rect.max.x, rect.min.y + title_dy + 8.0),
         ),
         title,
-        theme::text_link_medium(),
+        theme::text_label_medium(),
         theme::text(),
         f32::INFINITY,
     );

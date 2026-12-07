@@ -151,7 +151,8 @@ impl App {
                 | SettingsAction::QualityClipboard(_)
                 | SettingsAction::ShowInFinder(_)
                 | SettingsAction::ImageHostSaved
-                | SettingsAction::AskSavePath(_) => {
+                | SettingsAction::AskSavePath(_)
+                | SettingsAction::HistoryLimit => {
                     self.persist_settings();
                 }
                 SettingsAction::RecordMic(on) => {

@@ -109,8 +109,12 @@ pub struct Settings {
     pub shortcuts: std::collections::BTreeMap<String, String>,
     /// 历史记录开关
     pub history_enabled: bool,
-    /// 历史保留条数（5 - 100）
+    /// 图片与媒体历史条数（10 - 200，真机出厂 10）
     pub history_limit: usize,
+    /// 是否把剪贴板文本/文件也记进历史（真机出厂关）
+    pub history_clipboard: bool,
+    /// 文本 / 文件历史条数（10 - 500，真机出厂 100）
+    pub history_text_limit: usize,
     /// 保存目录（None = 图片目录）
     pub save_dir: Option<String>,
     /// 保存前询问路径
@@ -194,7 +198,9 @@ impl Default for Settings {
             show_menu_bar_icon: false,
             shortcuts: crate::shortcut::default_bindings(),
             history_enabled: true,
-            history_limit: 30,
+            history_limit: 10,
+            history_clipboard: false,
+            history_text_limit: 100,
             save_dir: None,
             ask_save_path: true,
             quality_upload: OutputQuality::Original,
@@ -229,7 +235,8 @@ impl Default for Settings {
 impl Settings {
     /// 历史保留数量收敛到合法范围。
     pub fn clamp(&mut self) {
-        self.history_limit = self.history_limit.clamp(5, 100);
+        self.history_limit = self.history_limit.clamp(10, 200);
+        self.history_text_limit = self.history_text_limit.clamp(10, 800);
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
         self.default_width = self.default_width.clamp(1.0, 16.0);
         self.default_font_size = self.default_font_size.clamp(10.0, 100.0);

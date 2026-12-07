@@ -140,6 +140,20 @@ pub struct Palette {
     pub preview_bar: Color32,
     /// 预览里的迷你工具条分隔线
     pub preview_bar_sep: Color32,
+    /// 历史记录页示意图：外层"屏幕"底（真机 #30333B）
+    pub history_screen: Color32,
+    /// 历史记录页示意图：黑色面板（真机 #030303）
+    pub history_panel: Color32,
+    /// 历史记录页示意图：选中项蓝（真机 #4291F8）
+    pub history_blue: Color32,
+    /// 历史记录页示意图：暗药丸（真机 #2B2B2C）
+    pub history_pill_dim: Color32,
+    /// 历史记录页示意图：亮药丸（真机 #525253）
+    pub history_pill_light: Color32,
+    /// 历史记录页示意图：第二行药丸的暗槽（真机 #1C1C1D）
+    pub history_slot: Color32,
+    /// 带刻度的滑杆：已填充段（蓝 36% 压在轨道上，真机 #3E5C84）
+    pub slider_fill_soft: Color32,
 
     /// 录制快捷键时格子外圈的 2px 描边（真机实测 (96,209,117)）
     pub tool_rec_stroke: Color32,
@@ -161,6 +175,10 @@ pub struct Palette {
     pub slider_knob_dim: Color32,
     /// 滑杆刻度点
     pub slider_tick: Color32,
+    /// 历史页「文本/文件数量」滑杆的暗轨（真机 60,62,70）
+    pub slider_track_dim: Color32,
+    /// 同一根滑杆的暗把手（真机 109,109,115）
+    pub slider_knob_dim2: Color32,
 }
 
 impl Palette {
@@ -281,7 +299,16 @@ pub fn dark() -> Self {
             slider_knob: Color32::from_rgb(0xE0, 0xE1, 0xE2),
             slider_knob_dim: Color32::from_rgb(0xD3, 0xD3, 0xD2),
             slider_tick: Color32::from_rgb(0x64, 0x65, 0x6C),
+            slider_track_dim: Color32::from_rgb(0x3C, 0x3E, 0x46),
+            slider_knob_dim2: Color32::from_rgb(0x6D, 0x6D, 0x73),
             preview_bar_sep: Color32::from_rgb(0x71, 0x72, 0x73),
+            history_screen: Color32::from_rgb(0x30, 0x33, 0x3B),
+            history_panel: Color32::from_rgb(0x03, 0x03, 0x03),
+            history_blue: Color32::from_rgb(0x42, 0x91, 0xF8),
+            history_pill_dim: Color32::from_rgb(0x2B, 0x2B, 0x2C),
+            history_pill_light: Color32::from_rgb(0x52, 0x52, 0x53),
+            history_slot: Color32::from_rgb(0x1C, 0x1C, 0x1D),
+            slider_fill_soft: Color32::from_rgb(0x3E, 0x5C, 0x84),
         }
     }
 
@@ -377,6 +404,15 @@ pub fn dark() -> Self {
             slider_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             slider_knob_dim: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             slider_tick: Color32::from_rgb(0xB4, 0xB6, 0xBD),
+            slider_track_dim: Color32::from_rgb(0xC6, 0xC8, 0xCE),
+            slider_knob_dim2: Color32::from_rgb(0x9A, 0x9C, 0xA2),
+            history_screen: Color32::from_rgb(0xE8, 0xE9, 0xEE),
+            history_panel: Color32::from_rgb(0x0A, 0x0A, 0x0C),
+            history_blue: Color32::from_rgb(0x42, 0x91, 0xF8),
+            history_pill_dim: Color32::from_rgb(0x2B, 0x2B, 0x2C),
+            history_pill_light: Color32::from_rgb(0x52, 0x52, 0x53),
+            history_slot: Color32::from_rgb(0x1C, 0x1C, 0x1D),
+            slider_fill_soft: Color32::from_rgb(0xB9, 0xCF, 0xEA),
         }
     }
 }
@@ -734,8 +770,11 @@ color_getters!(
     scroll_thumb, scroll_track,
     tool_tile_bg, tool_tile_hover, tool_tile_stroke, tool_icon, tool_badge_bg, tool_badge_text,
     tool_slot_dash, tool_card_bg, preview_top, preview_bottom, preview_bar, preview_bar_sep, block_stroke,
+    history_screen, history_panel, history_blue, history_pill_dim, history_pill_light, history_slot,
+    slider_fill_soft,
     popup_bg, popup_hover, tool_rec_stroke, tool_rec_badge,
     slider_track_tick, slider_track, slider_fill, slider_knob, slider_knob_dim, slider_tick,
+    slider_track_dim, slider_knob_dim2,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -840,6 +879,13 @@ impl Palette {
             "preview_top" => &mut self.preview_top,
             "preview_bottom" => &mut self.preview_bottom,
             "preview_bar" => &mut self.preview_bar,
+            "history_screen" => &mut self.history_screen,
+            "history_panel" => &mut self.history_panel,
+            "history_blue" => &mut self.history_blue,
+            "history_pill_dim" => &mut self.history_pill_dim,
+            "history_pill_light" => &mut self.history_pill_light,
+            "history_slot" => &mut self.history_slot,
+            "slider_fill_soft" => &mut self.slider_fill_soft,
             "preview_bar_sep" => &mut self.preview_bar_sep,
             "tool_rec_stroke" => &mut self.tool_rec_stroke,
             "tool_rec_badge" => &mut self.tool_rec_badge,
@@ -851,6 +897,8 @@ impl Palette {
             "slider_knob" => &mut self.slider_knob,
             "slider_knob_dim" => &mut self.slider_knob_dim,
             "slider_tick" => &mut self.slider_tick,
+            "slider_track_dim" => &mut self.slider_track_dim,
+            "slider_knob_dim2" => &mut self.slider_knob_dim2,
             _ => return false,
         };
         *slot = c;

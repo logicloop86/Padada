@@ -10,7 +10,7 @@ use capcap_core::i18n::tr;
 use capcap_core::shortcut::{Action, Trigger};
 use capcap_core::{Lang, Settings};
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
+    pos2, vec2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Ui,
     UiBuilder,
 };
 
@@ -22,7 +22,7 @@ use crate::widgets;
 // 几何不在本文件定义：全部来自 `layout`（唯一真源）。
 use crate::layout::content::{
     BOTTOM as CONTENT_BOTTOM, PANEL_BOTTOM, PANEL_PAD, PANEL_RADIUS, PANEL_RIGHT, PANEL_TOP,
-    PANEL_X, SCROLLBAR_INSET, SCROLLBAR_W,
+    PANEL_X, SCROLLBAR_BOTTOM, SCROLLBAR_INSET, SCROLLBAR_W,
 };
 use crate::layout::side::{
     BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_DY, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
@@ -192,6 +192,8 @@ pub enum SettingsAction {
     QualityClipboard(capcap_core::settings::OutputQuality),
     /// 文件名规则：预设 / 模板 / 变量变更（app 层直接读 settings 落盘）
     FileNaming,
+    /// 历史记录页：图片 / 文本条数滑杆改动，需要立刻落盘
+    HistoryLimit,
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(capcap_core::settings::RecordFormat),
     RecordSystemAudio(bool),
@@ -499,11 +501,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         ),
         pos2(
             content_panel.max.x - SCROLLBAR_INSET,
-            sc.inner_rect.max.y,
+            sc.inner_rect.max.y - SCROLLBAR_BOTTOM,
         ),
     );
     let cur_off = sc.state.clamped_offset().y;
-    let view_h = sc.inner_rect.height();
+    let view_h = track.height();
     widgets::paint_scrollbar(
         ui.painter(),
         track,
@@ -2225,107 +2227,110 @@ fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAct
 }
 
 fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
-    let card_w = ui.available_width() - crate::layout::tool_grid::CARD_RIGHT_INSET;
+    // 真机这一页的卡右沿 706（与文件与输出页一致），所以同样减 CARD_INSET。
+    let card_w = (ui.available_width() - crate::layout::files::CARD_INSET).max(1.0);
     let lang = view.settings.lang;
+    use crate::layout::history as h;
+    ui.spacing_mut().item_spacing.y = 0.0;
 
     widgets::card_w(ui, card_w, |ui| {
-        widgets::row_toggle(
+        widgets::row_toggle_h2(
             ui,
             tr(lang, "缓存截图", "Cache captures"),
-            None,
+            Some(tr(
+                lang,
+                "保存最近截图、取色和上传结果，便于从历史面板快速再次复制",
+                "Keep recent captures, picks and uploads for quick re-copy from the history panel",
+            )),
+            h::ROW_A_H,
+            h::TITLE_CY,
+            h::SUB_CY,
             &mut view.settings.history_enabled,
         );
-        widgets::sep(ui);
-        widgets::row_widget(ui, tr(lang, "历史数量", "History limit"), 160.0, |ui| {
-            let resp = ui.add(egui::Slider::new(&mut view.settings.history_limit, 5..=100));
-            resp.changed()
-        });
-        widgets::sep(ui);
-        widgets::row_widget(ui, tr(lang, "清空历史", "Clear history"), 80.0, |ui| {
-            if ui.button(tr(lang, "清空", "Clear")).clicked() {
-                actions.push(SettingsAction::ClearHistory);
-            }
-        });
+        let row = widgets::SliderRow {
+            title: tr(lang, "图片与媒体历史数量", "Image & media history"),
+            value: view.settings.history_limit as f32,
+            range: (10.0, 200.0),
+            style: crate::slider::Style::Tickmarks,
+            ticks: crate::slider::Ticks::new(h::TICK_INSET, h::TICK_SPAN, h::TICK_COUNT),
+            h: h::ROW_B_H,
+            title_dy: h::TITLE_DY,
+            slider_dy: h::SLIDER_DY,
+            id: "history-image-count",
+        };
+        let (changed, v) = row.show(ui);
+        if changed {
+            view.settings.history_limit = v as usize;
+            actions.push(SettingsAction::HistoryLimit);
+        }
+
+        widgets::row_toggle_h2(
+            ui,
+            tr(lang, "记录剪贴板文本与文件", "Record clipboard text & files"),
+            Some(tr(
+                lang,
+                "保存文本和源文件引用，不复制文件副本",
+                "Keep text and file references without copying the files",
+            )),
+            h::ROW_C_H,
+            h::TITLE_CY,
+            h::SUB_CY,
+            &mut view.settings.history_clipboard,
+        );
+
+        let row = widgets::SliderRow {
+            title: tr(lang, "文本 / 文件历史数量", "Text / file history"),
+            value: view.settings.history_text_limit as f32,
+            // 真机值 100 时把手正好压在轨道左 +48（第 2 个刻度点），反推上限 ≈800，
+            // 不是 500：500 会让把手落在 +73，与真机差 25px。
+            range: (10.0, 800.0),
+            style: crate::slider::Style::TickmarksFilled,
+            ticks: crate::slider::Ticks::new(h::TICK_INSET, h::TICK_SPAN, h::TICK_COUNT2),
+            h: h::ROW_D_H,
+            title_dy: h::TITLE_DY,
+            slider_dy: h::SLIDER_DY,
+            id: "history-text-count",
+        };
+        let (changed, v) = row.show(ui);
+        if changed {
+            view.settings.history_text_limit = v as usize;
+            actions.push(SettingsAction::HistoryLimit);
+        }
     });
 
     ui.add_space(12.0);
 
-    if view.history.is_empty() {
-        ui.label(
-            RichText::new(tr(lang, "还没有截图记录", "No captures yet"))
-                .color(theme::text_dim())
-                .size(theme::size::SMALL),
-        );
-        return;
-    }
-
-    let card_w = 172.0;
-    let card_h = 132.0;
-    let avail_w = ui.available_width().max(card_w);
-    let per_row = ((avail_w + 8.0) / (card_w + 8.0)).floor().max(1.0) as usize;
-
-    for chunk in view.history.chunks(per_row) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for entry in chunk {
-                let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
-                let painter = ui.painter();
-                painter.rect_filled(rect, cr(8), theme::card_bg());
-                painter.rect_stroke(
-                    rect,
-                    cr(8),
-                    egui::Stroke::new(1.0, theme::row_sep()),
-                    egui::StrokeKind::Inside,
-                );
-                let thumb_rect = Rect::from_min_max(
-                    rect.min + vec2(6.0, 6.0),
-                    pos2(rect.max.x - 6.0, rect.min.y + 96.0),
-                );
-                if let Some(tex) = view.thumbs.get(&entry.id) {
-                    let ratio = thumb_rect.width() / thumb_rect.height();
-                    let src_ratio = entry.width as f32 / entry.height.max(1) as f32;
-                    let (w, h) = if src_ratio > ratio {
-                        (thumb_rect.width(), thumb_rect.width() / src_ratio)
-                    } else {
-                        (thumb_rect.height() * src_ratio, thumb_rect.height())
-                    };
-                    painter.image(
-                        tex.id(),
-                        Rect::from_center_size(thumb_rect.center(), vec2(w, h)),
-                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                }
-                painter.text(
-                    rect.min + vec2(8.0, 104.0),
-                    Align2::LEFT_TOP,
-                    entry.time_label(),
-                    theme::font(10.5),
-                    theme::text_dim(),
-                );
-                painter.text(
-                    rect.min + vec2(8.0, 116.0),
-                    Align2::LEFT_TOP,
-                    format!("{}×{}", entry.width, entry.height),
-                    theme::font(10.5),
-                    theme::text_dim(),
-                );
-                if resp.clicked() {
-                    actions.push(SettingsAction::EditHistory(entry.id.clone()));
-                }
-                resp.context_menu(|ui| {
-                    if ui.button(tr(lang, "复制", "Copy")).clicked() {
-                        actions.push(SettingsAction::CopyHistory(entry.id.clone()));
-                        ui.close();
-                    }
-                    if ui.button(tr(lang, "在编辑器中打开", "Open in editor")).clicked() {
-                        actions.push(SettingsAction::EditHistory(entry.id.clone()));
-                        ui.close();
-                    }
-                });
-            }
-        });
-    }
+    let card2 = Rect::from_min_size(ui.cursor().min, vec2(card_w, h::CARD2_H));
+    ui.allocate_rect(card2, Sense::hover());
+    widgets::paint_card(ui.painter(), card2, crate::layout::tool_grid::CARD_RADIUS);
+    let p = ui.painter();
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(card2.left() + crate::layout::row::PAD, card2.top() + h::CARD2_TITLE_DY),
+            pos2(card2.right(), card2.top() + h::CARD2_TITLE_DY + 18.0),
+        ),
+        tr(lang, "历史面板显示方式", "History panel style"),
+        theme::text_link_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(card2.left() + crate::layout::row::PAD, card2.top() + h::CARD2_HINT_DY),
+            pos2(card2.right(), card2.top() + h::CARD2_HINT_DY + 16.0),
+        ),
+        tr(
+            lang,
+            "选择通过弹窗或刘海查看历史记录",
+            "Choose popup or notch to browse history",
+        ),
+        theme::font(theme::size::SUB),
+        theme::text_dim(),
+        f32::INFINITY,
+    );
+    crate::history_preview::show(p, card2);
 }
 
 // ---------------------------------------------------------------------------
