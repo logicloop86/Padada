@@ -24,4 +24,6 @@ windows-sys = { workspace = true }
 pollster = { workspace = true }
 ureq = { workspace = true }
 hmac = { workspace = true }
+sha1 = { workspace = true }
 sha2 = { workspace = true }
+base64 = { workspace = true }
