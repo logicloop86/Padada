@@ -50,6 +50,8 @@ pub struct EditorView<'a> {
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,
     pub selected: Option<u64>,
+    /// 裁剪工具拖拽中的矩形（图片坐标）。
+    pub crop_draft: Option<capcap_core::Rect>,
     pub lang: Lang,
     pub eyedropper: bool,
     pub toast: Option<&'a str>,

@@ -24,6 +24,8 @@ pub enum Tool {
     Text,
     Number,
     Eraser,
+    /// 裁剪：拖一个矩形，松手把底图裁到该区域（整图操作，不进标注列表）。
+    Crop,
 }
 
 impl Tool {

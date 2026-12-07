@@ -85,6 +85,15 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
     }
 
+    // ---------- 裁剪框 ----------
+    if let Some(r) = view.crop_draft {
+        let screen = ERect::from_min_max(
+            to_screen(Pt::new(r.x, r.y)),
+            to_screen(Pt::new(r.right(), r.bottom())),
+        );
+        paint_crop_draft(&painter, screen, full);
+    }
+
     // ---------- 工具栏布局 ----------
     // capcap 的工具栏就是设置页里配置的那一份（默认主 23 / 侧 7），
     // 顺序、显隐都跟设置一致；未实现的工具置灰（铁律：能力缺失降级）。
@@ -282,6 +291,34 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 }
 
+
+/// 裁剪框：框外压暗 + 绿色虚线边。只画，不做任何命中/业务判断。
+fn paint_crop_draft(painter: &egui::Painter, rect: ERect, full: ERect) {
+    let dim = Color32::from_black_alpha(120);
+    let r = rect.intersect(full);
+    if r.width() <= 0.0 || r.height() <= 0.0 {
+        return;
+    }
+    for band in [
+        ERect::from_min_max(full.min, pos2(full.max.x, r.min.y)),
+        ERect::from_min_max(pos2(full.min.x, r.max.y), full.max),
+        ERect::from_min_max(pos2(full.min.x, r.min.y), pos2(r.min.x, r.max.y)),
+        ERect::from_min_max(pos2(r.max.x, r.min.y), pos2(full.max.x, r.max.y)),
+    ] {
+        painter.rect_filled(band, egui::CornerRadius::ZERO, dim);
+    }
+    let stroke = Stroke::new(1.5, theme::accent());
+    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+    for i in 0..4 {
+        painter.add(egui::Shape::dashed_line(
+            &[corners[i], corners[(i + 1) % 4]],
+            stroke,
+            6.0,
+            4.0,
+        ));
+    }
+}
+
 /// 右侧动作竖栏：渲染用户配置的 side 列表（默认 7 项，与 capcap 一致）。
 ///
 /// 未实现的动作置灰（铁律五·4：能力缺失降级，不报错）；
@@ -365,6 +402,7 @@ fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
         Eraser => Tool::Eraser,
         Numbered => Tool::Number,
         Text => Tool::Text,
+        Crop => Tool::Crop,
         _ => return None,
     })
 }
@@ -385,6 +423,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Eraser
             | Numbered
             | Text
+            | Crop
             | ColorPicker
             | Undo
             | Redo

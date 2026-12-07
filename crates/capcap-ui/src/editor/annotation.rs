@@ -21,6 +21,7 @@ pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
         Tool::Text => tr(lang, "文字", "Text"),
         Tool::Number => tr(lang, "序号", "Number"),
         Tool::Eraser => tr(lang, "橡皮擦", "Eraser"),
+        Tool::Crop => tr(lang, "裁剪", "Crop"),
     }
 }
 

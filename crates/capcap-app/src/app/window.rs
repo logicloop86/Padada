@@ -51,6 +51,8 @@ impl super::App {
         self.doc = None;
         self.active_id = None;
         self.selected = None;
+        self.crop_draft = None;
+        self.crop_anchor = None;
         self.text_editor = None;
         self.eyedropper = false;
         self.hide_at = None;
