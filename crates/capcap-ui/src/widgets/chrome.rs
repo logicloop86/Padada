@@ -177,3 +177,54 @@ pub fn chip_button_auto(ui: &mut Ui, text: &str) -> bool {
     let width = text_w + 28.0;
     chip_button(ui, text, width)
 }
+
+/// 选区尺寸标签（overlay 框选态与编辑器浮动编辑态共用）。
+///
+/// `at` 是标签左上角；返回实际占用矩形，方便调用方做边界夹取。
+pub fn paint_size_chip(p: &Painter, at: Pos2, text: &str) -> Rect {
+    let g = p.layout_no_wrap(
+        text.to_owned(),
+        egui::FontId::proportional(11.5),
+        theme::text(),
+    );
+    let chip = Rect::from_min_size(at, g.size() + vec2(14.0, 8.0));
+    p.rect_filled(chip, cr(4), theme::toolbar_bg());
+    p.galley(chip.min + vec2(7.0, 4.0), g, theme::text());
+    chip
+}
+
+/// 8 个手柄的位置（顺序同 `capcap_core::geometry::Rect::handles`：左上起顺时针）。
+pub fn selection_handle_points(r: Rect) -> [Pos2; 8] {
+    let c = r.center();
+    [
+        r.left_top(),
+        Pos2::new(c.x, r.min.y),
+        r.right_top(),
+        Pos2::new(r.max.x, c.y),
+        r.right_bottom(),
+        Pos2::new(c.x, r.max.y),
+        r.left_bottom(),
+        Pos2::new(r.min.x, c.y),
+    ]
+}
+
+/// 选区外框：绿色虚线（capcap 的框选样式，实线框是旧样式）。
+pub fn paint_selection_border(p: &Painter, r: Rect) {
+    let stroke = Stroke::new(1.5, theme::accent());
+    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+    for i in 0..4 {
+        p.add(egui::Shape::dashed_line(
+            &[corners[i], corners[(i + 1) % 4]],
+            stroke,
+            6.0,
+            4.0,
+        ));
+    }
+}
+
+/// 8 个绿色圆手柄（capcap 样式；白色方手柄是旧样式）。
+pub fn paint_selection_handles(p: &Painter, r: Rect) {
+    for h in selection_handle_points(r) {
+        p.circle_filled(h, 4.0, theme::accent());
+    }
+}

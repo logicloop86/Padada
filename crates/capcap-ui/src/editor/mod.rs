@@ -34,6 +34,9 @@ pub enum EditorAction {
 pub struct EditorView<'a> {
     pub texture: &'a egui::TextureHandle,
     pub image_size: (u32, u32),
+    /// 指定画布在屏幕上的位置（capcap 的浮动编辑：图片就地贴在选区上）；
+    /// 为 None 时按「居中、最大不超过原尺寸」自动布局（历史图再编辑走这条路）。
+    pub preferred_rect: Option<ERect>,
     pub tool: Tool,
     pub color: Color32,
     pub width: f32,

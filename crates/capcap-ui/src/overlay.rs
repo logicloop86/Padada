@@ -9,6 +9,7 @@ use capcap_core::{Lang, Pt, Rect};
 use egui::{pos2, vec2, Align2, Color32, FontId, Response, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
+use crate::widgets;
 
 pub struct OverlayView<'a> {
     pub texture: &'a egui::TextureHandle,
@@ -96,25 +97,11 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             0,
             dim,
         );
-        // 选区边框
-        painter.rect_stroke(r, 0, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Outside);
+        // 选区边框（capcap：绿色虚线 + 绿色圆手柄）
+        widgets::paint_selection_border(&painter, r);
 
         if !view.confirmed {
-            // 8 个手柄
-            for (i, h) in view.selection_handles(base, sel).iter().enumerate() {
-                let _ = i;
-                painter.rect_filled(
-                    egui::Rect::from_center_size(*h, vec2(7.0, 7.0)),
-                    cr(1),
-                    Color32::WHITE,
-                );
-                painter.rect_stroke(
-                    egui::Rect::from_center_size(*h, vec2(7.0, 7.0)),
-                    cr(1),
-                    Stroke::new(1.0, theme::accent()),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            widgets::paint_selection_handles(&painter, r);
         }
     } else {
         painter.rect_filled(full, 0, dim);
@@ -152,13 +139,11 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
         if let Some(sel) = view.selection {
             let r = view.rect_to_screen(base, sel);
             let text = format!("{} × {}", sel.w.round() as i32, sel.h.round() as i32);
-            let galley = painter.layout_no_wrap(text, FontId::proportional(11.5), theme::text());
-            let chip = egui::Rect::from_min_size(
+            widgets::paint_size_chip(
+                &painter,
                 pos2(r.min.x, (r.min.y - 24.0).max(base.y + 2.0)),
-                galley.size() + vec2(14.0, 8.0),
+                &text,
             );
-            painter.rect_filled(chip, cr(4), theme::toolbar_bg());
-            painter.galley(chip.min + vec2(7.0, 4.0), galley, theme::text());
         }
     }
 
@@ -203,12 +188,6 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
     }
 
     response
-}
-
-impl<'a> OverlayView<'a> {
-    fn selection_handles(&self, base: egui::Pos2, sel: Rect) -> [egui::Pos2; 8] {
-        sel.handles().map(|p| self.to_screen(base, p))
-    }
 }
 
 fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect, base: egui::Pos2, c: Pt) {
