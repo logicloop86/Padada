@@ -19,6 +19,8 @@ pub(crate) struct TextEditor {
     pub(crate) got_focus: bool,
     /// 输入框上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
     pub(crate) rect: Option<egui::Rect>,
+    /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。
+    pub(crate) is_new: bool,
 }
 
 impl App {
@@ -70,6 +72,36 @@ impl App {
             }
         }
 
+        // 双击已有文字：重新打开输入框编辑（capcap 的「双击改字」）。
+        // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
+        let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+        if double && tool == Tool::Select {
+            let reopen = pointer.and_then(|p| {
+                let ip = map.to_image(p);
+                let doc = self.doc.as_ref()?;
+                let id = doc.hit_test(ip, 4.0 / map.scale)?;
+                let ann = doc.get(id)?;
+                if let AnnotationKind::Text(t) = &ann.kind {
+                    Some((id, t.clone()))
+                } else {
+                    None
+                }
+            });
+            if let Some((id, buffer)) = reopen {
+                self.text_editor = Some(TextEditor {
+                    id,
+                    buffer,
+                    got_focus: false,
+                    rect: None,
+                    is_new: false,
+                });
+                self.selected = Some(id);
+                self.drag = Drag::None;
+                self.active_id = None;
+                return;
+            }
+        }
+
         {
             let Some(doc) = self.doc.as_mut() else { return };
 
@@ -104,6 +136,7 @@ impl App {
                                         buffer: String::new(),
                                         got_focus: false,
                                         rect: None,
+                                        is_new: true,
                                     });
                                     self.selected = Some(id);
                                 }
