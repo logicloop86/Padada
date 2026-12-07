@@ -72,7 +72,7 @@ pub enum Drag {
     RotatingGroup {
         center: Pt,
         start_angle: f32,
-        originals: Vec<(u64, Vec<Pt>, f32)>,
+        originals: Vec<(u64, Vec<Pt>, f32, Pt)>,
     },
     /// 拖旋转手柄。
     Rotating {
