@@ -590,9 +590,10 @@ impl App {
             self.go_hidden(&ctx);
             return;
         }
+        // 只有「即将自动收起」需要定时再画。其余输入（拖拽、按键、文字光标）
+        // 由 egui 在事件到达时重绘。无条件 16ms 会让全屏编辑窗空转到 60fps。
         if self.hide_at.is_some() {
             ctx.request_repaint_after(Duration::from_millis(40));
         }
-        ctx.request_repaint_after(Duration::from_millis(16));
     }
 }

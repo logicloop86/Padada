@@ -122,7 +122,7 @@ mod tests {
         );
     }
 
-    /// 侧栏放得下至少 7 个条目（12 项要滚动，但不能一屏只显示两三个）。
+    /// 侧栏一屏要放得下当前菜单（7 项）。
     #[test]
     fn sidebar_shows_enough_items() {
         let visible = (nav_list_bottom() - side::TOP - side::LIST_TOP) / (side::ITEM_H + side::ITEM_GAP);

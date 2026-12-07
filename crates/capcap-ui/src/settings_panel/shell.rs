@@ -39,15 +39,18 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     let full = ui.max_rect();
     let lang = view.settings.lang;
 
-    // 窗口自绘圆角 + 1px 描边：去掉系统标题栏后仍要有 macOS 的圆角轮廓，
-    // 圆角外的像素是透明的（窗口开启了 with_transparent）。
-    let win = full.shrink(0.5);
-    ui.painter().rect_filled(win, cr(WINDOW_RADIUS), theme::window_bg());
+    // 整窗不透明、四角不挖空。以前靠透明窗口做圆角，在 Windows 上
+    // 分层合成会让拖动和点击发黏，所以外壳改成铺满矩形。
     ui.painter()
-        .rect_stroke(win, cr(WINDOW_RADIUS), Stroke::new(1.0, theme::stroke_subtle()), StrokeKind::Inside);
+        .rect_filled(full, cr(0), theme::window_bg());
+    ui.painter().rect_stroke(
+        full,
+        cr(0),
+        Stroke::new(1.0, theme::stroke_subtle()),
+        StrokeKind::Inside,
+    );
 
-    // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
-    // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
+    // 无系统标题栏：38pt 可拖拽顶栏，左边是产品名，右边是关闭。
     let bar = Rect::from_min_size(full.min, vec2(full.width(), SIDE_TOP));
     // 顶栏底色比窗口底暗一档（真机 (31,38,51) vs (35,43,56)）：没有这层，
     // 侧栏和顶栏会糊成一整块，看着"没有标题栏"。
@@ -65,11 +68,13 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     }
     // 窗口控制按钮按平台摆放：macOS 左上角三个圆点（关闭为红），
     // Windows 右上角一枚关闭钮（悬停变红）。见 `platform::window_controls_on_left`。
+    // 产品名画在控件让出来的那一侧。
     if view.window_controls_left {
         paint_title_pill(ui, full);
     } else if paint_close_button(ui, full) {
         actions.push(SettingsAction::Close);
     }
+    paint_title_name(ui, full, lang, view.window_controls_left);
 
     // ---- 侧栏面板 ----
     let panel = Rect::from_min_size(
@@ -87,7 +92,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     );
     widgets::paint_corner_arcs(ui.painter(), panel, 14.0, theme::window_bg());
 
-    // 列表可滚动：12 项放不下一屏，与 capcap 行为一致。
+    // 侧栏只列已实现的页面，一屏放得下；滚动区仍留着，项数变多时不用再改结构。
     // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
     // 文字互相压住（这是上次改坏的地方——看着像"文字只显示半截"）。
     let list_rect = Rect::from_min_max(
@@ -109,7 +114,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 于是每一帧都判定成"换了 tab"，每帧都 `scroll_to_me`。
     // 表现：左侧菜单鼠标滚轮一滚，下一帧立刻被拽回选中项，一直在跳。
     let last_tab: Option<Option<usize>> = ui.ctx().data(|d| d.get_temp(nav_scan_key));
-    let cur_tab = SettingsTab::ALL.iter().position(|t| *t == *view.tab);
+    let cur_tab = SettingsTab::MENU.iter().position(|t| *t == *view.tab);
     let need_reveal = last_tab.flatten() != cur_tab;
 
     ui.scope_builder(
@@ -126,7 +131,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    for (i, tab) in SettingsTab::ALL.iter().enumerate() {
+                    for (i, tab) in SettingsTab::MENU.iter().enumerate() {
                         if i > 0 {
                             ui.add_space(if tab.starts_group() { GROUP_GAP } else { ITEM_GAP });
                         }
@@ -337,16 +342,38 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     actions
 }
 
-/// 顶栏左上角的小控件：圆角底 + 显示器图形，同时充当拖拽区域的视觉锚点。
+/// 顶栏产品名。macOS 圆点在左侧，名字从圆点右侧起；Windows 名字贴左。
+fn paint_title_name(ui: &Ui, full: Rect, lang: Lang, controls_left: bool) {
+    use crate::layout::side as sl;
+    let left = if controls_left {
+        full.min.x + sl::DOT_LEFT + sl::DOT_D + 2.0 * sl::DOT_STEP + sl::TITLE_TEXT_GAP
+    } else {
+        full.min.x + sl::TITLE_TEXT_X
+    };
+    let right = full.max.x - sl::TITLE_CLOSE_INSET_R - sl::TITLE_CLOSE_W - sl::TITLE_TEXT_GAP;
+    let name_rect = Rect::from_min_max(pos2(left, full.min.y), pos2(right, full.min.y + sl::TOP));
+    widgets::text_ink_left(
+        ui.painter(),
+        name_rect,
+        capcap_core::brand::display(lang),
+        theme::title_font(theme::size::BODY),
+        theme::text(),
+        name_rect.width(),
+    );
+}
+
+/// 顶栏左上角的小控件：macOS 三个窗口圆点。设置窗不能最小化、不能缩放，
+/// 后两点是禁用灰，只有关闭是红的。
 fn paint_title_pill(ui: &Ui, full: Rect) {
-    // 真机这里是 macOS 的三个窗口圆点（不是显示器图标）：窗口不带系统标题栏，
-    // 但 AppKit 仍画出 close/miniaturize/zoom 三点。设置 NSPanel 不能最小化、
-    // 不能缩放，所以后两点是禁用灰，只有关闭是红的（实测 x 9..22/32..45/55..68）。
     use crate::layout::side as sl;
     let p = ui.painter();
     let r = sl::DOT_D / 2.0;
     let cy = full.top() + sl::DOT_TOP + r;
-    let colors = [theme::traffic_close(), theme::traffic_idle(), theme::traffic_idle()];
+    let colors = [
+        theme::traffic_close(),
+        theme::traffic_idle(),
+        theme::traffic_idle(),
+    ];
     for (i, col) in colors.into_iter().enumerate() {
         let cx = full.left() + sl::DOT_LEFT + r + i as f32 * sl::DOT_STEP;
         p.circle_filled(pos2(cx, cy), r, col);

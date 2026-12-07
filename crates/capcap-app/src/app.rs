@@ -180,9 +180,15 @@ impl App {
 }
 
 impl eframe::App for App {
-    /// 窗口是透明的（自绘圆角），所以清屏必须是全透明，不能铺 egui 默认面板色。
+    /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
+        let [r, g, b, _] = theme::window_bg().to_srgba_unmultiplied();
+        [
+            r as f32 / 255.0,
+            g as f32 / 255.0,
+            b as f32 / 255.0,
+            1.0,
+        ]
     }
 
     /// 根视口每帧入口。0.37 起 `App::update` 已被 `App::ui` 取代。

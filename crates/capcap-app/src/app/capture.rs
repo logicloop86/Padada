@@ -1,7 +1,5 @@
 //! 框选用例：冻结帧、窗口吸附、选区拖拽与手柄调整。绘制交给 `capcap_ui::overlay`。
 
-use std::time::Duration;
-
 use capcap_core::{aspect, crop_to_doc, geometry, Doc, Pt, Rect, Tool};
 use capcap_platform::windows as platform_windows;
 use capcap_ui::editor::EditorFrame;
@@ -452,6 +450,8 @@ impl App {
         } else if ctx.input(|i| i.key_pressed(Key::Enter)) && self.selection.is_some() {
             self.confirm_selection(&ctx);
         }
-        ctx.request_repaint_after(Duration::from_millis(16));
+        // 鼠标移动、按下、松开都会让 egui 自己再画一帧。
+        // 以前这里无条件 16ms 重绘，全屏冻结帧在鼠标不动时也按 60fps 刷，
+        // 窗口会一直占着合成器。放大镜跟着指针走，不需要空转。
     }
 }

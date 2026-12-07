@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""把 capcap 侧栏用到的 SF Symbols 预渲染成白色 alpha 蒙版 PNG。
+"""已停用。设置侧栏图标改由 `nav_icons::paint` 自绘，不再提交 SF Symbol 位图。
+
+历史说明：这个脚本曾把 capcap 侧栏用到的 SF Symbols 预渲染成白色 alpha 蒙版 PNG。
 
 **只在 macOS 上跑一次**，产物（`crates/capcap-ui/assets/symbols/*.png`）随源码提交，
 其他平台直接用位图，不需要 AppKit。
