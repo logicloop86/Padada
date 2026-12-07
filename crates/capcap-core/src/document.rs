@@ -35,6 +35,14 @@ impl Doc {
         self.image.dimensions()
     }
 
+    /// 换底图（浮动编辑里改选区时用）：标注坐标由调用方平移。
+    /// 撤销栈存的是旧坐标空间里的标注，换图后直接清空，避免撤销把标注拉回错位。
+    pub fn replace_image(&mut self, image: RgbaImage) {
+        self.image = image;
+        self.undo.clear();
+        self.redo.clear();
+    }
+
     pub fn bounds(&self) -> Rect {
         let (w, h) = self.size();
         Rect::new(0.0, 0.0, w as f32, h as f32)

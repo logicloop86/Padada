@@ -24,6 +24,10 @@ impl App {
     // ------------------------------------------------------------------
 
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
+        // 正在拖动选区手柄时不画标注（两种拖拽互斥）。
+        if matches!(self.drag, Drag::ResizingSelection { .. }) {
+            return;
+        }
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
         let image_rect = frame.image_rect;
         let pointer = ctx.input(|i| i.pointer.hover_pos());
@@ -266,14 +270,28 @@ impl App {
         let full = ui.max_rect();
         let painter = ui.painter_at(full);
 
-        // 背景：冻结帧压暗（无冻结帧时纯黑）
+        // 浮动编辑（capcap 流程）：画布就地贴在选区上；历史图再编辑没有冻结帧，
+        // 走原来的居中自适应布局。
+        let capture_rect = match (self.frozen_tex.as_ref(), self.frozen.as_ref(), self.selection) {
+            (Some(_), Some(frozen), Some(sel)) => {
+                let map = ImageMap::from_rect(full, (frozen.width(), frozen.height()));
+                Some(map.rect_to_screen(sel))
+            }
+            _ => None,
+        };
+
+        // 背景：冻结帧压暗（无冻结帧时纯黑）。
+        // 注意：**不能**给纹理 tint 传黑色——egui 的纹理会乘以 tint 的 rgb，
+        // 黑色 tint 会把整张冻结帧乘成纯黑（旧实现就是黑屏）。
+        // 正确做法：原色画图，再叠一层半透明黑。
         if let Some(bg) = &self.frozen_tex {
             painter.image(
                 bg.id(),
                 full,
                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::from_black_alpha(175),
+                Color32::WHITE,
             );
+            painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
         } else {
             painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_rgb(0x0B, 0x0B, 0x0C));
         }
@@ -281,6 +299,7 @@ impl App {
         let view = EditorView {
             texture: &tex_handle,
             image_size: (w, h),
+            preferred_rect: capture_rect,
             tool: self.tool,
             color: self.color,
             width: self.width,
@@ -300,6 +319,9 @@ impl App {
             let map = ImageMap::new(frame.image_rect.min, frame.spx);
             editor::paint_selection_box(ui.painter(), b, &|p| map.to_screen(p));
         }
+
+        // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。
+        self.capture_resize_input(&ctx, &frame);
 
         let (esc, enter, undo, redo, save, pin, del) = ctx.input(|i| {
             (

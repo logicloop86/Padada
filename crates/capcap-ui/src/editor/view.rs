@@ -19,29 +19,53 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut actions = Vec::new();
 
     // ---------- 画布布局 ----------
-    let (iw, ih) = (view.image_size.0 as f32, view.image_size.1 as f32);
-    let margin = 92.0;
-    let avail = vec2(full.width() - margin * 2.0, full.height() - margin * 2.0);
-    let spx = (avail.x / iw).min(avail.y / ih).min(1.0);
-    let draw_size = vec2(iw * spx, ih * spx);
-    let image_rect = ERect::from_center_size(
-        pos2(full.center().x, full.center().y - 8.0),
-        draw_size,
+    let (iw, ih) = (
+        view.image_size.0.max(1) as f32,
+        view.image_size.1.max(1) as f32,
     );
+    let (image_rect, spx) = match view.preferred_rect {
+        // 浮动编辑：画布就地贴在选区上（与截图时的屏幕位置、物理像素 1:1）。
+        Some(r) => (r, (r.width() / iw).max(0.0001)),
+        None => {
+            let margin = 92.0;
+            let avail = vec2(full.width() - margin * 2.0, full.height() - margin * 2.0);
+            let spx = (avail.x / iw).min(avail.y / ih).min(1.0);
+            let draw_size = vec2(iw * spx, ih * spx);
+            (
+                ERect::from_center_size(pos2(full.center().x, full.center().y - 8.0), draw_size),
+                spx,
+            )
+        }
+    };
 
-    // 图片投影（capcap 的编辑器没有投影，只有一圈极细描边）
     painter.image(
         view.texture.id(),
         image_rect,
         ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
         Color32::WHITE,
     );
-    painter.rect_stroke(
-        image_rect,
-        cr(2),
-        Stroke::new(1.0, Color32::from_white_alpha(28)),
-        egui::StrokeKind::Outside,
-    );
+    if view.preferred_rect.is_some() {
+        // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
+        crate::widgets::paint_selection_border(&painter, image_rect);
+        crate::widgets::paint_selection_handles(&painter, image_rect);
+        let text = format!("{} × {}", view.image_size.0, view.image_size.1);
+        crate::widgets::paint_size_chip(
+            &painter,
+            pos2(
+                image_rect.min.x,
+                (image_rect.min.y - 24.0).max(full.min.y + 2.0),
+            ),
+            &text,
+        );
+    } else {
+        // 历史图再编辑：没有选区，只有一圈极细描边。
+        painter.rect_stroke(
+            image_rect,
+            cr(2),
+            Stroke::new(1.0, Color32::from_white_alpha(28)),
+            egui::StrokeKind::Outside,
+        );
+    }
 
     let to_screen = |p: Pt| pos2(image_rect.min.x + p.x * spx, image_rect.min.y + p.y * spx);
 
@@ -71,10 +95,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     let above_y = image_rect.min.y - bar_h - 12.0;
     let below_y = image_rect.max.y + 12.0;
-    let bar_y = if above_y > full.min.y + 8.0 {
-        above_y
-    } else if below_y + bar_h < full.max.y - 8.0 {
+    // capcap 的浮动工具栏默认贴在选区**下方**，下方放不下才翻到上方。
+    let bar_y = if below_y + bar_h < full.max.y - 8.0 {
         below_y
+    } else if above_y > full.min.y + 8.0 {
+        above_y
     } else {
         (full.max.y - bar_h - 8.0).max(full.min.y + 8.0)
     };
