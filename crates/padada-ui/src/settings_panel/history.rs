@@ -113,4 +113,162 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         f32::INFINITY,
     );
     crate::history_preview::show(p, card2);
+
+    // ================= 卡 3：最近截图列表 =================
+    ui.add_space(12.0);
+    let rows = view.history.len();
+    let list_h = h::LIST_HEADER_H
+        + if rows == 0 {
+            h::LIST_EMPTY_H
+        } else {
+            rows as f32 * h::LIST_ROW_H
+        }
+        + 8.0;
+    let card3 = Rect::from_min_size(ui.cursor().min, vec2(card_w, list_h));
+    ui.allocate_rect(card3, Sense::hover());
+    widgets::paint_card(ui.painter(), card3, crate::layout::tool_grid::CARD_RADIUS);
+    let p = ui.painter();
+
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(card3.left() + h::LIST_PAD, card3.top() + 10.0),
+            pos2(card3.right() - 96.0, card3.top() + 34.0),
+        ),
+        tr(lang, "最近截图", "Recent captures"),
+        theme::text_link_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(card3.left() + h::LIST_PAD, card3.top() + 30.0),
+            pos2(card3.right() - 96.0, card3.top() + 46.0),
+        ),
+        &format!("{} {}", rows, tr(lang, "条", "items")),
+        theme::text_note(),
+        theme::text_dim(),
+        f32::INFINITY,
+    );
+    if rows > 0 {
+        let clear = Rect::from_min_size(
+            pos2(card3.right() - h::LIST_PAD - 64.0, card3.top() + 10.0),
+            vec2(64.0, 24.0),
+        );
+        let resp = ui.interact(clear, ui.scope_id().with("history-clear"), Sense::click());
+        widgets::paint_chip(p, clear, tr(lang, "清空", "Clear"), resp.hovered());
+        if resp.clicked() {
+            actions.push(SettingsAction::ClearHistory);
+        }
+    }
+
+    if rows == 0 {
+        widgets::text_ink_left(
+            p,
+            Rect::from_min_max(
+                pos2(card3.left() + h::LIST_PAD, card3.top() + h::LIST_HEADER_H),
+                pos2(card3.right() - h::LIST_PAD, card3.top() + h::LIST_HEADER_H + h::LIST_EMPTY_H),
+            ),
+            tr(lang, "还没有截图历史", "No captures yet"),
+            theme::text_label(),
+            theme::text_dim(),
+            f32::INFINITY,
+        );
+    }
+
+    for (i, entry) in view.history.iter().enumerate() {
+        let row = Rect::from_min_size(
+            pos2(
+                card3.left() + h::LIST_PAD,
+                card3.top() + h::LIST_HEADER_H + i as f32 * h::LIST_ROW_H,
+            ),
+            vec2(card3.width() - h::LIST_PAD * 2.0, h::LIST_ROW_H),
+        );
+        let thumb = Rect::from_min_size(
+            pos2(row.left(), row.center().y - h::LIST_THUMB_H / 2.0),
+            vec2(h::LIST_THUMB_W, h::LIST_THUMB_H),
+        );
+        if let Some(tex) = view.thumbs.get(&entry.id) {
+            let size = tex.size_vec2();
+            let scale = (thumb.width() / size.x.max(1.0))
+                .min(thumb.height() / size.y.max(1.0));
+            let dest = Rect::from_center_size(thumb.center(), size * scale);
+            p.image(
+                tex.id(),
+                dest,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        } else {
+            p.rect_filled(thumb, egui::CornerRadius::from(6), theme::control_bg());
+        }
+        p.rect_stroke(
+            thumb,
+            egui::CornerRadius::from(6),
+            egui::Stroke::new(1.0, theme::row_sep()),
+            egui::StrokeKind::Inside,
+        );
+
+        let tx = thumb.right() + 12.0;
+        widgets::text_ink_left(
+            p,
+            Rect::from_min_max(
+                pos2(tx, row.top() + 14.0),
+                pos2(row.right() - 180.0, row.top() + 32.0),
+            ),
+            &entry.time_label(),
+            theme::text_label(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        widgets::text_ink_left(
+            p,
+            Rect::from_min_max(
+                pos2(tx, row.top() + 34.0),
+                pos2(row.right() - 180.0, row.top() + 52.0),
+            ),
+            &format!("{} × {}", entry.width, entry.height),
+            theme::text_note(),
+            theme::text_dim(),
+            f32::INFINITY,
+        );
+
+        let labels = [
+            (tr(lang, "复制", "Copy"), 0u8),
+            (tr(lang, "编辑", "Edit"), 1),
+            (tr(lang, "删除", "Delete"), 2),
+        ];
+        for (j, (label, kind)) in labels.iter().enumerate() {
+            let btn = Rect::from_min_size(
+                pos2(
+                    row.right() - h::LIST_PAD - (3 - j) as f32 * (h::LIST_BTN_W + 6.0),
+                    row.center().y - h::LIST_BTN_H / 2.0,
+                ),
+                vec2(h::LIST_BTN_W, h::LIST_BTN_H),
+            );
+            let resp = ui.interact(
+                btn,
+                ui.scope_id().with(("history-btn", &entry.id, *kind)),
+                Sense::click(),
+            );
+            widgets::paint_chip(p, btn, label, resp.hovered());
+            if resp.clicked() {
+                match kind {
+                    0 => actions.push(SettingsAction::CopyHistory(entry.id.clone())),
+                    1 => actions.push(SettingsAction::EditHistory(entry.id.clone())),
+                    _ => actions.push(SettingsAction::DeleteHistory(entry.id.clone())),
+                }
+            }
+        }
+        if i + 1 < rows {
+            p.line_segment(
+                [
+                    pos2(row.left(), row.bottom() + 1.0),
+                    pos2(row.right(), row.bottom() + 1.0),
+                ],
+                egui::Stroke::new(1.0, theme::row_sep()),
+            );
+        }
+    }
 }

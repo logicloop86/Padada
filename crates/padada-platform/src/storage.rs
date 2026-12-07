@@ -134,6 +134,15 @@ pub fn load_history_image(entry: &HistoryEntry) -> Option<RgbaImage> {
     image::open(image_path(entry)).ok().map(|i| i.to_rgba8())
 }
 
+/// 删除单条历史（图片 + 缩略图 + 索引）。
+pub fn delete_history(entry: &HistoryEntry) {
+    let _ = std::fs::remove_file(image_path(entry));
+    let _ = std::fs::remove_file(thumb_path(entry));
+    let mut list = list_history();
+    list.retain(|e| e.id != entry.id);
+    let _ = write_index(&list);
+}
+
 pub fn clear_history() {
     for e in list_history() {
         let _ = std::fs::remove_file(image_path(&e));

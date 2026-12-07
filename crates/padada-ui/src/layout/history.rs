@@ -60,3 +60,13 @@ pub const PILL_ROW2_SLOTS: [(f32, f32); 4] = [(18.0, 56.0), (85.0, 55.0), (151.0
 pub const PILL_ROW1: [(f32, f32); 4] = [(18.0, 46.0), (74.0, 34.0), (118.0, 34.0), (162.0, 34.0)];
 /// 第 2 行：(x, w)：370/40、436/41、502/41、569/40
 pub const PILL_ROW2: [(f32, f32); 4] = [(26.0, 40.0), (92.0, 41.0), (158.0, 41.0), (225.0, 40.0)];
+
+/// 历史列表卡：标题行 44、每行 72、缩略图 96×54、内距 14、按钮 52×24。
+pub const LIST_HEADER_H: f32 = 44.0;
+pub const LIST_ROW_H: f32 = 72.0;
+pub const LIST_THUMB_W: f32 = 96.0;
+pub const LIST_THUMB_H: f32 = 54.0;
+pub const LIST_PAD: f32 = 14.0;
+pub const LIST_BTN_W: f32 = 52.0;
+pub const LIST_BTN_H: f32 = 24.0;
+pub const LIST_EMPTY_H: f32 = 56.0;
