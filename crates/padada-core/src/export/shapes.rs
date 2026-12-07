@@ -335,7 +335,11 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Spotlight => {
             if let Some(r) = a.bounds_rect() {
-                draw_spotlight(pixmap, r);
+                if a.rotation.abs() > 0.001 {
+                    draw_spotlight_rotated(pixmap, r, a.rotation_center(), a.rotation);
+                } else {
+                    draw_spotlight(pixmap, r);
+                }
             }
         }
         AnnotationKind::Text(text) => {
@@ -486,6 +490,53 @@ fn blur_rotated(
     }
 }
 
+fn in_round_rect(p: crate::geometry::Pt, r: crate::geometry::Rect, rad: f32) -> bool {
+    if p.x < r.x || p.y < r.y || p.x > r.right() || p.y > r.bottom() {
+        return false;
+    }
+    let cx = p.x.clamp(r.x + rad, r.right() - rad);
+    let cy = p.y.clamp(r.y + rad, r.bottom() - rad);
+    let dx = p.x - cx;
+    let dy = p.y - cy;
+    dx * dx + dy * dy <= rad * rad
+}
+
+/// 旋转聚光灯：目标像素反旋转后判断是否落在圆角亮区外，外圈压暗。
+fn draw_spotlight_rotated(
+    pixmap: &mut Pixmap,
+    r: crate::geometry::Rect,
+    center: crate::geometry::Pt,
+    angle: f32,
+) {
+    if angle.abs() < 0.001 {
+        draw_spotlight(pixmap, r);
+        return;
+    }
+    let radius = spotlight_radius(r).min(r.w * 0.5).min(r.h * 0.5);
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let data = pixmap.data_mut();
+    let (sin, cos) = (-angle).sin_cos();
+    let keep = 255u32 - SPOTLIGHT_DIM_ALPHA as u32;
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 + 0.5 - center.x;
+            let dy = y as f32 + 0.5 - center.y;
+            let px = center.x + dx * cos - dy * sin;
+            let py = center.y + dx * sin + dy * cos;
+            if in_round_rect(crate::geometry::Pt::new(px, py), r, radius) {
+                continue;
+            }
+            let i = (y as usize * w as usize + x as usize) * 4;
+            for c in 0..3 {
+                data[i + c] = (data[i + c] as u32 * keep / 255) as u8;
+            }
+            data[i + 3] = ((SPOTLIGHT_DIM_ALPHA as u32)
+                + data[i + 3] as u32 * keep / 255)
+                .min(255) as u8;
+        }
+    }
+}
+
 fn draw_spotlight(pixmap: &mut Pixmap, r: crate::geometry::Rect) {
     let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
     let Some(full) = tiny_skia::Rect::from_ltrb(0.0, 0.0, w, h) else {
@@ -625,6 +676,24 @@ mod tests {
         a.width = 4.0;
         doc.annotations.push(a);
         doc
+    }
+
+    #[test]
+    fn rotated_spotlight_keeps_rotated_hole() {
+        let bg = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
+        let mut doc = Doc::new(bg);
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Spotlight,
+            vec![Pt::new(10.0, 40.0), Pt::new(90.0, 60.0)],
+        );
+        a.rotation = std::f32::consts::FRAC_PI_2;
+        doc.annotations.push(a);
+        let out = crate::export::render(&doc);
+        let inside = out.get_pixel(50, 15).0;
+        assert!(inside[0] > 240, "inside={:?}", inside);
+        let outside = out.get_pixel(10, 50).0;
+        assert!(outside[0] < 180, "outside={:?}", outside);
     }
 
     #[test]

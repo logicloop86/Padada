@@ -304,6 +304,7 @@ impl Annotation {
                 | AnnotationKind::Image
                 | AnnotationKind::Mosaic
                 | AnnotationKind::Blur
+                | AnnotationKind::Spotlight
                 | AnnotationKind::Text(_)
         )
     }
