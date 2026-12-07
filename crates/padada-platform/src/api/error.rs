@@ -26,6 +26,8 @@ pub enum Capability {
     Translate,
     /// 图床上传。
     Upload,
+    /// 屏幕录制。
+    Record,
 }
 
 impl Capability {
@@ -44,6 +46,7 @@ impl Capability {
             Self::Ocr => "文字识别",
             Self::Translate => "翻译",
             Self::Upload => "图床上传",
+            Self::Record => "屏幕录制",
         }
     }
 }

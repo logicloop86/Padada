@@ -41,6 +41,10 @@ impl super::App {
     /// 注意不能用 `Visible(false)`：Windows 下窗口不可见后重绘回调会停，
     /// 双击 Ctrl 的轮询和剪贴板事件都会睡死。
     pub(crate) fn go_hidden(&mut self, ctx: &Context) {
+        // 录制中退出编辑：先把录制收尾（后台线程保存），再隐藏窗口。
+        if self.recorder.is_some() {
+            self.stop_recording(ctx);
+        }
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(2.0, 2.0)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(HIDDEN_POS, HIDDEN_POS)));

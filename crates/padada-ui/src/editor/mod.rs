@@ -41,6 +41,8 @@ pub enum EditorAction {
     ScreenshotTranslate,
     /// 把当前画布上传到设置页启用的图床。
     Upload,
+    /// 开始/停止屏幕录制。
+    Record,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,
@@ -66,6 +68,8 @@ pub struct EditorView<'a> {
     pub crop_draft: Option<padada_core::Rect>,
     /// 当前选中的表情（表情工具高亮它）。
     pub emoji: &'a str,
+    /// 是否正在录屏（高亮录制按钮）。
+    pub recording: bool,
     pub lang: Lang,
     pub eyedropper: bool,
     pub toast: Option<&'a str>,

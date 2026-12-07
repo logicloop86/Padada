@@ -93,7 +93,14 @@ impl App {
                     self.toast("请先进入编辑");
                 }
             }
-            Record | MergeImages | PinClipboardText => {
+            Record => {
+                if self.mode == Mode::Edit {
+                    self.toggle_recording(ctx);
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            MergeImages | PinClipboardText => {
                 // 这些动作的入口已存在，底层能力（上传 / OCR / 录制 / 合并）还没接，
                 // 明确告知用户而不是静默失败。
                 self.toast(format!("{} 暂不可用", ev.action.name(self.settings.lang)));
@@ -244,6 +251,116 @@ impl App {
         self.current_history = None;
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
+    }
+
+    /// 录制按钮：未录制则开始，正在录制则停止并保存。
+    pub(crate) fn toggle_recording(&mut self, ctx: &egui::Context) {
+        if self.recorder.is_some() {
+            self.stop_recording(ctx);
+        } else {
+            self.start_recording(ctx);
+        }
+    }
+
+    fn start_recording(&mut self, ctx: &egui::Context) {
+        if self.record_rx.is_some() {
+            self.toast("正在保存上一段录制…");
+            return;
+        }
+        if !padada_platform::record::record_supported() {
+            self.toast("当前系统不支持屏幕录制");
+            return;
+        }
+        let dir = self
+            .settings
+            .record_dir
+            .as_ref()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                padada_platform::storage::default_save_dir()
+                    .parent()
+                    .map(|p| p.join("record"))
+                    .unwrap_or_else(|| padada_platform::storage::default_save_dir().join("record"))
+            });
+        let _ = std::fs::create_dir_all(&dir);
+        let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
+        let gif = matches!(
+            self.settings.record_format,
+            padada_core::settings::RecordFormat::Gif
+        );
+        let ext = if gif { "gif" } else { "mp4" };
+        let name = format!("{}.{}", self.expanded_record_name(&dir, size), ext);
+        let path = dir.join(name);
+        let mic = if self.settings.record_mic {
+            self.settings.mic_device.clone()
+        } else {
+            None
+        };
+        let req = padada_platform::record::RecordRequest {
+            output: path.clone(),
+            fps: 30,
+            gif,
+            mic,
+        };
+        match padada_platform::record::start_recording(&req) {
+            Ok(rec) => {
+                self.recorder = Some(rec);
+                self.record_started = Some(Instant::now());
+                self.record_output = Some(path);
+                let note = if self.settings.record_system_audio {
+                    "（系统声音暂不支持）"
+                } else {
+                    ""
+                };
+                self.toast(format!("开始录制{note}，再点一次停止"));
+                ctx.request_repaint();
+            }
+            Err(e) => self.toast(format!("开始录制失败：{e}")),
+        }
+    }
+
+    pub(crate) fn stop_recording(&mut self, ctx: &egui::Context) {
+        let Some(mut rec) = self.recorder.take() else {
+            return;
+        };
+        self.record_started = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let out = rec.stop().map_err(|e| e.to_string());
+            let _ = tx.send(out);
+        });
+        self.record_rx = Some(rx);
+        self.toast("正在保存录制…");
+        ctx.request_repaint_after(Duration::from_millis(80));
+    }
+
+    pub(crate) fn poll_record(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.record_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(path)) => {
+                self.record_rx = None;
+                self.record_output = None;
+                self.toast(format!("已保存录制：{}", path.display()));
+                if self.settings.show_in_finder {
+                    let _ = padada_platform::shell::reveal_in_file_manager(&path);
+                }
+            }
+            Ok(Err(e)) => {
+                self.record_rx = None;
+                self.record_output = None;
+                self.toast(format!("保存录制失败：{e}"));
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(80));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.record_rx = None;
+                self.record_output = None;
+                self.toast("录制线程异常退出");
+            }
+        }
     }
 
     /// 把当前画布上传到设置页启用的图床（当前实现：自定义 HTTP）。

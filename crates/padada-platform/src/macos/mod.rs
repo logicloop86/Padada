@@ -20,6 +20,7 @@ mod ocr;
 mod paths;
 mod permission;
 mod pointer;
+mod record;
 mod shell;
 mod tray;
 
@@ -32,5 +33,6 @@ pub use paths::MacPaths;
 pub use ocr::MacOcr;
 pub use permission::MacPermission;
 pub use pointer::MacPointer;
+pub use record::MacRecorder;
 pub use shell::MacShell;
 pub use tray::MacTray;

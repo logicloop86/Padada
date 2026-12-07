@@ -20,6 +20,7 @@ mod fonts;
 mod permission;
 mod ocr;
 mod pointer;
+mod record;
 mod shell;
 mod tray;
 
@@ -29,6 +30,7 @@ pub use fonts::StubFonts;
 pub use permission::StubPermission;
 pub use ocr::StubOcr;
 pub use pointer::StubPointer;
+pub use record::StubRecorder;
 pub use shell::StubShell;
 pub use tray::StubTray;
 

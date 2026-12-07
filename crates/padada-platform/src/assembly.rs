@@ -22,8 +22,9 @@ use crate::api::{
     AudioBackend,
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
-    PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
-    TranslateBackend, TranslateRequest, UploadBackend, UploadRequest, WindowBackend, WindowInfo,
+    PermissionState, PlatformError, PointerBackend, RecordRequest, RecorderBackend, ScreenBackend,
+    ShellBackend, Snapshot, TranslateBackend, TranslateRequest, UploadBackend, UploadRequest,
+    WindowBackend, WindowInfo,
 };
 use crate::portable::{
     PortableClipboard, PortableScreen, PortableTranslate, PortableUpload, PortableWindow,
@@ -48,6 +49,7 @@ struct Backend {
     ocr: Box<dyn OcrBackend>,
     translate: Box<dyn TranslateBackend>,
     upload: Box<dyn UploadBackend>,
+    recorder: Box<dyn RecorderBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -61,7 +63,7 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
@@ -72,10 +74,11 @@ fn assemble() -> Backend {
         Box::new(crate::win::WinAudio) as Box<dyn AudioBackend>,
         Box::new(crate::win::WinShell) as Box<dyn ShellBackend>,
         Box::new(crate::win::WinOcr) as Box<dyn OcrBackend>,
+        Box::new(crate::win::WinRecorder) as Box<dyn RecorderBackend>,
     );
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
@@ -86,10 +89,11 @@ fn assemble() -> Backend {
         Box::new(crate::macos::MacAudio) as Box<dyn AudioBackend>,
         Box::new(crate::macos::MacShell) as Box<dyn ShellBackend>,
         Box::new(crate::macos::MacOcr) as Box<dyn OcrBackend>,
+        Box::new(crate::macos::MacRecorder) as Box<dyn RecorderBackend>,
     );
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr) = (
+    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
@@ -100,6 +104,7 @@ fn assemble() -> Backend {
         Box::new(crate::stub::StubAudio) as Box<dyn AudioBackend>,
         Box::new(crate::stub::StubShell) as Box<dyn ShellBackend>,
         Box::new(crate::stub::StubOcr) as Box<dyn OcrBackend>,
+        Box::new(crate::stub::StubRecorder) as Box<dyn RecorderBackend>,
     );
 
     Backend {
@@ -118,6 +123,7 @@ fn assemble() -> Backend {
         ocr,
         translate: Box::new(PortableTranslate),
         upload: Box::new(PortableUpload),
+        recorder,
     }
 }
 
@@ -170,6 +176,19 @@ pub fn translate_text(req: &TranslateRequest) -> Result<String, PlatformError> {
 /// 上传图片到图床。同步阻塞，调用方必须放到后台线程。
 pub fn upload_image(req: &UploadRequest) -> Result<String, PlatformError> {
     backend().upload.upload(req)
+}
+
+// ===================== 录屏 =====================
+
+pub fn record_supported() -> bool {
+    backend().recorder.supported()
+}
+
+/// 开始录制，返回可 stop 的句柄。同步启动进程，调用方应在用户动作里调用。
+pub fn start_recording(
+    req: &RecordRequest,
+) -> Result<Box<dyn crate::api::Recorder>, PlatformError> {
+    backend().recorder.start(req)
 }
 
 // ===================== 文件管理器 =====================
@@ -326,6 +345,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::Ocr => ocr_supported(),
         Capability::Translate => true,
         Capability::Upload => true,
+        Capability::Record => record_supported(),
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),
