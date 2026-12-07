@@ -24,7 +24,7 @@ use crate::api::{
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, RecordRequest, RecorderBackend, ScreenBackend,
     ShellBackend, Snapshot, TranslateBackend, TranslateRequest, UploadBackend, UploadRequest,
-    WindowBackend, WindowInfo, WindowPinBackend,
+    WindowBackend, WindowInfo, WindowPinBackend, DragBackend,
 };
 use crate::portable::{
     PortableClipboard, PortableScreen, PortableTranslate, PortableUpload, PortableWindow,
@@ -51,6 +51,7 @@ struct Backend {
     upload: Box<dyn UploadBackend>,
     recorder: Box<dyn RecorderBackend>,
     window_pin: Box<dyn WindowPinBackend>,
+    drag: Box<dyn DragBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -79,6 +80,8 @@ fn assemble() -> Backend {
     );
     #[cfg(windows)]
     let window_pin = Box::new(crate::win::WinWindowPin) as Box<dyn WindowPinBackend>;
+    #[cfg(windows)]
+    let drag = Box::new(crate::win::WinDrag) as Box<dyn DragBackend>;
 
     #[cfg(target_os = "macos")]
     let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
@@ -96,6 +99,8 @@ fn assemble() -> Backend {
     );
     #[cfg(target_os = "macos")]
     let window_pin = Box::new(crate::macos::MacWindowPin) as Box<dyn WindowPinBackend>;
+    #[cfg(target_os = "macos")]
+    let drag = Box::new(crate::macos::MacDrag) as Box<dyn DragBackend>;
 
     #[cfg(not(any(windows, target_os = "macos")))]
     let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
@@ -113,6 +118,8 @@ fn assemble() -> Backend {
     );
     #[cfg(not(any(windows, target_os = "macos")))]
     let window_pin = Box::new(crate::stub::StubWindowPin) as Box<dyn WindowPinBackend>;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let drag = Box::new(crate::stub::StubDrag) as Box<dyn DragBackend>;
 
     Backend {
         screen: Box::new(PortableScreen::new(screen_bounds_unit())),
@@ -132,6 +139,7 @@ fn assemble() -> Backend {
         upload: Box::new(PortableUpload),
         recorder,
         window_pin,
+        drag,
     }
 }
 
@@ -194,6 +202,14 @@ pub fn window_pin_supported() -> bool {
 
 pub fn set_window_pinned(title: &str, pinned: bool) -> Result<(), PlatformError> {
     backend().window_pin.set_pinned(title, pinned)
+}
+
+pub fn drag_supported() -> bool {
+    backend().drag.supported()
+}
+
+pub fn drag_out(title: &str, image: &image::RgbaImage) -> Result<(), PlatformError> {
+    backend().drag.drag_out(title, image)
 }
 
 // ===================== 录屏 =====================
@@ -378,6 +394,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::Upload => true,
         Capability::Record => record_supported(),
         Capability::WindowPin => window_pin_supported(),
+        Capability::DragOut => drag_supported(),
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),

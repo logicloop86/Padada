@@ -23,6 +23,7 @@ mod pointer;
 mod record;
 mod shell;
 mod window_pin;
+mod pin_drag;
 mod tray;
 
 pub use audio::StubAudio;
@@ -34,6 +35,7 @@ pub use pointer::StubPointer;
 pub use record::StubRecorder;
 pub use shell::StubShell;
 pub use window_pin::StubWindowPin;
+pub use pin_drag::StubDrag;
 pub use tray::StubTray;
 
 use crate::api::hotkey::closed_hotkey_service;

@@ -87,6 +87,11 @@ pub mod window_pin {
     pub use crate::assembly::{set_window_pinned, window_pin_supported};
 }
 
+/// 贴图拖出到其他应用。
+pub mod drag {
+    pub use crate::assembly::{drag_out, drag_supported};
+}
+
 /// 屏幕录制。
 pub mod record {
     pub use crate::api::{RecordRegion, RecordRequest, Recorder};

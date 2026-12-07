@@ -18,6 +18,7 @@ mod pointer;
 mod record;
 mod shell;
 mod window_pin;
+mod pin_drag;
 mod tray;
 
 pub use audio::WinAudio;
@@ -32,4 +33,5 @@ pub use pointer::WinPointer;
 pub use record::WinRecorder;
 pub use shell::WinShell;
 pub use window_pin::WinWindowPin;
+pub use pin_drag::WinDrag;
 pub use tray::WinTray;

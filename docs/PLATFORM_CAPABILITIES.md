@@ -26,6 +26,7 @@
 | 系统声音录制 | ❌ | ❌ | ❌ | ❌ | 开始录制时提示「系统声音暂不支持」 |
 | 麦克风设备枚举 | ✅ winmm | ✅ | ✅ CoreAudio | ❌ 空列表 | 下拉只有「系统默认」 |
 | 贴图跨虚拟桌面 | ✅ 跟随当前桌面（公开 IVirtualDesktopManager） | ✅ 24H2+ 原生 pin；旧版跟随 | ❌ 未接 canJoinAllSpaces | ❌ | 静默降级：贴图仍置顶，但不跨桌面 |
+| 贴图拖出到其他应用 | ✅ Ctrl+拖动 PNG | ✅ Ctrl+拖动 PNG | ❌ 未接 NSDragging | ❌ | 静默降级：只能复制/保存 |
 | 文件管理器定位 | ✅ explorer /select | ✅ | ✅ open -R | ✅ xdg-open（定位退化为打开目录） | toast |
 | 本地时钟/时区 | ✅ | ✅ | ✅ | ✅（Unix） | 文件名时间退回默认值 |
 | 单实例 | ✅ | ✅ | ✅ | ✅ | 锁不可用时允许多开并写日志 |
@@ -127,6 +128,9 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | `stub/audio.rs` | Linux/兜底 | 麦克风枚举 | 返回空列表（不是 Unsupported） |
 | `win/permission.rs` | Windows | 授权查询 | 按设计返回 `Unsupported`；UI 显示「不适用」 |
 | `win/window_pin.rs` | Windows 7 / 无虚拟桌面 | 跨桌面贴图 | `Unsupported(WindowPin)`；贴图仍置顶 |
+| `win/pin_drag.rs` | Windows 10/11 | 贴图拖出 | 临时 PNG + Shell SHDoDragDrop；Ctrl+拖动 |
+| `macos/pin_drag.rs` | macOS | 贴图拖出 | `Unsupported(DragOut)` |
+| `stub/pin_drag.rs` | Linux/兜底 | 贴图拖出 | `Unsupported(DragOut)` |
 | `portable/translate.rs` | 全平台 | Apple 端侧翻译 | 未知提供商 → `Unsupported(Translate)` |
 | `portable/upload.rs` | 全平台 | 未知图床 | 未知提供商 → `Unsupported(Upload)` |
 

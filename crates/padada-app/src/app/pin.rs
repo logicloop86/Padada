@@ -108,6 +108,7 @@ impl App {
         for pin in &self.pins {
             let texture = pin.texture.clone();
             let image = pin.image.clone();
+            let title = pin.title.clone();
             let seq = pin.seq;
             let lang = pin.lang;
             let size = *pin.size.lock().unwrap_or_else(|e| e.into_inner());
@@ -118,7 +119,7 @@ impl App {
             ctx.show_viewport_deferred(
                 pin.id,
                 egui::ViewportBuilder::default()
-                    .with_title(pin.title.clone())
+                    .with_title(title.clone())
                     .with_decorations(false)
                     .with_always_on_top()
                     .with_inner_size(size)
@@ -137,11 +138,13 @@ impl App {
                                 Color32::WHITE,
                             );
 
-                            let resp = ui.interact(
-                                rect,
-                                Id::unique("pin-surface"),
-                                Sense::click_and_drag(),
-                            );
+                            let resp = ui
+                                .interact(rect, Id::unique("pin-surface"), Sense::click_and_drag())
+                                .on_hover_text(tr(
+                                    lang,
+                                    "Ctrl+拖动可拖出到其他应用",
+                                    "Ctrl+drag to drag out",
+                                ));
 
                             let pointer = ui.ctx().pointer_hover_pos();
                             let hovered = pointer.map(|p| rect.contains(p)).unwrap_or(false);
@@ -328,7 +331,19 @@ impl App {
                             );
 
                             if resp.drag_started() && !rz.hovered() && !bar_hover {
-                                ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+                                if ui.input(|i| i.modifiers.command) {
+                                    if let Err(e) =
+                                        padada_platform::drag::drag_out(&title, &image)
+                                    {
+                                        *status
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner()) =
+                                            Some((format!("拖出失败：{e}"), Instant::now()));
+                                        ui.ctx().request_repaint();
+                                    }
+                                } else {
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+                                }
                             }
                             if resp.double_clicked()
                                 || ui.input(|i| i.key_pressed(Key::Escape))
