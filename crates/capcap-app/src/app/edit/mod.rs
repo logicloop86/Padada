@@ -372,6 +372,17 @@ impl App {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
                 }
+                EditorAction::InsertImage => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+                        .pick_file()
+                    {
+                        match image::open(&path) {
+                            Ok(img) => self.insert_image_annotation(&img.to_rgba8()),
+                            Err(e) => self.toast(format!("打开图片失败：{e}")),
+                        }
+                    }
+                }
                 EditorAction::Beautify => {
                     if let Some(doc) = self.doc.as_mut() {
                         doc.beautify();
@@ -480,6 +491,27 @@ impl App {
             a.translate(dx, dy);
             self.preview_dirty = true;
         }
+    }
+
+    /// 把一张图片按等比缩进文档中心，作为可编辑的图片标注插入。
+    fn insert_image_annotation(&mut self, img: &image::RgbaImage) {
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        let (dw, dh) = doc.size();
+        let (iw, ih) = (img.width().max(1) as f32, img.height().max(1) as f32);
+        // 最多占画布一半，避免一插入就把整张截图盖住。
+        let scale = ((dw as f32 * 0.5) / iw)
+            .min((dh as f32 * 0.5) / ih)
+            .min(1.0);
+        let w = (iw * scale).max(1.0);
+        let h = (ih * scale).max(1.0);
+        let rect = Rect::new((dw as f32 - w) / 2.0, (dh as f32 - h) / 2.0, w, h);
+        doc.snapshot();
+        let id = doc.add_image(std::sync::Arc::new(img.clone()), rect);
+        self.selected = Some(id);
+        self.tool = Tool::Select;
+        self.preview_dirty = true;
     }
 
     /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。

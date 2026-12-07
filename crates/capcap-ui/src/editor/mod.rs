@@ -31,6 +31,8 @@ pub enum EditorAction {
     Rotate,
     /// 给底图加留白、圆角与投影。
     Beautify,
+    /// 插入一张外部图片（以图片标注的形式，可拖动/删除/撤销）。
+    InsertImage,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,

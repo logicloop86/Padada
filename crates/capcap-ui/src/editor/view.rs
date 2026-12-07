@@ -425,6 +425,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Text
             | Crop
             | Beautify
+            | InsertImage
             | ColorPicker
             | Undo
             | Redo
@@ -467,6 +468,7 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
         ToolbarItem::Redo => Some(EditorAction::Redo),
         ToolbarItem::Rotate => Some(EditorAction::Rotate),
         ToolbarItem::Beautify => Some(EditorAction::Beautify),
+        ToolbarItem::InsertImage => Some(EditorAction::InsertImage),
         ToolbarItem::Save => Some(EditorAction::Save),
         ToolbarItem::Pin => Some(EditorAction::Pin),
         ToolbarItem::Close => Some(EditorAction::Cancel),

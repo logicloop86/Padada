@@ -27,6 +27,49 @@ pub(super) fn stroke_of(width: f32) -> Stroke {
     }
 }
 
+
+/// 把插入的图片缩放到目标矩形并叠进画布（alpha 预乘合成）。
+fn draw_image(pixmap: &mut Pixmap, src: &image::RgbaImage, rect: crate::geometry::Rect) {
+    let x0 = rect.x.round() as i64;
+    let y0 = rect.y.round() as i64;
+    let w = rect.w.round().max(1.0) as u32;
+    let h = rect.h.round().max(1.0) as u32;
+    let resized = image::imageops::resize(
+        src,
+        w.max(1),
+        h.max(1),
+        image::imageops::FilterType::Triangle,
+    );
+    let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
+    let data = pixmap.data_mut();
+    for sy in 0..h as i64 {
+        let dy = y0 + sy;
+        if dy < 0 || dy >= ph {
+            continue;
+        }
+        for sx in 0..w as i64 {
+            let dx = x0 + sx;
+            if dx < 0 || dx >= pw {
+                continue;
+            }
+            let s = resized.get_pixel(sx as u32, sy as u32);
+            let a = s[3] as u32;
+            if a == 0 {
+                continue;
+            }
+            let idx = ((dy * pw + dx) * 4) as usize;
+            let inv = 255 - a;
+            let sr = (s[0] as u32 * a + 127) / 255;
+            let sg = (s[1] as u32 * a + 127) / 255;
+            let sb = (s[2] as u32 * a + 127) / 255;
+            data[idx] = (sr + data[idx] as u32 * inv / 255) as u8;
+            data[idx + 1] = (sg + data[idx + 1] as u32 * inv / 255) as u8;
+            data[idx + 2] = (sb + data[idx + 2] as u32 * inv / 255) as u8;
+            data[idx + 3] = (a + data[idx + 3] as u32 * inv / 255) as u8;
+        }
+    }
+}
+
 pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
     match &a.kind {
         AnnotationKind::Rect => {
@@ -118,6 +161,11 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         AnnotationKind::Blur => {
             if let Some(r) = a.bounds_rect() {
                 blur_region(pixmap, r, (a.block * 0.6).max(2.0));
+            }
+        }
+        AnnotationKind::Image => {
+            if let (Some(img), Some(r)) = (a.image.as_ref(), a.bounds_rect()) {
+                draw_image(pixmap, img, r);
             }
         }
         AnnotationKind::Spotlight => {

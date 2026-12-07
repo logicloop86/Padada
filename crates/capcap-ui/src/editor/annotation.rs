@@ -133,6 +133,28 @@ pub fn paint_annotation(
                 }
             }
         }
+        AnnotationKind::Image => {
+            if let (Some(img), Some(last)) = (a.image.as_ref(), a.points.last()) {
+                let rect = ERect::from_two_pos(to_screen(a.points[0]), to_screen(*last));
+                let ctx = painter.ctx();
+                let id = egui::Id::unique(("annotation-image", a.id));
+                let tex = ctx
+                    .data(|d| d.get_temp::<egui::TextureHandle>(id))
+                    .or_else(|| {
+                        let handle = crate::tex::upload(ctx, format!("ann-image-{}", a.id), img);
+                        ctx.data_mut(|d| d.insert_temp(id, handle.clone()));
+                        Some(handle)
+                    });
+                if let Some(tex) = tex {
+                    painter.image(
+                        tex.id(),
+                        rect,
+                        ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+            }
+        }
         AnnotationKind::Spotlight => {
             if a.points.len() >= 2 {
                 let hole = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
