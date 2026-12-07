@@ -161,6 +161,12 @@ python3 tools/ui_check.py                                          # 含静态�
 - 2026-12-07（关于页改用本项目信息）：关于页不再照搬 capcap 的品牌与链接 —— 应用名改走 `capcap_core::brand::display`，图标字标取产品名首字符（拍 / P），副标题改为「截图与标注工具」，移除「源代码 / Star / 提需求 / 提 Bug / 检查更新」五个外链行，列表改为「版本 + 数据目录」并随行数收缩卡片高度；删除不再使用的 `widgets::paint_star`，`paint_app_icon` 不再内置 `⌘` 字面。`cargo check --workspace` 0 warning，86 个单测全过。
 - 2026-12-07（设置窗首次出现）：`--settings` 启动时视口在创建那一刻就按 760×560 逻辑点居中（不再先以 220×120 藏在屏幕外、首帧再挪过去），消除 Windows 把屏外窗口夹回默认位置造成的跳动；设置窗尺寸常量统一引用 `layout::WINDOW_W/H`，不再在窗口层重复写 760/560。
 - 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「啪嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
+- 2026-12-07（品牌图位图 / 开关与滑杆配色 / 标题栏平台差异）：
+  ① 关于页图标不再矢量近似，改用品牌图位图：`tools/gen_app_icon.py` 以泛洪填充取图标轮廓、按 alpha 预乘缩放生成 `crates/capcap-ui/assets/brand/app-icon.png`（256×256，四角透明），`paint_app_icon` 首帧解码上传纹理并缓存；`Palette::app_icon_*` 随之删除。
+  ② 开关「开」态恢复强调蓝 `#397BF5`（真机实测 57,123,245）：原 dark `switch_on` 误写成石墨灰 `#4C4E53`，参考图里的灰色是 AppKit 窗口失焦压低饱和度的样子，导致开关开着也像没开；小号圆把手/大号胶囊把手统一走这个颜色，滑块统一 `#E3E3E4`。
+  ③ SwiftUI 滑杆（截图页「投影大小」）填充由灰 `#616367` 改回强调蓝 `#397BF5`（与模块注释/FEATURES 里「蓝填充」一致）。
+  ④ 标题栏窗口控制按平台摆放：`platform::window_controls_on_left()`（assembly 声明 macOS=true）由 app 注入 `SettingsView`，macOS 左上三个红绿灯、Windows 右上角自绘关闭钮（悬停红底白 ×，点击关闭设置窗口）；UI 层不写平台判断。
+  实测：通用页开关开启后为 (57,123,245)、2 秒后不变灰；截图页两枚开关与投影滑杆均为蓝色；关于页品牌图图标显示正常；Windows 关闭钮点击后设置窗口隐藏、进程常驻。`cargo check --workspace` 0 warning，86 个单测全过。
 
 - 2026-12-07（设置控件统一 + 品牌图标 + 平台标题栏）：①开关全站只保留一种外观（44×20 轨道 + ⌀16 圆把手，开态 #397BF5、关态 #414449、滑块 #E3E3E4），删除 `ToggleShape` 与 `SUB_TOGGLE_*`，截图页不再单独用 42×21；②SwiftUI 滑杆填充改强调蓝 #397BF5；③关于页图标改为品牌图位图 `assets/brand/app-icon.png`（`tools/gen_app_icon.py` 生成，透明圆角），删除 `app_icon_*` 调色字段；④标题栏按平台摆放：macOS 左侧红绿灯、Windows 右侧关闭钮（`platform::window_controls_on_left`）。`cargo check --workspace` 0 warning，86 个单测全过；实机截图核对通用/截图/文件/图床/关于五页。
 
