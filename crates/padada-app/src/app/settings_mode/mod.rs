@@ -457,7 +457,7 @@ impl App {
     /// 录制「双击修饰键」：egui 不把单独按修饰键报成 Key 事件，
     /// 只能在录制期间自己看 modifiers 的上升沿，420ms 内两次同一个键算双击。
     /// 复制一条历史，成功后按 used_at 提到最前。
-    fn copy_history(&mut self, id: &str) {
+    pub(crate) fn copy_history(&mut self, id: &str) {
         let mut copied = false;
         if let Some(e) = self.history.iter().find(|e| e.id == id) {
             if e.kind == padada_core::history::HistoryKind::File {

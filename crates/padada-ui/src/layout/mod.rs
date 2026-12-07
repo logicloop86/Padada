@@ -38,6 +38,7 @@ pub mod tool_grid;
 pub mod capture;
 pub mod scroll;
 pub mod history;
+pub mod history_popup;
 pub mod files;
 pub mod imagehost;
 
