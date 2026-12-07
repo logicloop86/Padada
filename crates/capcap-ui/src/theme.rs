@@ -261,7 +261,7 @@ pub fn dark() -> Self {
             tool_tile_bg: Color32::from_rgb(0x42, 0x43, 0x4B),
             tool_tile_hover: Color32::from_rgb(0x4C, 0x50, 0x5A),
             tool_tile_stroke: Color32::from_rgb(0x4B, 0x4D, 0x54),
-            tool_icon: Color32::from_rgb(0xE3, 0xE4, 0xE8),
+            tool_icon: Color32::from_rgb(0xDA, 0xD9, 0xDA),
             tool_badge_bg: Color32::from_rgb(0x23, 0x24, 0x28),
             tool_badge_text: Color32::from_rgb(0xF2, 0xF3, 0xF5),
             tool_slot_dash: Color32::from_rgb(0x48, 0x4B, 0x50),
