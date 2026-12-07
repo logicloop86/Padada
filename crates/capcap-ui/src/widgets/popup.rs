@@ -1,0 +1,329 @@
+//! 弹出式选择：按钮外观、菜单绘制与几何命中（不走 egui::Popup）。
+
+use egui::{pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui};
+
+use crate::theme::{self, cr};
+
+use super::{text_ink_left, CONTROL_H};
+
+// ---- 弹出式选择 ----
+
+/// 上下两个 chevron，capcap 的弹出按钮用它表示「可展开」。
+fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
+    // 真机是上下两个独立的小 V（实测 ink 6 宽 × 9 高，上 V 顶点 114、臂末 117；
+    // 下 V 顶点 122、臂末 119，两 V 之间空 1px）。dx/dy/arm 三个数都是从这段
+    // ink 反推的，不要凭感觉改——早先 dy=3.4/arm=0.2 会把两个 V 糊成一坨菱形。
+    // 复量（真机录制页下拉，x 695..700 / y 114..122）：上 V 顶点 (697.5,114)、
+    // 臂末 (695,117)/(700,117)；下 V 顶点 (698,122)、臂末 y=119；两 V 中间空 1 行。
+    // 即 dx=2.5、顶点 ±4.0、臂末 ±1.0。
+    // 复量真机（x 695..700 / y 114..122，中心 118）：上 V 顶点 (697.5,114)、臂末 y=117；
+    // 下 V 顶点 y=122、臂末 y=119。即顶点距中线 4、臂末距中线 1
+    // （`arm` 是臂末到中线的距离，不是臂长；写成 3 会把 V 压成一条横线）。
+    // 逐像素对齐过：真机 ink 695..700 × 114..122（上 V 114/115/116，空 117，
+    // 下 V 119..122），笔画 1px、峰值亮度 219；我方 1.2 宽 + dx2.5 会外扩到 694..701。
+    let dx = 2.0;
+    let dy = 4.0;
+    let arm = 1.0;
+    let stroke = Stroke::new(1.0, color);
+    for dir in [-1.0_f32, 1.0] {
+        let tip = pos2(c.x, c.y + dir * dy);
+        painter.line_segment([pos2(c.x - dx, c.y + dir * arm), tip], stroke);
+        painter.line_segment([tip, pos2(c.x + dx, c.y + dir * arm)], stroke);
+    }
+}
+
+
+/// 卡片右上角的一枚「展开 / 收起」箭头（真机翻译页每卡两枚：∧ 收起、∨ 展开）。
+///
+/// 几何与下拉右侧的 ⇕ 同源（同一份 `paint_chevrons` 常数），这里只画一半。
+pub fn chevron_hit(ui: &mut Ui, center: Pos2, up: bool, key: &str) -> bool {
+    let rect = Rect::from_center_size(center, vec2(16.0, 16.0));
+    let resp = ui.interact(rect, ui.scope_id().with(("chev", key, up)), Sense::click());
+    let color = if resp.hovered() {
+        theme::text()
+    } else {
+        theme::text_dim()
+    };
+    let dx = 2.3;
+    let dy = 3.5;
+    let arm = 1.0;
+    let dir = if up { -1.0_f32 } else { 1.0 };
+    let tip = pos2(center.x, center.y + dir * dy);
+    let stroke = Stroke::new(1.2, color);
+    ui.painter().line_segment([pos2(center.x - dx, center.y + dir * arm), tip], stroke);
+    ui.painter().line_segment([tip, pos2(center.x + dx, center.y + dir * arm)], stroke);
+    resp.clicked()
+}
+
+/// 弹出按钮的**外观**（底 + 文字 + 右侧 ⇕），全项目唯一实现。
+/// 正常态、禁用态只是换色，几何一律走这里，避免两套圆角/内边距。
+pub fn paint_popup_face(
+    p: &Painter,
+    rect: Rect,
+    label: &str,
+    bg: Color32,
+    fg: Color32,
+    chevron: Color32,
+) {
+    p.rect_filled(rect, cr(6), bg);
+    // 必须走 ink 居中（`text_ink_left`）：`Painter::text` 配 `Align2::LEFT_CENTER`
+    // 是按**行高盒**居中，苹方的行高盒比字形 ink 高、且 y_offset 已挪 -3，
+    // 结果文字整体偏上 2.5px（实测 ink 109..121，真机 113..123）。
+    // 下拉值字号是 12（真机「手动选择」4 字 ink 宽 47 ≈ 12×4），
+    // 标题才是 13（「录制格式」ink 51）；早先统一用 13 导致值比标题还宽。
+    text_ink_left(
+        p,
+        Rect::from_min_max(
+            // 左内距 10、整块比按钮低 1：真机 ink 起点 (570,113)、按钮 560..709/108..127，
+            // 即 AppKit 的"行盒居中 + 光学下移 0.5~1"；我方按 ink 居中会正好高 1px。
+            pos2(rect.min.x + 10.0, rect.min.y + 1.0),
+            pos2(rect.max.x - 24.0, rect.max.y + 1.0),
+        ),
+        label,
+        theme::text_small(),
+        fg,
+        f32::INFINITY,
+    );
+    // chevron 中心比按钮几何中心低 0.5：真机 ink 114..122（中心 118），
+    // 按钮 108..127（中心 117.5）——同样是 AppKit 的光学居中。
+    // 箭头峰值真机 219，比下拉文字 226 略暗：直接给 text() 会到 242。
+    paint_chevrons(
+        p,
+        pos2(rect.max.x - 12.0, rect.center().y + 1.0),
+        chevron.gamma_multiply(0.9),
+    );
+}
+
+/// **禁用**的弹出按钮：只显示当前值，点不开、无 hover。
+///
+/// 真机录制页「麦克风输入设备」行：麦克风关着时整行禁用，
+/// 底色比正常下拉暗一档 (55,58,63)，文字 (105,107,112)，右侧仍有 ⇕ 但同为灰。
+pub fn popup_choice_off(ui: &mut Ui, width: f32, label: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
+    paint_popup_face(
+        ui.painter(),
+        rect,
+        label,
+        theme::control_bg_off(),
+        theme::text_off_dim(),
+        theme::text_off_dim(),
+    );
+}
+
+/// 弹出式单选框。外观与 capcap 一致：宽 `width`、高 26、圆角 6、
+/// 右侧 ⇕ 箭头，点开在下方弹出列表。
+///
+/// **全项目只有这一份**：任何页面都不许再用 `egui::ComboBox` 自绘，
+/// 否则高度、箭头、圆角会各写一套，必然不一致。
+/// 返回 `Some(新值)` 表示用户这次选了别的项。
+pub fn popup_choice<T: PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    current: &T,
+    items: &[T],
+    label: impl Fn(&T) -> String,
+    footer: Option<&str>,
+) -> Option<Pick<T>> {
+    popup_choice_sized_bg(
+        ui,
+        id,
+        width,
+        CONTROL_H,
+        (width * 1.5).max(160.0),
+        current,
+        items,
+        label,
+        footer,
+        None,
+    )
+}
+
+/// `popup_choice` 的可变尺寸版本：`height` 是按钮高、`menu_w` 是弹出菜单宽。
+///
+/// 真机两处实测不同：录制页是行内下拉（宽 149 / 高 20 / 菜单 223 宽），
+/// 文字识别页是整行下拉（宽 451 / **高 24** / 菜单只有 200 宽）。
+/// 其它页面一律走上面的 `popup_choice`，不要各自复制一份绘制。
+#[allow(clippy::too_many_arguments)]
+pub fn popup_choice_sized<T: PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    height: f32,
+    menu_w: f32,
+    current: &T,
+    items: &[T],
+    label: impl Fn(&T) -> String,
+    footer: Option<&str>,
+) -> Option<Pick<T>> {
+    popup_choice_sized_bg(ui, id, width, height, menu_w, current, items, label, footer, None)
+}
+
+/// `popup_choice_sized` 的**面底色可覆盖**版本：文字识别页的下拉浮在窗口底上
+/// （真机 (57,60,68)），行内下拉浮在卡片上（(65,67,74)），同一控件的底色随背景变，
+/// 所以底色是参数而不是常量。两者共用同一份绘制，不允许各写一遍。
+#[allow(clippy::too_many_arguments)]
+pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    height: f32,
+    menu_w: f32,
+    current: &T,
+    items: &[T],
+    label: impl Fn(&T) -> String,
+    footer: Option<&str>,
+    face_bg: Option<Color32>,
+) -> Option<Pick<T>> {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let base = face_bg.unwrap_or_else(theme::select_bg);
+    let bg = if resp.hovered() {
+        theme::control_bg_hover()
+    } else {
+        base
+    };
+    // 箭头也用前景白：真机箭头最亮像素 (219,219,220)，与下拉文字 (226,226,227) 同级，
+    // 用 text_dim 会暗一大截（看起来像禁用）。
+    paint_popup_face(ui.painter(), rect, &label(current), bg, theme::text(), theme::text());
+
+    // 菜单用 Area 手绘：`egui::Popup::menu` 的子 Ui 实测画不出文字（底色能画、label 全丢），
+    // 换成 Foreground 层的 Area 后完全正常，且宽度/位置完全可控。
+    // 用**字符串定值 id**：`ui.make_persistent_id` 依赖 ui.id，行内 scope 变化时会丢状态。
+    let open_id = egui::Id::unique(("ccwin-popup-open", id));
+    let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    let menu_id = egui::Id::unique(("ccwin-popup-menu", id));
+    if resp.clicked() {
+        open = !open;
+    }
+    // 真机（AppKit NSPopUpButton）实测三条：
+    //   1) 菜单**当前选中项压在按钮上**（选中行中心 == 按钮中心），所以菜单顶可能高于按钮顶；
+    //   2) 行高 24、菜单上下 padding 3、行左右各缩 4、选中行圆角 8；
+    //   3) 菜单宽 = 按钮宽 × 1.5，**允许溢出窗口被裁**（真机就是裁的，不是收进窗口）。
+    //
+    // 绘制**直接往 Foreground 层画**（`layer_painter`），不走 Area/Frame：
+    // Area 在本版本里连 `Frame::fill(RED)` 都画不出来（实测 0 红像素），
+    // 而 layer_painter 是纯 mesh 提交，必画、且 clip 就是整屏，越界自然被窗口裁掉。
+    let row_h = 24.0;
+    let row_pad = 3.0;
+    let rows = items.len() + usize::from(footer.is_some());
+    let sel_idx = items.iter().position(|it| it == current).unwrap_or(0) as f32;
+    let menu_rect = Rect::from_min_size(
+        pos2(
+            rect.min.x - 5.0,
+            rect.center().y - (sel_idx + 0.5) * row_h - row_pad,
+        ),
+        vec2(menu_w, rows as f32 * row_h + row_pad * 2.0),
+    );
+    let row_at = |p: Pos2| -> Option<usize> {
+        if menu_rect.x_range().contains(p.x) && p.y >= menu_rect.min.y + row_pad {
+            let i = ((p.y - menu_rect.min.y - row_pad) / row_h).floor();
+            if i >= 0.0 && (i as usize) < rows {
+                return Some(i as usize);
+            }
+        }
+        None
+    };
+
+    let mut out = None;
+    if open {
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        // 用 **press** 而不是 click：release 那一帧 `any_click()` 实测恒为 false
+        // （点击被判成拖动），只有 `any_pressed()` 可靠。
+        let (clicked, click_pos) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos()));
+        let hover_row = pointer.and_then(row_at);
+        // **Area 只用来“建立这一层”**：layer 不建立时，painter 提交的 mesh 会被整帧丢弃。
+        // 这是踩了两轮的坑——`layer_painter` 单独用画不出任何东西，`Frame` 在
+        // `interactable(false)` 的 Area 里也画不出。层建好之后全部用 `ui.painter()`
+        // 直接按坐标提交，不 allocate、不依赖布局，几何完全可控。
+        let texts: Vec<(String, bool)> = items
+            .iter()
+            .map(|it| (label(it), it == current))
+            .chain(footer.map(|f| (f.to_owned(), false)))
+            .collect();
+        egui::Area::new(menu_id)
+            .order(egui::Order::Foreground)
+            .fixed_pos(menu_rect.min)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                let p = ui.painter();
+                p.rect_filled(menu_rect, cr(10), theme::popup_bg());
+                p.rect_stroke(
+                    menu_rect,
+                    cr(10),
+                    Stroke::new(1.0, theme::stroke_subtle()),
+                    egui::StrokeKind::Inside,
+                );
+                for (i, (text, selected)) in texts.iter().enumerate() {
+                    let row_rect = Rect::from_min_size(
+                        pos2(
+                            menu_rect.min.x + 4.0,
+                            menu_rect.min.y + row_pad + i as f32 * row_h,
+                        ),
+                        // 高亮条宽 = min(按钮宽, 菜单宽) − 1：录制页菜单比按钮宽（条 = 按钮宽 −1），
+                        // 文字识别页菜单比按钮窄（条 = 菜单宽 −1），两处都能对上。
+                        vec2(width.min(menu_w) - 1.0, row_h),
+                    );
+                    let bg = if *selected {
+                        theme::menu_selected()
+                    } else if hover_row == Some(i) {
+                        theme::control_bg()
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    };
+                    if bg != egui::Color32::TRANSPARENT {
+                        p.rect_filled(row_rect, cr(8), bg);
+                    }
+                    let cy = row_rect.center().y;
+                    // 真机：勾选相对行左 +9、文字相对行左 +25.5（实测 462/478.5，行左 453）。
+                    let x = row_rect.min.x + 9.0;
+                    if *selected {
+                        p.text(
+                            pos2(x, cy),
+                            Align2::LEFT_CENTER,
+                            "✓",
+                            theme::text_label(),
+                            theme::text(),
+                        );
+                    }
+                    p.text(
+                        pos2(x + 16.5, cy),
+                        Align2::LEFT_CENTER,
+                        text,
+                        theme::text_label(),
+                        theme::text(),
+                    );
+                }
+            });
+
+        if clicked {
+            if let Some(pos) = click_pos {
+                if let Some(i) = row_at(pos) {
+                    if i < items.len() {
+                        out = Some(Pick::Item(items[i].clone()));
+                    } else if footer.is_some() {
+                        out = Some(Pick::Footer);
+                    }
+                    if out.is_some() {
+                        open = false;
+                    }
+                } else if !rect.contains(pos) && !menu_rect.contains(pos) {
+                    open = false;
+                }
+            }
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            open = false;
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
+    out
+}
+
+/// 下拉选择结果。`Footer` 是「恢复默认」这类动作项 —— 真机它是菜单最后一项，
+/// 点完落成某个预设（标签也变回那一项），所以它不进 `items` 列表。
+pub enum Pick<T> {
+    Item(T),
+    Footer,
+}
+

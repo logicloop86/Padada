@@ -1,0 +1,109 @@
+//! 自绘滚动条：绘制与命中共用同一份几何。
+
+use egui::{pos2, vec2, Painter, Rect, Sense, Ui};
+
+use crate::theme::{self, cr};
+
+pub fn scrollbar_thumb(
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+) -> Option<Rect> {
+    if content_h <= view_h + 0.5 {
+        return None;
+    }
+    let ratio = (view_h / content_h).clamp(0.0, 1.0);
+    let h = (track.height() * ratio).max(crate::layout::content::SCROLLBAR_MIN_H);
+    let travel = (track.height() - h).max(0.0);
+    let max_off = (content_h - view_h).max(1.0);
+    let t = (offset_y / max_off).clamp(0.0, 1.0);
+    let y = track.min.y + travel * t;
+    Some(Rect::from_min_size(pos2(track.min.x, y), vec2(track.width(), h)))
+}
+
+/// 滚动条的鼠标交互：返回"这一帧应该滚到的偏移"。
+///
+/// 规则与 macOS 一致：
+/// ① 按住滑块拖动 → 1:1 跟手（抓取点相对滑块的位置保持不变）
+/// ② 点轨道空白 → 直接跳到点击处（不做翻页动画，省得再引入一条动画状态）
+pub fn scrollbar_interact(
+    ui: &mut Ui,
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+) -> Option<f32> {
+    let thumb = scrollbar_thumb(track, offset_y, content_h, view_h)?;
+    let resp = ui.interact(
+        track,
+        ui.scope_id().with("ccwin-scrollbar"),
+        Sense::click_and_drag(),
+    );
+    // **点轨道要能跳**：单击是「按下 + 抬起」两个事件，抬起那一帧
+    // `is_pointer_button_down_on()` 已经是 false、`dragged()` 也是 false，
+    // 只有 `clicked()` 为真。旧写法在这里直接 return None，于是点滚动条
+    // 完全没反应（只能拖、不能点）。
+    let clicked = resp.clicked();
+    let holding = resp.is_pointer_button_down_on() || resp.dragged();
+    if !holding && !clicked {
+        return None;
+    }
+    // **只吃左键**：`is_pointer_button_down_on` 不区分按键，右键按住轨道
+    // 也会被当成拖动（右键本该什么都不做——原版 NSScroller 就是只认左键）。
+    if holding && !ui.input(|i| i.pointer.primary_down()) && !clicked {
+        return None;
+    }
+    let pos = ui.input(|i| i.pointer.interact_pos())?;
+    let travel = (track.height() - thumb.height()).max(0.0);
+    let max_off = (content_h - view_h).max(1.0);
+    // 抓取点：按住时记一次，之后一直用，避免滑块"跳"到指针中心。
+    let grab_key = egui::Id::unique("ccwin-scrollbar-grab");
+    let grab: f32 = if resp.drag_started() || resp.clicked() {
+        let g = if thumb.contains(pos) {
+            (pos.y - thumb.min.y).clamp(0.0, thumb.height())
+        } else {
+            thumb.height() / 2.0
+        };
+        ui.ctx().data_mut(|d| d.insert_temp(grab_key, g));
+        g
+    } else {
+        ui.ctx()
+            .data(|d| d.get_temp::<f32>(grab_key))
+            .unwrap_or(thumb.height() / 2.0)
+    };
+    let y = (pos.y - grab).clamp(track.min.y, track.min.y + travel);
+    let t = if travel > 0.0 { (y - track.min.y) / travel } else { 0.0 };
+    Some(t * max_off)
+}
+
+pub fn paint_scrollbar(
+    painter: &Painter,
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+) {
+    // 内容装得下就整条不画（真机通用页没有滚动条）。
+    if content_h <= view_h + 0.5 {
+        return;
+    }
+    // 真机实测（工具栏页，需滚动）：轨道 x 732..742、y 93..536，色 (46,48,55)；
+    // 滑块同宽、色 (162,163,167)，高 = 视口 × 内容比。
+    // 三点关键：① 有轨道（比面板底亮一档）② **常显**、不淡出
+    // ③ **不占位** —— 卡右边界任何页面都是 723，滚动条浮在右侧留白里。
+    painter.rect_filled(
+        track,
+        cr(crate::layout::content::SCROLLBAR_RADIUS),
+        theme::scroll_track(),
+    );
+    let Some(r) = scrollbar_thumb(track, offset_y, content_h, view_h) else {
+        return;
+    };
+    painter.rect_filled(
+        r,
+        cr(crate::layout::content::SCROLLBAR_RADIUS),
+        theme::scroll_thumb(),
+    );
+}
+
