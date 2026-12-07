@@ -19,12 +19,14 @@ mod clock;
 mod fonts;
 mod permission;
 mod pointer;
+mod tray;
 
 pub use audio::StubAudio;
 pub use clock::StubClock;
 pub use fonts::StubFonts;
 pub use permission::StubPermission;
 pub use pointer::StubPointer;
+pub use tray::StubTray;
 
 use crate::api::{
     closed_hotkey_channel, AutoStartBackend, Capability, HotkeyBackend, PathsBackend,

@@ -213,6 +213,7 @@ impl App {
                 }
                 SettingsAction::Lang(l) => {
                     self.settings.lang = l;
+                    self.sync_tray();
                     self.persist_settings();
                 }
                 SettingsAction::ShortcutRecord(action) => {
@@ -271,6 +272,7 @@ impl App {
                 }
                 SettingsAction::ShowMenuBarIcon(enabled) => {
                     self.settings.show_menu_bar_icon = enabled;
+                    self.sync_tray();
                     self.persist_settings();
                 }
                 SettingsAction::CopyToast(on) => {

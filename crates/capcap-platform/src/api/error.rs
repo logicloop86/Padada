@@ -16,6 +16,8 @@ pub enum Capability {
     TextRender,
     /// 系统授权状态查询（设置界面「权限」页）。
     Permission,
+    /// 菜单栏 / 托盘图标。
+    MenuBar,
 }
 
 impl Capability {
@@ -29,6 +31,7 @@ impl Capability {
             Self::AutoStart => "开机自启",
             Self::TextRender => "文字渲染",
             Self::Permission => "授权状态",
+            Self::MenuBar => "菜单栏图标",
         }
     }
 }

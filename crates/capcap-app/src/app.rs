@@ -17,6 +17,7 @@ mod output;
 mod pin;
 mod settings_mode;
 mod toast;
+mod tray;
 mod window;
 
 pub use mode::{Drag, Mode};
@@ -25,6 +26,8 @@ use pin::PinWindow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
+
+use capcap_platform::tray::TrayControl;
 use std::time::{Duration, Instant};
 
 use capcap_core::{Doc, Rect, Settings, Tool};
@@ -37,6 +40,8 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct App {
     pub(crate) trigger: Receiver<()>,
+    pub(crate) tray: TrayControl,
+    pub(crate) tray_events: Receiver<capcap_platform::tray::TrayAction>,
     pub(crate) settings: Settings,
     pub(crate) mode: Mode,
 
@@ -132,8 +137,11 @@ impl App {
         theme::apply_style(&cc.egui_ctx);
 
         let settings = storage::load_settings();
-        Self {
+        let (tray, tray_events) = capcap_platform::tray::spawn_tray();
+        let app = Self {
             trigger,
+            tray,
+            tray_events,
             tool: Tool::Rect,
             color: theme::to_color(settings.default_color),
             width: settings.default_width,
@@ -175,7 +183,9 @@ impl App {
             pending_initial: initial,
             bench: std::env::args().any(|a| a == "--bench").then(Bench::default),
             perm: capcap_platform::PermissionWatch::spawn(),
-        }
+        };
+        app.sync_tray();
+        app
     }
 }
 
@@ -209,6 +219,7 @@ impl eframe::App for App {
         if self.trigger.try_recv().is_ok() && self.mode == Mode::Hidden {
             self.begin_capture(&ctx);
         }
+        self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
         // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
         if self.mode != Mode::Settings

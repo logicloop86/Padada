@@ -1,0 +1,44 @@
+//! 托盘图标：跟着「显示菜单栏图标」开关显隐，并把菜单动作交回主流程。
+
+use capcap_core::i18n::tr;
+use capcap_platform::tray::{self, TrayAction};
+use egui::Context;
+
+use super::{App, Mode};
+
+impl App {
+    /// 按当前设置把托盘显示或收起。文案跟界面语言走。
+    pub(crate) fn sync_tray(&self) {
+        let lang = self.settings.lang;
+        self.tray.set_visible(
+            self.settings.show_menu_bar_icon,
+            tray::TrayLabels {
+                screenshot: tr(lang, "截图", "Screenshot").to_owned(),
+                settings: tr(lang, "设置", "Settings").to_owned(),
+                quit: tr(lang, "退出应用", "Quit").to_owned(),
+            },
+        );
+    }
+
+    /// 消化托盘线程送回来的点击。隐藏态每 60ms 醒一次，够用。
+    pub(crate) fn poll_tray(&mut self, ctx: &Context) {
+        while let Ok(action) = self.tray_events.try_recv() {
+            match action {
+                TrayAction::Screenshot => {
+                    if self.mode != Mode::Capture {
+                        self.begin_capture(ctx);
+                    }
+                }
+                TrayAction::Settings => {
+                    self.show_settings_window(ctx);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                TrayAction::Quit => {
+                    self.settings.show_menu_bar_icon = false;
+                    self.sync_tray();
+                    std::process::exit(0);
+                }
+            }
+        }
+    }
+}

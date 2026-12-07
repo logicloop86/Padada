@@ -64,6 +64,7 @@
   | 设置/历史落盘 | `capcap-platform::storage` |
   | 双击 Ctrl 触发 | `win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
   | 开机自启 | `win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
+  | 菜单栏 / 托盘图标 | `win::tray` / `macos::tray`，统一走 `TrayBackend` |
   | 字体文件定位 + **字面索引**（`FontFile`） | `win|macos::fonts`，取字节与缓存只在 `assembly::cjk_font/cjk_bold_font/symbol_font` |
   | 平台装配（**全项目唯一出现 `#[cfg(target_os)]` 的地方**） | `capcap-platform::assembly` |
   | 配色 token、字号标度、字体注入、全局 Style | `capcap-ui::theme` |

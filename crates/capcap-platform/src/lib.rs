@@ -74,3 +74,9 @@ pub mod clipboard {
 pub mod hotkey {
     pub use crate::assembly::{double_ctrl_supported, set_auto_start, spawn_double_ctrl};
 }
+
+/// 菜单栏 / 托盘。
+pub mod tray {
+    pub use crate::api::{TrayAction, TrayControl, TrayLabels};
+    pub use crate::assembly::{spawn_tray, tray_supported};
+}

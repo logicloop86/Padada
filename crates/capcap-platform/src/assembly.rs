@@ -229,11 +229,37 @@ pub fn set_auto_start(enabled: bool) -> Result<(), PlatformError> {
     backend().autostart.set_enabled(enabled)
 }
 
+// ===================== 菜单栏 / 托盘 =====================
+
+fn tray_backend() -> Box<dyn crate::api::TrayBackend> {
+    #[cfg(windows)]
+    {
+        Box::new(crate::win::WinTray)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(crate::macos::MacTray)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Box::new(crate::stub::StubTray)
+    }
+}
+
+pub fn tray_supported() -> bool {
+    tray_backend().supported()
+}
+
+pub fn spawn_tray() -> (crate::api::TrayControl, Receiver<crate::api::TrayAction>) {
+    tray_backend().spawn()
+}
+
 /// 能力总览，供设置界面统一查询（避免 UI 到处写平台判断）。
 pub fn capability_available(cap: Capability) -> bool {
     match cap {
         Capability::GlobalHotkey => double_ctrl_supported(),
         Capability::AutoStart => auto_start_supported(),
+        Capability::MenuBar => tray_supported(),
         // 以下能力在全部目标平台上由 portable 层提供
         Capability::ScreenCapture | Capability::WindowEnum | Capability::Clipboard => true,
         Capability::TextRender => true,

@@ -19,6 +19,7 @@ mod hotkey;
 mod paths;
 mod permission;
 mod pointer;
+mod tray;
 
 pub use audio::MacAudio;
 pub use autostart::MacAutoStart;
@@ -28,3 +29,4 @@ pub use hotkey::MacHotkey;
 pub use paths::MacPaths;
 pub use permission::MacPermission;
 pub use pointer::MacPointer;
+pub use tray::MacTray;

@@ -15,9 +15,11 @@
 //! 3. 不会「为了用一个方法被迫实现一整套」。
 
 mod error;
+pub(crate) mod tray;
 mod types;
 
 pub use error::{Capability, PlatformError};
+pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{
     monitor_at, window_at, BoundsUnit, CivilTime, MonitorInfo, PermissionKind, PermissionState,
     Snapshot, WindowInfo,
