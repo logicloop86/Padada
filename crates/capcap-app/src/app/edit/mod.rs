@@ -704,6 +704,9 @@ impl App {
 
             // 编辑器内动作：这些绑定不注册成系统热键（裸逗号/裸句号会抢输入法），
             // 但编辑窗口有焦点时必须真的生效。
+            if self.binding_pressed(&ctx, Action::CopyToClipboard) {
+                actions.push(EditorAction::Copy);
+            }
             if self.binding_pressed(&ctx, Action::PrevCapture) {
                 self.cycle_history(&ctx, -1);
             }

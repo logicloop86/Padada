@@ -1,5 +1,8 @@
 //! 设置用例：面板动作分发、设置持久化、历史加载与缩略图。
 
+use std::time::{Duration, Instant};
+
+use capcap_core::shortcut::{Trigger, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
 use capcap_platform::{hotkey, storage};
 use capcap_ui::settings_panel::{self, SettingsAction, SettingsTab, SettingsView};
 use capcap_ui::keymap;
@@ -227,6 +230,8 @@ impl App {
                         self.recording = None;
                     } else {
                         self.recording = Some(action);
+                        self.rec_mod_last = None;
+                        self.rec_mod_down = [false; 4];
                     }
                 }
                 SettingsAction::ShortcutClear(action) => {
@@ -329,6 +334,15 @@ impl App {
                 }
                 keymap::Recorded::None => {}
             }
+            if self.recording == Some(action) {
+                if let Some(t) = self.double_mod_record(&ctx) {
+                    self.settings
+                        .shortcuts
+                        .insert(action.id().to_string(), t.to_id());
+                    self.recording = None;
+                    self.persist_settings();
+                }
+            }
             ctx.request_repaint();
         }
 
@@ -364,6 +378,33 @@ impl App {
         {            self.persist_settings();
             self.go_hidden(&ctx);
         }
+    }
+    /// 录制「双击修饰键」：egui 不把单独按修饰键报成 Key 事件，
+    /// 只能在录制期间自己看 modifiers 的上升沿，420ms 内两次同一个键算双击。
+    fn double_mod_record(&mut self, ctx: &egui::Context) -> Option<Trigger> {
+        let m = ctx.input(|i| i.modifiers);
+        // Windows 上 Ctrl 会同时置 ctrl 与 command；存 META 才能与出厂默认
+        // 的「双击 ⌘」显示一致。macOS 上 ctrl 与 command 是两个键，分开存。
+        let bits = [
+            if m.command { MOD_META } else { MOD_CTRL },
+            MOD_ALT,
+            MOD_SHIFT,
+        ];
+        let down = [m.ctrl || m.command, m.alt, m.shift];
+        for i in 0..3 {
+            if down[i] && !self.rec_mod_down[i] {
+                if let Some((last, at)) = self.rec_mod_last {
+                    if last == bits[i] && at.elapsed() <= Duration::from_millis(420) {
+                        self.rec_mod_last = None;
+                        self.rec_mod_down = [false; 4];
+                        return Some(Trigger::DoubleMod(bits[i]));
+                    }
+                }
+                self.rec_mod_last = Some((bits[i], Instant::now()));
+            }
+            self.rec_mod_down[i] = down[i];
+        }
+        None
     }
 }
 
