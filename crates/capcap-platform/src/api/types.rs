@@ -40,6 +40,10 @@ pub struct MonitorInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundsUnit {
     /// 已经是逻辑点（macOS 的 CGDisplayBounds）。原样使用。
+    ///
+    /// 对称的另一半：Windows 构建里不会有代码构造它，但**不许删**——
+    /// 删掉 macOS 端就失去了"逻辑点"这个正确语义。
+    #[allow(dead_code)]
     Points,
     /// 物理像素（Windows 的 dmPelsWidth）。需要按 `scale` 折算。
     ///
