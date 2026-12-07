@@ -1,7 +1,7 @@
 //! 历史记录页：缓存开关 + 两个数量滑杆 + 历史面板示意。
 
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Rect, Sense, Ui};
+use egui::{pos2, vec2, Key, Rect, Sense, Ui};
 
 use crate::theme;
 use crate::widgets;
@@ -14,6 +14,22 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let lang = view.settings.lang;
     use crate::layout::history as h;
     ui.spacing_mut().item_spacing.y = 0.0;
+
+    // 历史键盘导航：搜索框/输入框有焦点时不抢方向键。
+    if ui.memory(|m| m.focused().is_none()) {
+        let down = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown));
+        let up = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowUp));
+        let enter = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
+        if down {
+            actions.push(SettingsAction::HistoryMove(1));
+        }
+        if up {
+            actions.push(SettingsAction::HistoryMove(-1));
+        }
+        if enter {
+            actions.push(SettingsAction::HistoryActivate);
+        }
+    }
 
     widgets::card_w(ui, card_w, |ui| {
         widgets::row_toggle_h2(
@@ -280,6 +296,9 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             ),
             vec2(card3.width() - h::LIST_PAD * 2.0, h::LIST_ROW_H),
         );
+        if view.history_cursor == Some(entry.id.as_str()) {
+            p.rect_filled(row, egui::CornerRadius::from(6), theme::tile_hover());
+        }
         let check = Rect::from_min_size(
             pos2(row.left(), row.center().y - 8.0),
             vec2(16.0, 16.0),

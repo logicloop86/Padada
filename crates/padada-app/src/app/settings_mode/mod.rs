@@ -86,6 +86,7 @@ impl App {
                 thumbs: &self.thumbs,
                 history_selected: &self.history_selected,
                 history_query: &mut self.history_query,
+                history_cursor: self.history_cursor.as_deref(),
                 tab: &mut self.settings_tab,
                 version: APP_VERSION,
                 data_dir: &data_dir,
@@ -187,24 +188,28 @@ impl App {
                     self.thumbs.clear();
                     self.history_selected.clear();
                 }
-                SettingsAction::CopyHistory(id) => {
-                    let mut copied = false;
-                    if let Some(e) = self.history.iter().find(|e| e.id == id) {
-                        if let Some(img) = storage::load_history_image(e) {
-                            match padada_platform::clipboard::copy_image(&img) {
-                                Ok(()) => {
-                                    copied = true;
-                                    self.toast_copied("已复制历史截图");
-                                }
-                                Err(e) => self.toast(format!("复制失败：{e}")),
-                            }
-                        }
+                SettingsAction::CopyHistory(id) => self.copy_history(&id),
+                SettingsAction::HistoryCursor(id) => self.history_cursor = Some(id),
+                SettingsAction::HistoryMove(delta) => {
+                    let len = self.history.len();
+                    if len == 0 {
+                        self.history_cursor = None;
+                    } else {
+                        let idx = self
+                            .history_cursor
+                            .as_ref()
+                            .and_then(|id| self.history.iter().position(|e| &e.id == id));
+                        let next = match idx {
+                            Some(i) => (i as i32 + delta).clamp(0, len as i32 - 1) as usize,
+                            None if delta >= 0 => 0,
+                            None => len - 1,
+                        };
+                        self.history_cursor = Some(self.history[next].id.clone());
                     }
-                    if copied {
-                        if let Some(entry) = storage::promote_history(&id) {
-                            self.history.retain(|e| e.id != id);
-                            self.history.insert(0, entry);
-                        }
+                }
+                SettingsAction::HistoryActivate => {
+                    if let Some(id) = self.history_cursor.clone() {
+                        self.copy_history(&id);
                     }
                 }
                 SettingsAction::EditHistory(id) => {
@@ -432,6 +437,28 @@ impl App {
     }
     /// 录制「双击修饰键」：egui 不把单独按修饰键报成 Key 事件，
     /// 只能在录制期间自己看 modifiers 的上升沿，420ms 内两次同一个键算双击。
+    /// 复制一条历史，成功后按 used_at 提到最前。
+    fn copy_history(&mut self, id: &str) {
+        let mut copied = false;
+        if let Some(e) = self.history.iter().find(|e| e.id == id) {
+            if let Some(img) = storage::load_history_image(e) {
+                match padada_platform::clipboard::copy_image(&img) {
+                    Ok(()) => {
+                        copied = true;
+                        self.toast_copied("已复制历史截图");
+                    }
+                    Err(e) => self.toast(format!("复制失败：{e}")),
+                }
+            }
+        }
+        if copied {
+            if let Some(entry) = storage::promote_history(id) {
+                self.history.retain(|e| e.id != id);
+                self.history.insert(0, entry);
+            }
+        }
+    }
+
     fn double_mod_record(&mut self, ctx: &egui::Context) -> Option<Trigger> {
         let m = ctx.input(|i| i.modifiers);
         // Windows 上 Ctrl 会同时置 ctrl 与 command；存 META 才能与出厂默认

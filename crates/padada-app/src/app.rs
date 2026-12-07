@@ -87,6 +87,8 @@ pub struct App {
     pub(crate) history_selected: BTreeSet<String>,
     /// 历史页搜索词（仅视图过滤，不落盘）。
     pub(crate) history_query: String,
+    /// 历史键盘光标（条目 id）。
+    pub(crate) history_cursor: Option<String>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
     pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
@@ -243,6 +245,7 @@ impl App {
             multi: BTreeSet::new(),
             history_selected: BTreeSet::new(),
             history_query: String::new(),
+            history_cursor: None,
             annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,

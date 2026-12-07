@@ -138,6 +138,9 @@ pub enum SettingsAction {
     SelectAllHistory,
     ClearHistorySelection,
     DeleteSelectedHistory,
+    HistoryCursor(String),
+    HistoryMove(i32),
+    HistoryActivate,
     ChooseSaveDir,
     ResetSaveDir,
     OpenSaveDir,
@@ -216,6 +219,8 @@ pub struct SettingsView<'a> {
     pub history_selected: &'a std::collections::BTreeSet<String>,
     /// 历史页搜索词（视图过滤）。
     pub history_query: &'a mut String,
+    /// 历史键盘光标。
+    pub history_cursor: Option<&'a str>,
     pub tab: &'a mut SettingsTab,
     pub version: &'a str,
     pub data_dir: &'a str,
