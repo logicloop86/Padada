@@ -504,7 +504,7 @@
 ## 2. 目录与模块职责（现状基线）
 
 ```
-/Users/admin/Doubao/chats/2026-12-05/new-chat/padada
+/Users/admin/Downloads/padada
 ├── Cargo.toml                     # workspace（版本、依赖、profile 统一锁死）
 ├── AGENTS.md                      # 本文件
 ├── padada-Windows-复刻方案.md      # 功能全景与平台映射参考（技术栈章节已作废）
