@@ -14,7 +14,7 @@
 | 剪贴板图片/文本 | ✅ | ✅ | ✅ | ✅（arboard） | 复制/读取失败 toast |
 | 全局快捷键 | ✅ | ✅ | ❌ 未接 CGEventTap | ❌ | 设置页可录制，但不触发；不弹错误 |
 | 双击修饰键触发 | ✅ | ✅ | ❌ | ❌ | 同上 |
-| 开机自启 | ✅ HKCU Run | ✅ | ❌ 未接 LaunchAgent | ❌ | 开关可落盘，不生效；不弹错误 |
+| 开机自启 | ✅ HKCU Run | ✅ | 🟡 LaunchAgent 已接，未 Mac 真机验收 | ❌ | 开关可落盘；macOS 走 plist + launchctl |
 | 托盘/菜单栏 | ✅ 通知区域 | ✅ | ❌ 未接 NSStatusItem | ❌ | 开关可落盘，不出现图标 |
 | 系统授权查询 | ➖ 不适用（返回 Unsupported） | ➖ 不适用（返回 Unsupported） | ✅ 辅助功能/录屏/麦克风 | ❌ 未接 Portal | mac 引导去系统设置；Win/Linux 显示「不适用」 |
 | 字体定位（含字面索引） | ✅ | ✅ | ✅ | ✅ 候选路径 | 字体缺失退回 egui 内置字体 |
@@ -42,7 +42,7 @@
 |---|---|---|---|
 | 全局快捷键 | ❌ | `macos/hotkey.rs` + CGEventTap | 需辅助功能授权，授权后重启进程 |
 | 双击修饰键 | ❌ | 同上 | 与全局快捷键同一套事件源 |
-| 开机自启 | ❌ | `macos/autostart.rs` + LaunchAgent | plist 路径用 `current_exe()`，不硬编码 |
+| 开机自启 | ✅ | `macos/autostart.rs` + LaunchAgent | plist 路径用 `current_exe()`，不硬编码；未 Mac 真机验收 |
 | 菜单栏图标 | ❌ | `macos/tray.rs` + NSStatusItem | 设置开关目前只落盘 |
 | 本机 OCR | ❌ | `macos/ocr.rs` + Vision | 返回 `Unsupported` |
 | 屏幕录制 | ❌ | `macos/record.rs` + AVFoundation | 返回 `Unsupported` |
@@ -112,7 +112,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 
 | 返回点 | 平台 | 能力 | 行为 |
 |---|---|---|---|
-| `macos/autostart.rs` | macOS | 开机自启 | `Unsupported(AutoStart)` |
+| `macos/autostart.rs` | macOS | 开机自启 | LaunchAgent plist + launchctl，`supported()=true`；未 Mac 真机验收 |
 | `macos/hotkey.rs` | macOS | 全局快捷键/双击修饰键 | `supported()=false`，返回关闭的服务（不抢键、不报错） |
 | `macos/tray.rs` | macOS | 菜单栏图标 | `unsupported_tray()` |
 | `macos/ocr.rs` | macOS | 本机 OCR | `Unsupported(Ocr)` |
