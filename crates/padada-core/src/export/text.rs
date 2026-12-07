@@ -56,6 +56,54 @@ pub(super) fn draw_text(
     color: [u8; 4],
     bold: bool,
     outline: bool,
+    rotation: f32,
+    center: crate::geometry::Pt,
+) {
+    if rotation.abs() < 0.001 {
+        draw_text_layer(pixmap, text, anchor, font_size, color, bold, outline);
+        return;
+    }
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let Some(mut layer) = Pixmap::new(w, h) else {
+        return;
+    };
+    draw_text_layer(&mut layer, text, anchor, font_size, color, bold, outline);
+    let src = layer.data().to_vec();
+    let (sin, cos) = (-rotation).sin_cos();
+    let dst = pixmap.data_mut();
+    let stride = w as usize * 4;
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 + 0.5 - center.x;
+            let dy = y as f32 + 0.5 - center.y;
+            let sx = (center.x + dx * cos - dy * sin).floor() as i32;
+            let sy = (center.y + dx * sin + dy * cos).floor() as i32;
+            if sx < 0 || sy < 0 || sx >= w as i32 || sy >= h as i32 {
+                continue;
+            }
+            let si = (sy as usize * stride) + sx as usize * 4;
+            let sa = src[si + 3] as u32;
+            if sa == 0 {
+                continue;
+            }
+            let di = y as usize * stride + x as usize * 4;
+            let inv = 255 - sa;
+            for c in 0..3 {
+                dst[di + c] = (src[si + c] as u32 + dst[di + c] as u32 * inv / 255) as u8;
+            }
+            dst[di + 3] = (sa + dst[di + 3] as u32 * inv / 255) as u8;
+        }
+    }
+}
+
+fn draw_text_layer(
+    pixmap: &mut Pixmap,
+    text: &str,
+    anchor: crate::geometry::Pt,
+    font_size: f32,
+    color: [u8; 4],
+    bold: bool,
+    outline: bool,
 ) {
     if outline {
         let edge = (font_size * 0.06).clamp(1.0, 2.5);
