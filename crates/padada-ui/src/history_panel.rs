@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, TextureHandle, Ui};
+use egui::{pos2, vec2, Color32, Key, Rect, Sense, Stroke, TextureHandle, Ui};
 use padada_core::history::HistoryEntry;
 use padada_core::i18n::{tr, Lang};
 
@@ -13,6 +13,7 @@ pub struct HistoryPanelView<'a> {
     pub lang: Lang,
     pub entries: &'a [HistoryEntry],
     pub thumbs: &'a HashMap<String, TextureHandle>,
+    pub cursor: usize,
 }
 
 pub enum HistoryPanelAction {
@@ -20,10 +21,31 @@ pub enum HistoryPanelAction {
     Copy(String),
     Edit(String),
     OpenSettings,
+    Move(i32),
 }
 
 pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
     let mut actions = Vec::new();
+    if ui.memory(|m| m.focused().is_none()) {
+        let down = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown));
+        let up = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowUp));
+        let enter = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
+        let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        if down {
+            actions.push(HistoryPanelAction::Move(1));
+        }
+        if up {
+            actions.push(HistoryPanelAction::Move(-1));
+        }
+        if enter {
+            if let Some(e) = view.entries.get(view.cursor.min(view.entries.len().saturating_sub(1))) {
+                actions.push(HistoryPanelAction::Copy(e.id.clone()));
+            }
+        }
+        if esc {
+            actions.push(HistoryPanelAction::Close);
+        }
+    }
     ui.painter().rect_filled(ui.max_rect(), 0, theme::window_bg());
     let full = ui.max_rect();
 
@@ -79,9 +101,16 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            for entry in view.entries {
+            for (index, entry) in view.entries.iter().enumerate() {
                 let (row, resp) =
                     ui.allocate_exact_size(vec2(ui.available_width(), h::ROW_H), Sense::click());
+                if index == view.cursor {
+                    ui.painter().rect_filled(
+                        row,
+                        egui::CornerRadius::from(7),
+                        theme::accent().gamma_multiply(0.22),
+                    );
+                }
                 if resp.hovered() {
                     ui.painter()
                         .rect_filled(row, egui::CornerRadius::from(7), theme::tile_hover());

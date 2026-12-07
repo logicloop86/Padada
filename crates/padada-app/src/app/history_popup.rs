@@ -24,6 +24,8 @@ impl App {
         let lang = self.settings.lang;
         let actions = Arc::new(Mutex::new(Vec::new()));
         let sink = actions.clone();
+        let cursor = Arc::new(std::sync::atomic::AtomicUsize::new(self.history_popup_cursor));
+        let cursor_view = cursor.clone();
         ctx.show_viewport_deferred(
             history_id(),
             egui::ViewportBuilder::default()
@@ -40,6 +42,7 @@ impl App {
                             lang,
                             entries: &entries,
                             thumbs: &thumbs,
+                            cursor: cursor_view.load(std::sync::atomic::Ordering::Relaxed),
                         };
                         let acts = history_panel::show(ui, &view);
                         if let Ok(mut a) = sink.lock() {
@@ -70,6 +73,18 @@ impl App {
                     self.open_history_doc(ctx, &id);
                     self.history_popup = false;
                     ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
+                }
+                HistoryPanelAction::Move(delta) => {
+                    let len = self.history.len();
+                    if len > 0 {
+                        self.history_popup_cursor = (self.history_popup_cursor as i32 + delta)
+                            .clamp(0, len as i32 - 1) as usize;
+                        cursor.store(
+                            self.history_popup_cursor,
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                        ctx.request_repaint();
+                    }
                 }
                 HistoryPanelAction::OpenSettings => {
                     self.history_popup = false;

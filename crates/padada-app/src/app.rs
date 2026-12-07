@@ -110,6 +110,8 @@ pub struct App {
     pub(crate) history_kind: Option<padada_core::history::HistoryKind>,
     /// 独立历史弹窗是否打开。
     pub(crate) history_popup: bool,
+    /// 历史弹窗键盘光标。
+    pub(crate) history_popup_cursor: usize,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
     pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
@@ -286,6 +288,7 @@ impl App {
             history_cursor: None,
             history_kind: None,
             history_popup: false,
+            history_popup_cursor: 0,
             annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,
