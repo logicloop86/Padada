@@ -120,16 +120,20 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
         height: img.height(),
         image: image_name,
         thumb: thumb_name,
+        starred: false,
     };
 
     let mut list = list_history();
     list.insert(0, entry.clone());
     let limit = limit.clamp(1, 800);
+    // 收藏条目不参与自动淘汰；只有全部都是收藏时才允许超出上限。
     while list.len() > limit {
-        if let Some(dropped) = list.pop() {
-            let _ = std::fs::remove_file(image_path(&dropped));
-            let _ = std::fs::remove_file(thumb_path(&dropped));
-        }
+        let Some(pos) = list.iter().rposition(|e| !e.starred) else {
+            break;
+        };
+        let dropped = list.remove(pos);
+        let _ = std::fs::remove_file(image_path(&dropped));
+        let _ = std::fs::remove_file(thumb_path(&dropped));
     }
     write_index(&list)?;
     Ok(entry)
@@ -137,6 +141,16 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
 
 pub fn load_history_image(entry: &HistoryEntry) -> Option<RgbaImage> {
     image::open(image_path(entry)).ok().map(|i| i.to_rgba8())
+}
+
+/// 切换收藏状态，返回新状态；条目不存在返回 None。
+pub fn toggle_history_star(id: &str) -> Option<bool> {
+    let mut list = list_history();
+    let entry = list.iter_mut().find(|e| e.id == id)?;
+    entry.starred = !entry.starred;
+    let value = entry.starred;
+    let _ = write_index(&list);
+    Some(value)
 }
 
 /// 删除单条历史（图片 + 缩略图 + 索引）。

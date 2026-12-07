@@ -12,6 +12,9 @@ pub struct HistoryEntry {
     /// 文件名（不含目录）
     pub image: String,
     pub thumb: String,
+    /// 收藏：达到数量上限时优先保留。
+    #[serde(default)]
+    pub starred: bool,
 }
 
 impl HistoryEntry {

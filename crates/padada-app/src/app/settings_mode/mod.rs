@@ -198,6 +198,13 @@ impl App {
                     self.persist_settings();
                     self.open_history_doc(&ctx, &id);
                 }
+                SettingsAction::ToggleHistoryStar(id) => {
+                    if let Some(starred) = storage::toggle_history_star(&id) {
+                        if let Some(entry) = self.history.iter_mut().find(|e| e.id == id) {
+                            entry.starred = starred;
+                        }
+                    }
+                }
                 SettingsAction::DeleteHistory(id) => {
                     if let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() {
                         storage::delete_history(&entry);
