@@ -63,7 +63,11 @@ impl HotkeyBackend for StubHotkey {
         false
     }
 
-    fn spawn(&self, _bindings: &std::collections::BTreeMap<String, String>) -> HotkeyService {
+    fn spawn(
+        &self,
+        _bindings: &std::collections::BTreeMap<String, String>,
+        _wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) -> HotkeyService {
         closed_hotkey_service()
     }
 }

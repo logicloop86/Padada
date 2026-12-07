@@ -17,7 +17,11 @@ impl HotkeyBackend for MacHotkey {
         false
     }
 
-    fn spawn(&self, _bindings: &BTreeMap<String, String>) -> HotkeyService {
+    fn spawn(
+        &self,
+        _bindings: &BTreeMap<String, String>,
+        _wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) -> HotkeyService {
         closed_hotkey_service()
     }
 }

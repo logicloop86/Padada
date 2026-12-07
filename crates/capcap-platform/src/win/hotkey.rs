@@ -30,11 +30,15 @@ impl HotkeyBackend for WinHotkey {
         true
     }
 
-    fn spawn(&self, bindings: &BTreeMap<String, String>) -> HotkeyService {
+    fn spawn(
+        &self,
+        bindings: &BTreeMap<String, String>,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) -> HotkeyService {
         let (events_tx, events) = channel::<HotkeyEvent>();
         let (updates_tx, updates) = channel::<BTreeMap<String, String>>();
         let initial = bindings.clone();
-        thread::spawn(move || run(initial, updates, events_tx));
+        thread::spawn(move || run(initial, updates, events_tx, wake));
         HotkeyService {
             control: HotkeyControl::new(updates_tx),
             events,
@@ -62,6 +66,7 @@ fn run(
     initial: BTreeMap<String, String>,
     updates: Receiver<BTreeMap<String, String>>,
     events: Sender<HotkeyEvent>,
+    wake: std::sync::Arc<dyn Fn() + Send + Sync>,
 ) {
     let mut bound = parse_bindings(&initial);
     let mut registered = register(&bound);
@@ -75,8 +80,8 @@ fn run(
             taps = [Tap::default(); 4];
         }
 
-        drain_messages(&registered, &events);
-        poll_double_taps(&bound, &mut taps, &events);
+        drain_messages(&registered, &events, &wake);
+        poll_double_taps(&bound, &mut taps, &events, &wake);
 
         thread::sleep(Duration::from_millis(POLL_MS));
     }
@@ -112,7 +117,11 @@ fn unregister(registered: &[(i32, Action)]) {
     }
 }
 
-fn drain_messages(registered: &[(i32, Action)], events: &Sender<HotkeyEvent>) {
+fn drain_messages(
+    registered: &[(i32, Action)],
+    events: &Sender<HotkeyEvent>,
+    wake: &std::sync::Arc<dyn Fn() + Send + Sync>,
+) {
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
         let has = unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) };
@@ -124,10 +133,15 @@ fn drain_messages(registered: &[(i32, Action)], events: &Sender<HotkeyEvent>) {
         }
         let id = msg.wParam as i32;
         if let Some((_, action)) = registered.iter().find(|(i, _)| *i == id) {
-            let _ = events.send(HotkeyEvent {
-                action: *action,
-                countdown: *action == Action::Capture && alt_down(),
-            });
+            if events
+                .send(HotkeyEvent {
+                    action: *action,
+                    countdown: *action == Action::Capture && alt_down(),
+                })
+                .is_ok()
+            {
+                wake();
+            }
         }
     }
 }
@@ -140,7 +154,12 @@ struct Tap {
 
 /// 四个逻辑修饰键：Ctrl / Alt / Shift / Win。Windows 上把 ⌘ 当作 Ctrl，
 /// 因为 core 的 MOD_META 在 macOS 是 ⌘、在本项目所有平台语义里都指"主修饰键"。
-fn poll_double_taps(bound: &[Bound], taps: &mut [Tap; 4], events: &Sender<HotkeyEvent>) {
+fn poll_double_taps(
+    bound: &[Bound],
+    taps: &mut [Tap; 4],
+    events: &Sender<HotkeyEvent>,
+    wake: &std::sync::Arc<dyn Fn() + Send + Sync>,
+) {
     let downs = [mod_down(0), mod_down(1), mod_down(2), mod_down(3)];
     let now = Instant::now();
     for (i, tap) in taps.iter_mut().enumerate() {
@@ -152,10 +171,15 @@ fn poll_double_taps(bound: &[Bound], taps: &mut [Tap; 4], events: &Sender<Hotkey
                     for b in bound {
                         if let Trigger::DoubleMod(m) = b.trigger {
                             if logical_mod(m) == i {
-                                let _ = events.send(HotkeyEvent {
-                                    action: b.action,
-                                    countdown: b.action == Action::Capture && alt_down(),
-                                });
+                                if events
+                                    .send(HotkeyEvent {
+                                        action: b.action,
+                                        countdown: b.action == Action::Capture && alt_down(),
+                                    })
+                                    .is_ok()
+                                {
+                                    wake();
+                                }
                             }
                         }
                     }

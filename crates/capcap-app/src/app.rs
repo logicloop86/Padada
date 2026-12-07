@@ -149,7 +149,11 @@ impl App {
 
         let settings = storage::load_settings();
         let (tray, tray_events) = capcap_platform::tray::spawn_tray();
-        let hotkeys = capcap_platform::hotkey::spawn_hotkeys(&settings.shortcuts);
+        let wake_ctx = cc.egui_ctx.clone();
+        let hotkeys = capcap_platform::hotkey::spawn_hotkeys(
+            &settings.shortcuts,
+            std::sync::Arc::new(move || wake_ctx.request_repaint()),
+        );
         let app = Self {
             hotkey_control: hotkeys.control,
             hotkey_events: hotkeys.events,

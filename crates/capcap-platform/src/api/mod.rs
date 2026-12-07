@@ -111,7 +111,15 @@ pub trait HotkeyBackend: Send + Sync {
     fn supported(&self) -> bool;
 
     /// 启动监听并注册当前绑定。不支持时返回空控制端 + 已关闭通道。
-    fn spawn(&self, bindings: &std::collections::BTreeMap<String, String>) -> HotkeyService;
+    ///
+    /// wake 由 app 注入（通常是 egui 的 request_repaint）：热键到达时窗口
+    /// 往往没有焦点、也就没有重绘事件，不主动唤醒的话事件会躺在通道里
+    /// 直到下一次用户碰窗口才被处理。
+    fn spawn(
+        &self,
+        bindings: &std::collections::BTreeMap<String, String>,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    ) -> HotkeyService;
 }
 
 /// 本地墙上时间。

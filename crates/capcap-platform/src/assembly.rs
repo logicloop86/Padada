@@ -240,8 +240,9 @@ pub fn hotkey_supported() -> bool {
 /// 按当前绑定启动全局快捷键监听。
 pub fn spawn_hotkeys(
     bindings: &std::collections::BTreeMap<String, String>,
+    wake: std::sync::Arc<dyn Fn() + Send + Sync>,
 ) -> HotkeyService {
-    backend().hotkey.spawn(bindings)
+    backend().hotkey.spawn(bindings, wake)
 }
 
 // ===================== 开机自启 =====================
