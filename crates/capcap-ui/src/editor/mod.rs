@@ -35,6 +35,8 @@ pub enum EditorAction {
     InsertImage,
     /// 选中一个表情。
     Emoji(String),
+    /// 识别当前画布里的文字（后台线程跑，结果回主线程复制）。
+    Ocr,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,

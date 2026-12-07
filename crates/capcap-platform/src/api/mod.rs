@@ -16,12 +16,14 @@
 
 mod error;
 pub(crate) mod hotkey;
+pub(crate) mod ocr;
 pub(crate) mod shell;
 pub(crate) mod tray;
 mod types;
 
 pub use error::{Capability, PlatformError};
 pub use hotkey::{HotkeyControl, HotkeyEvent, HotkeyService};
+pub use ocr::OcrBackend;
 pub use shell::ShellBackend;
 pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{

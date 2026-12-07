@@ -112,6 +112,8 @@ pub struct App {
     pub(crate) countdown_until: Option<Instant>,
     pub(crate) countdown_bounds: Option<Rect>,
     pub(crate) countdown_total: u32,
+    /// 后台 OCR 的结果通道（None = 没在识别）。
+    pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
     pub(crate) current_history: Option<String>,
 
@@ -210,6 +212,7 @@ impl App {
             countdown_until: None,
             countdown_bounds: None,
             countdown_total: 0,
+            ocr_rx: None,
             current_history: None,
             pins: Vec::new(),
             pin_counter: 0,
@@ -253,6 +256,7 @@ impl eframe::App for App {
         while let Ok(ev) = self.hotkey_events.try_recv() {
             self.handle_hotkey(&ctx, ev);
         }
+        self.poll_ocr(&ctx);
         self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
         // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。

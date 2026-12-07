@@ -19,4 +19,6 @@ arboard = { workspace = true }
 libc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+windows = { workspace = true }
 windows-sys = { workspace = true }
+pollster = { workspace = true }

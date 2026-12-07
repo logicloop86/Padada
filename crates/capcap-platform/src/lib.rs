@@ -77,6 +77,11 @@ pub mod hotkey {
     pub use crate::assembly::{hotkey_supported, set_auto_start, spawn_hotkeys};
 }
 
+/// 本机文字识别。
+pub mod ocr {
+    pub use crate::assembly::{ocr_supported, recognize_text};
+}
+
 /// 文件管理器：打开目录 / 定位文件。
 pub mod shell {
     pub use crate::assembly::{open_in_file_manager, reveal_in_file_manager};
