@@ -23,6 +23,7 @@ mod pointer;
 mod record;
 mod shell;
 mod window_pin;
+mod pin_drag;
 mod tray;
 
 pub use audio::MacAudio;
@@ -37,4 +38,5 @@ pub use pointer::MacPointer;
 pub use record::MacRecorder;
 pub use shell::MacShell;
 pub use window_pin::MacWindowPin;
+pub use pin_drag::MacDrag;
 pub use tray::MacTray;

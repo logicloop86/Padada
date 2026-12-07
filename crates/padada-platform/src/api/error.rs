@@ -30,6 +30,8 @@ pub enum Capability {
     Record,
     /// 跨虚拟桌面贴图。
     WindowPin,
+    /// 贴图拖出到其他应用。
+    DragOut,
 }
 
 impl Capability {
@@ -50,6 +52,7 @@ impl Capability {
             Self::Upload => "图床上传",
             Self::Record => "屏幕录制",
             Self::WindowPin => "跨桌面贴图",
+            Self::DragOut => "拖出图片",
         }
     }
 }
