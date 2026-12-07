@@ -2346,7 +2346,17 @@ fn permission_tab(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<SettingsAc
                 }
             });
             let last = i + 1 == PermissionKind::ALL.len();
-            let resp = widgets::row_link(ui, kind.title(lang), kind.subtitle(lang), badge, !last);
+            let h = crate::layout::row::PERMISSION_HS[i];
+            let dy = crate::layout::row::PERMISSION_DY[i];
+            let resp = widgets::row_link(
+                ui,
+                h,
+                dy,
+                kind.title(lang),
+                kind.subtitle(lang),
+                badge,
+                !last,
+            );
             if resp.clicked() {
                 actions.push(SettingsAction::OpenPermission(*kind));
             }

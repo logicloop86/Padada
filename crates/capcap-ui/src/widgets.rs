@@ -1276,22 +1276,21 @@ pub fn chip_button_auto(ui: &mut Ui, text: &str) -> bool {
 /// 返回的 `Response` 用于判定点击（跳转系统设置）。
 pub fn row_link(
     ui: &mut Ui,
+    h: f32,
+    dy: f32,
     title: &str,
     subtitle: &str,
     badge: Option<(&str, Color32, Color32)>,
     bottom_sep: bool,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(
-        vec2(ui.available_width(), crate::layout::row::H_LINK),
-        Sense::click(),
-    );
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let p = ui.painter();
 
     let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_link_medium(), theme::text());
     p.galley(
         pos2(
             rect.min.x + ROW_PAD,
-            rect.min.y + crate::layout::row::LINK_TITLE_DY - title_galley.size().y / 2.0,
+            rect.min.y + crate::layout::row::LINK_TITLE_DY + dy - title_galley.size().y / 2.0,
         ),
         title_galley.clone(),
         theme::text(),
@@ -1299,24 +1298,23 @@ pub fn row_link(
 
     if let Some((text, fg, bg)) = badge {
         let g = p.layout_no_wrap(text.to_owned(), theme::text_tiny(), fg);
-        // 左右各 10：真机徽章宽 41（文字 ink 29 + 2×6 的视觉内边距），
-        // 用 12 会宽出 2px。
-        let w = g.size().x + 10.0;
-        let h = 17.0;
+        // 左右各 12：真机徽章 360..387（宽 28），文字 ink 365..380。
+        let w = g.size().x + 12.0;
+        const BADGE_H: f32 = 17.0;
         let brect = Rect::from_min_size(
             pos2(
                 rect.min.x + ROW_PAD + title_galley.size().x + 8.0,
-                // 中心比标题 ink 中心再高 1px：徽章是实心块，视觉重心比文字低。
-                rect.min.y + crate::layout::row::LINK_TITLE_DY - 1.0 - h / 2.0,
+                // 胶囊中心与标题墨迹中心同高（真机 110..126 / 标题 ink 112..124）。
+                rect.min.y + crate::layout::row::LINK_TITLE_DY + dy - 2.0 - BADGE_H / 2.0,
             ),
-            vec2(w, h),
+            vec2(w, BADGE_H),
         );
         p.rect_filled(brect, cr(4), bg);
         p.text(brect.center(), Align2::CENTER_CENTER, text, theme::text_tiny(), fg);
     }
 
     p.text(
-        pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY),
+        pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY + dy),
         Align2::LEFT_CENTER,
         subtitle,
         theme::text_link_sub(),
@@ -1324,14 +1322,16 @@ pub fn row_link(
     );
 
     // 右侧 ">"：两条短线。颜色比正文暗一档，用 mix 从主题派生，换肤自动跟随。
+    // 箭头中心与标题墨迹同一条水平线：真机 125..132（中心 128.5）。
     let c = pos2(
         rect.max.x - crate::layout::row::LINK_CHEVRON_RIGHT,
-        rect.min.y + 34.0,
+        rect.min.y + 34.0 + dy,
     );
-    let col = theme::mix(theme::text_dim(), theme::content_panel(), 0.45);
+    // 真机箭头 ink 703..708 × 125..132（8 行）：臂 3.5、笔画 1.5。
+    let col = theme::mix(theme::text_dim(), theme::content_panel(), 0.40);
     let st = Stroke::new(1.5, col);
-    p.line_segment([pos2(c.x - 3.0, c.y - 4.5), pos2(c.x, c.y)], st);
-    p.line_segment([pos2(c.x, c.y), pos2(c.x - 3.0, c.y + 4.5)], st);
+    p.line_segment([pos2(c.x - 3.0, c.y - 3.5), pos2(c.x, c.y)], st);
+    p.line_segment([pos2(c.x, c.y), pos2(c.x - 3.0, c.y + 3.5)], st);
 
     // 通栏分隔线（不缩进，真机实测 x 与卡片同宽）。画在行底边上，不额外占高——
     // 用 `widgets::sep` 会多占 1px，三行下来卡片高会被撑到 188（真机 186）。
