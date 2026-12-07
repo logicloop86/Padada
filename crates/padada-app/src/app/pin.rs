@@ -1,7 +1,7 @@
 //! 贴图（钉在屏幕上）用例：创建置顶小窗、跟随拖动、双击关闭。
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use padada_core::export;
 use padada_ui::tex;
@@ -14,7 +14,10 @@ pub(crate) struct PinWindow {
     pub(crate) id: egui::ViewportId,
     pub(crate) title: String,
     pub(crate) texture: egui::TextureHandle,
-    pub(crate) size: egui::Vec2,
+    /// 当前窗口尺寸（拖动右下角手柄会改它）。
+    pub(crate) size: Arc<Mutex<egui::Vec2>>,
+    /// 原始宽高比，缩放时保持。
+    pub(crate) aspect: f32,
     pub(crate) alive: Arc<AtomicBool>,
 }
 
@@ -59,14 +62,17 @@ impl App {
         let texture = tex::upload(ctx, format!("pin-{seq}"), thumb);
 
         let ppp = ctx.pixels_per_point().max(0.1);
+        let size = vec2(
+            (thumb.width() as f32 / ppp).min(PIN_MAX_POINTS),
+            (thumb.height() as f32 / ppp).min(PIN_MAX_POINTS),
+        );
+        let aspect = if size.y > 1.0 { size.x / size.y } else { 1.0 };
         self.pins.push(PinWindow {
             id,
             title: title.clone(),
             texture,
-            size: vec2(
-                (thumb.width() as f32 / ppp).min(PIN_MAX_POINTS),
-                (thumb.height() as f32 / ppp).min(PIN_MAX_POINTS),
-            ),
+            size: Arc::new(Mutex::new(size)),
+            aspect,
             alive: Arc::new(AtomicBool::new(true)),
         });
         if pin_all {
@@ -88,7 +94,9 @@ impl App {
     pub(crate) fn update_pins(&mut self, ctx: &Context) {
         for pin in &self.pins {
             let texture = pin.texture.clone();
-            let size = pin.size;
+            let size = *pin.size.lock().unwrap_or_else(|e| e.into_inner());
+            let size_handle = pin.size.clone();
+            let aspect = pin.aspect.max(0.01);
             let alive = pin.alive.clone();
             ctx.show_viewport_deferred(
                 pin.id,
@@ -104,15 +112,68 @@ impl App {
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             let rect = ui.max_rect();
+                            let mut size = *size_handle.lock().unwrap_or_else(|e| e.into_inner());
                             ui.painter().image(
                                 texture.id(),
                                 rect,
                                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                                 Color32::WHITE,
                             );
-                            let resp =
-                                ui.interact(rect, Id::unique("pin-surface"), Sense::click_and_drag());
-                            if resp.drag_started() {
+
+                            let resp = ui.interact(
+                                rect,
+                                Id::unique("pin-surface"),
+                                Sense::click_and_drag(),
+                            );
+
+                            // 右下角缩放手柄：保持原图宽高比。
+                            let grip = egui::Rect::from_min_size(
+                                pos2(rect.max.x - 18.0, rect.max.y - 18.0),
+                                vec2(18.0, 18.0),
+                            );
+                            let rz = ui.interact(
+                                grip,
+                                Id::unique("pin-resize"),
+                                Sense::drag(),
+                            );
+                            if rz.hovered() || rz.dragged() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                            }
+                            if rz.dragged() {
+                                let d = ui.input(|i| i.pointer.delta());
+                                let w = (size.x + d.x).clamp(80.0, 1600.0);
+                                let mut h = w / aspect;
+                                let mut w = w;
+                                if h < 60.0 {
+                                    h = 60.0;
+                                    w = h * aspect;
+                                }
+                                size = vec2(w, h);
+                                *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = size;
+                                ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(size));
+                            }
+                            let a = if rz.hovered() || rz.dragged() {
+                                padada_ui::theme::accent()
+                            } else {
+                                Color32::from_white_alpha(170)
+                            };
+                            let p = ui.painter();
+                            p.line_segment(
+                                [
+                                    pos2(grip.max.x - 4.0, grip.max.y - 14.0),
+                                    pos2(grip.max.x - 14.0, grip.max.y - 4.0),
+                                ],
+                                egui::Stroke::new(1.5, a),
+                            );
+                            p.line_segment(
+                                [
+                                    pos2(grip.max.x - 4.0, grip.max.y - 8.0),
+                                    pos2(grip.max.x - 8.0, grip.max.y - 4.0),
+                                ],
+                                egui::Stroke::new(1.5, a),
+                            );
+
+                            if resp.drag_started() && !rz.hovered() {
                                 ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                             }
                             if resp.double_clicked()
