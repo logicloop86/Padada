@@ -15,6 +15,9 @@ pub struct HistoryEntry {
     /// 收藏：达到数量上限时优先保留。
     #[serde(default)]
     pub starred: bool,
+    /// 最近一次使用时间（复制/提序）；旧数据为 0 时回退到 created_at。
+    #[serde(default)]
+    pub used_at: u64,
 }
 
 impl HistoryEntry {

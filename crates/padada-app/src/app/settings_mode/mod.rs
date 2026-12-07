@@ -188,12 +188,22 @@ impl App {
                     self.history_selected.clear();
                 }
                 SettingsAction::CopyHistory(id) => {
+                    let mut copied = false;
                     if let Some(e) = self.history.iter().find(|e| e.id == id) {
                         if let Some(img) = storage::load_history_image(e) {
                             match padada_platform::clipboard::copy_image(&img) {
-                                Ok(()) => self.toast_copied("已复制历史截图"),
+                                Ok(()) => {
+                                    copied = true;
+                                    self.toast_copied("已复制历史截图");
+                                }
                                 Err(e) => self.toast(format!("复制失败：{e}")),
                             }
+                        }
+                    }
+                    if copied {
+                        if let Some(entry) = storage::promote_history(&id) {
+                            self.history.retain(|e| e.id != id);
+                            self.history.insert(0, entry);
                         }
                     }
                 }
