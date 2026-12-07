@@ -61,6 +61,8 @@ pub struct Palette {
     /// 下拉**按钮**常态底：真机实测 (65,67,74)，比普通控件底 (60,65,75) 亮一档。
     /// 注意别和 `popup_bg` 混：那个是弹出**菜单**的底 (#222428)。
     pub select_bg: Color32,
+    /// 文字识别页整行下拉的底（浮在窗口底上，真机 (57,60,68)，比行内下拉暗一档）
+    pub ocr_field_bg: Color32,
 
     pub toolbar_bg: Color32,
     pub toolbar_bg_solid: Color32,
@@ -230,6 +232,7 @@ pub fn dark() -> Self {
             toggle_off: Color32::from_rgb(0x41, 0x44, 0x49),
             toggle_knob: Color32::from_rgb(0xE3, 0xE3, 0xE4),
             select_bg: Color32::from_rgb(65, 67, 74),
+            ocr_field_bg: Color32::from_rgb(57, 60, 68),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0x1A, 0x1A, 0x1C, 0xFA),
             toolbar_bg_solid: Color32::from_rgb(0x1C, 0x1C, 0x1E),
@@ -347,6 +350,7 @@ pub fn dark() -> Self {
             toggle_off: Color32::from_rgb(0xC4, 0xC7, 0xCD),
             toggle_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             select_bg: Color32::from_rgb(0xF2, 0xF3, 0xF5),
+            ocr_field_bg: Color32::from_rgb(0xE9, 0xEA, 0xEE),
 
             toolbar_bg: Color32::from_rgba_premultiplied(0xF7, 0xF7, 0xF9, 0xFA),
             toolbar_bg_solid: Color32::from_rgb(0xF7, 0xF7, 0xF9),
@@ -774,7 +778,7 @@ color_getters!(
     slider_fill_soft,
     popup_bg, popup_hover, tool_rec_stroke, tool_rec_badge,
     slider_track_tick, slider_track, slider_fill, slider_knob, slider_knob_dim, slider_tick,
-    slider_track_dim, slider_knob_dim2,
+    slider_track_dim, slider_knob_dim2, ocr_field_bg,
 );
 
 // ===================== 换肤：从文件加载 =====================
@@ -899,6 +903,7 @@ impl Palette {
             "slider_tick" => &mut self.slider_tick,
             "slider_track_dim" => &mut self.slider_track_dim,
             "slider_knob_dim2" => &mut self.slider_knob_dim2,
+            "ocr_field_bg" => &mut self.ocr_field_bg,
             _ => return false,
         };
         *slot = c;
