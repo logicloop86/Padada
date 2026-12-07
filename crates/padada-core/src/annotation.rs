@@ -105,6 +105,26 @@ impl AnnotationKind {
         matches!(self, AnnotationKind::Text(_) | AnnotationKind::Number(_))
     }
 
+    /// 该标注对应的样式条工具；图片/放大镜没有可编辑样式。
+    pub fn tool(&self) -> Option<Tool> {
+        Some(match self {
+            AnnotationKind::Rect => Tool::Rect,
+            AnnotationKind::Ellipse => Tool::Ellipse,
+            AnnotationKind::Arrow => Tool::Arrow,
+            AnnotationKind::Line => Tool::Line,
+            AnnotationKind::Pen => Tool::Pen,
+            AnnotationKind::Highlighter => Tool::Highlighter,
+            // 马赛克/模糊/聚光灯的可见参数是区域与块大小，当前样式条没有对应控件，
+            // 不显示颜色/线宽条，避免“点了没效果”。
+            AnnotationKind::Mosaic
+            | AnnotationKind::Blur
+            | AnnotationKind::Spotlight => return None,
+            AnnotationKind::Text(_) => Tool::Text,
+            AnnotationKind::Number(_) => Tool::Number,
+            AnnotationKind::Image | AnnotationKind::Magnifier => return None,
+        })
+    }
+
     /// 面积型标注（可用矩形命中）。
     pub fn is_area(&self) -> bool {
         matches!(

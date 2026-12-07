@@ -89,6 +89,8 @@ pub struct EditorView<'a> {
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,
     pub selected: Option<u64>,
+    /// 选中标注对应的样式工具；Select 工具下据此显示样式条。
+    pub selected_tool: Option<Tool>,
     /// 鼠标悬停标注的包围盒（只画淡框）。
     pub hover_bounds: Option<padada_core::Rect>,
     /// 裁剪工具拖拽中的矩形（图片坐标）。
