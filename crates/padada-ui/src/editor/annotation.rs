@@ -46,10 +46,11 @@ pub fn paint_annotation(
         AnnotationKind::Rect => {
             if a.points.len() >= 2 {
                 let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
+                let radius = cr((a.corner * spx).clamp(0.0, 32.0) as u8);
                 if a.filled {
-                    painter.rect_filled(r, cr(0), color);
+                    painter.rect_filled(r, radius, color);
                 } else {
-                    painter.rect_stroke(r, cr(0), Stroke::new(width, color), egui::StrokeKind::Middle);
+                    painter.rect_stroke(r, radius, Stroke::new(width, color), egui::StrokeKind::Middle);
                 }
             }
         }

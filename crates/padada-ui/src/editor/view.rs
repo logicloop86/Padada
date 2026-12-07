@@ -166,14 +166,12 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         let emoji_mode = view.tool == Tool::Emoji;
         let fillable = matches!(view.tool, Tool::Rect | Tool::Ellipse);
         let boldable = view.tool.is_text_like();
+        let roundable = view.tool == Tool::Rect;
+        let extra = fillable as u8 + boldable as u8 + roundable as u8;
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
-            8.0 * 26.0
-                + 132.0
-                + PAD * 2.0
-                + 12.0
-                + if fillable || boldable { 30.0 } else { 0.0 }
+            8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
         };
         // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
         // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
@@ -323,6 +321,31 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 );
                 if resp.clicked() {
                     actions.push(EditorAction::Bold(!view.bold));
+                }
+            }
+
+            if roundable {
+                let rect = ERect::from_min_size(
+                    pos2(style_bar.max.x - PAD - 24.0 - 30.0, style_bar.center().y - 12.0),
+                    vec2(24.0, 24.0),
+                );
+                let resp = ui
+                    .interact(rect, Id::unique("round-toggle"), Sense::click())
+                    .on_hover_text(tr(view.lang, "圆角矩形", "Rounded corners"));
+                if view.rounded {
+                    painter.rect_filled(rect, cr(5), theme::accent());
+                } else if resp.hovered() {
+                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                }
+                let inner = ERect::from_center_size(rect.center(), vec2(14.0, 10.0));
+                let fg = if view.rounded {
+                    egui::Color32::WHITE
+                } else {
+                    view.color
+                };
+                painter.rect_stroke(inner, cr(4), Stroke::new(1.5, fg), egui::StrokeKind::Inside);
+                if resp.clicked() {
+                    actions.push(EditorAction::Rounded(!view.rounded));
                 }
             }
         }

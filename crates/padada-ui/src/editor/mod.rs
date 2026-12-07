@@ -37,6 +37,8 @@ pub enum EditorAction {
     Filled(bool),
     /// 切换文字加粗。
     Bold(bool),
+    /// 切换矩形圆角。
+    Rounded(bool),
     /// 选中一个表情。
     Emoji(String),
     /// 识别当前画布里的文字（后台线程跑，结果回主线程复制）。
@@ -70,6 +72,8 @@ pub struct EditorView<'a> {
     pub filled: bool,
     /// 文字是否加粗。
     pub bold: bool,
+    /// 矩形是否圆角。
+    pub rounded: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,

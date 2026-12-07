@@ -138,6 +138,9 @@ pub struct Annotation {
     /// 文字是否加粗。
     #[serde(default)]
     pub bold: bool,
+    /// 矩形的圆角半径（0 = 直角）。
+    #[serde(default)]
+    pub corner: f32,
     /// 文字字号 / 序号字号
     pub font_size: f32,
     /// 马赛克块尺寸
@@ -164,6 +167,7 @@ impl Annotation {
             width: 4.0,
             filled: false,
             bold: false,
+            corner: 0.0,
             font_size: 20.0,
             block: 10.0,
             zoom: 2.5,

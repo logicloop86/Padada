@@ -286,7 +286,12 @@ impl Annotation {
 fn rect_path(a: &Annotation) -> Option<tiny_skia::Path> {
     let r = a.bounds_rect()?;
     let mut pb = PathBuilder::new();
-    pb.push_rect(tiny_skia::Rect::from_xywh(r.x, r.y, r.w, r.h)?);
+    if a.corner > 0.5 {
+        let radius = a.corner.min(r.w * 0.5).min(r.h * 0.5);
+        push_round_rect(&mut pb, r.x, r.y, r.w, r.h, radius);
+    } else {
+        pb.push_rect(tiny_skia::Rect::from_xywh(r.x, r.y, r.w, r.h)?);
+    }
     pb.finish()
 }
 
