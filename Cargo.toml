@@ -33,6 +33,8 @@ eframe = { version = "=0.37.0", default-features = false, features = ["glow", "d
 egui = "=0.37.0"
 pollster = "0.3"
 ureq = { version = "2", features = ["json"] }
+hmac = "0.12"
+sha2 = "0.10"
 windows = { version = "0.62", features = [
     "Foundation",
     "Globalization",
