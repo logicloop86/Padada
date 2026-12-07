@@ -111,7 +111,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                     ui.painter().rect_filled(
                         row,
                         egui::CornerRadius::from(7),
-                        theme::accent().gamma_multiply(0.22),
+                        theme::select_blue().gamma_multiply(0.22),
                     );
                     if index != last_cursor {
                         ui.scroll_to_rect(row, Some(egui::Align::Center));
@@ -306,7 +306,7 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                         ui.painter().rect_filled(
                             card,
                             egui::CornerRadius::from(8),
-                            theme::accent().gamma_multiply(0.22),
+                            theme::select_blue().gamma_multiply(0.22),
                         );
                         if index != last_cursor {
                             ui.scroll_to_rect(card, Some(egui::Align::Center));
