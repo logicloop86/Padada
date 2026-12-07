@@ -15,6 +15,28 @@ const SETTINGS_SIZE: (f32, f32) = (
 );
 
 impl super::App {
+    pub(crate) fn show_recording_window(&self, ctx: &Context) {
+        let [w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
+        let display = self.screen_bounds;
+        ctx.send_viewport_cmd(ViewportCommand::Title(
+            padada_ui::recording::title(self.settings.lang).into(),
+        ));
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(
+            display.x + (display.w - w) / 2.0,
+            display.y + display.h / 4.0,
+        )));
+    }
+
+    fn reset_recording_window(&self, ctx: &Context) {
+        ctx.send_viewport_cmd(ViewportCommand::Title(padada_core::brand::NAME.into()));
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(false));
+    }
+
     /// 把窗口铺满给定的矩形，并置顶、去边框、锁定尺寸。
     ///
     /// `bounds` 是**逻辑点**（[`padada_platform::monitors`] 与
@@ -28,7 +50,7 @@ impl super::App {
     pub(crate) fn fill_screen(&self, ctx: &Context, bounds: Rect) {
         let pos = pos2(bounds.x, bounds.y);
         let size = vec2(bounds.w, bounds.h);
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
@@ -45,9 +67,8 @@ impl super::App {
         if self.recorder.is_some() {
             self.stop_recording(ctx);
         }
-        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(2.0, 2.0)));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(HIDDEN_POS, HIDDEN_POS)));
+        self.reset_recording_window(ctx);
+        self.move_window_offscreen(ctx);
         self.mode = Mode::Hidden;
         self.selection = None;
         self.selection_is_window = false;
@@ -60,6 +81,12 @@ impl super::App {
         self.text_editor = None;
         self.eyedropper = false;
         self.hide_at = None;
+    }
+
+    pub(crate) fn move_window_offscreen(&self, ctx: &Context) {
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(2.0, 2.0)));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(HIDDEN_POS, HIDDEN_POS)));
     }
 
     /// 以常规窗口打开设置界面（居中、可缩放、带边框）。
@@ -82,7 +109,7 @@ impl super::App {
         );
 
         // padada 设置窗口没有系统标题栏，顶栏由界面自绘
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));

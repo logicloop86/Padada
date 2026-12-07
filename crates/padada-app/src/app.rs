@@ -408,6 +408,9 @@ impl eframe::App for App {
         self.expire_toast();
 
         match self.mode {
+            Mode::Hidden if self.record_started.is_some() || self.record_rx.is_some() => {
+                self.view_recording(ui);
+            }
             Mode::Hidden => {
                 // 隐藏态在屏幕外保留 2×2 窗口，让事件循环与轮询保持活着。
                 ctx.request_repaint_after(Duration::from_millis(60));

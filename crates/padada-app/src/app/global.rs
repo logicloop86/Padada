@@ -107,13 +107,7 @@ impl App {
                     self.toast("请先进入编辑");
                 }
             }
-            Record => {
-                if self.mode == Mode::Edit {
-                    self.toggle_recording(ctx);
-                } else {
-                    self.toast("请先进入编辑");
-                }
-            }
+            Record => self.toggle_recording_from_global(ctx),
             MergeImages => self.merge_images(ctx),
             PinClipboardText => {
                 match padada_platform::clipboard::read_clipboard_text() {

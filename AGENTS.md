@@ -64,6 +64,8 @@
   | 设置/历史落盘 | `padada-platform::storage` |
   | 双击 Ctrl 触发 | `win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |
   | Windows 原生录屏与 MP4 封装 | `win::record::capture`（WGC）、`win::record::native`（会话）和 `win::record::video`（Media Foundation） |
+  | macOS 原生录屏与系统声 MP4 | `macos::record`（ScreenCaptureKit） |
+  | 录屏停止控件 | `padada-ui::recording`，由 `padada-app::app::recording` 调用 |
   | 开机自启 | `win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
   | 菜单栏 / 托盘图标 | `win::tray` / `macos::tray`，统一走 `TrayBackend` |
   | 字体文件定位 + **字面索引**（`FontFile`） | `win|macos::fonts`，取字节与缓存只在 `assembly::cjk_font/cjk_bold_font/symbol_font` |

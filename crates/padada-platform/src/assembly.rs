@@ -218,6 +218,18 @@ pub fn record_supported() -> bool {
     backend().recorder.supported()
 }
 
+pub fn record_system_audio_supported() -> bool {
+    backend().recorder.system_audio_supported()
+}
+
+pub fn record_gif_supported() -> bool {
+    backend().recorder.gif_supported()
+}
+
+pub fn record_microphone_supported() -> bool {
+    backend().recorder.microphone_supported()
+}
+
 /// 开始录制，返回可 stop 的句柄。同步启动进程，调用方应在用户动作里调用。
 pub fn start_recording(
     req: &RecordRequest,
