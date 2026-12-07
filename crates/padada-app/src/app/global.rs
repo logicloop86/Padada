@@ -102,9 +102,14 @@ impl App {
             }
             MergeImages => self.merge_images(ctx),
             PinClipboardText => {
-                // 这些动作的入口已存在，底层能力（上传 / OCR / 录制 / 合并）还没接，
-                // 明确告知用户而不是静默失败。
-                self.toast(format!("{} 暂不可用", ev.action.name(self.settings.lang)));
+                match padada_platform::clipboard::read_clipboard_text() {
+                    Ok(Some(text)) if !text.trim().is_empty() => {
+                        let img = padada_core::export::text_card(&text);
+                        self.pin_image(ctx, &img);
+                    }
+                    Ok(_) => self.toast("剪贴板里没有文本"),
+                    Err(e) => self.toast(format!("读取剪贴板失败：{e}")),
+                }
             }
         }
     }
