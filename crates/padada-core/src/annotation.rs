@@ -135,6 +135,9 @@ pub struct Annotation {
     pub width: f32,
     /// 矩形/椭圆是否填充
     pub filled: bool,
+    /// 文字是否加粗。
+    #[serde(default)]
+    pub bold: bool,
     /// 文字字号 / 序号字号
     pub font_size: f32,
     /// 马赛克块尺寸
@@ -160,6 +163,7 @@ impl Annotation {
             color: [255, 59, 48, 255],
             width: 4.0,
             filled: false,
+            bold: false,
             font_size: 20.0,
             block: 10.0,
             zoom: 2.5,

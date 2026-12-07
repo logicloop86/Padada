@@ -4,7 +4,7 @@ use tiny_skia::{FillRule, Pixmap, Transform};
 
 use crate::annotation::Annotation;
 
-use super::fonts::{font, font_for};
+use super::fonts::{bold_font, font, font_for};
 use super::shapes::{ellipse_path, paint_of};
 
 /// 在 pixmap 上混合单个字形覆盖度（premultiplied 目标，覆盖率与线性 alpha 混合）。
@@ -54,6 +54,7 @@ pub(super) fn draw_text(
     anchor: crate::geometry::Pt,
     font_size: f32,
     color: [u8; 4],
+    bold: bool,
 ) {
     let Some(default_font) = font() else { return };
     let (w, h) = (pixmap.width(), pixmap.height());
@@ -64,7 +65,12 @@ pub(super) fn draw_text(
         pen.x = anchor.x;
         let baseline = pen.y + font_size;
         for ch in line.chars() {
-            let font = font_for(ch).unwrap_or(default_font);
+            let bold_for_ch = if bold {
+                bold_font().filter(|f| f.lookup_glyph_index(ch) != 0)
+            } else {
+                None
+            };
+            let font = bold_for_ch.or_else(|| font_for(ch)).unwrap_or(default_font);
             let (metrics, bitmap) = font.rasterize(ch, font_size);
             if metrics.width > 0 && metrics.height > 0 {
                 let gx = (pen.x + metrics.xmin as f32).round() as i32;

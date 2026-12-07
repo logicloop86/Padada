@@ -32,6 +32,7 @@ pub fn text_card(text: &str) -> image::RgbaImage {
         crate::geometry::Pt::new(24.0, 24.0),
         18.0,
         [35, 35, 40, 255],
+        false,
     );
     image::RgbaImage::from_raw(w, h, pixmap.take())
         .unwrap_or_else(|| image::RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255])))

@@ -257,7 +257,7 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Text(text) => {
             if let Some(anchor) = a.points.first() {
-                draw_text(pixmap, text, *anchor, a.font_size, a.color);
+                draw_text(pixmap, text, *anchor, a.font_size, a.color, a.bold);
             }
         }
         AnnotationKind::Number(n) => {

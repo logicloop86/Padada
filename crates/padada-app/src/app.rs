@@ -79,6 +79,8 @@ pub struct App {
     pub(crate) font_size: f32,
     /// 新画的矩形/椭圆是否填充（样式条按钮控制）。
     pub(crate) filled: bool,
+    /// 新文字是否加粗。
+    pub(crate) bold: bool,
     pub(crate) active_id: Option<u64>,
     pub(crate) selected: Option<u64>,
     /// 鼠标悬停的标注 id（只用于悬停高亮）。
@@ -230,6 +232,7 @@ impl App {
             width: settings.default_width,
             font_size: settings.default_font_size,
             filled: false,
+            bold: false,
             settings,
             mode: Mode::Hidden,
             frozen: None,
