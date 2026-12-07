@@ -31,6 +31,10 @@ impl FontsBackend for WinFonts {
         SYMBOL_CANDIDATES
     }
 
+    fn emoji_font_candidates(&self) -> &'static [&'static str] {
+        &["C:\\Windows\\Fonts\\seguiemj.ttf"]
+    }
+
     /// 微软雅黑粗体是独立文件 `msyhbd.ttc`；缺失时退回常规字重的同一集合。
     fn cjk_bold_face(&self) -> Option<FontFile> {
         let path = if std::path::Path::new("C:\\Windows\\Fonts\\msyhbd.ttc").exists() {

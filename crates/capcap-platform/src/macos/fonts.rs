@@ -53,6 +53,13 @@ impl FontsBackend for MacFonts {
         SYMBOL_CANDIDATES
     }
 
+    fn emoji_font_candidates(&self) -> &'static [&'static str] {
+        &[
+            "/System/Library/Fonts/Apple Color Emoji.ttc",
+            "/System/Library/Fonts/Apple Symbols.ttf",
+        ]
+    }
+
     /// 苹方 SC Regular。苹方不存在时退回冬青黑体 W3（index 0）。
     fn cjk_face(&self) -> Option<FontFile> {
         if std::path::Path::new(PINGFANG).exists() {

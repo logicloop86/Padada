@@ -329,6 +329,22 @@ pub fn symbol_font() -> Option<(&'static [u8], u32)> {
     })
 }
 
+/// 表情字体（😀❤）。找不到就返回 None，文字里的表情会缺字，不影响其他功能。
+pub fn emoji_font() -> Option<(&'static [u8], u32)> {
+    static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
+    *FACE.get_or_init(|| {
+        backend()
+            .fonts
+            .emoji_font_candidates()
+            .iter()
+            .find_map(|path| std::fs::read(path).ok())
+            .map(|bytes| {
+                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+                (leaked, 0u32)
+            })
+    })
+}
+
 /// 中文粗体字面。同样「读文件 + 泄漏成 'static + 缓存」只写一次，
 /// 平台层只给「哪个文件、第几个 index」。
 pub fn cjk_bold_font() -> Option<(&'static [u8], u32)> {

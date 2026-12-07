@@ -81,6 +81,8 @@ pub struct App {
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
     pub(crate) crop_draft: Option<Rect>,
     pub(crate) crop_anchor: Option<Pt>,
+    /// 当前选中的表情（表情工具单击画布时放置）。
+    pub(crate) emoji: String,
     pub(crate) eyedropper: bool,
     pub(crate) text_editor: Option<edit::TextEditor>,
 
@@ -149,6 +151,7 @@ impl App {
             capcap_platform::cjk_font(),
             capcap_platform::symbol_font(),
             capcap_platform::cjk_bold_font(),
+            capcap_platform::emoji_font(),
         );
         theme::apply_style(&cc.egui_ctx);
 
@@ -187,6 +190,7 @@ impl App {
             selected: None,
             crop_draft: None,
             crop_anchor: None,
+            emoji: "😀".to_string(),
             eyedropper: false,
             text_editor: None,
             toast: None,

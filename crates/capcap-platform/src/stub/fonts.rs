@@ -23,6 +23,13 @@ impl FontsBackend for StubFonts {
         CANDIDATES
     }
 
+    fn emoji_font_candidates(&self) -> &'static [&'static str] {
+        &[
+            "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+        ]
+    }
+
     /// Linux 预留：DejaVu Sans 自带 ⌘⌥⇧⌃。
     fn symbol_font_candidates(&self) -> &'static [&'static str] {
         &[

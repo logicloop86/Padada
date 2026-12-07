@@ -33,6 +33,8 @@ pub enum EditorAction {
     Beautify,
     /// 插入一张外部图片（以图片标注的形式，可拖动/删除/撤销）。
     InsertImage,
+    /// 选中一个表情。
+    Emoji(String),
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,
@@ -56,6 +58,8 @@ pub struct EditorView<'a> {
     pub selected: Option<u64>,
     /// 裁剪工具拖拽中的矩形（图片坐标）。
     pub crop_draft: Option<capcap_core::Rect>,
+    /// 当前选中的表情（表情工具高亮它）。
+    pub emoji: &'a str,
     pub lang: Lang,
     pub eyedropper: bool,
     pub toast: Option<&'a str>,

@@ -23,6 +23,7 @@ pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
         Tool::Eraser => tr(lang, "橡皮擦", "Eraser"),
         Tool::Crop => tr(lang, "裁剪", "Crop"),
         Tool::Magnifier => tr(lang, "放大镜", "Magnifier"),
+        Tool::Emoji => tr(lang, "表情", "Emoji"),
     }
 }
 

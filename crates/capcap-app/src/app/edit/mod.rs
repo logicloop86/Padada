@@ -197,6 +197,23 @@ impl App {
                                     dirty = true;
                                 }
                             }
+                            Tool::Emoji => {
+                                doc.snapshot();
+                                if let Some(id) = doc.create(
+                                    Tool::Text,
+                                    vec![ip],
+                                    color,
+                                    width,
+                                    self.font_size.max(40.0),
+                                ) {
+                                    if let Some(a) = doc.get_mut(id) {
+                                        a.kind = AnnotationKind::Text(self.emoji.clone());
+                                        a.font_size = self.font_size.max(40.0);
+                                    }
+                                    self.selected = Some(id);
+                                }
+                                dirty = true;
+                            }
                             Tool::Text => {
                                 doc.snapshot();
                                 if let Some((id, font0, fixed, start_dist)) = text_resize {
@@ -371,6 +388,9 @@ impl App {
                 EditorAction::FontSize(f) => {
                     self.font_size = f;
                     self.restyle_selected(|a| a.font_size = f);
+                }
+                EditorAction::Emoji(e) => {
+                    self.emoji = e;
                 }
                 EditorAction::InsertImage => {
                     if let Some(path) = rfd::FileDialog::new()
@@ -629,6 +649,7 @@ impl App {
             drafting: drafting.as_ref(),
             selected: self.selected,
             crop_draft: self.crop_draft,
+            emoji: &self.emoji,
             lang: self.settings.lang,
             eyedropper: self.eyedropper,
             toast: self.toast_text(),

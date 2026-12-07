@@ -198,7 +198,7 @@ impl Doc {
                 let n = self.next_number();
                 AnnotationKind::Number(n)
             }
-            Tool::Select | Tool::Eraser | Tool::Crop => return None,
+            Tool::Select | Tool::Eraser | Tool::Crop | Tool::Emoji => return None,
         };
         let id = self.next_id;
         self.next_id += 1;

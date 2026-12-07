@@ -133,6 +133,7 @@ pub fn install_fonts(
     cjk: Option<(&'static [u8], u32)>,
     symbol: Option<(&'static [u8], u32)>,
     bold: Option<(&'static [u8], u32)>,
+    emoji: Option<(&'static [u8], u32)>,
 ) {
     let mut fonts = egui::FontDefinitions::default();
     let mut order: Vec<String> = Vec::new();
@@ -161,6 +162,15 @@ pub fn install_fonts(
             .font_data
             .insert("symbol".to_owned(), std::sync::Arc::new(data));
         order.push("symbol".to_owned());
+    }
+    if let Some((bytes, index)) = emoji {
+        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        data.index = index;
+        data.tweak.y_offset = TEXT_INK_DY;
+        fonts
+            .font_data
+            .insert("emoji".to_owned(), std::sync::Arc::new(data));
+        order.push("emoji".to_owned());
     }
     // 粗体字面：单独一个具名字体族，只给标题类文本用。
     let mut bold_installed = false;

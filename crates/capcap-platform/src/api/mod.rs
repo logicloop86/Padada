@@ -183,6 +183,11 @@ pub trait FontsBackend: Send + Sync {
     fn cjk_bold_face(&self) -> Option<FontFile> {
         None
     }
+
+    /// 表情字体候选（😀❤ 等）。没有时返回空表，文字里出现表情会画成空白。
+    fn emoji_font_candidates(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 /// 音频设备枚举。
