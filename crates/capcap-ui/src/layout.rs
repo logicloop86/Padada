@@ -414,8 +414,8 @@ mod tests {
 pub mod capture {
     /// 卡片之间的间隙（实测 13，比工具栏页紧 1）
     pub const CARD_GAP: f32 = 13.0;
-    /// 卡片左右内边距
-    pub const PAD: f32 = 16.0;
+    /// 卡片左右内边距（真机文字墨迹起于卡沿 +14，滑杆轨道 286..692 也是 +14）
+    pub const PAD: f32 = 14.0;
 
     /// 卡片 1（倒计时秒数）：94..207
     pub const C1_H: f32 = 113.0;
@@ -458,18 +458,19 @@ pub mod capture {
     pub const PREVIEW_TOP: (u8, u8, u8) = (201, 209, 223);
     pub const PREVIEW_BOTTOM: (u8, u8, u8) = (172, 179, 195);
     /// 小窗口（相对预览区左上）
-    pub const WIN_X: f32 = 97.0;
+    pub const WIN_X: f32 = 100.0;
     pub const WIN_Y: f32 = 26.0;
-    pub const WIN_W: f32 = 210.0;
+    pub const WIN_W: f32 = 208.0;
     pub const WIN_H: f32 = 63.0;
     pub const WIN_RADIUS: u8 = 6;
     /// 窗口标题栏高度与底色（真机：上 15px 是 #F1F1F1，下面是纯白，中间没有分隔线）
     pub const WIN_BAR_H: f32 = 15.0;
     pub const WIN_BAR: (u8, u8, u8) = (241, 241, 241);
     /// 窗口左上角三个红绿灯：直径、间距、距窗口左/上
-    pub const DOT_D: f32 = 5.0;
-    pub const DOT_GAP: f32 = 5.0;
-    pub const DOT_LEFT: f32 = 10.0;
+    // 真机三枚灯 ⌀7、中心距 11.5，红心 (397,380.5)；窗口左 386、顶 373。
+    pub const DOT_D: f32 = 7.0;
+    pub const DOT_GAP: f32 = 4.5;
+    pub const DOT_LEFT: f32 = 7.5;
     pub const DOT_TOP: f32 = 4.0;
 }
 
