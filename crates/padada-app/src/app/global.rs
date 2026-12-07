@@ -612,6 +612,31 @@ impl App {
         }
     }
 
+    /// 剪贴板文本历史：开启时把文本渲染成卡片写进历史列表。
+    pub(crate) fn record_clipboard_text(&mut self, ctx: &egui::Context, text: &str) {
+        if !self.settings.history_clipboard {
+            return;
+        }
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let short: String = if trimmed.chars().count() > 4000 {
+            trimmed.chars().take(4000).collect()
+        } else {
+            trimmed.to_owned()
+        };
+        let img = padada_core::export::text_card(&short);
+        if let Ok(entry) = padada_platform::storage::push_history_with_limit(
+            &img,
+            self.settings.history_text_limit,
+        ) {
+            self.history.insert(0, entry);
+            self.load_thumbs(ctx);
+            ctx.request_repaint();
+        }
+    }
+
     /// 把当前画布上传到设置页启用的图床（当前实现：自定义 HTTP）。
     pub(crate) fn start_upload(&mut self, ctx: &egui::Context) {
         if self.upload_rx.is_some() {

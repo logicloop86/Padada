@@ -83,8 +83,13 @@ fn write_index(list: &[HistoryEntry]) -> Result<()> {
     Ok(())
 }
 
-/// 新增一条历史，并按上限裁剪旧条目。
+/// 新增一条历史，并按图片历史上限（10–200）裁剪旧条目。
 pub fn push_history(img: &RgbaImage, limit: usize) -> Result<HistoryEntry> {
+    push_history_with_limit(img, limit.clamp(10, 200))
+}
+
+/// 新增一条历史，按调用方给的上限裁剪（文本历史允许到 800）。
+pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryEntry> {
     ensure(&history_dir());
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -119,7 +124,7 @@ pub fn push_history(img: &RgbaImage, limit: usize) -> Result<HistoryEntry> {
 
     let mut list = list_history();
     list.insert(0, entry.clone());
-    let limit = limit.clamp(10, 200);
+    let limit = limit.clamp(1, 800);
     while list.len() > limit {
         if let Some(dropped) = list.pop() {
             let _ = std::fs::remove_file(image_path(&dropped));
