@@ -266,6 +266,9 @@ impl App {
                                             if matches!(a.kind, AnnotationKind::Text(_)) {
                                                 self.bold = a.bold;
                                             }
+                                            if matches!(a.kind, AnnotationKind::Rect) {
+                                                self.rounded = a.corner > 0.5;
+                                            }
                                         }
                                         if !additive {
                                             doc.snapshot();
@@ -367,6 +370,9 @@ impl App {
                                 if matches!(tool, Tool::Rect | Tool::Ellipse) {
                                     if let Some(a) = id.and_then(|id| doc.get_mut(id)) {
                                         a.filled = self.filled;
+                                        if matches!(tool, Tool::Rect) && self.rounded {
+                                            a.corner = 12.0;
+                                        }
                                     }
                                 }
                                 self.active_id = id;
@@ -615,6 +621,15 @@ impl App {
                 EditorAction::Bold(b) => {
                     self.bold = b;
                     self.restyle_selected(|a| a.bold = b);
+                }
+                EditorAction::Rounded(r) => {
+                    self.rounded = r;
+                    let corner = if r { 12.0 } else { 0.0 };
+                    self.restyle_selected(|a| {
+                        if matches!(a.kind, AnnotationKind::Rect) {
+                            a.corner = corner;
+                        }
+                    });
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
@@ -1038,6 +1053,7 @@ impl App {
             font_size: self.font_size,
             filled: self.filled,
             bold: self.bold,
+            rounded: self.rounded,
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),
