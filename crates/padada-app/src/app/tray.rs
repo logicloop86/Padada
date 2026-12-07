@@ -16,6 +16,7 @@ impl App {
                 screenshot: tr(lang, "截图", "Screenshot").to_owned(),
                 fullscreen: tr(lang, "截全屏", "Capture full screen").to_owned(),
                 merge: tr(lang, "合并图片", "Merge images").to_owned(),
+                qrcode: tr(lang, "文本二维码", "Text QR code").to_owned(),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
@@ -37,6 +38,7 @@ impl App {
                     }
                 }
                 TrayAction::MergeImages => self.merge_images(ctx),
+                TrayAction::QrCode => self.qr_from_clipboard(ctx),
                 TrayAction::Settings => {
                     self.show_settings_window(ctx);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

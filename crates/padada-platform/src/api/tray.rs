@@ -17,6 +17,8 @@ pub enum TrayAction {
     CaptureFullScreen,
     /// 合并多张图片
     MergeImages,
+    /// 剪贴板文本生成二维码
+    QrCode,
     /// 打开设置窗口
     Settings,
     /// 退出进程
@@ -29,6 +31,7 @@ pub struct TrayLabels {
     pub screenshot: String,
     pub fullscreen: String,
     pub merge: String,
+    pub qrcode: String,
     pub settings: String,
     pub quit: String,
 }

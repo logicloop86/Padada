@@ -13,6 +13,7 @@ pub mod export;
 pub mod geometry;
 pub mod history;
 pub mod merge;
+pub mod qrcode;
 pub mod imagehost;
 pub mod i18n;
 pub mod ocr;
