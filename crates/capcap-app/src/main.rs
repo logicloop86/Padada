@@ -126,11 +126,38 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    let initial = initial_mode();
+    let initial_tab = initial_tab();
+    let initial_scroll = initial_scroll();
+
+    // 以设置态启动时，视口在创建那一刻就用目标尺寸与居中位置。
+    // 先以 220×120 藏在屏幕外、首帧再挪过去的话，Windows 会先把屏幕外
+    // 的窗口夹回默认位置，用户能看到一次明显的跳动（甚至先闪在屏幕角落）。
+    let (win_size, win_pos) = match initial {
+        Some(app::Mode::Settings) => {
+            let w = capcap_ui::layout::WINDOW_W;
+            let h = capcap_ui::layout::WINDOW_H;
+            let bounds = capcap_platform::monitors()
+                .iter()
+                .find(|m| m.primary)
+                .map(|m| m.bounds)
+                .unwrap_or(capcap_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+            (
+                [w, h],
+                [
+                    bounds.x + bounds.w / 2.0 - w / 2.0,
+                    bounds.y + bounds.h / 2.0 - h / 2.0,
+                ],
+            )
+        }
+        _ => ([220.0, 120.0], [-4000.0, -4000.0]),
+    };
+
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title(capcap_core::brand::NAME)
-            .with_inner_size([220.0, 120.0])
-            .with_position([-4000.0, -4000.0])
+            .with_inner_size(win_size)
+            .with_position(win_pos)
             .with_decorations(false)
             .with_resizable(false)
             .with_taskbar(false)
@@ -140,9 +167,6 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    let initial = initial_mode();
-    let initial_tab = initial_tab();
-    let initial_scroll = initial_scroll();
     eframe::run_native(
         "ccWin",
         options,

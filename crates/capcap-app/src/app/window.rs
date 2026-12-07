@@ -7,9 +7,12 @@ use egui::{pos2, vec2, Context, ViewportCommand, WindowLevel};
 use super::{Drag, Mode};
 
 const HIDDEN_POS: f32 = -4000.0;
-/// 设置窗口固定尺寸：与 capcap 真机实测一致（760×560，不可缩放）。
+/// 设置窗口固定尺寸：与真机实测一致（`layout::WINDOW_W/H`，760×560，不可缩放）。
 /// 界面按这个尺寸做逐像素对齐，因此不提供缩放，避免布局漂移。
-const SETTINGS_SIZE: (f32, f32) = (760.0, 560.0);
+const SETTINGS_SIZE: (f32, f32) = (
+    capcap_ui::layout::WINDOW_W,
+    capcap_ui::layout::WINDOW_H,
+);
 
 impl super::App {
     /// 把窗口铺满给定的矩形，并置顶、去边框、锁定尺寸。
