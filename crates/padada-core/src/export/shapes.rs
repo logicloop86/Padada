@@ -314,7 +314,13 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
         }
         AnnotationKind::Blur => {
             if let Some(r) = a.bounds_rect() {
-                blur_region(pixmap, r, (a.block * 0.6).max(2.0));
+                blur_rotated(
+                    pixmap,
+                    r,
+                    (a.block * 0.6).max(2.0),
+                    a.rotation_center(),
+                    a.rotation,
+                );
             }
         }
         AnnotationKind::Magnifier => {
@@ -427,6 +433,55 @@ fn pixelate_rotated(
             let si = sy * stride + sx * 4;
             let di = y as usize * stride + x as usize * 4;
             data[di..di + 4].copy_from_slice(&src[si..si + 4]);
+        }
+    }
+}
+
+/// 旋转模糊：先在原矩形上做一次模糊，再按目标像素反旋转采样。
+fn blur_rotated(
+    pixmap: &mut Pixmap,
+    rect: crate::geometry::Rect,
+    radius: f32,
+    center: crate::geometry::Pt,
+    angle: f32,
+) {
+    if angle.abs() < 0.001 {
+        blur_region(pixmap, rect, radius);
+        return;
+    }
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let Some(mut temp) = Pixmap::new(w, h) else {
+        return;
+    };
+    temp.data_mut().copy_from_slice(pixmap.data());
+    blur_region(&mut temp, rect, radius);
+    let (sin, cos) = (-angle).sin_cos();
+    let corners = [
+        crate::annotation::rotate_around(crate::geometry::Pt::new(rect.x, rect.y), center, angle),
+        crate::annotation::rotate_around(crate::geometry::Pt::new(rect.right(), rect.y), center, angle),
+        crate::annotation::rotate_around(crate::geometry::Pt::new(rect.right(), rect.bottom()), center, angle),
+        crate::annotation::rotate_around(crate::geometry::Pt::new(rect.x, rect.bottom()), center, angle),
+    ];
+    let x0 = corners.iter().map(|p| p.x).fold(f32::INFINITY, f32::min).floor() as i64;
+    let x1 = corners.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+    let y0 = corners.iter().map(|p| p.y).fold(f32::INFINITY, f32::min).floor() as i64;
+    let y1 = corners.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max).ceil() as i64;
+    let stride = w as usize * 4;
+    let src = temp.data();
+    let dst = pixmap.data_mut();
+    for y in y0.max(0)..y1.min(h as i64) {
+        for x in x0.max(0)..x1.min(w as i64) {
+            let dx = x as f32 + 0.5 - center.x;
+            let dy = y as f32 + 0.5 - center.y;
+            let px = center.x + dx * cos - dy * sin;
+            let py = center.y + dx * sin + dy * cos;
+            if px < rect.x || py < rect.y || px >= rect.right() || py >= rect.bottom() {
+                continue;
+            }
+            let di = y as usize * stride + x as usize * 4;
+            let si = py.floor().clamp(0.0, (h - 1) as f32) as usize * stride
+                + px.floor().clamp(0.0, (w - 1) as f32) as usize * 4;
+            dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
         }
     }
 }
@@ -570,6 +625,37 @@ mod tests {
         a.width = 4.0;
         doc.annotations.push(a);
         doc
+    }
+
+    #[test]
+    fn rotated_blur_changes_rotated_area_only() {
+        let mut img = image::RgbaImage::new(100, 100);
+        for y in 0..100 {
+            for x in 0..100 {
+                let c = if (x / 2 + y / 2) % 2 == 0 {
+                    image::Rgba([255, 0, 0, 255])
+                } else {
+                    image::Rgba([0, 0, 255, 255])
+                };
+                img.put_pixel(x, y, c);
+            }
+        }
+        let mut doc = Doc::new(img);
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Blur,
+            vec![Pt::new(10.0, 40.0), Pt::new(90.0, 60.0)],
+        );
+        a.block = 10.0;
+        a.rotation = std::f32::consts::FRAC_PI_2;
+        doc.annotations.push(a);
+        let out = crate::export::render(&doc);
+        let inside = out.get_pixel(50, 15).0;
+        let base = doc.image.get_pixel(50, 15).0;
+        assert_ne!(inside, base);
+        let outside = out.get_pixel(10, 50).0;
+        let base_out = doc.image.get_pixel(10, 50).0;
+        assert_eq!(outside, base_out);
     }
 
     #[test]
