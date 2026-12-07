@@ -39,6 +39,10 @@ extern "C" {
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
+pub(super) fn request_screen_capture() -> bool {
+    unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() }
+}
+
 // ---- 麦克风：AVFoundation 类方法 ----
 
 type ObjcId = *mut c_void;
@@ -112,9 +116,7 @@ impl PermissionBackend for MacPermission {
         if matches!(kind, PermissionKind::ScreenCapture) {
             // 未授权时先走一次正式请求，系统会把本进程列入清单并弹窗，
             // 用户之后在设置里能直接看到 Padada 这一条。
-            unsafe {
-                CGRequestScreenCaptureAccess();
-            }
+            request_screen_capture();
         }
         let url = format!("x-apple.systempreferences:com.apple.preference.security?{anchor}");
         let status = std::process::Command::new("open").arg(&url).status()?;

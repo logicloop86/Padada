@@ -15,11 +15,26 @@ fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()
 }
 
 impl App {
+    pub(crate) fn toggle_recording_from_global(&mut self, ctx: &egui::Context) {
+        if self.recorder.is_some() || self.pending_record.is_some() || self.mode == Mode::Edit {
+            self.toggle_recording(ctx);
+        } else {
+            self.toast(padada_core::tr!(
+                self.settings.lang,
+                "请先框选录制区域",
+                "Select an area to record first"
+            ));
+        }
+    }
+
     /// 录制按钮：未录制则开始，正在录制则停止并保存。
     pub(crate) fn toggle_recording(&mut self, ctx: &egui::Context) {
         if self.pending_record.take().is_some() {
             self.record_manual = false;
             self.record_default_name = None;
+            if matches!(self.mode, Mode::Capture | Mode::Edit) {
+                self.fill_screen(ctx, self.screen_bounds);
+            }
             return;
         }
         if self.recorder.is_some() {
@@ -35,9 +50,55 @@ impl App {
             return;
         }
         if !padada_platform::record::record_supported() {
-            self.toast("当前系统不支持屏幕录制");
+            self.toast(padada_core::tr!(
+                self.settings.lang,
+                "当前系统不支持屏幕录制",
+                "Screen recording is unavailable on this system"
+            ));
             return;
         }
+        let format = self.settings.record_format;
+        let manual = matches!(format, padada_core::settings::RecordFormat::Manual);
+        let gif = matches!(format, padada_core::settings::RecordFormat::Gif);
+        if gif && !padada_platform::record::record_gif_supported() {
+            self.toast(padada_core::tr!(
+                self.settings.lang,
+                "当前系统请使用 MP4 录制",
+                "Select MP4 to record on this system"
+            ));
+            return;
+        }
+        if self.settings.record_system_audio
+            && !padada_platform::record::record_system_audio_supported()
+        {
+            self.toast(padada_core::tr!(
+                self.settings.lang,
+                "当前系统暂不支持录制系统声音",
+                "System audio capture is unavailable on this system"
+            ));
+            return;
+        }
+        let mic = if self.settings.record_mic {
+            if !padada_platform::record::record_microphone_supported() {
+                self.toast(padada_core::tr!(
+                    self.settings.lang,
+                    "当前系统暂不支持录制麦克风",
+                    "Microphone capture is unavailable on this system"
+                ));
+                return;
+            }
+            let Some(device) = self.settings.mic_device.clone() else {
+                self.toast(padada_core::tr!(
+                    self.settings.lang,
+                    "请在录制设置中选择麦克风设备",
+                    "Select a microphone device in Recording settings"
+                ));
+                return;
+            };
+            Some(device)
+        } else {
+            None
+        };
         let dir = self
             .settings
             .record_dir
@@ -51,9 +112,6 @@ impl App {
             });
         let _ = std::fs::create_dir_all(&dir);
         let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
-        let format = self.settings.record_format;
-        let manual = matches!(format, padada_core::settings::RecordFormat::Manual);
-        let gif = !manual && matches!(format, padada_core::settings::RecordFormat::Gif);
         let stem = self.expanded_record_name(&dir, size);
         let path = if manual {
             // 先录到临时 MP4；停止后再让用户选保存位置与 MP4/GIF。
@@ -64,11 +122,6 @@ impl App {
         };
         self.record_manual = manual;
         self.record_default_name = Some(stem);
-        let mic = if self.settings.record_mic {
-            self.settings.mic_device.clone()
-        } else {
-            None
-        };
         let region = self.selection.map(|sel| {
             let scale = self.screen_scale.max(0.0001);
             let width = ((sel.w.round() as u32).max(2)) & !1;
@@ -78,12 +131,14 @@ impl App {
                 y: (self.screen_bounds.y * scale + sel.y).round() as i32,
                 width,
                 height,
+                pixels_per_point: scale,
             }
         });
         let mut req = padada_platform::record::RecordRequest {
-            output: path.clone(),
+            output: super::output::unique_path(&path),
             fps: 30,
             gif,
+            system_audio: self.settings.record_system_audio,
             mic,
             region,
             ffmpeg: self
@@ -112,8 +167,8 @@ impl App {
         if matches!(self.mode, Mode::Capture | Mode::Edit)
             && !padada_platform::record::record_needs_ffmpeg(&req)
         {
-            // Apply the viewport move before WGC sees its first live frame.
-            self.go_hidden(ctx);
+            // Move the frozen overlay away before the first live frame.
+            self.move_window_offscreen(ctx);
             self.pending_record = Some(req);
             ctx.request_repaint_after(Duration::from_millis(60));
         } else {
@@ -122,20 +177,24 @@ impl App {
     }
 
     fn open_recording(&mut self, ctx: &egui::Context, req: padada_platform::record::RecordRequest) {
+        let native = !padada_platform::record::record_needs_ffmpeg(&req);
         match padada_platform::record::start_recording(&req) {
             Ok(rec) => {
+                if native {
+                    self.go_hidden(ctx);
+                }
                 self.recorder = Some(rec);
                 self.record_started = Some(Instant::now());
                 self.record_output = Some(req.output);
-                let note = if self.settings.record_system_audio {
-                    "（系统声音暂不支持）"
-                } else {
-                    ""
-                };
-                self.toast(format!("开始录制{note}，再点一次停止"));
+                if self.mode == Mode::Hidden {
+                    self.show_recording_window(ctx);
+                }
                 ctx.request_repaint();
             }
             Err(e) => {
+                if native && matches!(self.mode, Mode::Capture | Mode::Edit) {
+                    self.fill_screen(ctx, self.screen_bounds);
+                }
                 self.record_manual = false;
                 self.record_default_name = None;
                 let lang = self.settings.lang;
@@ -160,13 +219,20 @@ impl App {
             .parent()
             .map(std::path::Path::to_path_buf)
             .unwrap_or_else(padada_platform::storage::default_save_dir);
-        let Some(dest) = rfd::FileDialog::new()
+        let mut dialog = rfd::FileDialog::new()
             .set_directory(&dir)
             .set_file_name(format!("{stem}.mp4"))
-            .add_filter("MP4 视频", &["mp4"])
-            .add_filter("GIF 动图", &["gif"])
-            .save_file()
-        else {
+            .add_filter(
+                padada_core::tr!(self.settings.lang, "MP4 视频", "MP4 video"),
+                &["mp4"],
+            );
+        if padada_platform::record::record_gif_supported() {
+            dialog = dialog.add_filter(
+                padada_core::tr!(self.settings.lang, "GIF 动图", "Animated GIF"),
+                &["gif"],
+            );
+        }
+        let Some(dest) = dialog.save_file() else {
             let _ = std::fs::remove_file(temp);
             self.toast("已取消保存录制");
             return;
@@ -215,13 +281,24 @@ impl App {
         };
         self.record_started = None;
         let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
         std::thread::spawn(move || {
             let out = rec.stop().map_err(|e| e.to_string());
             let _ = tx.send(out);
+            repaint.request_repaint_of(egui::ViewportId::ROOT);
         });
         self.record_rx = Some(rx);
         self.toast("正在保存录制…");
         ctx.request_repaint_after(Duration::from_millis(80));
+    }
+
+    pub(crate) fn view_recording(&mut self, ui: &mut egui::Ui) {
+        let elapsed = self.record_started.map(|started| started.elapsed());
+        if let Some(padada_ui::recording::RecordingAction::Stop) =
+            padada_ui::recording::show(ui, self.settings.lang, elapsed)
+        {
+            self.stop_recording(&ui.ctx().clone());
+        }
     }
 
     pub(crate) fn poll_record(&mut self, ctx: &egui::Context) {
@@ -264,6 +341,9 @@ impl App {
                 self.record_output = None;
                 self.toast("录制线程异常退出");
             }
+        }
+        if self.record_rx.is_none() && self.mode == Mode::Hidden {
+            self.go_hidden(ctx);
         }
     }
 }

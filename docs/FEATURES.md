@@ -69,7 +69,7 @@
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
 | 42 | 图片合并 | 多图拼接、拖拽排序、设置持久化 | core::merge | ✅ 多选竖排合并（白底/居中/12px 间隔），core 单测覆盖 |
-| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 ffmpeg MP4/GIF/选区/麦克风已接；手动选择=录完弹保存框（MP4/GIF）；系统声、原生编码待做（见 #90/#91） |
+| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（含可选系统声）；Windows 无声 MP4 走原生路径，GIF 和指定麦克风仍走 FFmpeg（见 #90/#91） |
 | 44 | 文本二维码 | 文本/剪贴板生成、编辑器内识别 | core::qrcode | ✅ 托盘「文本二维码」读取剪贴板，生成二维码进编辑器；编辑器内识别未做 |
 | 45 | 历史再进编辑器 | 复用不重截 | app | ✅ |
 
@@ -208,6 +208,7 @@ python3 tools/ui_check.py                                          # 含静态�
 | D11 | 开关形状 | 全站统一 44×20 轨道 + ⌀16 圆把手 | 真机按 controlSize 分 34×20 圆把手 / 42×21 胶囊把手 | 用户反馈 2026-12-07 | ✅ 有意统一（产品决定：同页开关形状必须一致） |
 | D12 | 编辑器右侧竖排动作栏 | 保存/钉图/取消/确认在右侧竖栏（长截图/上传/录屏置灰） | padada 是选区右侧竖排（保存/钉图/×/✓ 等 7 项） | padada `images/editor.png` | ✅ 已对齐（2026-12-07） |
 | D13 | 编辑工具栏工具集 | 底部工具栏改为渲染 `settings.toolbar.primary`（默认 23 项，顺序与 padada 一致）；已接行为：矩形/椭圆/直线/箭头/画笔/荧光笔/聚光灯/马赛克/橡皮/序号/文字/取色/撤销/重做/旋转/保存/钉图/取消/确认/移动选区；置灰：表情/插入图片/放大镜/美化/裁剪/文字识别/翻译；侧栏渲染 `side`（默认滚动截图/上传/保存/钉图/录制/取消/确认） | padada 同一份布局 | padada `images/editor.png` + 设置页工具栏模型 | 🟡 布局已对齐；7 个工具行为待实现 |
+| D14 | 通用页侧栏第 7 行回归锚点 | 深浅两套实测 y=446..459 | `ui_check.py` 基准 y=462..472 | `/tmp/padada_check_general_dark.png`、`/tmp/padada_check_general_light.png` | ⬜ 原始 `master` 也有此差异，待对照原版判断是布局还是量测口径 |
 | D14 | 旋转后再拖选区手柄 | 会把底图重新从冻结帧裁切，旋转结果丢失 | 旋转应作为画布编辑保留 | 本轮实现 | ✅ 旋转已纳入文档撤销栈；拖手柄重裁仍会以冻结帧为准，属已知交互取舍 |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 
@@ -231,12 +232,11 @@ python3 tools/ui_check.py                                          # 含静态�
 - 9 个可见图标的形状逐项与真机一致（crop 交叉方向、云的箭头、键盘/时钟/文档/power）；
 - `cargo test --workspace` 23+33 全过；`tools/ui_check.py` 深/浅均 ✅；
 - 12 页侧栏无错位。
-## Z. 后续大项（用户指定最后做）
+## Z. 原生录制与声音
 
 | # | 功能 | 原版/目标行为 | 归属 | 状态 |
 |---|---|---|---|---|
-| 90a | Windows 原生无声区域录制 | 框选单屏区域，开始、停止并回放 MP4，核对尺寸和时长 | platform::win::record + app::recording | 🟡 Windows 编译与测试画面 H.264/MP4 封装通过，真实显示器采集待验收 |
-| 90 | Windows 原生录制（WGC + Media Foundation） | 去掉 ffmpeg，H.264/AAC MP4 + GIF；系统声音/麦克风；Win10/11 真机验证 | platform::win::record | ⬜ 用户 2026-12-07 要求记录，最后做 |
-| 91 | 系统声音录制 | WASAPI Loopback，与麦克风混音，音画同步 | platform::record | ⬜ 依赖 #90 |
-
-说明：当前 #43 区域录屏已用 ffmpeg 实现 MP4/GIF/选区/麦克风；#90 是替代实现，不是当前阻塞项。
+| 90a | Windows 原生无声区域录制 | 在 Windows 交互桌面用 `padada.exe --capture` 框选单屏区域，录制 3–5 秒，点击停止并回放 MP4，核对 H.264、尺寸及实际时长 | platform::win::record + app::recording | 🟡 当前工作树通过 Windows x64 MSVC 全目标交叉检查，成功链接 `padada.exe`。历史 Windows 会话的测试画面 H.264/MP4 封装通过，显示器采集曾返回 `0x80070005`，真实显示器采集待验收 |
+| 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用 |
+| 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | ⬜ 原生有声 MP4 和 GIF 待实现 |
+| 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | ⬜ Windows 系统声、两端原生麦克风和混音待实现。Windows 兼容录制需要显式选择麦克风设备 |

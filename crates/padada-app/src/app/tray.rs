@@ -50,13 +50,7 @@ impl App {
                         self.toast("请先截图再上传");
                     }
                 }
-                TrayAction::Record => {
-                    if self.mode == Mode::Edit {
-                        self.toggle_recording(ctx);
-                    } else {
-                        self.toast("请先进入编辑再录制");
-                    }
-                }
+                TrayAction::Record => self.toggle_recording_from_global(ctx),
                 TrayAction::History => {
                     if self.history_popup {
                         self.close_history_popup(ctx);

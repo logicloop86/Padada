@@ -179,7 +179,7 @@ fn sanitize_filename(name: &str) -> String {
 }
 
 /// 同名文件已存在时加 -2、-3……，绝不覆盖用户已有截图。
-fn unique_path(path: &Path) -> PathBuf {
+pub(super) fn unique_path(path: &Path) -> PathBuf {
     if !path.exists() {
         return path.to_path_buf();
     }

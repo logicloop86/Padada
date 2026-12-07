@@ -6,13 +6,15 @@ use std::path::{Path, PathBuf};
 
 use super::PlatformError;
 
-/// 录制区域（虚拟桌面物理像素）。
+/// 录制区域。原点是虚拟桌面逻辑坐标乘以当前截图的倍率，尺寸是截图像素。
 #[derive(Clone, Copy, Debug)]
 pub struct RecordRegion {
     pub x: i32,
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// 截图像素与桌面逻辑点的比值，用于需要逻辑坐标的采集接口。
+    pub pixels_per_point: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -22,6 +24,8 @@ pub struct RecordRequest {
     pub fps: u32,
     /// true = 录完转 GIF。
     pub gif: bool,
+    /// 采集系统播放的音频。
+    pub system_audio: bool,
     /// 麦克风设备名；None = 不录麦克风。
     pub mic: Option<String>,
     /// 只录这块区域；None = 整屏。
@@ -37,6 +41,15 @@ pub trait Recorder: Send {
 
 pub trait RecorderBackend: Send + Sync {
     fn supported(&self) -> bool;
+    fn system_audio_supported(&self) -> bool {
+        false
+    }
+    fn gif_supported(&self) -> bool {
+        false
+    }
+    fn microphone_supported(&self) -> bool {
+        false
+    }
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError>;
 
     /// 当前请求是否仍需旧录制后端。

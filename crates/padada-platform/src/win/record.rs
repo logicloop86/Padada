@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use crate::api::{PlatformError, RecordRequest, Recorder, RecorderBackend};
+use crate::api::{Capability, PlatformError, RecordRequest, Recorder, RecorderBackend};
 
 /// 按优先级查找 ffmpeg：显式路径 → PADADA_FFMPEG → 程序目录 → LOCALAPPDATA\padada\bin → PATH → C:\ffmpeg\bin。
 pub fn convert_to_gif_with(ffmpeg: &Path, input: &Path, output: &Path) -> Result<(), PlatformError> {
@@ -92,6 +92,14 @@ impl RecorderBackend for WinRecorder {
         true
     }
 
+    fn gif_supported(&self) -> bool {
+        true
+    }
+
+    fn microphone_supported(&self) -> bool {
+        true
+    }
+
     fn needs_ffmpeg(&self, request: &RecordRequest) -> bool {
         request.gif || request.mic.is_some()
     }
@@ -115,6 +123,9 @@ impl RecorderBackend for WinRecorder {
     }
 
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
+        if req.system_audio {
+            return Err(PlatformError::Unsupported(Capability::Record));
+        }
         if !self.needs_ffmpeg(req) {
             return native::NativeRecorder::start(req.clone())
                 .map(|recorder| Box::new(recorder) as Box<dyn Recorder>);
