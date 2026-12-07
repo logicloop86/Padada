@@ -1,13 +1,13 @@
 [package]
 name = "capcap-app"
-description = "ccWin 组装层：状态机、窗口生命周期、输入路由。"
+description = "padada 组装层：状态机、窗口生命周期、输入路由。"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "ccwin"
+name = "padada"
 path = "src/main.rs"
 
 [dependencies]

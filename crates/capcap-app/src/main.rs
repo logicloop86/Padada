@@ -1,4 +1,4 @@
-//! ccWin 入口。
+//! padada 入口。
 //!
 //! 设计说明：进程只有一个「主窗口」，通过视口尺寸/位置/置顶属性切换四种形态：
 //! - 闲置：挪到屏幕外、2×2，不置顶、无边框（等效于没有窗口，但保留事件循环）；
@@ -12,9 +12,9 @@
 //! # 调试入口（仅开发期使用，正常启动不带参数）
 //!
 //! ```text
-//! ccwin --settings            直接打开设置窗口
-//! ccwin --settings --tab=shortcuts   打开设置并定位到指定页
-//! ccwin --capture             直接进入框选态
+//! padada --settings            直接打开设置窗口
+//! padada --settings --tab=shortcuts   打开设置并定位到指定页
+//! padada --capture             直接进入框选态
 //! ```
 //!
 //! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
@@ -76,7 +76,7 @@ fn initial_mode() -> Option<app::Mode> {
 }
 
 fn main() -> eframe::Result<()> {
-    // ---- 单实例：同一台机器只允许一个 ccWin ----
+    // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
     let _instance = match capcap_platform::single_instance::acquire(&instance_lock_path()) {
@@ -168,7 +168,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "ccWin",
+        capcap_core::brand::NAME,
         options,
         Box::new(move |cc| {
             Ok(Box::new(app::App::new(

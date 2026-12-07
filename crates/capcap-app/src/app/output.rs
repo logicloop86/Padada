@@ -55,7 +55,7 @@ impl App {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let default_name = format!("ccWin_{stamp}.png");
+        let default_name = format!("{}_{stamp}.png", capcap_core::brand::NAME);
 
         let path = if self.settings.ask_save_path {
             rfd::FileDialog::new()

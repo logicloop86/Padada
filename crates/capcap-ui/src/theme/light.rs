@@ -50,6 +50,10 @@ impl super::Palette {
             icon_chip: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x0A),
             icon_chip_stroke: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x18),
             icon_chip_on: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            // 应用图标是品牌色，两套皮肤相同。
+            app_icon_top: Color32::from_rgb(245, 109, 5),
+            app_icon_bottom: Color32::from_rgb(174, 49, 1),
+            app_icon_ink: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             nav_sep: Color32::from_rgba_premultiplied(0x00, 0x00, 0x00, 0x10),
             nav_selected: Color32::from_rgb(0x3D, 0x6B, 0xD8),
             content_panel: Color32::from_rgb(0xF3, 0xF4, 0xF7),

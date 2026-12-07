@@ -95,7 +95,7 @@
 | 56 | 自动更新 | 静默+手动检查、提示 | app::update | ⬜ |
 | 57 | 版本详情 | 构建配置 + commit | app::settings | 🟡 版本号有 |
 | 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ⬜ |
-| 59 | Agent CLI | capture/windows/annotate/run/validate/schema/displays | bin: ccwin-cli | ⬜ |
+| 59 | Agent CLI | capture/windows/annotate/run/validate/schema/displays | bin: padada-cli | ⬜ |
 | 60 | Agent Skill | CLI 包装成技能 | docs | ⬜ |
 
 ### 设置界面（逐页复刻，按《capcap 设置界面规格》第 5 节顺序）
@@ -117,7 +117,7 @@
 | 69 | 文字识别页 | OCR 提供商 + 提供商文档 | ui::settings_panel | ⬜ 页面占位 |
 | 70 | 翻译页 | 词典模式 + 7 个可排序服务商 | ui::settings_panel | ⬜ 页面占位 |
 | 71 | 权限页 | 3 个权限条目与授权按钮 | ui::settings_panel | ⬜ 页面占位 |
-| 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、字标取产品名首字符、列表为版本+数据目录；错误日志为占位 |
+| 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为橙色 P 标、列表为版本+数据目录；错误日志为占位 |
 | 73 | 标题字重 | 标题为 semibold，egui 自带字体集无粗体字面 | ui::theme | ⬜ 需接入粗体字体文件 |
 | 74 | 设置窗口圆角与阴影 | 窗口本身 10pt 圆角 + 投影 | app::window | ⬜ 需透明窗口 + 自绘圆角 |
 | 76 | 双击修饰键录制 | capcap 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ |
@@ -144,7 +144,7 @@
 复测命令：
 
 ```bash
-./target/debug/ccwin --settings --tab=toolbar --scroll=0 --bench   # 每 2 秒打一行
+./target/debug/padada --settings --tab=toolbar --scroll=0 --bench   # 每 2 秒打一行
 python3 tools/ui_check.py                                          # 含静态规则扫描
 ```
 
@@ -160,6 +160,7 @@ python3 tools/ui_check.py                                          # 含静态�
 - 2026-12-05（快捷键页）：新增 `core::shortcut`（20 个动作、平台无关 Key/Mods、文本序列化与默认绑定）与 `ui::keymap`（egui 事件 → Trigger 的唯一翻译层）；快捷键页支持逐条录制（录制中显示「按下快捷键…」、Esc 放弃、退格清空）、右键清空、重置为默认；平台层补符号字体后端（⌘⇧⌥⌃ 不再显示为方块）。像素校验：行文字基线 111/170/229/288/347 与 capcap 完全一致。`cargo test --workspace` 26 个单测通过（core 14 + ui 12）。
 - 2026-12-07（关于页改用本项目信息）：关于页不再照搬 capcap 的品牌与链接 —— 应用名改走 `capcap_core::brand::display`，图标字标取产品名首字符（拍 / P），副标题改为「截图与标注工具」，移除「源代码 / Star / 提需求 / 提 Bug / 检查更新」五个外链行，列表改为「版本 + 数据目录」并随行数收缩卡片高度；删除不再使用的 `widgets::paint_star`，`paint_app_icon` 不再内置 `⌘` 字面。`cargo check --workspace` 0 warning，86 个单测全过。
 - 2026-12-07（设置窗首次出现）：`--settings` 启动时视口在创建那一刻就按 760×560 逻辑点居中（不再先以 220×120 藏在屏幕外、首帧再挪过去），消除 Windows 把屏外窗口夹回默认位置造成的跳动；设置窗尺寸常量统一引用 `layout::WINDOW_W/H`，不再在窗口层重复写 760/560。
+- 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「啪嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
 
 ## 已知差异待修（铁律六·12）
 
