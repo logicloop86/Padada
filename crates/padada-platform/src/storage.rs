@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use padada_core::history::HistoryEntry;
+use padada_core::history::{HistoryEntry, HistoryKind};
 use padada_core::Settings;
 use image::RgbaImage;
 
@@ -95,6 +95,15 @@ pub fn push_history(img: &RgbaImage, limit: usize) -> Result<HistoryEntry> {
 
 /// 新增一条历史，按调用方给的上限裁剪（文本历史允许到 800）。
 pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryEntry> {
+    push_history_kind(img, limit, HistoryKind::Screenshot)
+}
+
+/// 新增一条历史并指定来源类型。
+pub fn push_history_kind(
+    img: &RgbaImage,
+    limit: usize,
+    kind: HistoryKind,
+) -> Result<HistoryEntry> {
     ensure(&history_dir());
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -127,6 +136,7 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
         thumb: thumb_name,
         starred: false,
         used_at: created_at,
+        kind,
     };
 
     let mut list = list_history();

@@ -89,6 +89,8 @@ pub struct App {
     pub(crate) history_query: String,
     /// 历史键盘光标（条目 id）。
     pub(crate) history_cursor: Option<String>,
+    /// 历史来源筛选；None = 全部。
+    pub(crate) history_kind: Option<padada_core::history::HistoryKind>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
     pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
@@ -246,6 +248,7 @@ impl App {
             history_selected: BTreeSet::new(),
             history_query: String::new(),
             history_cursor: None,
+            history_kind: None,
             annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,

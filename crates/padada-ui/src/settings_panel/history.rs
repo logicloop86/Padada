@@ -138,10 +138,11 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         .history
         .iter()
         .filter(|e| {
-            query.is_empty()
-                || e.time_label().to_lowercase().contains(&query)
-                || format!("{}x{}", e.width, e.height).contains(&query)
-                || format!("{} × {}", e.width, e.height).contains(&query)
+            view.history_kind.map_or(true, |k| e.kind == k)
+                && (query.is_empty()
+                    || e.time_label().to_lowercase().contains(&query)
+                    || format!("{}x{}", e.width, e.height).contains(&query)
+                    || format!("{} × {}", e.width, e.height).contains(&query))
         })
         .collect();
     let rows = filtered.len();
@@ -159,7 +160,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let search = Rect::from_min_size(
         pos2(card3.left() + h::LIST_PAD, card3.top() + h::LIST_SEARCH_DY),
         vec2(
-            card3.width() - h::LIST_PAD * 2.0,
+            (card3.width() - h::LIST_PAD * 2.0 - 168.0).max(120.0),
             h::LIST_SEARCH_H,
         ),
     );
@@ -186,6 +187,51 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 .font(egui::FontId::proportional(11.5))
                 .desired_width(f32::INFINITY),
         );
+    }
+    {
+        let filters: [(Option<padada_core::history::HistoryKind>, &str, &str); 3] = [
+            (None, "全部", "All"),
+            (
+                Some(padada_core::history::HistoryKind::Screenshot),
+                "截图",
+                "Shots",
+            ),
+            (Some(padada_core::history::HistoryKind::Text), "文本", "Text"),
+        ];
+        let mut x = search.right() + 6.0;
+        for (i, (kind, zh, en)) in filters.iter().enumerate() {
+            let chip = Rect::from_min_size(
+                pos2(x, search.top()),
+                vec2(50.0, h::LIST_SEARCH_H),
+            );
+            let resp = ui.interact(
+                chip,
+                ui.scope_id().with(("history-kind", i)),
+                Sense::click(),
+            );
+            let active = view.history_kind == *kind;
+            if active {
+                ui.painter().rect_filled(
+                    chip,
+                    egui::CornerRadius::from(5),
+                    theme::accent(),
+                );
+                widgets::text_ink_centered(
+                    ui.painter(),
+                    chip,
+                    tr(lang, zh, en),
+                    theme::text_note(),
+                    egui::Color32::WHITE,
+                    46.0,
+                );
+            } else {
+                widgets::paint_chip(ui.painter(), chip, tr(lang, zh, en), resp.hovered());
+            }
+            if resp.clicked() {
+                actions.push(SettingsAction::SetHistoryKind(*kind));
+            }
+            x += 54.0;
+        }
     }
     let p = ui.painter();
 

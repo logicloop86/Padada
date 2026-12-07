@@ -87,6 +87,7 @@ impl App {
                 history_selected: &self.history_selected,
                 history_query: &mut self.history_query,
                 history_cursor: self.history_cursor.as_deref(),
+                history_kind: self.history_kind,
                 tab: &mut self.settings_tab,
                 version: APP_VERSION,
                 data_dir: &data_dir,
@@ -206,6 +207,9 @@ impl App {
                         };
                         self.history_cursor = Some(self.history[next].id.clone());
                     }
+                }
+                SettingsAction::SetHistoryKind(kind) => {
+                    self.history_kind = kind;
                 }
                 SettingsAction::HistoryActivate => {
                     if let Some(id) = self.history_cursor.clone() {
