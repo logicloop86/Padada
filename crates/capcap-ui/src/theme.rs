@@ -242,7 +242,11 @@ pub fn dark() -> Self {
             // 底 (39,56,76) → 悬停 (50,66,85)，三点反解 alpha≈0.050，即 13/255）。
             // **必须 unmultiplied**：写成 premultiplied(0xFF,0xFF,0xFF,0x1E) 时
             // 每通道都已"加满白"，渲染出来是一整块不透明白斑（踩过，见 tests）。
-            tile_hover: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x0D),
+            // 悬停底衬用**淡蓝**而不是白色：侧栏底是蓝色渐变 (39,54,76)，
+            // 叠 5% 纯白会把饱和度洗掉一层（实测变成 (50,64,85)），看着像
+            // 贴了一块不协调的灰白纸；叠同色相的淡蓝 (0xA8,0xD0,0xFF,0x14)
+            // 得到 (49,66,90)，提亮同样约 +11 但色相不变，才"和底色是一家"。
+            tile_hover: Color32::from_rgba_unmultiplied(0xA8, 0xD0, 0xFF, 0x14),
             tile_active: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 0x14),
 
             // 注意：半透明白必须用 unmultiplied，写成 premultiplied(255,255,255,a)
