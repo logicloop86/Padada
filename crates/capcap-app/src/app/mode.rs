@@ -6,6 +6,8 @@ use capcap_core::{Pt, Rect};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Hidden,
+    /// 倒计时：铺满目标屏，显示剩余秒数，到点再抓冻结帧。
+    Countdown,
     Capture,
     Edit,
     Settings,

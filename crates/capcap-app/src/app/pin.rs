@@ -26,7 +26,12 @@ impl App {
         let Some(img) = self.doc.as_ref().map(export::render) else {
             return;
         };
-        let fitted = tex::fit_width(&img, PIN_MAX_W);
+        self.pin_image(ctx, &img);
+    }
+
+    /// 把任意一张图钉到屏幕上（编辑器、剪贴板、历史共用这一份）。
+    pub(crate) fn pin_image(&mut self, ctx: &Context, img: &image::RgbaImage) {
+        let fitted = tex::fit_width(img, PIN_MAX_W);
         let thumb = fitted.as_ref();
 
         self.pin_counter += 1;

@@ -35,10 +35,15 @@ impl App {
             self.toast("抓屏失败");
             return;
         };
+        self.begin_capture_on(ctx, target.bounds);
+    }
+
+    /// 抓指定的一块屏并进入框选态（倒计时结束后走这条，避免指针移动换了屏）。
+    pub(crate) fn begin_capture_on(&mut self, ctx: &Context, bounds: Rect) {
         // 只抓这一块屏，拿它的**原分辨率**图像。
         // 不走"拼整张虚拟桌面"：那样多屏异倍率时会被统一采样，
         // 副屏（2x）的图会被压成 1x，截出来是模糊的。
-        let Ok(snapshot) = capcap_platform::capture_screen(target.bounds) else {
+        let Ok(snapshot) = capcap_platform::capture_screen(bounds) else {
             self.toast("抓屏失败");
             return;
         };
@@ -59,7 +64,7 @@ impl App {
         self.drag = Drag::None;
         self.mode = Mode::Capture;
         // 单屏尺寸，AppKit 不会再把它拽走。
-        self.fill_screen(ctx, target.bounds);
+        self.fill_screen(ctx, bounds);
     }
 
     /// 确认选区 → 裁剪成文档 → 进入编辑态。
@@ -110,6 +115,7 @@ impl App {
         self.preview_dirty = true;
         self.mode = Mode::Edit;
         self.selection = None;
+        self.current_history = Some(id.to_string());
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
     }

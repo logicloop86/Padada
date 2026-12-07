@@ -412,6 +412,11 @@ fn item_active(item: ToolbarItem, view: &EditorView) -> bool {
     }
 }
 
+/// 工具项对应的编辑动作（供 app 层的快捷键分发复用，避免第二套映射）。
+pub fn toolbar_action(item: ToolbarItem) -> Option<EditorAction> {
+    item_action(item)
+}
+
 fn item_action(item: ToolbarItem) -> Option<EditorAction> {
     if let Some(tool) = tool_for_item(item) {
         return Some(EditorAction::SetTool(tool));

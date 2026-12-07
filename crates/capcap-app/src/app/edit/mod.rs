@@ -3,9 +3,12 @@
 use std::time::Duration;
 
 use capcap_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
+use capcap_core::shortcut::{Action, Trigger};
+use capcap_core::toolbar::{effective_shortcut, ToolbarItem};
 use capcap_core::{AnnotationKind, Pt, Rect, Tool};
 use capcap_platform::clipboard;
 use capcap_ui::editor::{self, EditorAction, EditorFrame, EditorView};
+use capcap_ui::keymap;
 use capcap_ui::map::ImageMap;
 use capcap_ui::theme;
 use egui::{pos2, Color32, Context, Key, Ui};
@@ -410,6 +413,20 @@ impl App {
         self.preview_dirty = true;
     }
 
+    /// 本帧是否按下了某个「编辑器内动作」的绑定。
+    ///
+    /// 只在编辑窗口有焦点时调用：这些绑定不注册成系统热键，
+    /// 所以也不会抢别的程序的裸键（逗号/句号）。
+    fn binding_pressed(&self, ctx: &Context, action: Action) -> bool {
+        let Some(text) = self.settings.shortcuts.get(action.id()) else {
+            return false;
+        };
+        let Some(t) = Trigger::parse(text) else {
+            return false;
+        };
+        keymap::pressed(ctx, t)
+    }
+
     /// 有选中标注时应用一次样式修改（唯一的样式回写入口）。
     fn restyle_selected(&mut self, f: impl FnOnce(&mut capcap_core::Annotation)) {
         let (Some(id), Some(doc)) = (self.selected, self.doc.as_mut()) else {
@@ -541,15 +558,10 @@ impl App {
         // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。
         self.capture_resize_input(&ctx, &frame);
 
-        let (esc, enter, undo, redo, save, pin, del) = ctx.input(|i| {
+        let (esc, enter, del) = ctx.input(|i| {
             (
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::Enter),
-                i.modifiers.command && i.key_pressed(Key::Z),
-                i.modifiers.command
-                    && (i.key_pressed(Key::Y) || (i.modifiers.shift && i.key_pressed(Key::Z))),
-                i.modifiers.command && i.key_pressed(Key::S),
-                i.modifiers.command && i.key_pressed(Key::P),
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
             )
         });
@@ -566,18 +578,31 @@ impl App {
             if del {
                 actions.push(EditorAction::DeleteSelected);
             }
-        }
-        if undo {
-            actions.push(EditorAction::Undo);
-        }
-        if redo {
-            actions.push(EditorAction::Redo);
-        }
-        if save {
-            actions.push(EditorAction::Save);
-        }
-        if pin {
-            actions.push(EditorAction::Pin);
+
+            // 工具栏工具快捷键：与设置页「工具栏」格子上的角标是同一份绑定
+            // （effective_shortcut：覆盖表优先、缺项回落默认、空串表示显式清除）。
+            for item in ToolbarItem::ALL {
+                let Some(t) = effective_shortcut(item, &self.settings.tool_shortcuts) else {
+                    continue;
+                };
+                if keymap::pressed(&ctx, t) {
+                    if let Some(a) = editor::toolbar_action(item) {
+                        actions.push(a);
+                    }
+                }
+            }
+
+            // 编辑器内动作：这些绑定不注册成系统热键（裸逗号/裸句号会抢输入法），
+            // 但编辑窗口有焦点时必须真的生效。
+            if self.binding_pressed(&ctx, Action::PrevCapture) {
+                self.cycle_history(&ctx, -1);
+            }
+            if self.binding_pressed(&ctx, Action::NextCapture) {
+                self.cycle_history(&ctx, 1);
+            }
+            if self.binding_pressed(&ctx, Action::Eyedropper) {
+                actions.push(EditorAction::ToggleEyedropper);
+            }
         }
 
         self.apply_editor_actions(&ctx, actions);

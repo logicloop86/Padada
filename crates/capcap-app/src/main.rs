@@ -22,7 +22,6 @@
 //! 不改变任何业务行为。
 
 use capcap_core::export;
-use capcap_platform::hotkey;
 use egui::ViewportBuilder;
 
 mod app;
@@ -175,7 +174,6 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             Ok(Box::new(app::App::new(
                 cc,
-                hotkey::spawn_double_ctrl(),
                 initial,
                 initial_tab,
                 initial_scroll,

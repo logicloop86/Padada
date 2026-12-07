@@ -13,7 +13,7 @@ mod annotation;
 mod view;
 
 pub use annotation::{paint_annotation, paint_selection_box, selection_handles, tool_name};
-pub use view::show;
+pub use view::{show, toolbar_action};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditorAction {

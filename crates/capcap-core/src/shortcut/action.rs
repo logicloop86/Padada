@@ -55,6 +55,23 @@ impl Action {
         Action::PinClipboardText,
     ];
 
+    /// 是否值得注册成**系统级**热键。
+    ///
+    /// 编辑器里的动作（复制 / 保存 / 上一张 / 下一张）不能注册成系统热键：
+    /// 默认的上一张/下一张是裸逗号、裸句号，一旦全局注册，用户在任何程序里
+    /// 都打不出逗号。它们只在编辑窗口有焦点时由 egui 事件匹配。
+    pub fn is_global(self) -> bool {
+        !matches!(
+            self,
+            Action::CopyToClipboard
+                | Action::SaveToFile
+                | Action::PrevCapture
+                | Action::NextCapture
+                | Action::Eyedropper
+                | Action::PinSelectedImage
+        )
+    }
+
     /// 落盘键名，改动等于破坏用户配置，禁止随手改。
     pub fn id(self) -> &'static str {
         match self {

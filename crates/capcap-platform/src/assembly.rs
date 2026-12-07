@@ -21,7 +21,7 @@ use image::RgbaImage;
 use crate::api::{
     AudioBackend,
     monitor_at, window_at, AutoStartBackend, BoundsUnit, Capability, ClipboardBackend, FontsBackend,
-    ClockBackend, HotkeyBackend, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
+    ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, ScreenBackend, ShellBackend, Snapshot,
     WindowBackend, WindowInfo,
 };
@@ -232,13 +232,16 @@ pub fn read_clipboard_text() -> Result<Option<String>, PlatformError> {
 
 // ===================== 全局按键 =====================
 
-/// 本系统是否支持双击 Ctrl。UI 据此置灰设置项，而不是弹错误。
-pub fn double_ctrl_supported() -> bool {
-    backend().hotkey.double_ctrl_supported()
+/// 本系统是否支持全局快捷键。UI 据此置灰设置项，而不是弹错误。
+pub fn hotkey_supported() -> bool {
+    backend().hotkey.supported()
 }
 
-pub fn spawn_double_ctrl() -> Receiver<()> {
-    backend().hotkey.spawn_double_ctrl()
+/// 按当前绑定启动全局快捷键监听。
+pub fn spawn_hotkeys(
+    bindings: &std::collections::BTreeMap<String, String>,
+) -> HotkeyService {
+    backend().hotkey.spawn(bindings)
 }
 
 // ===================== 开机自启 =====================
@@ -280,7 +283,7 @@ pub fn spawn_tray() -> (crate::api::TrayControl, Receiver<crate::api::TrayAction
 /// 能力总览，供设置界面统一查询（避免 UI 到处写平台判断）。
 pub fn capability_available(cap: Capability) -> bool {
     match cap {
-        Capability::GlobalHotkey => double_ctrl_supported(),
+        Capability::GlobalHotkey => hotkey_supported(),
         Capability::AutoStart => auto_start_supported(),
         Capability::MenuBar => tray_supported(),
         // 以下能力在全部目标平台上由 portable 层提供

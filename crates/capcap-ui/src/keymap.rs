@@ -117,6 +117,41 @@ pub fn key_of(k: EKey) -> Option<Key> {
     })
 }
 
+/// 本帧是否按下了某个绑定。
+///
+/// 只处理「修饰键 + 主键」；双击修饰键没有 egui Key 事件，由平台层全局热键负责。
+/// Windows 上 egui 把 Ctrl 同时报成 command 与 ctrl，所以这里把 META 与 CTRL
+/// 归一成同一个"主修饰键"，避免录出来的组合键匹配不上。
+pub fn pressed(ctx: &Context, trigger: Trigger) -> bool {
+    let Trigger::Key { mods, key } = trigger else {
+        return false;
+    };
+    let events = ctx.input(|i| i.events.clone());
+    events.iter().any(|ev| {
+        if let Event::Key {
+            key: pressed_key,
+            pressed: true,
+            repeat: false,
+            modifiers,
+            ..
+        } = ev
+        {
+            key_of(*pressed_key) == Some(key) && normalize_mods(mods_of(*modifiers)) == normalize_mods(mods)
+        } else {
+            false
+        }
+    })
+}
+
+/// 主修饰键归一：Ctrl 与 ⌘ 在 Windows 上是同一个物理键。
+fn normalize_mods(mods: u8) -> u8 {
+    if mods & (MOD_META | MOD_CTRL) != 0 {
+        (mods & !(MOD_META | MOD_CTRL)) | MOD_META
+    } else {
+        mods
+    }
+}
+
 /// 从本帧输入里取录制结果。只在「正在录制」时调用。
 pub fn recorded(ctx: &Context) -> Recorded {
     let events = ctx.input(|i| i.events.clone());

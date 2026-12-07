@@ -30,9 +30,9 @@ pub use pointer::StubPointer;
 pub use shell::StubShell;
 pub use tray::StubTray;
 
+use crate::api::hotkey::closed_hotkey_service;
 use crate::api::{
-    closed_hotkey_channel, AutoStartBackend, Capability, HotkeyBackend, PathsBackend,
-    PlatformError,
+    AutoStartBackend, Capability, HotkeyBackend, HotkeyService, PathsBackend, PlatformError,
 };
 
 /// 兜底目录后端：按 XDG 规范取数据目录，直接可用于 Linux。
@@ -59,12 +59,12 @@ impl PathsBackend for StubPaths {
 pub struct StubHotkey;
 
 impl HotkeyBackend for StubHotkey {
-    fn double_ctrl_supported(&self) -> bool {
+    fn supported(&self) -> bool {
         false
     }
 
-    fn spawn_double_ctrl(&self) -> std::sync::mpsc::Receiver<()> {
-        closed_hotkey_channel()
+    fn spawn(&self, _bindings: &std::collections::BTreeMap<String, String>) -> HotkeyService {
+        closed_hotkey_service()
     }
 }
 

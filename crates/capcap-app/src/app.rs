@@ -12,6 +12,7 @@
 
 mod capture;
 mod edit;
+mod global;
 mod mode;
 mod output;
 mod pin;
@@ -27,6 +28,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use capcap_platform::hotkey::{HotkeyControl, HotkeyEvent};
 use capcap_platform::tray::TrayControl;
 use std::time::{Duration, Instant};
 
@@ -39,7 +41,11 @@ use egui::{Color32, TextureHandle};
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct App {
-    pub(crate) trigger: Receiver<()>,
+    /// 全局快捷键：控制端用于设置变更后重注册，事件端每帧非阻塞轮询。
+    pub(crate) hotkey_control: HotkeyControl,
+    pub(crate) hotkey_events: Receiver<HotkeyEvent>,
+    /// 上一次真正注册到系统的绑定，避免滑块每动一下都重注册。
+    pub(crate) hotkey_bound: std::collections::BTreeMap<String, String>,
     pub(crate) tray: TrayControl,
     pub(crate) tray_events: Receiver<capcap_platform::tray::TrayAction>,
     pub(crate) settings: Settings,
@@ -95,6 +101,12 @@ pub struct App {
     pub(crate) naming_target: u8,
     /// 最近一次截图的像素尺寸（文件名预览里 `{width}x{height}` 用它）
     pub(crate) last_capture_size: Option<(u32, u32)>,
+    /// 倒计时截止时刻与目标屏（逻辑点）；None = 不在倒计时。
+    pub(crate) countdown_until: Option<Instant>,
+    pub(crate) countdown_bounds: Option<Rect>,
+    pub(crate) countdown_total: u32,
+    /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
+    pub(crate) current_history: Option<String>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -123,7 +135,6 @@ pub struct App {
 impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        trigger: Receiver<()>,
         initial: Option<Mode>,
         initial_tab: Option<SettingsTab>,
         scroll_init: Option<f32>,
@@ -138,8 +149,11 @@ impl App {
 
         let settings = storage::load_settings();
         let (tray, tray_events) = capcap_platform::tray::spawn_tray();
+        let hotkeys = capcap_platform::hotkey::spawn_hotkeys(&settings.shortcuts);
         let app = Self {
-            trigger,
+            hotkey_control: hotkeys.control,
+            hotkey_events: hotkeys.events,
+            hotkey_bound: settings.shortcuts.clone(),
             tray,
             tray_events,
             tool: Tool::Rect,
@@ -177,6 +191,10 @@ impl App {
             show_req_seen: show_request_mtime(),
             naming_target: 0,
             last_capture_size: None,
+            countdown_until: None,
+            countdown_bounds: None,
+            countdown_total: 0,
+            current_history: None,
             pins: Vec::new(),
             pin_counter: 0,
             data_dir: storage::data_dir(),
@@ -213,11 +231,11 @@ impl eframe::App for App {
                 Mode::Settings => self.show_settings_window(&ctx),
                 Mode::Capture => self.begin_capture(&ctx),
                 Mode::Hidden => self.go_hidden(&ctx),
-                Mode::Edit => {}
+                Mode::Edit | Mode::Countdown => {}
             }
         }
-        if self.trigger.try_recv().is_ok() && self.mode == Mode::Hidden {
-            self.begin_capture(&ctx);
+        while let Ok(ev) = self.hotkey_events.try_recv() {
+            self.handle_hotkey(&ctx, ev);
         }
         self.poll_tray(&ctx);
         // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
@@ -241,6 +259,7 @@ impl eframe::App for App {
                 // 隐藏态在屏幕外保留 2×2 窗口，让事件循环与轮询保持活着。
                 ctx.request_repaint_after(Duration::from_millis(60));
             }
+            Mode::Countdown => self.view_countdown(ui),
             Mode::Capture => self.view_capture(ui),
             Mode::Edit => self.view_edit(ui),
             Mode::Settings => self.view_settings(ui),

@@ -15,11 +15,13 @@
 //! 3. 不会「为了用一个方法被迫实现一整套」。
 
 mod error;
+pub(crate) mod hotkey;
 pub(crate) mod shell;
 pub(crate) mod tray;
 mod types;
 
 pub use error::{Capability, PlatformError};
+pub use hotkey::{HotkeyControl, HotkeyEvent, HotkeyService};
 pub use shell::ShellBackend;
 pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{
@@ -29,9 +31,6 @@ pub use types::{
 
 use capcap_core::Rect;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
-#[cfg(not(windows))]
-use std::sync::mpsc::channel;
 
 use image::RgbaImage;
 
@@ -109,11 +108,10 @@ pub trait PointerBackend: Send + Sync {
 /// 全局触发（默认是双击 Ctrl）。
 pub trait HotkeyBackend: Send + Sync {
     /// 此系统是否支持全局按键监听。UI 据此决定是否置灰相关设置项。
-    fn double_ctrl_supported(&self) -> bool;
+    fn supported(&self) -> bool;
 
-    /// 启动监听，返回事件通道。不支持时返回一个已关闭的通道，
-    /// 调用方的 `for _ in rx` 会立即正常结束，不会 panic。
-    fn spawn_double_ctrl(&self) -> Receiver<()>;
+    /// 启动监听并注册当前绑定。不支持时返回空控制端 + 已关闭通道。
+    fn spawn(&self, bindings: &std::collections::BTreeMap<String, String>) -> HotkeyService;
 }
 
 /// 本地墙上时间。
@@ -204,12 +202,4 @@ pub trait PermissionBackend: Send + Sync {
     fn open_settings(&self, kind: PermissionKind) -> Result<(), PlatformError>;
 }
 
-/// 构造一个「永不触发」的按键通道，供不支持的平台复用。
-///
-/// 放在接口层是为了让 macOS 与 stub 共用同一份实现，避免各写一遍。
-/// Windows 有自己的轮询实现，用不到本函数，故条件编译掉以保持零警告。
-#[cfg(not(windows))]
-pub fn closed_hotkey_channel() -> Receiver<()> {
-    let (_tx, rx) = channel::<()>();
-    rx
-}
+// 不支持的平台共用 closed_hotkey_service()，见 api/hotkey.rs。

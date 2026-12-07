@@ -46,9 +46,9 @@ pub use api::{
 };
 pub use assembly::{
     auto_start_supported, capability_available, capture_screen, capture_virtual_screen, cjk_bold_font,
-    cjk_font, data_dir, double_ctrl_supported, input_devices, list_top_windows, local_now,
+    cjk_font, data_dir, hotkey_supported, input_devices, list_top_windows, local_now,
     monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager,
-    reveal_in_file_manager, save_dir, set_auto_start, spawn_double_ctrl, symbol_font,
+    reveal_in_file_manager, save_dir, set_auto_start, spawn_hotkeys, symbol_font,
     virtual_bounds, window_at_point, window_controls_on_left,
 };
 
@@ -73,7 +73,8 @@ pub mod clipboard {
 
 /// 全局按键与开机自启。
 pub mod hotkey {
-    pub use crate::assembly::{double_ctrl_supported, set_auto_start, spawn_double_ctrl};
+    pub use crate::api::{HotkeyControl, HotkeyEvent, HotkeyService};
+    pub use crate::assembly::{hotkey_supported, set_auto_start, spawn_hotkeys};
 }
 
 /// 文件管理器：打开目录 / 定位文件。
