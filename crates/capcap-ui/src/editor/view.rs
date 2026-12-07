@@ -162,7 +162,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 样式条 ----------
     if view.tool != Tool::Select {
         let style_h = 36.0;
-        let style_w = 8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0;
+        const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
+        let emoji_mode = view.tool == Tool::Emoji;
+        let style_w = if emoji_mode {
+            EMOJIS.len() as f32 * 28.0 + PAD * 2.0
+        } else {
+            8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0
+        };
         // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
         // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
         let style_top = if bar_y >= image_rect.max.y {
@@ -177,57 +183,85 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         painter.rect_filled(style_bar, cr(10), theme::toolbar_bg());
         painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
-        let mut sx = style_bar.min.x + PAD;
-        let sy = style_bar.min.y + (style_h - 20.0) / 2.0;
-        for (i, c) in theme::SWATCHES.iter().enumerate() {
-            let rect = ERect::from_min_size(pos2(sx, sy), vec2(20.0, 20.0));
-            let color = theme::to_color(*c);
-            let selected = view.color == color;
-            if tile_swatch(ui, &painter, rect, color, selected, Id::unique(("sw", i))) {
-                actions.push(EditorAction::Color(color));
+        if emoji_mode {
+            // 表情选择：8 个常用表情，选中项描边高亮。
+            for (i, e) in EMOJIS.iter().enumerate() {
+                let rect = ERect::from_min_size(
+                    pos2(style_bar.min.x + PAD + i as f32 * 28.0, style_bar.min.y + (style_h - 24.0) / 2.0),
+                    vec2(24.0, 24.0),
+                );
+                let resp = ui.interact(rect, Id::unique(("emoji-pick", i)), Sense::click());
+                if resp.hovered() {
+                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                }
+                if view.emoji == *e {
+                    painter.rect_stroke(rect, cr(5), Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+                }
+                crate::widgets::text_ink_centered(
+                    &painter,
+                    rect,
+                    e,
+                    FontId::proportional(18.0),
+                    theme::text(),
+                    rect.width(),
+                );
+                if resp.clicked() {
+                    actions.push(EditorAction::Emoji((*e).to_owned()));
+                }
             }
-            sx += 26.0;
-        }
-
-        sx += 6.0;
-        separator(&painter, sx - 6.0, style_bar.min.y + 8.0, style_h - 16.0);
-        sx += 6.0;
-
-        // 线宽 / 字号滑块
-        let slider_rect = ERect::from_min_size(
-            pos2(sx, style_bar.center().y - 2.0),
-            vec2(84.0, 4.0),
-        );
-        if view.tool.is_text_like() {
-            let val = slider_value(
-                ui,
-                slider_rect,
-                view.font_size,
-                FONT_SIZE_MIN,
-                FONT_SIZE_MAX,
-                Id::unique("fontsize"),
-            );
-            if (val - view.font_size).abs() > 0.01 {
-                actions.push(EditorAction::FontSize(val));
-            }
-            painter.text(
-                pos2(sx + 92.0, style_bar.center().y),
-                Align2::LEFT_CENTER,
-                format!("{:.0}", view.font_size),
-                FontId::proportional(11.0),
-                theme::text_dim(),
-            );
         } else {
-            let val = slider_value(ui, slider_rect, view.width, 1.0, 16.0, Id::unique("width"));
-            if (val - view.width).abs() > 0.01 {
-                actions.push(EditorAction::Width(val));
+            let mut sx = style_bar.min.x + PAD;
+            let sy = style_bar.min.y + (style_h - 20.0) / 2.0;
+            for (i, c) in theme::SWATCHES.iter().enumerate() {
+                let rect = ERect::from_min_size(pos2(sx, sy), vec2(20.0, 20.0));
+                let color = theme::to_color(*c);
+                let selected = view.color == color;
+                if tile_swatch(ui, &painter, rect, color, selected, Id::unique(("sw", i))) {
+                    actions.push(EditorAction::Color(color));
+                }
+                sx += 26.0;
             }
-            // 线宽预览：一段粗细可变的线
-            let cy = style_bar.center().y;
-            painter.line_segment(
-                [pos2(sx + 92.0, cy), pos2(sx + 116.0, cy)],
-                Stroke::new(view.width, view.color),
+
+            sx += 6.0;
+            separator(&painter, sx - 6.0, style_bar.min.y + 8.0, style_h - 16.0);
+            sx += 6.0;
+
+            // 线宽 / 字号滑块
+            let slider_rect = ERect::from_min_size(
+                pos2(sx, style_bar.center().y - 2.0),
+                vec2(84.0, 4.0),
             );
+            if view.tool.is_text_like() {
+                let val = slider_value(
+                    ui,
+                    slider_rect,
+                    view.font_size,
+                    FONT_SIZE_MIN,
+                    FONT_SIZE_MAX,
+                    Id::unique("fontsize"),
+                );
+                if (val - view.font_size).abs() > 0.01 {
+                    actions.push(EditorAction::FontSize(val));
+                }
+                painter.text(
+                    pos2(sx + 92.0, style_bar.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("{:.0}", view.font_size),
+                    FontId::proportional(11.0),
+                    theme::text_dim(),
+                );
+            } else {
+                let val = slider_value(ui, slider_rect, view.width, 1.0, 16.0, Id::unique("width"));
+                if (val - view.width).abs() > 0.01 {
+                    actions.push(EditorAction::Width(val));
+                }
+                // 线宽预览：一段粗细可变的线
+                let cy = style_bar.center().y;
+                painter.line_segment(
+                    [pos2(sx + 92.0, cy), pos2(sx + 116.0, cy)],
+                    Stroke::new(view.width, view.color),
+                );
+            }
         }
     }
 
@@ -404,6 +438,7 @@ fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
         Text => Tool::Text,
         Crop => Tool::Crop,
         Magnifier => Tool::Magnifier,
+        Emoji => Tool::Emoji,
         _ => return None,
     })
 }
@@ -428,6 +463,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Beautify
             | InsertImage
             | Magnifier
+            | Emoji
             | ColorPicker
             | Undo
             | Redo

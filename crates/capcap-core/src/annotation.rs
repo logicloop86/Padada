@@ -31,6 +31,8 @@ pub enum Tool {
     Crop,
     /// 放大镜贴片：拖一个区域，区域内内容按 zoom 放大。
     Magnifier,
+    /// 表情：单击放置一个 emoji（内容由 app 的当前选择决定）。
+    Emoji,
 }
 
 impl Tool {
@@ -56,7 +58,7 @@ impl Tool {
 
     /// 单击即落点类工具。
     pub fn is_click_place(self) -> bool {
-        matches!(self, Tool::Text | Tool::Number)
+        matches!(self, Tool::Text | Tool::Number | Tool::Emoji)
     }
 
     /// 文字类工具（字号可调）。
