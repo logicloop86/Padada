@@ -20,6 +20,7 @@ pub mod permission;
 pub mod settings;
 pub mod shortcut;
 pub mod toolbar;
+pub mod window_effect;
 
 pub use annotation::{Annotation, AnnotationKind, Tool, SPOTLIGHT_DIM_ALPHA};
 pub use document::{crop_to_doc, Doc};

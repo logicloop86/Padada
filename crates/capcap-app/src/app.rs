@@ -62,6 +62,8 @@ pub struct App {
     /// 桌面逻辑点（`screen_bounds` / 窗口枚举）→ 冻结帧像素（`selection`）。
     pub(crate) screen_scale: f32,
     pub(crate) selection: Option<Rect>,
+    /// 当前选区是否由「点选窗口」得到：决定确认时要不要加圆角与投影。
+    pub(crate) selection_is_window: bool,
     pub(crate) drag: Drag,
     pub(crate) hover_window: Option<(Rect, String)>,
     pub(crate) window_list: Vec<capcap_platform::windows::WindowInfo>,
@@ -171,6 +173,7 @@ impl App {
             screen_bounds: Rect::ZERO,
             screen_scale: 1.0,
             selection: None,
+            selection_is_window: false,
             drag: Drag::None,
             hover_window: None,
             window_list: Vec::new(),

@@ -60,6 +60,7 @@ impl App {
         self.frozen = Some(view_img);
         self.window_list = platform_windows::list_top_windows();
         self.selection = None;
+        self.selection_is_window = false;
         self.hover_window = None;
         self.drag = Drag::None;
         self.mode = Mode::Capture;
@@ -76,9 +77,26 @@ impl App {
         // 原点就是图像左上角，所以 origin 必须传零。
         // 曾经传 `screen_bounds`（桌面逻辑点，可能还是负的副屏坐标），
         // 在 image_scale≠1 时会把裁剪框整体偏掉。
-        let Some(doc) = crop_to_doc(frozen, Pt::new(0.0, 0.0), sel) else {
+        let Some(mut doc) = crop_to_doc(frozen, Pt::new(0.0, 0.0), sel) else {
             return;
         };
+        // 点选窗口：圆角 + 投影是保存结果的一部分（不是编辑器里的装饰），
+        // 所以必须在进入编辑态之前烘焙进底图，复制/保存/钉图才会一致。
+        if self.selection_is_window && self.settings.window_shadow {
+            let pad = self.settings.shadow_size.clamp(1, 70) as f32;
+            let framed = capcap_core::window_effect::window_with_shadow(
+                &doc.image,
+                self.settings.shadow_size,
+            );
+            doc = Doc::new(framed);
+            // 底图四周多了投影留白：选区同步外扩，画布才保持 1:1，
+            // 否则窗口内容会被投影留白挤小一圈。
+            let bounds = Rect::new(0.0, 0.0, frozen.width() as f32, frozen.height() as f32);
+            self.selection = Some(
+                Rect::new(sel.x - pad, sel.y - pad, sel.w + pad * 2.0, sel.h + pad * 2.0)
+                    .clamp_to(bounds),
+            );
+        }
         self.doc = Some(doc);
         self.preview_dirty = true;
         self.active_id = None;
@@ -115,6 +133,7 @@ impl App {
         self.preview_dirty = true;
         self.mode = Mode::Edit;
         self.selection = None;
+        self.selection_is_window = false;
         self.current_history = Some(id.to_string());
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
@@ -194,6 +213,7 @@ impl App {
                         self.drag = Drag::MovingSelection { grab: ip, original: sel };
                     } else {
                         self.selection = None;
+                        self.selection_is_window = false;
                         self.drag = Drag::Creating { anchor: ip };
                     }
                 } else {
@@ -201,6 +221,7 @@ impl App {
                     // 选中它：那样"从窗口上按下再拖出一个区域"永远做不到。
                     // 真正的"单击选中窗口"交给 released —— 拖拽距离不足 4px 时
                     // 用 `hover_window` 兜底（见下方 released 分支），两条路互不抢占。
+                    self.selection_is_window = false;
                     self.drag = Drag::Creating { anchor: ip };
                 }
             }
@@ -245,6 +266,7 @@ impl App {
                 && self.selection.map(|s| s.w < 4.0 || s.h < 4.0).unwrap_or(true)
             {
                 self.selection = self.hover_window.clone().map(|(r, _)| r);
+                self.selection_is_window = self.selection.is_some();
             }
             self.drag = Drag::None;
             // capcap 流程：选区一旦成形就进入浮动编辑（工具/颜色/保存立刻可用），

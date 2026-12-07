@@ -46,6 +46,7 @@ impl super::App {
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(HIDDEN_POS, HIDDEN_POS)));
         self.mode = Mode::Hidden;
         self.selection = None;
+        self.selection_is_window = false;
         self.drag = Drag::None;
         self.doc = None;
         self.active_id = None;

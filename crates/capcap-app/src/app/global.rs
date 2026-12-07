@@ -166,6 +166,7 @@ impl App {
             1.0
         };
         self.selection = Some(Rect::new(0.0, 0.0, w, h));
+        self.selection_is_window = false;
         self.doc = Some(Doc::new(img));
         self.mode = Mode::Edit;
         self.active_id = None;
@@ -215,6 +216,7 @@ impl App {
         self.frozen_tex = None;
         self.screen_bounds = bounds;
         self.selection = None;
+        self.selection_is_window = false;
         self.doc = Some(Doc::new(img));
         self.mode = Mode::Edit;
         self.active_id = None;
