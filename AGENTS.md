@@ -72,7 +72,7 @@
   | egui 按键 → `core::shortcut::Trigger` 的唯一翻译层 | `capcap-ui::keymap` |
   | 设置侧栏 12 个彩色导航图标 + 各自色值 | `capcap-ui::nav_icons`（`NavIcon::tint()` 是图标色唯一来源） |
   | 图标矢量绘制 | `capcap-ui::icons` |
-| 侧栏图标位图（SF Symbols 预渲染） | `capcap-ui/assets/symbols/*.png` + `capcap-ui::nav_icons`（生成：`tools/gen_symbols.py`） |
+| 设置侧栏导航图标（自绘线标，按 tint 着色） | `capcap-ui::nav_icons` |
   | 图片 → egui 纹理 | `capcap-ui::tex` |
   | 屏幕坐标 ⇄ 图像坐标映射 | `capcap-ui::map` |
   | 框选遮罩绘制 | `capcap-ui::overlay` |
@@ -737,7 +737,9 @@
     正解：`tools/gen_symbols.py` 在 macOS 上把符号预渲染成**白色 alpha 蒙版 PNG**（15pt/regular/30px），
     存进 `crates/capcap-ui/assets/symbols/`，运行时上传纹理 + `tint` 着色。位图与平台无关，
     Windows/Linux 共用同一份资源，不违反铁律五。
-    **以后凡"真机图标看起来像系统图标"，先怀疑是 SF Symbol，不许手绘。**
+    **2026-12-07 起这条不再适用于设置侧栏。** 侧栏是拍嗒自己的菜单，图标只许走
+    `nav_icons::paint` 的自绘线标，不要把 SF Symbol 位图加回去。编辑器工具栏图标仍按
+    各自的实测形状画，不从这条回退。
 
 62. **图标要和"字形"垂直居中，不是"行框"居中（2026-12-05）**：`rect.center()` 给的是行框中心，
     汉字字形在行框里偏上 2~3px。图标按行框居中就会整体低一档（实测 chip 中心差 2px、icon ink 差 1px），

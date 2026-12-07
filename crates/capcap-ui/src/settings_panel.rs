@@ -47,7 +47,7 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    /// 侧栏顺序，与 capcap 一致（分三组）。
+    /// 全部页面 id。含尚未做成的页，只给 `--tab=` 深链接用，不进侧栏。
     pub const ALL: [SettingsTab; 12] = [
         SettingsTab::General,
         SettingsTab::Shortcuts,
@@ -60,6 +60,17 @@ impl SettingsTab {
         SettingsTab::Ocr,
         SettingsTab::Translate,
         SettingsTab::Permission,
+        SettingsTab::About,
+    ];
+
+    /// 侧栏实际列出的页面：只放已经能用的，分三组（偏好 / 截图 / 关于）。
+    pub const MENU: [SettingsTab; 7] = [
+        SettingsTab::General,
+        SettingsTab::Shortcuts,
+        SettingsTab::Toolbar,
+        SettingsTab::Capture,
+        SettingsTab::History,
+        SettingsTab::Files,
         SettingsTab::About,
     ];
 
@@ -121,7 +132,7 @@ impl SettingsTab {
 
     /// 是否为新一组的首项（组前多留 GROUP_GAP）。
     fn starts_group(self) -> bool {
-        matches!(self, SettingsTab::Capture | SettingsTab::ImageHost)
+        matches!(self, SettingsTab::Capture | SettingsTab::About)
     }
 }
 
@@ -272,8 +283,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         StrokeKind::Inside,
     );
 
-    // capcap 没有系统标题栏：自己提供 38pt 的可拖拽顶栏，
-    // 左上角保留它那个小型显示器控件（当前仅作装饰与拖拽把手）。
+    // 无系统标题栏：38pt 可拖拽顶栏，左边是产品名，右边是关闭。
     let bar = Rect::from_min_size(full.min, vec2(full.width(), SIDE_TOP));
     // 顶栏底色比窗口底暗一档（真机 (31,38,51) vs (35,43,56)）：没有这层，
     // 侧栏和顶栏会糊成一整块，看着"没有标题栏"。
@@ -289,7 +299,9 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
-    paint_title_pill(ui, full);
+    if paint_title_bar(ui, full, lang) {
+        actions.push(SettingsAction::Close);
+    }
 
     // ---- 侧栏面板 ----
     let panel = Rect::from_min_size(
@@ -307,7 +319,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     );
     widgets::paint_corner_arcs(ui.painter(), panel, 14.0, theme::window_bg());
 
-    // 列表可滚动：12 项放不下一屏，与 capcap 行为一致。
+    // 侧栏只列已实现的页面，一屏放得下；滚动区仍留着，项数变多时不用再改结构。
     // 列表底边必须停在「退出应用」上沿：否则后面几项会滚到退出按钮底下，
     // 文字互相压住（这是上次改坏的地方——看着像"文字只显示半截"）。
     let list_rect = Rect::from_min_max(
@@ -329,7 +341,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 于是每一帧都判定成"换了 tab"，每帧都 `scroll_to_me`。
     // 表现：左侧菜单鼠标滚轮一滚，下一帧立刻被拽回选中项，一直在跳。
     let last_tab: Option<Option<usize>> = ui.ctx().data(|d| d.get_temp(nav_scan_key));
-    let cur_tab = SettingsTab::ALL.iter().position(|t| *t == *view.tab);
+    let cur_tab = SettingsTab::MENU.iter().position(|t| *t == *view.tab);
     let need_reveal = last_tab.flatten() != cur_tab;
 
     ui.scope_builder(
@@ -346,7 +358,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    for (i, tab) in SettingsTab::ALL.iter().enumerate() {
+                    for (i, tab) in SettingsTab::MENU.iter().enumerate() {
                         if i > 0 {
                             ui.add_space(if tab.starts_group() { GROUP_GAP } else { ITEM_GAP });
                         }
@@ -557,20 +569,39 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     actions
 }
 
-/// 顶栏左上角的小控件：圆角底 + 显示器图形，同时充当拖拽区域的视觉锚点。
-fn paint_title_pill(ui: &Ui, full: Rect) {
-    // 真机这里是 macOS 的三个窗口圆点（不是显示器图标）：窗口不带系统标题栏，
-    // 但 AppKit 仍画出 close/miniaturize/zoom 三点。设置 NSPanel 不能最小化、
-    // 不能缩放，所以后两点是禁用灰，只有关闭是红的（实测 x 9..22/32..45/55..68）。
+/// 顶栏：左侧产品名，右侧关闭。返回 true 表示点了关闭。
+fn paint_title_bar(ui: &mut Ui, full: Rect, lang: Lang) -> bool {
     use crate::layout::side as sl;
+    let close = Rect::from_min_size(
+        pos2(
+            full.max.x - sl::TITLE_CLOSE_INSET - sl::TITLE_CLOSE,
+            full.min.y + (sl::TOP - sl::TITLE_CLOSE) / 2.0,
+        ),
+        vec2(sl::TITLE_CLOSE, sl::TITLE_CLOSE),
+    );
+    let resp = ui.interact(close, ui.scope_id().with("settings-close"), Sense::click());
     let p = ui.painter();
-    let r = sl::DOT_D / 2.0;
-    let cy = full.top() + sl::DOT_TOP + r;
-    let colors = [theme::traffic_close(), theme::traffic_idle(), theme::traffic_idle()];
-    for (i, col) in colors.into_iter().enumerate() {
-        let cx = full.left() + sl::DOT_LEFT + r + i as f32 * sl::DOT_STEP;
-        p.circle_filled(pos2(cx, cy), r, col);
+    if resp.hovered() {
+        p.rect_filled(close, cr(sl::TITLE_CLOSE_RADIUS), theme::tile_hover());
     }
+    let g = close.shrink(sl::TITLE_CLOSE_PAD);
+    let mark = Stroke::new(sl::TITLE_MARK_STROKE, theme::text());
+    p.line_segment([g.min, g.max], mark);
+    p.line_segment([pos2(g.max.x, g.min.y), pos2(g.min.x, g.max.y)], mark);
+
+    let name_rect = Rect::from_min_max(
+        pos2(full.min.x + sl::TITLE_TEXT_X, full.min.y),
+        pos2(close.min.x - sl::TITLE_TEXT_GAP, full.min.y + sl::TOP),
+    );
+    widgets::text_ink_left(
+        p,
+        name_rect,
+        capcap_core::brand::display(lang),
+        theme::title_font(theme::size::BODY),
+        theme::text(),
+        name_rect.width(),
+    );
+    resp.clicked()
 }
 
 /// 侧栏条目：选中为蓝色胶囊，图标 + 文字。
@@ -2896,13 +2927,31 @@ mod tests {
     use super::SettingsTab;
 
     #[test]
-    fn 侧栏条目与_capcap_一致() {
-        assert_eq!(SettingsTab::ALL.len(), 12);
-        // 分组首项：截图与贴图、图床，侧栏靠这两项额外留白
+    fn 侧栏只列出已经能用的页面() {
+        assert_eq!(
+            SettingsTab::MENU,
+            [
+                SettingsTab::General,
+                SettingsTab::Shortcuts,
+                SettingsTab::Toolbar,
+                SettingsTab::Capture,
+                SettingsTab::History,
+                SettingsTab::Files,
+                SettingsTab::About,
+            ]
+        );
+        for hidden in [
+            SettingsTab::Recording,
+            SettingsTab::ImageHost,
+            SettingsTab::Ocr,
+            SettingsTab::Translate,
+            SettingsTab::Permission,
+        ] {
+            assert!(!SettingsTab::MENU.contains(&hidden));
+        }
         assert!(SettingsTab::Capture.starts_group());
-        assert!(SettingsTab::ImageHost.starts_group());
-        assert_eq!(SettingsTab::ALL[0], SettingsTab::General);
-        assert_eq!(SettingsTab::ALL[11], SettingsTab::About);
+        assert!(SettingsTab::About.starts_group());
+        assert!(!SettingsTab::ImageHost.starts_group());
     }
 
     #[test]

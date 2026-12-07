@@ -74,12 +74,22 @@ pub mod side {
     pub const ICON_CHIP: f32 = 26.0;
     /// 底衬圆角
     pub const ICON_CHIP_RADIUS: f32 = 9.0;
-    /// 底衬内图标的可用边长
+    /// 底衬内图标的可用边长。线标按这个正方形归一化绘制。
     pub const ICON_GLYPH: f32 = 20.0;
-    // ^ 必须等于「符号位图的画布尺寸 / 2」（当前 60/3）。位图是按 13pt@3x 渲染的，
-    //   画到 20px 的逻辑框里正好 1:1，ink 尺寸才与真机一致（齿轮 14×14）。
-    //   把这个值改小 → 整排图标等比缩小；改大 → 变大。改之前先读
-    //   tools/gen_symbols.py 顶部的 CANVAS / POINT_SIZE。
+    /// 顶栏产品名左内距
+    pub const TITLE_TEXT_X: f32 = 16.0;
+    /// 产品名与关闭按钮之间的空隙
+    pub const TITLE_TEXT_GAP: f32 = 8.0;
+    /// 关闭按钮边长
+    pub const TITLE_CLOSE: f32 = 22.0;
+    /// 关闭按钮距窗口右边
+    pub const TITLE_CLOSE_INSET: f32 = 12.0;
+    /// 关闭按钮圆角
+    pub const TITLE_CLOSE_RADIUS: u8 = 6;
+    /// 叉号相对按钮内缩
+    pub const TITLE_CLOSE_PAD: f32 = 6.0;
+    /// 叉号笔画宽
+    pub const TITLE_MARK_STROKE: f32 = 1.4;
     /// 分组分隔线左右内缩
     /// 分组分隔线左右各内缩多少（实测线 x=65..188，列表 28..223 → 内缩 36）
     pub const NAV_SEP_INSET: f32 = 36.0;
@@ -407,7 +417,7 @@ mod tests {
         );
     }
 
-    /// 侧栏放得下至少 7 个条目（12 项要滚动，但不能一屏只显示两三个）。
+    /// 侧栏一屏要放得下当前菜单（7 项）。
     #[test]
     fn sidebar_shows_enough_items() {
         let visible = (nav_list_bottom() - side::TOP - side::LIST_TOP) / (side::ITEM_H + side::ITEM_GAP);
