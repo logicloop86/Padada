@@ -36,6 +36,12 @@ pub enum Drag {
     Creating {
         anchor: Pt,
     },
+    /// 在空白处拖出框选矩形（框内/相交的标注全部选中）。
+    Marquee {
+        start: Pt,
+        current: Pt,
+        additive: bool,
+    },
     MovingSelection {
         grab: Pt,
         original: Rect,

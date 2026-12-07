@@ -229,8 +229,11 @@ impl App {
                                             self.drag = Drag::MovingAnnotations { ids, last: ip };
                                         }
                                     } else {
-                                        self.selected = None;
-                                        self.multi.clear();
+                                        self.drag = Drag::Marquee {
+                                            start: ip,
+                                            current: ip,
+                                            additive,
+                                        };
                                     }
                                 }
                             }
@@ -370,6 +373,15 @@ impl App {
                             self.font_size = font;
                             dirty = true;
                         }
+                        Drag::Marquee {
+                            start, additive, ..
+                        } => {
+                            self.drag = Drag::Marquee {
+                                start,
+                                current: ip,
+                                additive,
+                            };
+                        }
                         Drag::Erasing => {
                             if image_rect.contains(p) {
                                 if let Some(id) = doc.hit_test(ip, 4.0 / map.scale) {
@@ -408,6 +420,37 @@ impl App {
             }
 
             if released {
+                if let Drag::Marquee {
+                    start,
+                    current,
+                    additive,
+                } = self.drag.clone()
+                {
+                    let rect = Rect::from_points(start, current);
+                    if rect.w >= 4.0 || rect.h >= 4.0 {
+                        let hits: Vec<u64> = doc
+                            .annotations
+                            .iter()
+                            .filter(|a| {
+                                let i = a.bounds().intersect(rect);
+                                i.w > 0.0 && i.h > 0.0
+                            })
+                            .map(|a| a.id)
+                            .collect();
+                        if !additive {
+                            self.multi.clear();
+                        }
+                        self.multi.extend(hits.iter().copied());
+                        self.selected = if additive {
+                            hits.last().copied().or(self.selected)
+                        } else {
+                            hits.last().copied()
+                        };
+                    } else if !additive {
+                        self.selected = None;
+                        self.multi.clear();
+                    }
+                }
                 if self.active_id.is_some()
                     || matches!(
                         self.drag,
@@ -846,6 +889,21 @@ impl App {
             scale_hint: None,
         };
         let frame = editor::show(ui, &view);
+
+        if let Drag::Marquee {
+            start, current, ..
+        } = self.drag
+        {
+            let map = ImageMap::new(frame.image_rect.min, frame.spx);
+            let r = egui::Rect::from_two_pos(map.to_screen(start), map.to_screen(current));
+            ui.painter().rect_filled(r, 2, theme::accent().gamma_multiply(0.18));
+            ui.painter().rect_stroke(
+                r,
+                2,
+                egui::Stroke::new(1.0, theme::accent()),
+                egui::StrokeKind::Inside,
+            );
+        }
 
         // 文字就地编辑的绿框由 `text_editor_ui` 在同一帧内自己画（框要包住光标），
         // 这里只画「没有在输入时」的选中框。
