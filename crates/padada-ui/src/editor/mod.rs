@@ -29,6 +29,8 @@ pub enum EditorAction {
     Pin,
     Cancel,
     Color(Color32),
+    /// 展开/收起调色盘。
+    ToggleColorPanel,
     Width(f32),
     FontSize(f32),
     /// 顺时针旋转画布 90°（底图与标注一起转）。
@@ -109,6 +111,8 @@ pub struct EditorView<'a> {
     pub recording: bool,
     pub lang: Lang,
     pub eyedropper: bool,
+    /// 展开的调色盘是否打开。
+    pub color_panel: bool,
     pub toast: Option<&'a str>,
     pub scale_hint: Option<&'a str>,
 }

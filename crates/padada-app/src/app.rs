@@ -128,6 +128,8 @@ pub struct App {
     /// 当前选中的表情（表情工具单击画布时放置）。
     pub(crate) emoji: String,
     pub(crate) eyedropper: bool,
+    /// 编辑器里的展开调色盘是否打开。
+    pub(crate) color_panel: bool,
     pub(crate) text_editor: Option<edit::TextEditor>,
 
     // 反馈
@@ -312,6 +314,7 @@ impl App {
             crop_anchor: None,
             emoji: "😀".to_string(),
             eyedropper: false,
+            color_panel: false,
             text_editor: None,
             toast: None,
             hide_at: None,
