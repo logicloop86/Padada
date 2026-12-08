@@ -49,9 +49,29 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         }
     };
     let image_rect = image_rect.translate(view.canvas_offset);
-    let mut pan_started = view.hand_tool && ui.interact(
-        image_rect.intersect(full), Id::unique("hand-canvas"), Sense::drag(),
-    ).on_hover_cursor(egui::CursorIcon::Grab).drag_started_by(egui::PointerButton::Primary);
+    // 拖选区时虚线框跟指针走，截图本身留在 image_rect。
+    let selection_frame = view
+        .frame_rect
+        .map(|r| r.translate(view.canvas_offset))
+        .unwrap_or(image_rect);
+    // 手形按在选区窗口上是改选区，不是把整张图拖走。
+    // 整图平移只留给工具栏上的手形按钮，以及选区外面的空白。
+    let tol = crate::layout::editor::SELECTION_HIT;
+    let inside_window = view.preferred_rect.is_some()
+        && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
+            image_rect.expand(tol).contains(p) || selection_frame.expand(tol).contains(p)
+        });
+    let mut pan_started = false;
+    if view.hand_tool && !inside_window {
+        pan_started = ui
+            .interact(
+                image_rect.intersect(full),
+                Id::unique("hand-canvas"),
+                Sense::drag(),
+            )
+            .on_hover_cursor(egui::CursorIcon::Grab)
+            .drag_started_by(egui::PointerButton::Primary);
+    }
 
     let full_uv = ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     if let Some(drag) = &view.capture_drag {
@@ -66,14 +86,15 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
     if view.preferred_rect.is_some() {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
-        crate::widgets::paint_selection_border(&painter, image_rect);
-        crate::widgets::paint_selection_handles(&painter, image_rect);
+        // 拖动选区时这套外观跟虚线框走，不跟停在原地的截图走。
+        crate::widgets::paint_selection_border(&painter, selection_frame);
+        crate::widgets::paint_selection_handles(&painter, selection_frame);
         let text = format!("{} × {}", view.image_size.0, view.image_size.1);
         crate::widgets::paint_size_chip(
             &painter,
             pos2(
-                image_rect.min.x,
-                (image_rect.min.y - 24.0).max(full.min.y + 2.0),
+                selection_frame.min.x,
+                (selection_frame.min.y - 24.0).max(full.min.y + 2.0),
             ),
             &text,
         );
@@ -118,8 +139,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let bar_w = PAD * 2.0 + per_row as f32 * TILE + per_row.saturating_sub(1) as f32 * GAP;
     let bar_h = PAD * 2.0 + rows as f32 * TILE + rows.saturating_sub(1) as f32 * ROW_GAP;
 
-    let above_y = image_rect.min.y - bar_h - BAR_GAP;
-    let below_y = image_rect.max.y + BAR_GAP;
+    // 拖虚线框时工具栏跟着框走，不留在原地的截图上。
+    let anchor = selection_frame;
+    let above_y = anchor.min.y - bar_h - BAR_GAP;
+    let below_y = anchor.max.y + BAR_GAP;
     // padada 的浮动工具栏默认贴在选区**下方**，下方放不下才翻到上方。
     let bar_y = if below_y + bar_h < full.max.y - 8.0 {
         below_y
@@ -128,9 +151,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     } else {
         (full.max.y - bar_h - 8.0).max(full.min.y + 8.0)
     };
-    let placed_above = bar_y < image_rect.min.y;
+    let placed_above = bar_y < anchor.min.y;
     // 水平夹取：默认与选区同宽居中；屏幕放不下时整体推回屏内，避免左端跑出屏幕。
-    let bar_x = (full.center().x + view.canvas_offset.x - bar_w / 2.0)
+    // 未拖动时选区与截图重合，水平位置与原来一致；拖动时按框的位移跟着走。
+    let follow_x = anchor.center().x - image_rect.center().x;
+    let bar_x = (full.center().x + view.canvas_offset.x + follow_x - bar_w / 2.0)
         .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
     let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
 
@@ -199,10 +224,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         };
         // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
         // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
-        let style_top = if bar_y >= image_rect.max.y {
-            (image_rect.min.y - style_h - 6.0).max(full.min.y + 6.0)
+        let style_top = if bar_y >= anchor.max.y {
+            (anchor.min.y - style_h - 6.0).max(full.min.y + 6.0)
         } else {
-            (image_rect.max.y + 6.0).min(full.max.y - style_h - 6.0)
+            (anchor.max.y + 6.0).min(full.max.y - style_h - 6.0)
         };
         let style_bar = ERect::from_min_size(
             pos2(bar.center().x - style_w / 2.0, style_top),
@@ -436,13 +461,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     // ---------- 右侧动作竖栏（padada：长截图/上传/保存/钉图/录屏/取消/确认） ----------
-    let action_bar = paint_action_bar(ui, &painter, view, image_rect, full, &mut actions);
+    let action_bar = paint_action_bar(ui, &painter, view, anchor, full, &mut actions);
 
     // ---------- 左侧竖栏（padada 没有这一条；我方保留「选择/设置」两个功能入口） ----------
     let side_w = TILE + PAD * 2.0;
     let side_h = 2.0 * (TILE + GAP) + PAD * 2.0;
-    let side_x = (image_rect.min.x - side_w - 12.0).max(full.min.x + 8.0);
-    let side = ERect::from_min_size(pos2(side_x, image_rect.min.y), vec2(side_w, side_h));
+    let side_x = (anchor.min.x - side_w - 12.0).max(full.min.x + 8.0);
+    let side = ERect::from_min_size(pos2(side_x, anchor.min.y), vec2(side_w, side_h));
     painter.rect_filled(side, cr(9), theme::toolbar_bg());
     painter.rect_stroke(side, cr(9), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 

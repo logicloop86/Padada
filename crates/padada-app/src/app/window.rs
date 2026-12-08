@@ -1,34 +1,35 @@
 //! 窗口形态的唯一实现：切换模式必须走这里，禁止在别处零散地发视口命令。
 
+use egui::{pos2, vec2, Context, ViewportCommand, WindowLevel};
 use padada_core::Rect;
 use padada_platform::monitors;
-use egui::{pos2, vec2, Context, ViewportCommand, WindowLevel};
 
 use super::{Drag, Mode};
 
 const HIDDEN_POS: f32 = -4000.0;
 /// 设置窗口固定尺寸：与真机实测一致（`layout::WINDOW_W/H`，760×560，不可缩放）。
 /// 界面按这个尺寸做逐像素对齐，因此不提供缩放，避免布局漂移。
-const SETTINGS_SIZE: (f32, f32) = (
-    padada_ui::layout::WINDOW_W,
-    padada_ui::layout::WINDOW_H,
-);
+const SETTINGS_SIZE: (f32, f32) = (padada_ui::layout::WINDOW_W, padada_ui::layout::WINDOW_H);
 
 impl super::App {
     pub(crate) fn show_recording_window(&self, ctx: &Context) {
         let [w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
         let display = self.screen_bounds;
+        let rect = Rect::new(
+            display.x + (display.w - w) / 2.0,
+            display.y + display.h / 4.0,
+            w,
+            h,
+        );
+        let (x, y, vw, vh) = viewport_points(rect, self.screen_scale, ctx.pixels_per_point());
         ctx.send_viewport_cmd(ViewportCommand::Title(
             padada_ui::recording::title(self.settings.lang).into(),
         ));
         ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
         ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(
-            display.x + (display.w - w) / 2.0,
-            display.y + display.h / 4.0,
-        )));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
     }
 
     fn reset_recording_window(&self, ctx: &Context) {
@@ -39,23 +40,57 @@ impl super::App {
 
     /// 把窗口铺满给定的矩形，并置顶、去边框、锁定尺寸。
     ///
-    /// `bounds` 是**逻辑点**（[`padada_platform::monitors`] 与
-    /// [`padada_platform::capture_virtual_screen`] 都已归一），
-    /// egui 的 `ViewportCommand` 也吃逻辑点，因此这里**原样透传**。
+    /// `bounds` 是**逻辑点**。egui 收到 `InnerSize` / `OuterPosition` 之后，
+    /// 还会乘上**当前窗口**的 `pixels_per_point` 才变成物理像素。
+    /// 目标物理像素 = 逻辑点 × 这块屏的 `screen_scale`，所以交给 egui 的
+    /// 点要先乘 `screen_scale / pixels_per_point`（见 [`viewport_points`]）。
     ///
-    /// 历史事故：这里曾调 `physical_to_points(ctx.pixels_per_point(), bounds)`
-    /// 再除一次，双屏虚拟桌面 3360×1080 被除成 1680×540，框选窗口只盖住半屏。
-    /// 教训：**“上游已给的单位”和“下游要的单位”必须显式对齐，
-    /// 任何一次多余的换算都会在 Retina/多屏上被放大成灾难。**
+    /// 两个方向都踩过：
+    /// - 再除一次 `pixels_per_point`：逻辑点已经归一，窗口倍率又和屏幕一致时，
+    ///   3360×1080 会被除成 1680×540。
+    /// - 原样把逻辑点交出去：窗口还停在屏幕外时，Windows 给它的倍率可能仍是 1，
+    ///   而屏幕是 2。1536×960 会落成 1536×960 物理像素，只盖住 3072×1920 的一半。
     pub(crate) fn fill_screen(&self, ctx: &Context, bounds: Rect) {
-        let pos = pos2(bounds.x, bounds.y);
-        let size = vec2(bounds.w, bounds.h);
+        let (x, y, w, h) = viewport_points(bounds, self.screen_scale, ctx.pixels_per_point());
         self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
+    }
+
+    /// 框选 / 编辑全屏时，窗口实际尺寸和 [`fill_screen`] 的目标不一致就再摆一次。
+    ///
+    /// 尺寸命令是异步的，而且窗口从屏幕外挪上这块屏时 DPI 可能晚一帧才变。
+    /// 只在启动那一帧摆一次，会停在「半块屏」上。每帧用视口矩形对一下，
+    /// 已经铺满就什么都不发。
+    ///
+    /// 录制即将开始时窗口要挪走，这里不能把它再拽回全屏。
+    pub(crate) fn ensure_fullscreen(&self, ctx: &Context) {
+        if self.pending_record.is_some() || self.recorder.is_some() || self.record_started.is_some()
+        {
+            return;
+        }
+        if self.screen_bounds.w <= 1.0 || self.screen_bounds.h <= 1.0 {
+            return;
+        }
+        let (_, _, w, h) = viewport_points(
+            self.screen_bounds,
+            self.screen_scale,
+            ctx.pixels_per_point(),
+        );
+        if w <= 1.0 || h <= 1.0 {
+            return;
+        }
+        // `viewport_rect` 是窗口内坐标，原点在窗口左上，只能对宽高。
+        let got = ctx.viewport_rect();
+        let rw = got.width() / w;
+        let rh = got.height() / h;
+        if (0.97..=1.03).contains(&rw) && (0.97..=1.03).contains(&rh) {
+            return;
+        }
+        self.fill_screen(ctx, self.screen_bounds);
     }
 
     /// 回到隐藏态：挪到屏幕外并清空所有临时状态。
@@ -96,25 +131,79 @@ impl super::App {
         self.load_history();
         self.load_thumbs(ctx);
 
-        let bounds = monitors()
-            .iter()
-            .find(|m| m.primary)
+        let list = monitors();
+        let primary = list.iter().find(|m| m.primary);
+        let bounds = primary
             .map(|m| m.bounds)
             .unwrap_or(Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        let scale = primary.map(|m| m.scale).unwrap_or(1.0);
         let (w, h) = SETTINGS_SIZE;
-        // bounds 已是逻辑点；egui 的视口命令也是逻辑点，直接把窗口摆到
-        // 主屏逻辑中心即可，不需要 `pixels_per_point` 参与。
-        let center = pos2(
+        // 先在逻辑点里算居中，再按「窗口 ppp / 屏幕 scale」折成视口命令。
+        // 从屏幕外的隐藏窗直接打开设置时，两者可能不相等。
+        let rect = Rect::new(
             bounds.x + bounds.w / 2.0 - w / 2.0,
             bounds.y + bounds.h / 2.0 - h / 2.0,
+            w,
+            h,
         );
+        let (x, y, vw, vh) = viewport_points(rect, scale, ctx.pixels_per_point());
 
         // padada 设置窗口没有系统标题栏，顶栏由界面自绘
         self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(center));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
         ctx.send_viewport_cmd(ViewportCommand::Focus);
+    }
+}
+
+/// 逻辑点矩形 → egui 视口命令使用的点。
+///
+/// 物理像素 = 逻辑点 × `monitor_scale`。
+/// egui 再乘一次当前窗口的 `pixels_per_point`，所以这里先除掉它。
+/// 两者相等时倍数是 1，和「原样透传逻辑点」相同。
+fn viewport_points(
+    logical: Rect,
+    monitor_scale: f32,
+    pixels_per_point: f32,
+) -> (f32, f32, f32, f32) {
+    let ppp = if pixels_per_point.is_finite() && pixels_per_point > 0.05 {
+        pixels_per_point
+    } else {
+        1.0
+    };
+    let scale = if monitor_scale.is_finite() && monitor_scale > 0.05 {
+        monitor_scale
+    } else {
+        ppp
+    };
+    let k = scale / ppp;
+    (logical.x * k, logical.y * k, logical.w * k, logical.h * k)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::viewport_points;
+    use padada_core::Rect;
+
+    #[test]
+    fn same_scale_passes_logical_points_through() {
+        let r = Rect::new(0.0, 0.0, 1536.0, 960.0);
+        assert_eq!(viewport_points(r, 2.0, 2.0), (0.0, 0.0, 1536.0, 960.0));
+    }
+
+    #[test]
+    fn ppp_one_on_2x_monitor_requests_physical_size() {
+        // 窗口还在屏幕外、ppp 仍是 1，屏幕 scale 是 2。
+        // 不放大就会变成 1536×960 物理像素，只盖住半块 3072×1920 的屏。
+        let r = Rect::new(0.0, 0.0, 1536.0, 960.0);
+        assert_eq!(viewport_points(r, 2.0, 1.0), (0.0, 0.0, 3072.0, 1920.0));
+    }
+
+    #[test]
+    fn one_to_one_display_is_unchanged() {
+        let r = Rect::new(10.0, 20.0, 1920.0, 1080.0);
+        assert_eq!(viewport_points(r, 1.0, 1.0), (10.0, 20.0, 1920.0, 1080.0));
     }
 }

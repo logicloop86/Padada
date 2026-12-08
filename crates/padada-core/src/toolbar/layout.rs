@@ -17,14 +17,16 @@ impl Default for ToolbarLayout {
 }
 
 impl ToolbarLayout {
-    /// 原版 1.7.27 的出厂布局（实测：主 23 个、侧 7 个、隐藏 0 个）。
+    /// 出厂布局：主 23 个、侧 7 个、隐藏 0 个。
+    /// 手型在主栏第一格，进入编辑就能拖动画布。
+    /// 其余项的相对顺序与 padada 1.7.27 一致。
     pub fn default_layout() -> Self {
         use ToolbarItem::*;
         Self {
             primary: vec![
-                Rectangle, Ellipse, Line, Arrow, Pen, Marker, Spotlight, Mosaic, Eraser, Numbered,
-                Text, Emoji, InsertImage, ColorPicker, Magnifier, Rotate, Beautify, Crop, Ocr,
-                ScreenshotTranslate, Undo, Redo, MoveSelection,
+                MoveSelection, Rectangle, Ellipse, Line, Arrow, Pen, Marker, Spotlight, Mosaic,
+                Eraser, Numbered, Text, Emoji, InsertImage, ColorPicker, Magnifier, Rotate,
+                Beautify, Crop, Ocr, ScreenshotTranslate, Undo, Redo,
             ],
             side: vec![ScrollCapture, Upload, Save, Pin, Record, Close, Confirm],
             hidden: Vec::new(),
@@ -87,6 +89,22 @@ impl ToolbarLayout {
         }
 
         Self { primary, side, hidden }
+    }
+
+    /// 2026-12-08 之前的出厂顺序：手型在主栏末尾。
+    /// 由当前出厂布局反推，避免两份列表各写一遍以后对不齐。
+    fn factory_with_hand_last() -> Self {
+        let mut layout = Self::default_layout();
+        layout.remove(ToolbarItem::MoveSelection);
+        layout.primary.push(ToolbarItem::MoveSelection);
+        layout
+    }
+
+    /// 仍是旧出厂顺序时，把手型挪到主栏最前。已经改过的顺序保持原样。
+    pub fn migrate_hand_to_front(&mut self) {
+        if *self == Self::factory_with_hand_last() {
+            *self = Self::default_layout();
+        }
     }
 
     /// 某个工具当前落在哪条工具栏。

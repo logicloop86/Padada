@@ -24,3 +24,5 @@ pub const ACTION_H: f32 = ACTION_PAD * 2.0 + ACTION_COUNT * ACTION_SLOT;
 
 /// Keep a grabbable portion of a canvas visible after panning.
 pub const PAN_VISIBLE_EDGE: f32 = 40.0;
+/// 选区手柄与绿框边沿的命中半径（逻辑点）。手柄圆半径 4，再留一圈才点得中。
+pub const SELECTION_HIT: f32 = 7.0;

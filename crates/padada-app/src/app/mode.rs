@@ -104,6 +104,11 @@ pub enum Drag {
 
 impl Drag {
     pub fn is_capture_adjustment(&self) -> bool {
-        matches!(self, Self::ResizingSelection { .. } | Self::PanningCanvas { .. })
+        matches!(
+            self,
+            Self::ResizingSelection { .. }
+                | Self::MovingSelection { .. }
+                | Self::PanningCanvas { .. }
+        )
     }
 }

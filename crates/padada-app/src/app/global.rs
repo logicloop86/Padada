@@ -210,7 +210,7 @@ impl App {
         };
         self.selection = Some(Rect::new(0.0, 0.0, w, h));
         self.selection_is_window = false;
-        self.reset_canvas_pan();
+        self.enter_editor_canvas();
         self.doc = Some(Doc::new(img));
         self.mode = Mode::Edit;
         self.active_id = None;
@@ -252,7 +252,7 @@ impl App {
         self.screen_bounds = bounds;
         self.selection = None;
         self.selection_is_window = false;
-        self.reset_canvas_pan();
+        self.enter_editor_canvas();
         self.doc = Some(Doc::new(img));
         self.mode = Mode::Edit;
         self.active_id = None;
