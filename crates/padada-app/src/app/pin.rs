@@ -170,15 +170,19 @@ impl App {
                                 Color32::WHITE,
                             );
 
-                            let resp = ui
-                                .interact(rect, Id::unique("pin-surface"), Sense::click_and_drag())
-                                .on_hover_text(tr(
-                                    lang,
-                                    "Ctrl+拖动可拖出到其他应用",
-                                    "Ctrl+drag to drag out",
-                                ));
-
+                            // 指针在悬浮工具条上时，画布不再抢点击/拖动：
+                            // 否则 click_and_drag 会先占住指针，条上的按钮永远点不到。
                             let pointer = ui.ctx().pointer_hover_pos();
+                            let in_bar = pointer
+                                .map(|p| {
+                                    let bar = egui::Rect::from_min_size(
+                                        pos2(rect.min.x + 8.0, rect.min.y + 8.0),
+                                        vec2(6.0 * 28.0 + 5.0 * 2.0 + 6.0, 30.0),
+                                    );
+                                    bar.contains(p)
+                                })
+                                .unwrap_or(false);
+
                             let hovered = pointer.map(|p| rect.contains(p)).unwrap_or(false);
                             let mut status_text: Option<String> = None;
                             {
@@ -386,6 +390,25 @@ impl App {
                                 }
                             }
 
+                            // 工具条按钮先注册、画布交互后注册；指针在条上时干脆不注册画布，
+                            // 否则 click_and_drag 会抢走按钮的点击。
+                            let resp = if in_bar {
+                                None
+                            } else {
+                                Some(
+                                    ui.interact(
+                                        rect,
+                                        Id::unique("pin-surface"),
+                                        Sense::click_and_drag(),
+                                    )
+                                    .on_hover_text(tr(
+                                        lang,
+                                        "Ctrl+拖动可拖出到其他应用",
+                                        "Ctrl+drag to drag out",
+                                    )),
+                                )
+                            };
+
                             // 右下角缩放手柄：保持原图宽高比。
                             let grip = egui::Rect::from_min_size(
                                 pos2(rect.max.x - 18.0, rect.max.y - 18.0),
@@ -433,7 +456,10 @@ impl App {
                                 egui::Stroke::new(1.5, a),
                             );
 
-                            if resp.drag_started() && !rz.hovered() && !bar_hover {
+                            if resp.as_ref().is_some_and(|r| r.drag_started())
+                                && !rz.hovered()
+                                && !bar_hover
+                            {
                                 if ui.input(|i| i.modifiers.command) {
                                     let out = padada_platform::drag::drag_out(&title, &image);
                                     if let Err(e) = out {
@@ -446,7 +472,7 @@ impl App {
                                     ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                                 }
                             }
-                            if resp.double_clicked()
+                            if resp.as_ref().is_some_and(|r| r.double_clicked())
                                 || ui.input(|i| {
                                     i.key_pressed(Key::Escape) || i.key_pressed(Key::X)
                                 })

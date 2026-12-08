@@ -44,7 +44,7 @@ impl Default for WindowOptions {
 /// deferred viewport（贴图小窗）基础设施已实现，但贴图窗口的尺寸/DPI 还有一轮要修；
 /// 先对外报 false，padada 会把钉图降级成提示，避免出现尺寸错误的贴图窗。
 pub const fn multi_viewport_supported() -> bool {
-    false
+    true
 }
 
 pub trait App {
@@ -338,6 +338,8 @@ impl<A: App> Shell<A> {
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
         window.set_visible(true);
+        // 贴图/历史面板需要键盘（Esc、快捷键），创建后主动拿一次焦点。
+        window.focus_window();
         window.request_redraw();
         Some(Viewport {
             surface,
@@ -619,7 +621,9 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         } else if let Some(vp) = self.viewports.get_mut(&target) {
             let resp = vp.state.on_window_event(&window, &event);
             if resp.repaint {
-                self.request_redraw(&window);
+                // 子视口（贴图/历史）很小，事件量也低，不做 8ms 限流：
+                // 限流会让 hover/工具栏这类“单次指针事件”被吞掉。
+                window.request_redraw();
             }
         }
 
