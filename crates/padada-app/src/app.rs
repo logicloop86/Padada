@@ -26,6 +26,7 @@ mod tray;
 mod window;
 
 pub use mode::{Drag, Mode};
+use output::SaveDone;
 use pin::{PinCommand, PinWindow};
 
 use std::collections::{BTreeSet, HashMap};
@@ -165,6 +166,8 @@ pub struct App {
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
+    /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
+    pub(crate) save_rx: Option<Receiver<SaveDone>>,
     image_picker: image_picker::ImagePicker,
     /// 正在录制时的句柄与开始时间；保存结果走 record_rx。
     pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
@@ -330,6 +333,7 @@ impl App {
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,
+            save_rx: None,
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
             recorder: None,
@@ -381,6 +385,7 @@ impl padada_shell::App for App {
         self.poll_ocr(&ctx);
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
+        self.poll_save(&ctx);
         self.poll_record(&ctx);
         if !self.image_picker.is_pending() {
             self.poll_pin_commands(&ctx);

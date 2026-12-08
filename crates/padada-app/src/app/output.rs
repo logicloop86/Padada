@@ -12,6 +12,13 @@ use egui::Context;
 
 use super::App;
 
+/// 后台保存完成后回传的结果。
+pub(crate) struct SaveDone {
+    pub path: PathBuf,
+    pub result: Result<(), String>,
+    pub history: Option<padada_core::history::HistoryEntry>,
+}
+
 /// 预览纹理的最大宽度：超过就等比缩小，避免每次标注都把 4K 大图推给 GPU。
 const PREVIEW_MAX_W: u32 = 2200;
 
@@ -50,8 +57,12 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// 保存为 PNG / JPEG：按设置决定询问路径还是直存统一目录。
+    /// 保存为 PNG / JPEG：路径选择留在 UI 线程，编码/落盘/写历史都放后台。
     pub(crate) fn save_current(&mut self, ctx: &Context) {
+        if self.save_rx.is_some() {
+            self.toast("正在保存…");
+            return;
+        }
         let Some(img) = self.doc.as_ref().map(export::render) else {
             return;
         };
@@ -79,27 +90,67 @@ impl App {
         };
         let Some(path) = path else { return };
 
-        let result = if compressed {
-            encode::jpeg_bytes(&img, encode::JPEG_QUALITY)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
-        } else {
-            img.save_with_format(&path, image::ImageFormat::Png)
-                .map_err(|e| e.to_string())
-        };
+        let want_history = self.settings.history_enabled && !self.settings.history_locked;
+        let limit = self.settings.history_limit;
+        let quality = encode::JPEG_QUALITY;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path2 = path.clone();
+        let img2 = img.clone();
+        std::thread::spawn(move || {
+            let result = if compressed {
+                encode::jpeg_bytes(&img2, quality)
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| std::fs::write(&path2, bytes).map_err(|e| e.to_string()))
+            } else {
+                img2
+                    .save_with_format(&path2, image::ImageFormat::Png)
+                    .map_err(|e| e.to_string())
+            };
+            let history = if result.is_ok() && want_history {
+                storage::push_history(&img2, limit).ok()
+            } else {
+                None
+            };
+            let _ = tx.send(SaveDone {
+                path: path2,
+                result,
+                history,
+            });
+        });
+        self.save_rx = Some(rx);
+        self.toast("正在保存…");
+        ctx.request_repaint_after(std::time::Duration::from_millis(60));
+    }
 
-        match result {
-            Ok(()) => {
-                self.push_history(&img);
-                self.toast(format!("已保存：{}", path.display()));
-                // 「在 Finder 中显示」：只对真正落盘的文件生效，复制不弹文件管理器。
-                if self.settings.show_in_finder {
-                    let _ = padada_platform::shell::reveal_in_file_manager(&path);
+    /// 每帧非阻塞收保存结果；保存期间定时唤醒，避免窗口没事件时结果躺着。
+    pub(crate) fn poll_save(&mut self, ctx: &Context) {
+        let Some(rx) = self.save_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(done) => {
+                self.save_rx = None;
+                match done.result {
+                    Ok(()) => {
+                        if let Some(entry) = done.history {
+                            self.history.insert(0, entry);
+                        }
+                        self.toast(format!("已保存：{}", done.path.display()));
+                        if self.settings.show_in_finder {
+                            let _ = padada_platform::shell::reveal_in_file_manager(&done.path);
+                        }
+                    }
+                    Err(e) => self.toast(format!("保存失败：{e}")),
                 }
+                ctx.request_repaint();
             }
-            Err(e) => self.toast(format!("保存失败：{e}")),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.save_rx = None;
+            }
         }
-        ctx.request_repaint();
     }
 
     /// 写入历史（受开关与上限约束）。
