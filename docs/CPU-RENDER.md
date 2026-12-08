@@ -133,3 +133,17 @@
 | 新建/变化过大时整帧 | 18–32 ms | 18–32 ms |
 
 并给 1:1 图片加了带裁剪的直拷（选区提亮、预览图都走它），单测逐像素校验裁剪映射。
+
+## 多视口外壳（基础设施完成，贴图入口暂关）
+
+- `padada-shell` 现在支持 egui deferred viewport：按 `ViewportId` 建原生窗口、softbuffer surface、
+  egui-winit State；纹理表全进程共享（字体图集只上传一次，子窗口不会再画出黑块）。
+- 窗口指令按 viewport 路由：Title / InnerSize / OuterPosition / WindowLevel / Decorations /
+  Resizable / ContentProtected / Focus / StartDrag / Close。
+- 必须 `ctx.set_embed_viewports(false)`，否则 egui 会把子视口嵌进父窗口。
+- 演示：`cargo run -p padada-shell --example window --release` 会弹一个 320×200 的 deferred 子窗，
+  文字、按钮、关闭都正常（见 examples/window.rs）。
+
+贴图（padada pin）已经能创建出 `padada-pin-N` 窗口并渲染，但窗口尺寸/DPI 反馈还不对
+（实测 513×79，应约 560×400），所以 `multi_viewport_supported()` 暂为 `false`，
+钉图仍是“暂未接入”提示。尺寸修好后把该常量改回 true 即可。

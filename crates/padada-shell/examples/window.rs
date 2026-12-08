@@ -12,6 +12,8 @@ use padada_shell::App;
 #[derive(Default)]
 struct Demo {
     on: bool,
+    frames: u32,
+    child: bool,
 }
 
 impl App for Demo {
@@ -30,6 +32,36 @@ impl App for Demo {
     }
 
     fn ui(&mut self, ui: &mut Ui) {
+        self.frames = self.frames.wrapping_add(1);
+        if self.frames == 2 {
+            self.child = true;
+        }
+        if self.child {
+            let ctx = ui.ctx().clone();
+            ctx.show_viewport_deferred(
+                egui::ViewportId::from_hash_of("demo-child"),
+                egui::ViewportBuilder::default()
+                    .with_title("贴图测试")
+                    .with_inner_size([320.0, 200.0])
+                    .with_position([200.0, 200.0])
+                    .with_always_on_top()
+                    .with_resizable(false),
+                |ctx, _class| {
+                    let mut close = false;
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 32, 38)))
+                        .show(ctx, |ui| {
+                            ui.label("这是一个 deferred viewport（贴图）子窗口");
+                            if ui.button("关闭").clicked() {
+                                close = true;
+                            }
+                        });
+                    if close {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                },
+            );
+        }
         let full = ui.max_rect();
         let w = full.width();
         let h = full.height();

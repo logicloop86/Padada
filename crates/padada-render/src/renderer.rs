@@ -26,7 +26,6 @@ struct PrimKey {
 
 /// 跨帧缓存：纹理 + 上一帧像素 + 图元签名。
 pub struct Renderer {
-    textures: TextureStore,
     pixels: Vec<Color32>,
     size: [u32; 2],
     prev: Vec<PrimKey>,
@@ -44,7 +43,6 @@ impl Default for Renderer {
 impl Renderer {
     pub fn new() -> Self {
         Self {
-            textures: TextureStore::new(),
             pixels: Vec::new(),
             size: [0, 0],
             prev: Vec::new(),
@@ -53,28 +51,21 @@ impl Renderer {
         }
     }
 
-    /// 应用纹理增量。纹理内容变了，上一帧像素可能失效，下一帧整帧重画。
-    pub fn apply_textures(&mut self, delta: &TexturesDelta) {
-        if delta.is_empty() {
-            return;
-        }
+    /// 标记这些纹理变过：只让用到它们的图元变脏，不整帧重画。
+    pub fn mark_textures_dirty(&mut self, delta: &TexturesDelta) {
         for id in delta.set.keys().chain(delta.free.iter()) {
             self.dirty_textures.insert(texture_hash(*id));
         }
-        self.textures.apply(delta);
     }
 
     pub fn pixels(&self) -> &[Color32] {
         &self.pixels
     }
 
-    pub fn textures(&self) -> &TextureStore {
-        &self.textures
-    }
-
     /// 渲染一帧；返回本帧统计。
     pub fn render(
         &mut self,
+        textures: &TextureStore,
         primitives: &[ClippedPrimitive],
         size: [u32; 2],
         pixels_per_point: f32,
@@ -127,7 +118,7 @@ impl Renderer {
                 for r in &merged {
                     raster::render_region(
                         primitives,
-                        &self.textures,
+                        textures,
                         size,
                         pixels_per_point,
                         clear,
@@ -150,7 +141,7 @@ impl Renderer {
 
         let stats = raster::render(
             primitives,
-            &self.textures,
+            textures,
             size,
             pixels_per_point,
             clear,

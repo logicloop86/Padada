@@ -933,4 +933,3 @@ mod tests {
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
     }
 }
-
