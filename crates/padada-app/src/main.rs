@@ -76,7 +76,27 @@ fn initial_mode() -> Option<app::Mode> {
     None
 }
 
+/// 发行版是 GUI 子系统、panic=abort：崩溃时 stderr 没人看得到。
+/// 装一个 panic hook 把现场写进数据目录的 crash.log，方便事后定位。
+fn install_crash_log() {
+    std::panic::set_hook(Box::new(|info| {
+        let dir = padada_platform::data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let msg = format!("[{secs}] {info}\n");
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("crash.log"))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
+    }));
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    install_crash_log();
     // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。

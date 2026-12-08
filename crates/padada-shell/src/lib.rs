@@ -53,10 +53,22 @@ pub trait App {
     fn clear_color(&self) -> Color32 {
         Color32::from_rgb(11, 11, 12)
     }
+    /// 主窗口收到关闭请求（用户点 X、Alt+F4）。返回 true 退出进程；
+    /// 常驻托盘的应用返回 false，并在实现里自己隐藏窗口。
+    fn on_close(&mut self, _ctx: &Context) -> bool {
+        true
+    }
 }
 
 pub fn run<A: App + 'static>(app: A) -> Result<(), Box<dyn std::error::Error>> {
     run_with(Context::default(), app, WindowOptions::default())
+}
+
+/// 事件循环的用户事件：后台线程（热键/剪贴板/保存）调用 ctx.request_repaint()
+/// 时，经 repaint 回调把事件循环叫醒，而不是等下一个定时器。
+#[derive(Clone, Copy, Debug)]
+pub enum UserEvent {
+    Repaint,
 }
 
 pub fn run_with<A: App + 'static>(
@@ -66,8 +78,12 @@ pub fn run_with<A: App + 'static>(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // 外壳支持多窗口：关掉 egui 的"把子视口嵌进父窗口"。
     ctx.set_embed_viewports(false);
-    let event_loop = EventLoop::new()?;
+    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     event_loop.set_control_flow(ControlFlow::Wait);
+    let proxy = event_loop.create_proxy();
+    ctx.set_request_repaint_callback(move |_info| {
+        let _ = proxy.send_event(UserEvent::Repaint);
+    });
     let mut shell = Shell::new(app, ctx, options);
     event_loop.run_app(&mut shell)?;
     Ok(())
@@ -359,7 +375,12 @@ impl<A: App> Shell<A> {
             match cmd {
                 ViewportCommand::Close => {
                     if id == ViewportId::ROOT {
-                        self.pending_close = true;
+                        if self.app.on_close(&self.ctx) {
+                            self.pending_close = true;
+                        } else if let Some(root) = &self.root {
+                            // 让应用把“隐藏窗口”的视口命令排进下一帧并落地。
+                            root.surface.window.request_redraw();
+                        }
                     } else {
                         self.viewports.remove(&id);
                         self.windows.remove(&window.id());
@@ -528,17 +549,29 @@ impl<A: App> Shell<A> {
     }
 }
 
-impl<A: App> ApplicationHandler for Shell<A> {
+impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            UserEvent::Repaint => {
+                if let Some(root) = &self.root {
+                    root.surface.window.request_redraw();
+                }
+                for vp in self.viewports.values() {
+                    vp.surface.window.request_redraw();
+                }
+            }
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.create_root(event_loop);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-        let target = self
-            .windows
-            .get(&window_id)
-            .copied()
-            .unwrap_or(ViewportId::ROOT);
+        let Some(target) = self.windows.get(&window_id).copied() else {
+            // 已经销毁的子窗口可能还有排队的事件：忽略，绝不能当成根窗口。
+            return;
+        };
         let is_root = target == ViewportId::ROOT;
         let window = if is_root {
             self.root.as_ref().map(|r| r.surface.window.clone())
@@ -565,7 +598,11 @@ impl<A: App> ApplicationHandler for Shell<A> {
         match event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
                 if is_root {
-                    event_loop.exit();
+                    if self.app.on_close(&self.ctx) {
+                        self.pending_close = true;
+                    } else if let Some(root) = &self.root {
+                        root.surface.window.request_redraw();
+                    }
                 } else {
                     self.viewports.remove(&target);
                     self.windows.remove(&window_id);
