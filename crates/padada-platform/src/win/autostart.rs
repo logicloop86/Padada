@@ -28,7 +28,7 @@ impl AutoStartBackend for WinAutoStart {
                     "/t",
                     "REG_SZ",
                     "/d",
-                    &format!("\"{exe}\""),
+                    &format!("\"{exe}\" --tray"),
                     "/f",
                 ])
                 .status()?

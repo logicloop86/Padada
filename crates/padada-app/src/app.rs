@@ -362,6 +362,28 @@ impl App {
     }
 }
 
+impl App {
+    /// 轻量排障日志：只在“显示/热键”这类关键路径写一行，超过 256KB 自截断。
+    pub(crate) fn debug_log(&self, msg: &str) {
+        use std::io::Write;
+        let dir = padada_platform::data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("debug.log");
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.len() > 256 * 1024 {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "[{secs}] {msg}");
+        }
+    }
+}
+
 impl padada_shell::App for App {
     /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
     fn clear_color(&self) -> egui::Color32 {

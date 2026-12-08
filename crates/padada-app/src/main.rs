@@ -70,10 +70,14 @@ fn initial_mode() -> Option<app::Mode> {
         match arg.as_str() {
             "--settings" | "-s" => return Some(app::Mode::Settings),
             "--capture" | "-c" => return Some(app::Mode::Capture),
+            // 开机自启：只驻留托盘，不弹窗口。
+            "--tray" => return Some(app::Mode::Hidden),
             _ => {}
         }
     }
-    None
+    // 用户双击启动：直接打开设置窗口（关闭即隐藏到托盘）。
+    // 之前默认进隐藏态，托盘图标又常被折进溢出区，体感就是“双击了没反应”。
+    Some(app::Mode::Settings)
 }
 
 /// 发行版是 GUI 子系统、panic=abort：崩溃时 stderr 没人看得到。

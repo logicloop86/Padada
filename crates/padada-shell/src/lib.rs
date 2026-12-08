@@ -58,6 +58,9 @@ pub trait App {
     fn on_close(&mut self, _ctx: &Context) -> bool {
         true
     }
+
+    /// 主窗口被激活（点任务栏按钮、Alt-Tab）。窗口在屏幕外时可以用它把 UI 拉回来。
+    fn on_activate(&mut self, _ctx: &Context) {}
 }
 
 pub fn run<A: App + 'static>(app: A) -> Result<(), Box<dyn std::error::Error>> {
@@ -238,6 +241,12 @@ impl<A: App> Shell<A> {
         if self.options.always_on_top {
             attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
         }
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            // 托盘常驻应用：不在任务栏留按钮，避免“点任务栏没反应”的错觉。
+            attrs = attrs.with_skip_taskbar(true);
+        }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -304,6 +313,11 @@ impl<A: App> Shell<A> {
         }
         if let Some(visible) = builder.visible {
             attrs = attrs.with_visible(visible);
+        }
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_skip_taskbar(true);
         }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -590,6 +604,9 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             return;
         };
         if is_root {
+            if let WindowEvent::Focused(true) = &event {
+                self.app.on_activate(&self.ctx);
+            }
             if let Some(root) = self.root.as_mut() {
                 let resp = root.state.on_window_event(&window, &event);
                 if resp.repaint {
