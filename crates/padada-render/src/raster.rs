@@ -170,7 +170,7 @@ fn draw_prims(
     }
 }
 
-/// 识别 1:1 轴对齐、uv 铺满的四边形，直接按行 blit。
+/// 识别 1:1 轴对齐、uv 为矩形的四边形，直接按行 blit（支持裁剪）。
 fn try_blit_quad(
     mesh: &egui::epaint::Mesh,
     tex: &Texture,
@@ -187,6 +187,10 @@ fn try_blit_quad(
     let mut y0 = f32::INFINITY;
     let mut x1 = f32::NEG_INFINITY;
     let mut y1 = f32::NEG_INFINITY;
+    let mut u0 = f32::INFINITY;
+    let mut v0 = f32::INFINITY;
+    let mut u1 = f32::NEG_INFINITY;
+    let mut v1 = f32::NEG_INFINITY;
     for v in &mesh.vertices {
         let x = v.pos.x * ppp;
         let y = v.pos.y * ppp;
@@ -194,22 +198,40 @@ fn try_blit_quad(
         y0 = y0.min(y);
         x1 = x1.max(x);
         y1 = y1.max(y);
+        u0 = u0.min(v.uv.x);
+        v0 = v0.min(v.uv.y);
+        u1 = u1.max(v.uv.x);
+        v1 = v1.max(v.uv.y);
     }
     let w = (x1 - x0).round() as i32;
     let h = (y1 - y0).round() as i32;
-    if w <= 0 || h <= 0 {
+    if w <= 0 || h <= 0 || u1 <= u0 || v1 <= v0 {
         return false;
     }
-    if tex.width != w as usize || tex.height != h as usize {
+    // 必须是 1:1（屏幕像素 = 纹理像素）
+    if ((u1 - u0) * tex.width as f32 - w as f32).abs() > 0.6
+        || ((v1 - v0) * tex.height as f32 - h as f32).abs() > 0.6
+    {
         return false;
     }
-    // 四个角必须正好落在四边形的角上，uv 必须铺满。
+    // 四个角必须正好落在四边形的角上，uv 线性对应。
     for v in &mesh.vertices {
         let ex = ((v.pos.x * ppp - x0) / w as f32).clamp(0.0, 1.0);
         let ey = ((v.pos.y * ppp - y0) / h as f32).clamp(0.0, 1.0);
-        if (v.uv.x - ex).abs() > 0.02 || (v.uv.y - ey).abs() > 0.02 {
+        let eu = u0 + ex * (u1 - u0);
+        let ev = v0 + ey * (v1 - v0);
+        if (v.uv.x - eu).abs() > 0.02 || (v.uv.y - ev).abs() > 0.02 {
             return false;
         }
+    }
+
+    let sx_base = (u0 * tex.width as f32).round() as i32;
+    let sy_base = (v0 * tex.height as f32).round() as i32;
+    if sx_base < 0 || sy_base < 0 {
+        return false;
+    }
+    if sx_base + w > tex.width as i32 || sy_base + h > tex.height as i32 {
+        return false;
     }
 
     let dx0 = (x0 as i32).max(clip[0]).max(0);
@@ -224,8 +246,8 @@ fn try_blit_quad(
     let out_w = size[0] as usize;
     let src_w = tex.width;
     for y in dy0..dy1 {
-        let sy = (y - y0 as i32) as usize;
-        let sx0 = (dx0 - x0 as i32) as usize;
+        let sy = sy_base as usize + (y - y0 as i32) as usize;
+        let sx0 = sx_base as usize + (dx0 - x0 as i32) as usize;
         let n = (dx1 - dx0) as usize;
         let src = &tex.pixels[sy * src_w + sx0..sy * src_w + sx0 + n];
         let dst_off = y as usize * out_w + dx0 as usize;
@@ -498,6 +520,58 @@ mod tests {
         assert_eq!(out[35 * 100 + 35], red);
         assert_eq!(out[5 * 100 + 5], Color32::BLACK);
         assert!(stats.triangles >= 2);
+    }
+
+    #[test]
+    fn crop_blit_matches_source() {
+        use egui::epaint::{ImageData, ImageDelta, Mesh, Vertex};
+        use egui::{ColorImage, TextureOptions};
+        use crate::texture::TextureStore;
+
+        let mut pixels = Vec::new();
+        for y in 0..8u8 {
+            for x in 0..8u8 {
+                pixels.push(Color32::from_rgb(x * 30, y * 30, 7));
+            }
+        }
+        let img = ColorImage::new([8, 8], pixels);
+        let mut tex = TextureStore::new();
+        let mut delta = egui::TexturesDelta::default();
+        let id = TextureId::Managed(1);
+        delta.push(
+            id,
+            ImageDelta::full(
+                ImageData::Color(std::sync::Arc::new(img)),
+                TextureOptions::LINEAR,
+            ),
+        );
+        tex.apply(&delta);
+        delta.clear();
+
+        // 4x4 的屏幕矩形，取纹理的 (2,2)..(6,6) 裁剪
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(4.0, 4.0));
+        let mut mesh = Mesh::with_texture(id);
+        mesh.vertices = vec![
+            Vertex { pos: rect.min, uv: pos2(0.25, 0.25), color: Color32::WHITE },
+            Vertex { pos: pos2(rect.max.x, rect.min.y), uv: pos2(0.75, 0.25), color: Color32::WHITE },
+            Vertex { pos: rect.max, uv: pos2(0.75, 0.75), color: Color32::WHITE },
+            Vertex { pos: pos2(rect.min.x, rect.max.y), uv: pos2(0.25, 0.75), color: Color32::WHITE },
+        ];
+        mesh.indices = vec![0, 1, 2, 0, 2, 3];
+        let prim = ClippedPrimitive {
+            clip_rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(20.0, 20.0)),
+            primitive: Primitive::Mesh(mesh),
+        };
+        let mut out = vec![Color32::BLACK; 20 * 20];
+        render(&[prim], &tex, [20, 20], 1.0, Color32::BLACK, &mut out);
+        for y in 0..4 {
+            for x in 0..4 {
+                let got = out[(10 + y) * 20 + 10 + x];
+                let want = Color32::from_rgb((x as u8 + 2) * 30, (y as u8 + 2) * 30, 7);
+                assert_eq!(got, want, "crop blit wrong at {x},{y}");
+            }
+        }
+        assert_eq!(out[0], Color32::BLACK);
     }
 
     #[test]

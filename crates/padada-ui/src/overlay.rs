@@ -70,33 +70,20 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
 
     let dim = Color32::from_black_alpha(140);
 
-    // 2. 暗化（有选区时挖洞）
+    // 2. 暗化
     if let Some(sel) = view.selection {
         let r = view.rect_to_screen(base, sel).intersect(full);
-        // 上
-        painter.rect_filled(
-            egui::Rect::from_min_max(full.min, pos2(full.max.x, r.min.y)),
-            0,
-            dim,
+        // 全屏压暗一块（静态），再把选区那块原图提亮。
+        // 以前用「上下左右四条矩形」挖洞：选区一变，四条大矩形的包围盒就是整屏，
+        // 脏矩形拿不到任何收益；改成「整屏暗 + 选区提亮」后，变化只在选区附近。
+        painter.rect_filled(full, 0, dim);
+        let iw = view.image_size.0.max(1) as f32;
+        let ih = view.image_size.1.max(1) as f32;
+        let uv = egui::Rect::from_min_max(
+            pos2(sel.x / iw, sel.y / ih),
+            pos2(sel.right() / iw, sel.bottom() / ih),
         );
-        // 下
-        painter.rect_filled(
-            egui::Rect::from_min_max(pos2(full.min.x, r.max.y), full.max),
-            0,
-            dim,
-        );
-        // 左
-        painter.rect_filled(
-            egui::Rect::from_min_max(pos2(full.min.x, r.min.y), pos2(r.min.x, r.max.y)),
-            0,
-            dim,
-        );
-        // 右
-        painter.rect_filled(
-            egui::Rect::from_min_max(pos2(r.max.x, r.min.y), pos2(full.max.x, r.max.y)),
-            0,
-            dim,
-        );
+        painter.image(view.texture.id(), r, uv, Color32::WHITE);
         // 选区边框（padada：绿色虚线 + 绿色圆手柄）
         widgets::paint_selection_border(&painter, r);
 
