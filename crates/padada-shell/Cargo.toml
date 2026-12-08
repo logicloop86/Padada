@@ -1,0 +1,17 @@
+[package]
+name = "padada-shell"
+description = "win + egui-winit + softbuffer 外壳：用 CPU 光栅替代 eframe/OpenGL。"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui = { workspace = true }
+egui-winit = "=0.37.0"
+winit = "0.30"
+softbuffer = "0.4"
+padada-render = { path = "../padada-render" }
+
+[dev-dependencies]
+image = { workspace = true }

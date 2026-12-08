@@ -4,6 +4,7 @@ members = [
     "crates/padada-core",
     "crates/padada-platform",
     "crates/padada-render",
+    "crates/padada-shell",
     "crates/padada-ui",
     "crates/padada-app",
 ]
