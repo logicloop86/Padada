@@ -126,20 +126,20 @@ fn raster_triangle(
     }
 
     let same_color = col[0] == col[1] && col[1] == col[2];
-    if same_color && uv[0] == uv[1] && uv[1] == uv[2] {
-        // 纯色（背景、卡片、描边、圆形填充）走扫描线整段填，不走逐像素重心插值。
-        // 只有纹理确认为白时才安全；否则退回通用路径。
-        let texel_white = match tex {
+    let same_uv = uv[0] == uv[1] && uv[1] == uv[2];
+    let tex_white = if same_uv {
+        match tex {
             None => true,
-            Some(t) => {
-                let c = sample_nearest(t, uv[0].x, uv[0].y);
-                c == Color32::WHITE
-            }
-        };
-        if texel_white {
-            fill_solid_spans([p0, p1, p2], col[0], [x0, y0, x1, y1], size, out, stats);
-            return;
+            Some(t) => sample_nearest(t, uv[0].x, uv[0].y) == Color32::WHITE,
         }
+    } else {
+        false
+    };
+
+    if same_color && tex_white {
+        // 纯色（背景、卡片、描边、圆形填充）走扫描线整段填。
+        fill_solid_spans([p0, p1, p2], col[0], [x0, y0, x1, y1], size, out, stats);
+        return;
     }
 
     for y in y0..y1 {
@@ -160,37 +160,29 @@ fn raster_triangle(
                 continue;
             }
 
-            let mut src_r;
-            let mut src_g;
-            let mut src_b;
-            let mut src_a;
-
-            if same_color && uv[0] == uv[1] && uv[1] == uv[2] {
-                // 纯色快路径：背景、卡片、描边
+            let (mut src_r, mut src_g, mut src_b, mut src_a);
+            if same_color {
+                // 文字/图标的常见形态：顶点同色，只有 uv 在变。
                 src_r = col[0].r() as u32;
                 src_g = col[0].g() as u32;
                 src_b = col[0].b() as u32;
                 src_a = col[0].a() as u32;
-                if let Some(t) = tex {
-                    let c = sample_nearest(t, uv[0].x, uv[0].y);
-                    src_r = (src_r * c.r() as u32 + 127) / 255;
-                    src_g = (src_g * c.g() as u32 + 127) / 255;
-                    src_b = (src_b * c.b() as u32 + 127) / 255;
-                    src_a = (src_a * c.a() as u32 + 127) / 255;
-                }
             } else {
-                let cr = (col[0].r() as f32 * w0 + col[1].r() as f32 * w1 + col[2].r() as f32 * w2) as u32;
-                let cg = (col[0].g() as f32 * w0 + col[1].g() as f32 * w1 + col[2].g() as f32 * w2) as u32;
-                let cb = (col[0].b() as f32 * w0 + col[1].b() as f32 * w1 + col[2].b() as f32 * w2) as u32;
-                let ca = (col[0].a() as f32 * w0 + col[1].a() as f32 * w1 + col[2].a() as f32 * w2) as u32;
-                src_r = cr;
-                src_g = cg;
-                src_b = cb;
-                src_a = ca;
+                src_r = (col[0].r() as f32 * w0 + col[1].r() as f32 * w1 + col[2].r() as f32 * w2) as u32;
+                src_g = (col[0].g() as f32 * w0 + col[1].g() as f32 * w1 + col[2].g() as f32 * w2) as u32;
+                src_b = (col[0].b() as f32 * w0 + col[1].b() as f32 * w1 + col[2].b() as f32 * w2) as u32;
+                src_a = (col[0].a() as f32 * w0 + col[1].a() as f32 * w1 + col[2].a() as f32 * w2) as u32;
+            }
+
+            if !tex_white {
                 if let Some(t) = tex {
-                    let u = uv[0].x * w0 + uv[1].x * w1 + uv[2].x * w2;
-                    let v = uv[0].y * w0 + uv[1].y * w1 + uv[2].y * w2;
-                    let c = sample_bilinear(t, u, v);
+                    let c = if same_uv {
+                        sample_nearest(t, uv[0].x, uv[0].y)
+                    } else {
+                        let u = uv[0].x * w0 + uv[1].x * w1 + uv[2].x * w2;
+                        let v = uv[0].y * w0 + uv[1].y * w1 + uv[2].y * w2;
+                        sample_bilinear(t, u, v)
+                    };
                     src_r = (src_r * c.r() as u32 + 127) / 255;
                     src_g = (src_g * c.g() as u32 + 127) / 255;
                     src_b = (src_b * c.b() as u32 + 127) / 255;
