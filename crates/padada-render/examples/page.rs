@@ -33,7 +33,7 @@ fn main() {
     let px_w = (W * PPP) as u32;
     let px_h = (H * PPP) as u32;
     let mut textures = TextureStore::new();
-    let mut out = vec![Color32::TRANSPARENT; (px_w * px_h) as usize];
+    let mut out = vec![0u32; (px_w * px_h) as usize];
 
     let mut ui_ms = 0.0;
     let mut raster_ms = 0.0;
@@ -68,8 +68,7 @@ fn main() {
 
     let img: image::RgbaImage = image::ImageBuffer::from_fn(px_w, px_h, |x, y| {
         let c = out[(y * px_w + x) as usize];
-        let [r, g, b, a] = c.to_srgba_unmultiplied();
-        image::Rgba([r, g, b, a])
+        image::Rgba([((c >> 16) & 0xff) as u8, ((c >> 8) & 0xff) as u8, (c & 0xff) as u8, 255])
     });
     img.save("target/cpu_page.png").unwrap();
     println!("saved target/cpu_page.png");

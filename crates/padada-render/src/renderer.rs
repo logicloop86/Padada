@@ -26,7 +26,7 @@ struct PrimKey {
 
 /// 跨帧缓存：纹理 + 上一帧像素 + 图元签名。
 pub struct Renderer {
-    pixels: Vec<Color32>,
+    pixels: Vec<u32>,
     size: [u32; 2],
     prev: Vec<PrimKey>,
     force_full: bool,
@@ -58,7 +58,7 @@ impl Renderer {
         }
     }
 
-    pub fn pixels(&self) -> &[Color32] {
+    pub fn pixels(&self) -> &[u32] {
         &self.pixels
     }
 
@@ -74,8 +74,8 @@ impl Renderer {
         if size != self.size || self.pixels.len() != (size[0] * size[1]) as usize {
             self.size = size;
             self.pixels
-                .resize((size[0] * size[1]) as usize, Color32::TRANSPARENT);
-            self.pixels.fill(clear);
+                .resize((size[0] * size[1]) as usize, 0);
+            self.pixels.fill(0);
             self.force_full = true;
             self.prev.clear();
         }
