@@ -1,0 +1,45 @@
+# 生产包
+
+## 一键打包
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/package.ps1
+```
+
+产物：
+
+```
+dist/padada-<version>-win64/
+  padada.exe
+  README.txt
+  LICENSE.txt
+  SHA256.txt
+dist/padada-<version>-win64.zip
+dist/padada-<version>-win64.zip.sha256
+```
+
+版本号取自 `Cargo.toml` 的 `[workspace.package] version`；也可以显式传：
+
+```powershell
+tools/package.ps1 -Version 0.2.0
+```
+
+## 图标与版本资源
+
+- `crates/padada-app/app.rc`：图标 + VERSIONINFO（FileDescription/ProductName/FileVersion…）
+- `crates/padada-app/assets/app.ico`：由 `crates/padada-ui/assets/brand/app-icon.png` 生成的多尺寸 ico
+  （16/24/32/48/64/128/256）
+- `crates/padada-app/build.rs`：仅 Windows 目标调用 `embed-resource` 编译 .rc，
+  macOS/Linux 构建不受影响
+
+验证：
+
+```powershell
+(Get-Item target\release\padada.exe).VersionInfo | Format-List FileDescription,ProductName,FileVersion
+```
+
+## 说明
+
+- 便携版：不写注册表；数据在 `%LOCALAPPDATA%\padada`。
+- 未做代码签名：SmartScreen 首次会提示，需要证书后补签。
+- 没有做安装器（MSI/Inno）。需要安装器时可在本目录产物之上接 WiX 或 Inno Setup。
