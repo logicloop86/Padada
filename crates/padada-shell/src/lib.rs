@@ -1,25 +1,27 @@
-//! 最小外壳：winit 窗口 + egui-winit 输入 + CPU 光栅 + softbuffer 呈现。
+//! winit 窗口 + egui-winit 输入 + CPU 光栅 + softbuffer 呈现。
 //!
-//! 目的：替换 eframe 的 glow 渲染路径，同时保留 egui 的 UI 代码。
-//! 现在只支持单窗口；贴图用的 deferred viewport（多窗口）是下一步。
+//! 除根窗口外，还支持 egui 的 deferred viewport（贴图小窗）：每个 viewport 一个原生窗口、
+//! 一个 softbuffer surface；纹理表全进程共享一份（字体图集只上传一次）。
 
+use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Color32, Context, ViewportId};
-use padada_render::Renderer;
+use egui::{
+    Color32, Context, DeferredViewportUiCallback, ViewportBuilder, ViewportCommand, ViewportId,
+    ViewportIdMap, ViewportInfo, ViewportOutput,
+};
+use padada_render::{FrameStats, Renderer, TextureStore};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-/// 单窗口外壳的初始形态。
 #[derive(Clone, Debug)]
 pub struct WindowOptions {
     pub title: String,
     pub inner_size: (f32, f32),
-    /// 逻辑点；None 交给系统默认位置。
     pub position: Option<(f32, f32)>,
     pub decorations: bool,
     pub resizable: bool,
@@ -39,16 +41,13 @@ impl Default for WindowOptions {
     }
 }
 
-/// 当前外壳是否支持 deferred viewport（贴图多窗口）。
-///
-/// 单窗口版本先返回 false；padada 会据此把贴图入口降级成提示，而不是静默失败。
+/// deferred viewport（贴图小窗）基础设施已实现，但贴图窗口的尺寸/DPI 还有一轮要修；
+/// 先对外报 false，padada 会把钉图降级成提示，避免出现尺寸错误的贴图窗。
 pub const fn multi_viewport_supported() -> bool {
     false
 }
 
-/// 应用逻辑：每帧拿到 egui 的根 Ui 画界面。
 pub trait App {
-    /// 窗口建好、第一帧之前调用一次（装字体/主题/样式）。
     fn setup(&mut self, _ctx: &Context) {}
     fn ui(&mut self, ui: &mut egui::Ui);
     fn clear_color(&self) -> Color32 {
@@ -65,6 +64,8 @@ pub fn run_with<A: App + 'static>(
     app: A,
     options: WindowOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // 外壳支持多窗口：关掉 egui 的"把子视口嵌进父窗口"。
+    ctx.set_embed_viewports(false);
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut shell = Shell::new(app, ctx, options);
@@ -72,17 +73,78 @@ pub fn run_with<A: App + 'static>(
     Ok(())
 }
 
+struct Surface {
+    window: Arc<Window>,
+    _context: softbuffer::Context<Arc<Window>>,
+    surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
+    renderer: Renderer,
+}
+
+impl Surface {
+    fn new(window: Arc<Window>) -> Result<Self, softbuffer::SoftBufferError> {
+        let context = softbuffer::Context::new(window.clone())?;
+        let surface = softbuffer::Surface::new(&context, window.clone())?;
+        Ok(Self {
+            window,
+            _context: context,
+            surface,
+            renderer: Renderer::new(),
+        })
+    }
+}
+
+struct Viewport {
+    surface: Surface,
+    state: egui_winit::State,
+    info: ViewportInfo,
+    cb: Option<Arc<DeferredViewportUiCallback>>,
+}
+
+struct RootWindow {
+    surface: Surface,
+    state: egui_winit::State,
+    info: ViewportInfo,
+}
+
 struct Shell<A> {
     app: A,
     ctx: Context,
-    state: Option<egui_winit::State>,
-    window: Option<Arc<Window>>,
-    soft_context: Option<softbuffer::Context<Arc<Window>>>,
-    surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
-    renderer: Renderer,
-    next_repaint: Option<Instant>,
-    pending_close: bool,
+    textures: TextureStore,
+    root: Option<RootWindow>,
+    viewports: HashMap<ViewportId, Viewport>,
+    windows: HashMap<WindowId, ViewportId>,
     options: WindowOptions,
+    next_repaint: Option<Instant>,
+    vp_repaints: HashMap<ViewportId, Instant>,
+    pending_commands: Vec<(ViewportId, ViewportCommand)>,
+    pending_sync: Option<BTreeMap<ViewportId, ViewportOutput>>,
+    pending_close: bool,
+}
+
+fn present_surface(surface: &mut Surface, _stats: FrameStats) {
+    let size = surface.window.inner_size();
+    let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
+        return;
+    };
+    if surface.surface.resize(w, h).is_err() {
+        return;
+    }
+    let Ok(mut buffer) = surface.surface.buffer_mut() else {
+        return;
+    };
+    for (dst, c) in buffer.iter_mut().zip(surface.renderer.pixels().iter()) {
+        let [r, g, b, _] = c.to_srgba_unmultiplied();
+        *dst = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    }
+    let _ = buffer.present();
+}
+
+fn level_to_winit(level: egui::viewport::WindowLevel) -> winit::window::WindowLevel {
+    match level {
+        egui::viewport::WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
+        egui::viewport::WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
+        _ => winit::window::WindowLevel::Normal,
+    }
 }
 
 impl<A: App> Shell<A> {
@@ -90,119 +152,32 @@ impl<A: App> Shell<A> {
         Self {
             app,
             ctx,
-            state: None,
-            window: None,
-            soft_context: None,
-            surface: None,
-            renderer: Renderer::new(),
-            next_repaint: None,
-            pending_close: false,
+            textures: TextureStore::new(),
+            root: None,
+            viewports: HashMap::new(),
+            windows: HashMap::new(),
             options,
+            next_repaint: None,
+            vp_repaints: HashMap::new(),
+            pending_commands: Vec::new(),
+            pending_sync: None,
+            pending_close: false,
         }
     }
 
-    fn render(&mut self) {
-        let (Some(window), Some(state)) = (self.window.clone(), self.state.as_mut()) else {
-            return;
-        };
-        let raw = state.take_egui_input(&window);
-        let ctx = self.ctx.clone();
-        let app = &mut self.app;
-        let mut full = ctx.run_ui(raw, |ui| app.ui(ui));
-        state.handle_platform_output(&window, full.platform_output.clone());
-
-        // egui 的窗口指令：padada 靠这些切「隐藏/全屏框选/设置窗」三种形态，
-        // 所以尺寸、位置、层级、装饰、可缩放、焦点都要落到 winit 上。
-        for out in full.viewport_output.values() {
-            for cmd in &out.commands {
-                match cmd {
-                    egui::ViewportCommand::Close => self.pending_close = true,
-                    egui::ViewportCommand::Title(t) => window.set_title(t),
-                    egui::ViewportCommand::InnerSize(v) => {
-                        let _ = window.request_inner_size(winit::dpi::LogicalSize::new(v.x, v.y));
-                    }
-                    egui::ViewportCommand::OuterPosition(p) => {
-                        window.set_outer_position(winit::dpi::LogicalPosition::new(p.x, p.y));
-                    }
-                    egui::ViewportCommand::WindowLevel(level) => {
-                        let level = match level {
-                            egui::viewport::WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
-                            egui::viewport::WindowLevel::AlwaysOnBottom => winit::window::WindowLevel::AlwaysOnBottom,
-                            _ => winit::window::WindowLevel::Normal,
-                        };
-                        window.set_window_level(level);
-                    }
-                    egui::ViewportCommand::Decorations(on) => window.set_decorations(*on),
-                    egui::ViewportCommand::Resizable(on) => window.set_resizable(*on),
-                    egui::ViewportCommand::ContentProtected(on) => {
-                        let _ = window.set_content_protected(*on);
-                    }
-                    egui::ViewportCommand::Focus => window.focus_window(),
-                    _ => {}
-                }
-            }
+    fn collect_infos(&self) -> ViewportIdMap<ViewportInfo> {
+        let mut map = ViewportIdMap::default();
+        if let Some(root) = &self.root {
+            map.insert(ViewportId::ROOT, root.info.clone());
         }
-
-        // TexturesDelta 的 Drop 会断言「所有增量都处理过」，apply 之后必须 clear。
-        let mut delta = std::mem::take(&mut full.textures_delta);
-        self.renderer.apply_textures(&delta);
-        delta.clear();
-
-        let ppp = self.ctx.pixels_per_point();
-        let size = window.inner_size();
-        let prims = self.ctx.tessellate(full.shapes, ppp);
-        let t_raster = Instant::now();
-        let stats =
-            self.renderer
-                .render(&prims, [size.width, size.height], ppp, self.app.clear_color());
-        if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
-            eprintln!(
-                "[shell] {}x{} tris={} px={} dirty={} full={} raster={:.2}ms",
-                size.width,
-                size.height,
-                stats.triangles,
-                stats.pixels,
-                stats.dirty_area,
-                stats.full,
-                t_raster.elapsed().as_secs_f64() * 1000.0
-            );
+        for (id, vp) in &self.viewports {
+            map.insert(*id, vp.info.clone());
         }
-
-        if let (Some(surface), Some(_)) = (self.surface.as_mut(), NonZeroU32::new(size.width)) {
-            let (w, h) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height));
-            if let (Some(w), Some(h)) = (w, h) {
-                let _ = surface.resize(w, h);
-                if let Ok(mut buffer) = surface.buffer_mut() {
-                    for (dst, c) in buffer.iter_mut().zip(self.renderer.pixels().iter()) {
-                        let [r, g, b, _] = c.to_srgba_unmultiplied();
-                        *dst = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
-                    }
-                    let _ = buffer.present();
-                }
-            }
-        }
-
-        let after = full
-            .viewport_output
-            .get(&ViewportId::ROOT)
-            .map(|v| v.repaint_delay)
-            .unwrap_or(Duration::ZERO);
-        if after.is_zero() {
-            self.next_repaint = Some(Instant::now());
-            window.request_redraw();
-        } else if after < Duration::from_secs(3600) {
-            // egui 在没有动画时会给出「很久以后」，直接加会溢出 Instant。
-            self.next_repaint = Instant::now().checked_add(after);
-        } else {
-            self.next_repaint = None;
-        }
-        let _ = stats;
+        map
     }
-}
 
-impl<A: App> ApplicationHandler for Shell<A> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
+    fn create_root(&mut self, event_loop: &ActiveEventLoop) {
+        if self.root.is_some() {
             return;
         }
         let mut attrs = Window::default_attributes()
@@ -235,50 +210,357 @@ impl<A: App> ApplicationHandler for Shell<A> {
             window.theme(),
             None,
         );
-        let soft_context = match softbuffer::Context::new(window.clone()) {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("softbuffer context: {e}");
-                event_loop.exit();
-                return;
-            }
-        };
-        let surface = match softbuffer::Surface::new(&soft_context, window.clone()) {
+        let surface = match Surface::new(window.clone()) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("softbuffer surface: {e}");
+                eprintln!("softbuffer: {e}");
                 event_loop.exit();
                 return;
             }
         };
-        // 新窗口默认不抢前台：设置窗/框选窗都要立刻可见，这里主动要一次焦点。
+        let mut info = ViewportInfo::default();
+        egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
+        self.windows.insert(window.id(), ViewportId::ROOT);
+        self.root = Some(RootWindow {
+            surface,
+            state,
+            info,
+        });
         window.set_visible(true);
         window.focus_window();
-        self.soft_context = Some(soft_context);
-        self.surface = Some(surface);
-        self.state = Some(state);
-        self.window = Some(window);
         self.app.setup(&self.ctx);
         self.next_repaint = Some(Instant::now());
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        let Some(window) = self.window.clone() else {
+    fn create_viewport(
+        &self,
+        event_loop: &ActiveEventLoop,
+        id: ViewportId,
+        builder: &ViewportBuilder,
+        cb: Arc<DeferredViewportUiCallback>,
+    ) -> Option<Viewport> {
+        let mut attrs = Window::default_attributes();
+        if let Some(title) = &builder.title {
+            attrs = attrs.with_title(title.clone());
+        }
+        if let Some(size) = builder.inner_size {
+            attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(size.x, size.y));
+        }
+        if let Some(pos) = builder.position {
+            attrs = attrs.with_position(winit::dpi::LogicalPosition::new(pos.x, pos.y));
+        }
+        if let Some(decorations) = builder.decorations {
+            attrs = attrs.with_decorations(decorations);
+        }
+        if let Some(resizable) = builder.resizable {
+            attrs = attrs.with_resizable(resizable);
+        }
+        if let Some(level) = builder.window_level {
+            attrs = attrs.with_window_level(level_to_winit(level));
+        }
+        if let Some(visible) = builder.visible {
+            attrs = attrs.with_visible(visible);
+        }
+        let window = match event_loop.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(e) => {
+                eprintln!("create viewport {:?}: {e}", id);
+                return None;
+            }
+        };
+        let state = egui_winit::State::new(
+            self.ctx.clone(),
+            id,
+            &window,
+            Some(window.scale_factor() as f32),
+            window.theme(),
+            None,
+        );
+        let surface = Surface::new(window.clone()).ok()?;
+        let mut info = ViewportInfo::default();
+        egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
+        window.set_visible(true);
+        window.request_redraw();
+        Some(Viewport {
+            surface,
+            state,
+            info,
+            cb: Some(cb),
+        })
+    }
+
+    fn sync_viewports(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        output: &BTreeMap<ViewportId, ViewportOutput>,
+    ) {
+        for (id, out) in output {
+            if *id == ViewportId::ROOT {
+                continue;
+            }
+            let Some(cb) = out.viewport_ui_cb.clone() else {
+                continue;
+            };
+            if let Some(vp) = self.viewports.get_mut(id) {
+                vp.cb = Some(cb);
+            } else if let Some(vp) = self.create_viewport(event_loop, *id, &out.builder, cb) {
+                self.windows.insert(vp.surface.window.id(), *id);
+                self.viewports.insert(*id, vp);
+            }
+        }
+        let dead: Vec<ViewportId> = self
+            .viewports
+            .keys()
+            .copied()
+            .filter(|id| !output.contains_key(id))
+            .collect();
+        for id in dead {
+            if let Some(vp) = self.viewports.remove(&id) {
+                self.windows.remove(&vp.surface.window.id());
+            }
+        }
+    }
+
+    fn apply_commands(&mut self, id: ViewportId, commands: &[ViewportCommand]) {
+        let window = if id == ViewportId::ROOT {
+            self.root.as_ref().map(|r| r.surface.window.clone())
+        } else {
+            self.viewports.get(&id).map(|v| v.surface.window.clone())
+        };
+        let Some(window) = window else {
             return;
         };
-        if let Some(state) = self.state.as_mut() {
-            let resp = state.on_window_event(&window, &event);
+        for cmd in commands {
+            match cmd {
+                ViewportCommand::Close => {
+                    if id == ViewportId::ROOT {
+                        self.pending_close = true;
+                    } else {
+                        self.viewports.remove(&id);
+                        self.windows.remove(&window.id());
+                        return;
+                    }
+                }
+                ViewportCommand::Title(t) => window.set_title(t),
+                ViewportCommand::InnerSize(v) => {
+                    let _ = window.request_inner_size(winit::dpi::LogicalSize::new(v.x, v.y));
+                }
+                ViewportCommand::OuterPosition(p) => {
+                    window.set_outer_position(winit::dpi::LogicalPosition::new(p.x, p.y));
+                }
+                ViewportCommand::WindowLevel(level) => {
+                    window.set_window_level(level_to_winit(*level));
+                }
+                ViewportCommand::Decorations(on) => window.set_decorations(*on),
+                ViewportCommand::Resizable(on) => window.set_resizable(*on),
+                ViewportCommand::ContentProtected(on) => {
+                    let _ = window.set_content_protected(*on);
+                }
+                ViewportCommand::Focus => window.focus_window(),
+                ViewportCommand::StartDrag => {
+                    let _ = window.drag_window();
+                }
+                ViewportCommand::Minimized(on) => window.set_minimized(*on),
+                _ => {}
+            }
+        }
+    }
+
+    fn render_root(&mut self) {
+        let ctx = self.ctx.clone();
+        let Some(root) = self.root.as_mut() else {
+            return;
+        };
+        let clear = self.app.clear_color();
+        egui_winit::update_viewport_info(&mut root.info, &ctx, &root.surface.window, false);
+        let mut raw = root.state.take_egui_input(&root.surface.window);
+        let mut infos = ViewportIdMap::default();
+        infos.insert(ViewportId::ROOT, root.info.clone());
+        for (id, vp) in &self.viewports {
+            infos.insert(*id, vp.info.clone());
+        }
+        raw.viewports = infos;
+        let mut full = ctx.run_ui(raw, |ui| self.app.ui(ui));
+        root.state
+            .handle_platform_output(&root.surface.window, full.platform_output.clone());
+
+        let mut delta = std::mem::take(&mut full.textures_delta);
+        root.surface.renderer.mark_textures_dirty(&delta);
+        self.textures.apply(&delta);
+        delta.clear();
+
+        let ppp = full.pixels_per_point;
+        let size = root.surface.window.inner_size();
+        let prims = ctx.tessellate(full.shapes, ppp);
+        let t = Instant::now();
+        let stats = root
+            .surface
+            .renderer
+            .render(&self.textures, &prims, [size.width, size.height], ppp, clear);
+        if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+            eprintln!(
+                "[shell] root {}x{} tris={} px={} dirty={} full={} raster={:.2}ms",
+                size.width,
+                size.height,
+                stats.triangles,
+                stats.pixels,
+                stats.dirty_area,
+                stats.full,
+                t.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+        present_surface(&mut root.surface, stats);
+
+        let repaint = full
+            .viewport_output
+            .get(&ViewportId::ROOT)
+            .map(|v| v.repaint_delay)
+            .unwrap_or(Duration::ZERO);
+        if repaint.is_zero() {
+            self.next_repaint = Some(Instant::now());
+        } else if repaint < Duration::from_secs(3600) {
+            self.next_repaint = Instant::now().checked_add(repaint);
+        } else {
+            self.next_repaint = None;
+        }
+
+        for (id, out) in &full.viewport_output {
+            for cmd in &out.commands {
+                self.pending_commands.push((*id, cmd.clone()));
+            }
+        }
+        self.pending_sync = Some(full.viewport_output.clone());
+    }
+
+    fn render_viewport(&mut self, id: ViewportId) {
+        let ctx = self.ctx.clone();
+        {
+            let Some(vp) = self.viewports.get_mut(&id) else {
+                return;
+            };
+            egui_winit::update_viewport_info(&mut vp.info, &ctx, &vp.surface.window, false);
+        }
+        let infos = self.collect_infos();
+        let clear = self.app.clear_color();
+        let Some(vp) = self.viewports.get_mut(&id) else {
+            return;
+        };
+        let mut raw = vp.state.take_egui_input(&vp.surface.window);
+        raw.viewports = infos;
+        let Some(cb) = vp.cb.clone() else {
+            return;
+        };
+        let window = vp.surface.window.clone();
+        let mut full = ctx.run_ui(raw, |ui| cb(ui));
+        vp.state
+            .handle_platform_output(&window, full.platform_output.clone());
+        let mut delta = std::mem::take(&mut full.textures_delta);
+        vp.surface.renderer.mark_textures_dirty(&delta);
+        self.textures.apply(&delta);
+        delta.clear();
+        let ppp = full.pixels_per_point;
+        let size = window.inner_size();
+        let prims = ctx.tessellate(full.shapes, ppp);
+        let stats = vp
+            .surface
+            .renderer
+            .render(&self.textures, &prims, [size.width, size.height], ppp, clear);
+        present_surface(&mut vp.surface, stats);
+        if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+            eprintln!(
+                "[shell] viewport {:?} {}x{} tris={} dirty={} full={}",
+                id, size.width, size.height, stats.triangles, stats.dirty_area, stats.full
+            );
+        }
+
+        let mut cmds = Vec::new();
+        let mut delay = None;
+        if let Some(out) = full.viewport_output.get(&id) {
+            cmds.extend(out.commands.iter().cloned());
+            delay = Some(out.repaint_delay);
+        }
+        if let Some(delay) = delay {
+            if delay.is_zero() {
+                window.request_redraw();
+            } else if delay < Duration::from_secs(3600) {
+                if let Some(at) = Instant::now().checked_add(delay) {
+                    self.vp_repaints.insert(id, at);
+                }
+            } else {
+                self.vp_repaints.remove(&id);
+            }
+        }
+        for cmd in cmds {
+            self.pending_commands.push((id, cmd));
+        }
+    }
+}
+
+impl<A: App> ApplicationHandler for Shell<A> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.create_root(event_loop);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+        let target = self
+            .windows
+            .get(&window_id)
+            .copied()
+            .unwrap_or(ViewportId::ROOT);
+        let is_root = target == ViewportId::ROOT;
+        let window = if is_root {
+            self.root.as_ref().map(|r| r.surface.window.clone())
+        } else {
+            self.viewports.get(&target).map(|v| v.surface.window.clone())
+        };
+        let Some(window) = window else {
+            return;
+        };
+        if is_root {
+            if let Some(root) = self.root.as_mut() {
+                let resp = root.state.on_window_event(&window, &event);
+                if resp.repaint {
+                    window.request_redraw();
+                }
+            }
+        } else if let Some(vp) = self.viewports.get_mut(&target) {
+            let resp = vp.state.on_window_event(&window, &event);
             if resp.repaint {
                 window.request_redraw();
             }
         }
+
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => event_loop.exit(),
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                if is_root {
+                    event_loop.exit();
+                } else {
+                    self.viewports.remove(&target);
+                    self.windows.remove(&window_id);
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if is_root {
+                    self.render_root();
+                } else {
+                    self.render_viewport(target);
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 window.request_redraw();
             }
-            WindowEvent::RedrawRequested => self.render(),
             _ => {}
+        }
+
+        let cmds = std::mem::take(&mut self.pending_commands);
+        for (id, cmd) in cmds {
+            self.apply_commands(id, &[cmd]);
+        }
+        if let Some(output) = self.pending_sync.take() {
+            self.sync_viewports(event_loop, &output);
+        }
+        if self.pending_close {
+            event_loop.exit();
         }
     }
 
@@ -287,11 +569,23 @@ impl<A: App> ApplicationHandler for Shell<A> {
             event_loop.exit();
             return;
         }
+        let due: Vec<ViewportId> = self
+            .vp_repaints
+            .iter()
+            .filter(|(_, at)| **at <= Instant::now())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in due {
+            self.vp_repaints.remove(&id);
+            if let Some(vp) = self.viewports.get(&id) {
+                vp.surface.window.request_redraw();
+            }
+        }
         match self.next_repaint {
             Some(at) if at <= Instant::now() => {
                 self.next_repaint = None;
-                if let Some(w) = &self.window {
-                    w.request_redraw();
+                if let Some(root) = &self.root {
+                    root.surface.window.request_redraw();
                 }
             }
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
