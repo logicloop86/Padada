@@ -284,15 +284,15 @@ mod tests {
     fn dirty_render_matches_full_render() {
         let size = [200, 100];
         let mut a = Renderer::new();
-        a.render(&scene(Color32::BLUE), size, 1.0, Color32::BLACK);
+        a.render(&TextureStore::new(), &scene(Color32::BLUE), size, 1.0, Color32::BLACK);
 
         let changed = scene(Color32::GREEN);
-        let stats = a.render(&changed, size, 1.0, Color32::BLACK);
+        let stats = a.render(&TextureStore::new(), &changed, size, 1.0, Color32::BLACK);
         assert!(!stats.full, "只改了一个小方块，不应整帧重画");
         assert!(stats.dirty_area < 200 * 100 / 4);
 
         let mut b = Renderer::new();
-        b.render(&changed, size, 1.0, Color32::BLACK);
+        b.render(&TextureStore::new(), &changed, size, 1.0, Color32::BLACK);
         assert_eq!(a.pixels(), b.pixels(), "脏矩形结果必须与整帧一致");
     }
 
@@ -301,8 +301,8 @@ mod tests {
         let size = [200, 100];
         let mut a = Renderer::new();
         let s = scene(Color32::BLUE);
-        a.render(&s, size, 1.0, Color32::BLACK);
-        let stats = a.render(&s, size, 1.0, Color32::BLACK);
+        a.render(&TextureStore::new(), &s, size, 1.0, Color32::BLACK);
+        let stats = a.render(&TextureStore::new(), &s, size, 1.0, Color32::BLACK);
         assert_eq!(stats.pixels, 0);
         assert!(!stats.full);
     }
