@@ -438,6 +438,11 @@ fn raster_triangle(
         return;
     }
 
+    // 有纹理坐标却没有纹理（纹理刚被释放/还没上传）：整块跳过，
+    // 绝不能退化成顶点色——那会把整块图/文字画成纯白。
+    if tex.is_none() && uv[0] != uv[1] {
+        return;
+    }
     let same_color = col[0] == col[1] && col[1] == col[2];
     let same_uv = uv[0] == uv[1] && uv[1] == uv[2];
     let tex_white = if same_uv {

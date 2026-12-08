@@ -1165,6 +1165,11 @@ impl App {
 
     pub(crate) fn view_edit(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        // 必须先重建预览纹理再绘制：放在帧尾会让本帧画到已释放的旧纹理，
+        // CPU 光栅找不到纹理会把整块选区画成白色（用户看到的“全屏一闪”）。
+        if self.preview_dirty {
+            self.rebuild_preview(&ctx);
+        }
         let handling_capture_drag = self.drag.is_capture_adjustment();
         if matches!(self.drag, Drag::ResizingSelection { .. } | Drag::MovingSelection { .. })
             && self.text_editor.is_none()
@@ -1640,10 +1645,6 @@ impl App {
         self.apply_editor_actions(&ctx, actions);
         self.editor_input(&ctx, &frame);
         self.text_editor_ui(&ctx, &frame);
-
-        if self.preview_dirty {
-            self.rebuild_preview(&ctx);
-        }
 
         if self.close_due() {
             self.go_hidden(&ctx);
