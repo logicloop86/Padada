@@ -10,6 +10,9 @@ license.workspace = true
 name = "padada"
 path = "src/main.rs"
 
+[build-dependencies]
+embed-resource = "3"
+
 [dependencies]
 padada-core = { workspace = true }
 padada-platform = { workspace = true }

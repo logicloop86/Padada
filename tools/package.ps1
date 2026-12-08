@@ -1,0 +1,52 @@
+﻿# 生成 Windows 生产包（便携 zip）。
+#
+# 用法：pwsh -File tools/package.ps1 [-Version 0.1.0]
+#
+# 产物：
+#   dist/padada-<version>-win64/        解压即用目录
+#   dist/padada-<version>-win64.zip     分发压缩包
+#   dist/padada-<version>-win64.zip.sha256
+param(
+    [string]$Version = ""
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+if (-not $Version) {
+    $m = Select-String -Path "Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $m) { throw "Cargo.toml 里找不到 workspace version" }
+    $Version = $m.Matches[0].Groups[1].Value
+}
+
+Write-Host "==> 构建 padada $Version (release)"
+cargo build --release -p padada-app
+if ($LASTEXITCODE -ne 0) { throw "cargo build 失败" }
+
+$exe = Join-Path $root "target\release\padada.exe"
+if (-not (Test-Path $exe)) { throw "找不到 $exe" }
+
+$name = "padada-$Version-win64"
+$outDir = Join-Path $root "dist\$name"
+if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
+New-Item -ItemType Directory -Path $outDir | Out-Null
+
+Copy-Item $exe (Join-Path $outDir "padada.exe")
+Copy-Item (Join-Path $root "tools\packaging\README.txt") (Join-Path $outDir "README.txt")
+Copy-Item (Join-Path $root "tools\packaging\LICENSE.txt") (Join-Path $outDir "LICENSE.txt")
+
+$hash = (Get-FileHash (Join-Path $outDir "padada.exe") -Algorithm SHA256).Hash
+Set-Content -Path (Join-Path $outDir "SHA256.txt") -Value "$hash  padada.exe" -Encoding ASCII
+
+$zip = Join-Path $root "dist\$name.zip"
+if (Test-Path $zip) { Remove-Item $zip -Force }
+Compress-Archive -Path (Join-Path $outDir "*") -DestinationPath $zip
+$zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash
+Set-Content -Path "$zip.sha256" -Value "$zipHash  $name.zip" -Encoding ASCII
+
+Write-Host ""
+Write-Host "完成："
+Get-ChildItem $outDir | ForEach-Object { Write-Host ("  {0,-14} {1,10:N0} bytes" -f $_.Name, $_.Length) }
+Write-Host ("  zip            {0,10:N0} bytes" -f (Get-Item $zip).Length)
+Write-Host "  sha256         $zipHash"
