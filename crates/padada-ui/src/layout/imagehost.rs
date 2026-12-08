@@ -26,6 +26,8 @@ pub const ROW_TITLE_DY: f32 = 26.0;
 /// 单行卡里开关的中心相对卡顶（真机滑块 205..220、卡顶 191 → 中心 21.5，
 /// 与标题墨迹对齐，而不是与卡中心对齐）
 pub const ROW_TOGGLE_DY: f32 = 21.5;
+/// 名称旁展开/收起箭头与开关之间的空隙。箭头本身的边长在 `widgets::CHEVRON_HIT`。
+pub const CHEVRON_GAP: f32 = 6.0;
 
 /// 展开卡：字段区顶部相对卡顶（真机 COS 首框 233、卡顶 191 → 42）
 pub const FIELDS_TOP: f32 = 43.0;

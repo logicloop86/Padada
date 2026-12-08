@@ -33,12 +33,20 @@ fn paint_chevrons(painter: &egui::Painter, c: egui::Pos2, color: Color32) {
 }
 
 
+/// `chevron_hit` 的命中框边长。调用方留空位时用它，避免再写一个 16。
+pub const CHEVRON_HIT: f32 = 16.0;
+
 /// 卡片右上角的一枚「展开 / 收起」箭头（真机翻译页每卡两枚：∧ 收起、∨ 展开）。
 ///
 /// 几何与下拉右侧的 ⇕ 同源（同一份 `paint_chevrons` 常数），这里只画一半。
-pub fn chevron_hit(ui: &mut Ui, center: Pos2, up: bool, key: &str) -> bool {
-    let rect = Rect::from_center_size(center, vec2(16.0, 16.0));
-    let resp = ui.interact(rect, ui.scope_id().with(("chev", key, up)), Sense::click());
+/// `hint` 非空时作为悬停说明；空字符串表示不额外提示。
+pub fn chevron_hit(ui: &mut Ui, center: Pos2, up: bool, key: &str, hint: &str) -> bool {
+    let rect = Rect::from_center_size(center, vec2(CHEVRON_HIT, CHEVRON_HIT));
+    let mut resp = ui.interact(rect, ui.scope_id().with(("chev", key, up)), Sense::click());
+    resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if !hint.is_empty() {
+        resp = resp.on_hover_text(hint);
+    }
     let color = if resp.hovered() {
         theme::text()
     } else {

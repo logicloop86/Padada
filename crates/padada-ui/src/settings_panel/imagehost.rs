@@ -26,6 +26,40 @@ fn ih_stamp(clock: &str, text: impl AsRef<str>) -> String {
     format!("{} {}", padada_core::imagehost::log_stamp_of(clock), text.as_ref())
 }
 
+/// 名称和开关之间的展开/收起箭头。朝上表示当前已展开、再点收起。
+fn ih_chevron(ui: &mut Ui, toggle: Rect, expanded: bool, key: &str, hint: &str) -> (Rect, bool) {
+    use crate::layout::imagehost as L;
+    let center = pos2(
+        toggle.min.x - L::CHEVRON_GAP - widgets::CHEVRON_HIT / 2.0,
+        toggle.center().y,
+    );
+    let rect = Rect::from_center_size(center, vec2(widgets::CHEVRON_HIT, widgets::CHEVRON_HIT));
+    let clicked = widgets::chevron_hit(ui, center, expanded, key, hint);
+    (rect, clicked)
+}
+
+fn ih_fold_hint(lang: padada_core::i18n::Lang, expanded: bool) -> &'static str {
+    if expanded {
+        tr(lang, "点击收起", "Click to collapse")
+    } else {
+        tr(lang, "点击展开", "Click to expand")
+    }
+}
+
+/// 展开时若必填没填满，日志里补一行缺字段。已经有效则不写。
+fn ih_note_missing(view: &mut SettingsView, prov: padada_core::imagehost::Provider, clock: &str) {
+    let form = view.settings.imagehost.form_or_default(prov);
+    if form.is_valid(prov) {
+        return;
+    }
+    let missing = form.missing(prov);
+    let line = ih_stamp(
+        clock,
+        padada_core::imagehost::missing_line(view.settings.lang, &missing),
+    );
+    view.settings.imagehost.push_log(prov.id(), line);
+}
+
 /// 图床页：七行「一行一个开关」的卡，打开的那一行原地展开成配置卡。
 ///
 /// 七行 = 复制为 Markdown 链接 + 六个图床（真机顺序，实测滚到底确认过）。
@@ -106,38 +140,55 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     for prov in Provider::ALL {
         let form = view.settings.imagehost.form_or_default(prov);
         if !form.expanded {
-            let (slot, resp) = ui.allocate_exact_size(
-                vec2(full_w, L::ROW_H),
-                Sense::click(),
-            );
+            let (slot, _) = ui.allocate_exact_size(vec2(full_w, L::ROW_H), Sense::hover());
             let r = Rect::from_min_size(slot.min, vec2(card_w, L::ROW_H));
             let p = ui.painter().clone();
             widgets::paint_card(&p, r, 10);
+            let tog = Rect::from_center_size(
+                pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
+                vec2(TOGGLE_W, TOGGLE_H),
+            );
+            // 标题和箭头展开；开关只改启用。箭头朝下，悬停写「点击展开」。
+            let hint = ih_fold_hint(lang, false);
+            let (chev, chev_clicked) = ih_chevron(ui, tog, false, prov.id(), hint);
             widgets::text_ink_left(
                 &p,
                 Rect::from_min_max(
                     pos2(r.min.x + L::PAD_X, r.min.y + L::ROW_TITLE_DY - 10.0),
-                    pos2(r.max.x - 64.0, r.min.y + L::ROW_TITLE_DY + 10.0),
+                    pos2(chev.min.x - L::CHEVRON_GAP, r.min.y + L::ROW_TITLE_DY + 10.0),
                 ),
                 prov.title(lang),
                 theme::text_link_medium(),
                 theme::text(),
                 f32::INFINITY,
             );
-            let tog = Rect::from_center_size(
-                pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
-                vec2(TOGGLE_W, TOGGLE_H),
-            );
-            widgets::paint_toggle(&p, tog, 0.0);
-            if resp.clicked() {
-                let f = view.settings.imagehost.form_mut(prov);
-                f.expanded = true;
-                f.enabled = true;
-                // 真机一打开就校验一次：必填没填满，日志里立刻出现一行缺字段。
-                if !form.is_valid(prov) {
-                    let missing = form.missing(prov);
-                    let line = ih_stamp(&clock, padada_core::imagehost::missing_line(lang, &missing));
-                    view.settings.imagehost.push_log(prov.id(), line);
+            let head = Rect::from_min_max(r.min, pos2(chev.min.x, r.max.y));
+            let head_clicked = ui
+                .interact(
+                    head,
+                    ui.scope_id().with(("ih-head", prov.id())),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(hint)
+                .clicked();
+            let mut enabled = form.enabled;
+            let toggled = widgets::toggle_at(ui, tog, prov.id(), &mut enabled);
+            if head_clicked || chev_clicked {
+                // 展开只打开表单，不拨动激活开关。
+                view.settings.imagehost.form_mut(prov).expanded = true;
+                ih_note_missing(view, prov, &clock);
+                actions.push(SettingsAction::ImageHostSaved);
+            } else if toggled {
+                {
+                    let f = view.settings.imagehost.form_mut(prov);
+                    f.enabled = enabled;
+                    if enabled {
+                        f.expanded = true;
+                    }
+                }
+                if enabled {
+                    ih_note_missing(view, prov, &clock);
                 }
                 actions.push(SettingsAction::ImageHostSaved);
             }
@@ -157,40 +208,46 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         let p = ui.painter().clone();
         widgets::paint_card(&p, r, 10);
 
-        // 标题 + 开关（真机标题墨迹中心 = 卡顶 + 18，开关中心同高）
+        let tog = Rect::from_center_size(
+            pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + 21.5),
+            vec2(TOGGLE_W, TOGGLE_H),
+        );
+        // 再点标题或朝上的箭头收起。开关只切换启用，不收起。
+        let hint = ih_fold_hint(lang, true);
+        let (chev, chev_clicked) = ih_chevron(ui, tog, true, prov.id(), hint);
+        // 标题墨迹中心 = 卡顶 + 21.5（真机 ink 207..218、卡顶 191），右端停在箭头前。
         widgets::text_ink_left(
             &p,
             Rect::from_min_max(
-                // 标题墨迹中心 = 卡顶 + 21.5（真机 ink 207..218、卡顶 191）
                 pos2(r.min.x + L::PAD_X, r.min.y + 11.5),
-                pos2(r.max.x - 64.0, r.min.y + 31.5),
+                pos2(chev.min.x - L::CHEVRON_GAP, r.min.y + 31.5),
             ),
             prov.title(lang),
             theme::text_link_medium(),
             theme::text(),
             f32::INFINITY,
         );
-        let tog = Rect::from_center_size(
-            pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + 21.5),
-            vec2(TOGGLE_W, TOGGLE_H),
-        );
-        let toggle_resp = ui.interact(
-            tog,
-            ui.scope_id().with(("ih-toggle", prov.id())),
-            Sense::click(),
-        );
-        // 开关画的是**当前 enabled**，不是恒为 true：关掉后要显示成灰轨道（真机「未测试」态）。
-        let enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
-        let t = ui.ctx().animate_bool(toggle_resp.id, enabled_now);
-        widgets::paint_toggle(&p, tog, t);
-        if toggle_resp.clicked() {
-            // 真机：关掉开关**不收起卡**，状态变「未测试」，日志补一行「已停用该图床」。
-            {
-                let f = view.settings.imagehost.form_mut(prov);
-                f.enabled = false;
+        let head = Rect::from_min_max(r.min, pos2(chev.min.x, r.min.y + L::FIELDS_TOP));
+        let head_clicked = ui
+            .interact(
+                head,
+                ui.scope_id().with(("ih-head", prov.id())),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(hint)
+            .clicked();
+        if head_clicked || chev_clicked {
+            view.settings.imagehost.form_mut(prov).expanded = false;
+            actions.push(SettingsAction::ImageHostSaved);
+        }
+        let mut enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
+        if widgets::toggle_at(ui, tog, prov.id(), &mut enabled_now) {
+            view.settings.imagehost.form_mut(prov).enabled = enabled_now;
+            if !enabled_now {
+                let line = ih_stamp(&clock, tr(lang, "已停用该图床", "Image host disabled"));
+                view.settings.imagehost.push_log(prov.id(), line);
             }
-            let line = ih_stamp(&clock, tr(lang, "已停用该图床", "Image host disabled"));
-            view.settings.imagehost.push_log(prov.id(), line);
             actions.push(SettingsAction::ImageHostSaved);
         }
 
@@ -245,7 +302,6 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         // 开着且填满 = 正常态。
         // 真机 R0 反证：COS 的开关是**关**的，状态行照样是「无效的配置」，
         // 所以状态只看必填是否填满，与开关无关（原先按 enabled 分三态是错的）。
-        let _ = enabled_now;
         let (status_text, status_ok) = if valid {
             (tr(lang, "有效的配置", "Valid configuration"), true)
         } else {
