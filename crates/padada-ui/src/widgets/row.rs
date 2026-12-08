@@ -88,7 +88,7 @@ pub fn row_toggle_h(
         *on = !*on;
         changed = true;
     }
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = crate::widgets::toggle_progress(ui, resp.id, *on, resp.clicked());
 
     let p = ui.painter();
     if let Some(sub) = subtitle {
@@ -147,7 +147,7 @@ pub fn row_toggle_h2(
         *on = !*on;
         changed = true;
     }
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = crate::widgets::toggle_progress(ui, resp.id, *on, resp.clicked());
     let p = ui.painter();
     if let Some(sub) = subtitle {
         paint_row_two_lines(p, rect, title, sub, title_dy, sub_dy);
@@ -281,7 +281,7 @@ pub fn row_toggle_sub(
         *on = !*on;
         changed = true;
     }
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = crate::widgets::toggle_progress(ui, resp.id, *on, resp.clicked());
     let p = ui.painter();
     paint_row_two_lines(p, rect, title, subtitle, title_dy, text_dy);
     // 双行开关行也用同一套开关（44×20、圆把手）；不再有"大号胶囊把手"变体。
@@ -377,4 +377,3 @@ fn row_widget_tone<R>(
     ui.advance_cursor_after_rect(rect);
     out_wrapped.unwrap()
 }
-
