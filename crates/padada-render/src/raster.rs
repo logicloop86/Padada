@@ -1,0 +1,363 @@
+//! 把 egui 的 \`ClippedPrimitive\` 光栅化到 RGBA 缓冲。
+
+use egui::epaint::{ClippedPrimitive, Primitive};
+use egui::Color32;
+
+use crate::texture::{Texture, TextureStore};
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct RenderStats {
+    pub triangles: usize,
+    pub pixels: u64,
+}
+
+/// 把一帧画进 \`out\`（长度必须等于 \`size[0]*size[1]\`）。
+///
+/// \`pixels_per_point\` 只是点→像素的倍率；所有几何仍是 egui 的“点”。
+pub fn render(
+    primitives: &[ClippedPrimitive],
+    textures: &TextureStore,
+    size: [u32; 2],
+    pixels_per_point: f32,
+    clear: Color32,
+    out: &mut [Color32],
+) -> RenderStats {
+    debug_assert_eq!(out.len(), (size[0] * size[1]) as usize);
+    out.fill(clear);
+    let mut stats = RenderStats::default();
+
+    for p in primitives {
+        let Primitive::Mesh(mesh) = &p.primitive else {
+            continue;
+        };
+        let tex = textures.get(mesh.texture_id);
+        let clip = p.clip_rect;
+        let clip_min_x = (clip.min.x * pixels_per_point).floor().max(0.0) as i32;
+        let clip_min_y = (clip.min.y * pixels_per_point).floor().max(0.0) as i32;
+        let clip_max_x = (clip.max.x * pixels_per_point).ceil().min(size[0] as f32) as i32;
+        let clip_max_y = (clip.max.y * pixels_per_point).ceil().min(size[1] as f32) as i32;
+        if clip_max_x <= clip_min_x || clip_max_y <= clip_min_y {
+            continue;
+        }
+
+        for tri in mesh.indices.chunks_exact(3) {
+            let (Ok(i0), Ok(i1), Ok(i2)) = (
+                usize::try_from(tri[0]),
+                usize::try_from(tri[1]),
+                usize::try_from(tri[2]),
+            ) else {
+                continue;
+            };
+            let (Some(v0), Some(v1), Some(v2)) = (
+                mesh.vertices.get(i0),
+                mesh.vertices.get(i1),
+                mesh.vertices.get(i2),
+            ) else {
+                continue;
+            };
+            stats.triangles += 1;
+            let p0 = (v0.pos.x * pixels_per_point, v0.pos.y * pixels_per_point);
+            let p1 = (v1.pos.x * pixels_per_point, v1.pos.y * pixels_per_point);
+            let p2 = (v2.pos.x * pixels_per_point, v2.pos.y * pixels_per_point);
+
+            let solid = v0.color == v1.color && v1.color == v2.color && v0.uv == v1.uv && v1.uv == v2.uv;
+            if solid {
+                let c = v0.color;
+                raster_triangle(
+                    [p0, p1, p2],
+                    [v0.uv, v1.uv, v2.uv],
+                    [c, c, c],
+                    tex,
+                    [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
+                    size,
+                    out,
+                    &mut stats,
+                );
+            } else {
+                raster_triangle(
+                    [p0, p1, p2],
+                    [v0.uv, v1.uv, v2.uv],
+                    [v0.color, v1.color, v2.color],
+                    tex,
+                    [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
+                    size,
+                    out,
+                    &mut stats,
+                );
+            }
+        }
+    }
+    stats
+}
+
+#[allow(clippy::too_many_arguments)]
+fn raster_triangle(
+    p: [(f32, f32); 3],
+    uv: [egui::Pos2; 3],
+    col: [Color32; 3],
+    tex: Option<&Texture>,
+    clip: [i32; 4],
+    size: [u32; 2],
+    out: &mut [Color32],
+    stats: &mut RenderStats,
+) {
+    let (p0, p1, p2) = (p[0], p[1], p[2]);
+    let area = (p1.0 - p0.0) * (p2.1 - p0.1) - (p1.1 - p0.1) * (p2.0 - p0.0);
+    if area.abs() < 1e-6 {
+        return;
+    }
+    let inv_area = 1.0 / area;
+
+    let min_x = p0.0.min(p1.0).min(p2.0);
+    let max_x = p0.0.max(p1.0).max(p2.0);
+    let min_y = p0.1.min(p1.1).min(p2.1);
+    let max_y = p0.1.max(p1.1).max(p2.1);
+
+    let mut x0 = (min_x.floor() as i32).max(clip[0]);
+    let mut x1 = (max_x.ceil() as i32).min(clip[2]);
+    let mut y0 = (min_y.floor() as i32).max(clip[1]);
+    let mut y1 = (max_y.ceil() as i32).min(clip[3]);
+    if x0 < 0 { x0 = 0; }
+    if y0 < 0 { y0 = 0; }
+    if x1 > size[0] as i32 { x1 = size[0] as i32; }
+    if y1 > size[1] as i32 { y1 = size[1] as i32; }
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+
+    let same_color = col[0] == col[1] && col[1] == col[2];
+    if same_color && uv[0] == uv[1] && uv[1] == uv[2] {
+        // 纯色（背景、卡片、描边、圆形填充）走扫描线整段填，不走逐像素重心插值。
+        // 只有纹理确认为白时才安全；否则退回通用路径。
+        let texel_white = match tex {
+            None => true,
+            Some(t) => {
+                let c = sample_nearest(t, uv[0].x, uv[0].y);
+                c == Color32::WHITE
+            }
+        };
+        if texel_white {
+            fill_solid_spans([p0, p1, p2], col[0], [x0, y0, x1, y1], size, out, stats);
+            return;
+        }
+    }
+
+    for y in y0..y1 {
+        let py = y as f32 + 0.5;
+        for x in x0..x1 {
+            let px = x as f32 + 0.5;
+            // 重心坐标（除以有符号面积，两种绕序都能用）
+            let w0 = ((p2.0 - p1.0) * (py - p1.1) - (p2.1 - p1.1) * (px - p1.0)) * inv_area;
+            if w0 < 0.0 {
+                continue;
+            }
+            let w1 = ((p0.0 - p2.0) * (py - p2.1) - (p0.1 - p2.1) * (px - p2.0)) * inv_area;
+            if w1 < 0.0 {
+                continue;
+            }
+            let w2 = 1.0 - w0 - w1;
+            if w2 < 0.0 {
+                continue;
+            }
+
+            let mut src_r;
+            let mut src_g;
+            let mut src_b;
+            let mut src_a;
+
+            if same_color && uv[0] == uv[1] && uv[1] == uv[2] {
+                // 纯色快路径：背景、卡片、描边
+                src_r = col[0].r() as u32;
+                src_g = col[0].g() as u32;
+                src_b = col[0].b() as u32;
+                src_a = col[0].a() as u32;
+                if let Some(t) = tex {
+                    let c = sample_nearest(t, uv[0].x, uv[0].y);
+                    src_r = (src_r * c.r() as u32 + 127) / 255;
+                    src_g = (src_g * c.g() as u32 + 127) / 255;
+                    src_b = (src_b * c.b() as u32 + 127) / 255;
+                    src_a = (src_a * c.a() as u32 + 127) / 255;
+                }
+            } else {
+                let cr = (col[0].r() as f32 * w0 + col[1].r() as f32 * w1 + col[2].r() as f32 * w2) as u32;
+                let cg = (col[0].g() as f32 * w0 + col[1].g() as f32 * w1 + col[2].g() as f32 * w2) as u32;
+                let cb = (col[0].b() as f32 * w0 + col[1].b() as f32 * w1 + col[2].b() as f32 * w2) as u32;
+                let ca = (col[0].a() as f32 * w0 + col[1].a() as f32 * w1 + col[2].a() as f32 * w2) as u32;
+                src_r = cr;
+                src_g = cg;
+                src_b = cb;
+                src_a = ca;
+                if let Some(t) = tex {
+                    let u = uv[0].x * w0 + uv[1].x * w1 + uv[2].x * w2;
+                    let v = uv[0].y * w0 + uv[1].y * w1 + uv[2].y * w2;
+                    let c = sample_bilinear(t, u, v);
+                    src_r = (src_r * c.r() as u32 + 127) / 255;
+                    src_g = (src_g * c.g() as u32 + 127) / 255;
+                    src_b = (src_b * c.b() as u32 + 127) / 255;
+                    src_a = (src_a * c.a() as u32 + 127) / 255;
+                }
+            }
+
+            if src_a == 0 {
+                continue;
+            }
+            let idx = (y as usize) * size[0] as usize + x as usize;
+            let dst = out[idx];
+            if src_a >= 255 {
+                out[idx] = Color32::from_rgba_premultiplied(src_r as u8, src_g as u8, src_b as u8, 255);
+            } else {
+                let inv = 255 - src_a;
+                let r = (src_r + dst.r() as u32 * inv / 255) as u8;
+                let g = (src_g + dst.g() as u32 * inv / 255) as u8;
+                let b = (src_b + dst.b() as u32 * inv / 255) as u8;
+                let a = (src_a + dst.a() as u32 * inv / 255) as u8;
+                out[idx] = Color32::from_rgba_premultiplied(r, g, b, a);
+            }
+            stats.pixels += 1;
+        }
+    }
+}
+
+/// 纯色三角形：逐扫描线求交，整段填充。
+fn fill_solid_spans(
+    p: [(f32, f32); 3],
+    color: Color32,
+    clip: [i32; 4],
+    size: [u32; 2],
+    out: &mut [Color32],
+    stats: &mut RenderStats,
+) {
+    let w = size[0] as usize;
+    let opaque = color.a() == 255;
+    let edges = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])];
+    for y in clip[1]..clip[3] {
+        let py = y as f32 + 0.5;
+        let mut xs = [0.0f32; 3];
+        let mut n = 0;
+        for (a, b) in edges {
+            if (a.1 <= py && b.1 > py) || (b.1 <= py && a.1 > py) {
+                let t = (py - a.1) / (b.1 - a.1);
+                xs[n] = a.0 + (b.0 - a.0) * t;
+                n += 1;
+            }
+        }
+        if n < 2 {
+            continue;
+        }
+        let mut lo = f32::INFINITY;
+        let mut hi = f32::NEG_INFINITY;
+        for i in 0..n {
+            lo = lo.min(xs[i]);
+            hi = hi.max(xs[i]);
+        }
+        let x0 = ((lo - 0.5).ceil() as i32).max(clip[0]).max(0);
+        let x1 = ((hi - 0.5).floor() as i32 + 1).min(clip[2]).min(size[0] as i32);
+        if x1 <= x0 {
+            continue;
+        }
+        let row = y as usize * w;
+        let range = row + x0 as usize..row + x1 as usize;
+        if opaque {
+            out[range].fill(color);
+        } else {
+            let inv = 255 - color.a() as u32;
+            let sr = color.r() as u32;
+            let sg = color.g() as u32;
+            let sb = color.b() as u32;
+            let sa = color.a() as u32;
+            for d in &mut out[range] {
+                let r = (sr + d.r() as u32 * inv / 255) as u8;
+                let g = (sg + d.g() as u32 * inv / 255) as u8;
+                let b = (sb + d.b() as u32 * inv / 255) as u8;
+                let a = (sa + d.a() as u32 * inv / 255) as u8;
+                *d = Color32::from_rgba_premultiplied(r, g, b, a);
+            }
+        }
+        stats.pixels += (x1 - x0) as u64;
+    }
+}
+
+#[inline]
+fn sample_nearest(t: &Texture, u: f32, v: f32) -> Color32 {
+    let x = (u * t.width as f32).floor().clamp(0.0, (t.width - 1) as f32) as usize;
+    let y = (v * t.height as f32).floor().clamp(0.0, (t.height - 1) as f32) as usize;
+    t.texel(x, y)
+}
+
+#[inline]
+fn sample_bilinear(t: &Texture, u: f32, v: f32) -> Color32 {
+    let fx = (u * t.width as f32 - 0.5).clamp(0.0, (t.width - 1) as f32);
+    let fy = (v * t.height as f32 - 0.5).clamp(0.0, (t.height - 1) as f32);
+    let x0 = fx.floor() as usize;
+    let y0 = fy.floor() as usize;
+    let x1 = (x0 + 1).min(t.width - 1);
+    let y1 = (y0 + 1).min(t.height - 1);
+    let tx = fx - x0 as f32;
+    let ty = fy - y0 as f32;
+
+    let c00 = t.texel(x0, y0);
+    let c10 = t.texel(x1, y0);
+    let c01 = t.texel(x0, y1);
+    let c11 = t.texel(x1, y1);
+
+    let lerp = |a: u8, b: u8, w: f32| a as f32 + (b as f32 - a as f32) * w;
+    let mix = |a: u8, b: u8, c: u8, d: u8| {
+        let top = lerp(a, b, tx);
+        let bottom = lerp(c, d, tx);
+        (top + (bottom - top) * ty) as u8
+    };
+    Color32::from_rgba_premultiplied(
+        mix(c00.r(), c10.r(), c01.r(), c11.r()),
+        mix(c00.g(), c10.g(), c01.g(), c11.g()),
+        mix(c00.b(), c10.b(), c01.b(), c11.b()),
+        mix(c00.a(), c10.a(), c01.a(), c11.a()),
+    )
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::epaint::{Mesh, Vertex};
+    use egui::{pos2, vec2, Rect, TextureId};
+
+    fn quad(rect: Rect, color: Color32) -> ClippedPrimitive {
+        let mut mesh = Mesh::with_texture(TextureId::Managed(0));
+        mesh.vertices = vec![
+            Vertex { pos: rect.min, uv: pos2(0.0, 0.0), color },
+            Vertex { pos: pos2(rect.max.x, rect.min.y), uv: pos2(0.0, 0.0), color },
+            Vertex { pos: rect.max, uv: pos2(0.0, 0.0), color },
+            Vertex { pos: pos2(rect.min.x, rect.max.y), uv: pos2(0.0, 0.0), color },
+        ];
+        mesh.indices = vec![0, 1, 2, 0, 2, 3];
+        ClippedPrimitive {
+            clip_rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0)),
+            primitive: Primitive::Mesh(mesh),
+        }
+    }
+
+    #[test]
+    fn solid_quad_fills_pixels() {
+        let mut out = vec![Color32::TRANSPARENT; 100 * 100];
+        let red = Color32::from_rgb(255, 0, 0);
+        let stats = render(
+            &[quad(Rect::from_min_size(pos2(10.0, 10.0), vec2(50.0, 50.0)), red)],
+            &TextureStore::new(),
+            [100, 100],
+            1.0,
+            Color32::BLACK,
+            &mut out,
+        );
+        assert_eq!(out[35 * 100 + 35], red);
+        assert_eq!(out[5 * 100 + 5], Color32::BLACK);
+        assert!(stats.triangles >= 2);
+    }
+
+    #[test]
+    fn clip_rect_is_respected() {
+        let mut out = vec![Color32::TRANSPARENT; 100 * 100];
+        let mut prim = quad(Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0)), Color32::RED);
+        prim.clip_rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(50.0, 100.0));
+        render(&[prim], &TextureStore::new(), [100, 100], 1.0, Color32::BLACK, &mut out);
+        assert_eq!(out[50 * 100 + 25], Color32::RED);
+        assert_eq!(out[50 * 100 + 75], Color32::BLACK);
+    }
+}

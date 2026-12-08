@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/padada-core",
     "crates/padada-platform",
+    "crates/padada-render",
     "crates/padada-ui",
     "crates/padada-app",
 ]

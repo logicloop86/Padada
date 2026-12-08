@@ -1,0 +1,13 @@
+[package]
+name = "padada-render"
+description = "CPU 光栅化后端：把 egui 的 mesh 画到内存位图（跨平台呈现用 softbuffer）。"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
