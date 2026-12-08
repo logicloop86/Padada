@@ -1,5 +1,7 @@
 //! 设置的持久化与历史/缩略图加载。
 
+use std::sync::mpsc::TryRecvError;
+
 use padada_platform::storage;
 use padada_ui::tex;
 use padada_ui::theme;
@@ -26,19 +28,63 @@ impl App {
         self.history = storage::list_history();
     }
 
+    /// 历史缩略图只在后台解码；主线程每帧非阻塞收结果、上传纹理。
     pub(crate) fn load_thumbs(&mut self, ctx: &Context) {
+        if self.thumb_rx.is_some() {
+            return;
+        }
+        let mut jobs = Vec::new();
         for entry in &self.history {
-            if self.thumbs.contains_key(&entry.id) {
+            if self.thumbs.contains_key(&entry.id) || entry.thumb.is_empty() {
                 continue;
             }
-            if entry.thumb.is_empty() {
-                continue;
+            jobs.push((entry.id.clone(), storage::thumb_path(entry)));
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for (id, path) in jobs {
+                if let Ok(img) = image::open(&path) {
+                    let _ = tx.send((id, img.to_rgba8()));
+                }
             }
-            if let Ok(img) = image::open(storage::thumb_path(entry)) {
-                let rgba = img.to_rgba8();
-                let handle = tex::upload(ctx, format!("thumb-{}", entry.id), &rgba);
-                self.thumbs.insert(entry.id.clone(), handle);
+        });
+        self.thumb_rx = Some(rx);
+        ctx.request_repaint();
+    }
+
+    /// 非阻塞收缩略图解码结果并上传纹理；解码期间定时唤醒。
+    pub(crate) fn poll_thumbs(&mut self, ctx: &Context) {
+        let Some(rx) = self.thumb_rx.as_ref() else {
+            return;
+        };
+        let mut any = false;
+        loop {
+            match rx.try_recv() {
+                Ok((id, rgba)) => {
+                    if self.thumbs.contains_key(&id) {
+                        continue;
+                    }
+                    let handle = tex::upload(ctx, format!("thumb-{id}"), &rgba);
+                    self.thumbs.insert(id, handle);
+                    any = true;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.thumb_rx = None;
+                    // 解码期间可能又来了新历史：收完这一批再看看还缺不缺。
+                    self.load_thumbs(ctx);
+                    break;
+                }
             }
+        }
+        if any {
+            ctx.request_repaint();
+        }
+        if self.thumb_rx.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 }
