@@ -78,6 +78,8 @@ struct Surface {
     _context: softbuffer::Context<Arc<Window>>,
     surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
     renderer: Renderer,
+    /// 上次呈现的尺寸与帧序号，用来跳过"内容没变"的整帧呈现。
+    presented_size: Option<(u32, u32)>,
 }
 
 impl Surface {
@@ -89,6 +91,7 @@ impl Surface {
             _context: context,
             surface,
             renderer: Renderer::new(),
+            presented_size: None,
         })
     }
 }
@@ -119,24 +122,41 @@ struct Shell<A> {
     pending_commands: Vec<(ViewportId, ViewportCommand)>,
     pending_sync: Option<BTreeMap<ViewportId, ViewportOutput>>,
     pending_close: bool,
+    /// 事件风暴（原生窗口拖动会每帧发很多 Moved/CursorMoved）时限流重绘。
+    last_redraw: Instant,
 }
 
-fn present_surface(surface: &mut Surface, _stats: FrameStats) {
+fn present_surface(surface: &mut Surface, stats: FrameStats) {
     let size = surface.window.inner_size();
     let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
         return;
     };
-    if surface.surface.resize(w, h).is_err() {
+    // 脏矩形命中、且没有新像素时，softbuffer 里的内容仍然有效，直接跳过整块拷贝。
+    // 4K 下这一步是 7-14ms，窗口拖动/悬停时每帧都做一次非常浪费。
+    let unchanged = stats.pixels == 0 && !stats.full;
+    if unchanged && surface.presented_size == Some((w.get(), h.get())) {
         return;
+    }
+    if surface.presented_size != Some((w.get(), h.get())) {
+        if surface.surface.resize(w, h).is_err() {
+            return;
+        }
     }
     let Ok(mut buffer) = surface.surface.buffer_mut() else {
         return;
     };
     for (dst, c) in buffer.iter_mut().zip(surface.renderer.pixels().iter()) {
-        let [r, g, b, _] = c.to_srgba_unmultiplied();
-        *dst = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+        let [r, g, b, a] = c.to_array();
+        *dst = if a == 255 {
+            ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+        } else {
+            // 预乘色需要反预乘才是屏幕像素
+            let [r, g, b, _] = c.to_srgba_unmultiplied();
+            ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+        };
     }
     let _ = buffer.present();
+    surface.presented_size = Some((w.get(), h.get()));
 }
 
 fn level_to_winit(level: egui::viewport::WindowLevel) -> winit::window::WindowLevel {
@@ -162,6 +182,20 @@ impl<A: App> Shell<A> {
             pending_commands: Vec::new(),
             pending_sync: None,
             pending_close: false,
+            last_redraw: Instant::now(),
+        }
+    }
+
+    /// 事件驱动的重绘请求限流：两个重绘请求至少间隔 8ms（约 120fps 上限），
+    /// 避免拖动窗口时 1000+ fps 把单核跑满；攒下的请求交给 about_to_wait。
+    fn request_redraw(&mut self, window: &Arc<Window>) {
+        let now = Instant::now();
+        if now.saturating_duration_since(self.last_redraw) >= Duration::from_millis(8) {
+            self.last_redraw = now;
+            window.request_redraw();
+        } else {
+            let at = now + Duration::from_millis(8);
+            self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
         }
     }
 
@@ -391,7 +425,9 @@ impl<A: App> Shell<A> {
 
         let ppp = full.pixels_per_point;
         let size = root.surface.window.inner_size();
+        let t_tess = Instant::now();
         let prims = ctx.tessellate(full.shapes, ppp);
+        let tess_ms = t_tess.elapsed().as_secs_f64() * 1000.0;
         let t = Instant::now();
         let stats = root
             .surface
@@ -409,7 +445,12 @@ impl<A: App> Shell<A> {
                 t.elapsed().as_secs_f64() * 1000.0
             );
         }
+        let t_present = Instant::now();
         present_surface(&mut root.surface, stats);
+        let present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
+        if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+            eprintln!("[shell] timing root tess={tess_ms:.2}ms present={present_ms:.2}ms");
+        }
 
         let repaint = full
             .viewport_output
@@ -520,13 +561,13 @@ impl<A: App> ApplicationHandler for Shell<A> {
             if let Some(root) = self.root.as_mut() {
                 let resp = root.state.on_window_event(&window, &event);
                 if resp.repaint {
-                    window.request_redraw();
+                    self.request_redraw(&window);
                 }
             }
         } else if let Some(vp) = self.viewports.get_mut(&target) {
             let resp = vp.state.on_window_event(&window, &event);
             if resp.repaint {
-                window.request_redraw();
+                self.request_redraw(&window);
             }
         }
 
@@ -547,7 +588,7 @@ impl<A: App> ApplicationHandler for Shell<A> {
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                window.request_redraw();
+                self.request_redraw(&window);
             }
             _ => {}
         }
