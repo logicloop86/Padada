@@ -1,6 +1,8 @@
 //! Windows Graphics Capture and native MP4 recording.
 
+mod audio;
 mod capture;
+mod convert;
 mod native;
 mod video;
 
@@ -13,8 +15,13 @@ impl RecorderBackend for WinRecorder {
         true
     }
 
+    fn system_audio_supported(&self) -> bool {
+        true
+    }
+
     fn start(&self, req: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
-        if req.system_audio || req.mic.is_some() {
+        // 麦克风和双路混音还没接。系统声音单独走 WASAPI 回环。
+        if req.mic.is_some() {
             return Err(PlatformError::Unsupported(Capability::Record));
         }
         native::NativeRecorder::start(req.clone())

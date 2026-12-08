@@ -3,7 +3,7 @@
 > 用途：**任何平台未实现/受限的能力，必须在这里登记**，禁止只写在对话或代码注释里。
 > 与 `padada-platform/src/assembly.rs`、`capability_available()` 一起维护。
 >
-> 最后更新：2026-12-07
+> 最后更新：2026-12-08
 
 ## 1. 总表
 
@@ -23,7 +23,7 @@
 | Apple 端侧翻译 | ❌ | ❌ | ❌ 未接 | ❌ | 跳过该提供商，选下一家已启用的 |
 | 图床上传（自定义 HTTP/S3/R2/七牛/OSS/COS） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
 | 区域录屏（原生 MP4） | 🟡 Windows Graphics Capture + Media Foundation，待实录 | 🟡 同 Windows 10 | ✅ macOS 15+，ScreenCaptureKit | ❌ | 录制格式可选直接保存 MP4 或录完选择保存位置 |
-| 系统声音录制 | ❌ | ❌ | ✅ macOS 15+，AAC | ❌ | 能力不可用时禁用开关 |
+| 系统声音录制 | 🟡 WASAPI 回环 + AAC，框选回放待验收 | 🟡 同 Windows 10 | ✅ macOS 15+，AAC | ❌ | 能力不可用时禁用开关 |
 | 麦克风录制 / GIF | ❌ | ❌ | ❌ | ❌ | 麦克风控件禁用，录制只提供 MP4 |
 | 麦克风设备枚举 | ✅ winmm | ✅ | ✅ CoreAudio | ❌ 空列表 | 下拉只有「系统默认」 |
 | 贴图跨虚拟桌面 | ✅ 跟随当前桌面（公开 IVirtualDesktopManager） | ✅ 24H2+ 原生 pin；旧版跟随 | ❌ 未接 canJoinAllSpaces | ❌ | 静默降级：贴图仍置顶，但不跨桌面 |
@@ -64,8 +64,8 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 |---|---|---|
 | 贴图跨虚拟桌面 | ✅ | 用公开 `IVirtualDesktopManager` 轮询前台窗口所在桌面，把贴图窗口迁移过去；约 400ms 跟随延迟，不是原生“同时显示在所有桌面” |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
-| 屏幕录制 | 🟡 原生无声 MP4 | WGC 捕获、Media Foundation 编码，待交互桌面实录 |
-| 系统声音 | ❌ | 待接 WASAPI Loopback |
+| 屏幕录制 | 🟡 原生 MP4 | WGC 捕获、Media Foundation 编码，待交互桌面实录 |
+| 系统声音 | 🟡 WASAPI 回环 | 默认播放设备采集成 AAC；框选回放待验收 |
 
 ### Windows 11
 
@@ -73,8 +73,8 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 |---|---|---|
 | 贴图跨虚拟桌面 | ✅ | 24H2+ 走原生 `IVirtualDesktopPinnedApps`；低于 24H2 自动退回 Windows 10 的跟随方案 |
 | 本机 OCR | ✅ 但需系统语言包 | 语言包缺失时返回失败并 toast |
-| 屏幕录制 | 🟡 原生无声 MP4 | WGC 捕获、Media Foundation 编码，待交互桌面实录 |
-| 系统声音 | ❌ | 待接 WASAPI Loopback |
+| 屏幕录制 | 🟡 原生 MP4 | WGC 捕获、Media Foundation 编码，待交互桌面实录 |
+| 系统声音 | 🟡 WASAPI 回环 | 默认播放设备采集成 AAC；框选回放待验收 |
 
 ### Linux（stub）
 
@@ -144,13 +144,13 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 
 ## 6. 原生录制
 
-Windows 10/11 使用 Windows Graphics Capture 和 Media Foundation 输出无声 H.264 MP4。
+Windows 10/11 使用 Windows Graphics Capture 和 Media Foundation 输出 H.264 MP4。打开「录制系统音频」时，默认播放设备经 WASAPI 回环采集，并由 Media Foundation 编成 AAC。
 macOS 15+ 使用 ScreenCaptureKit 输出 H.264 MP4，可选 AAC 系统声音。录制、编码和保存均使用系统框架。
 旧配置的 GIF 录制格式会迁移到「手动选择」，录制完成后选择 MP4 的保存位置。
 
 ## 7. 待接入的原生录制能力
 
-- Windows 系统声音使用 WASAPI Loopback，麦克风使用 WASAPI Capture，音频交由 Media Foundation 编码。
+- Windows 麦克风使用 WASAPI Capture，再与系统声混成一条音轨。
 - macOS 麦克风、双音源混音、长录音画同步以及两端 GIF 均待实现。
 - Windows 10/11 真机验收与其他待办见 [功能清单](FEATURES.md#z-原生录制与声音)。
 

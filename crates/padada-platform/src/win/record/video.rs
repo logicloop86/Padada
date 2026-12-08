@@ -4,7 +4,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use windows::core::PCWSTR;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
@@ -36,12 +36,21 @@ impl Drop for MediaFoundation {
 pub(super) struct VideoWriter {
     sink: IMFSinkWriter,
     stream: u32,
+    audio_stream: Option<u32>,
     width: u32,
     height: u32,
+    audio_rate: u32,
 }
 
 impl VideoWriter {
-    pub(super) fn open(path: &Path, width: u32, height: u32, fps: u32) -> Result<Self> {
+    /// `audio_rate` adds an AAC track. `None` keeps the file silent.
+    pub(super) fn open(
+        path: &Path,
+        width: u32,
+        height: u32,
+        fps: u32,
+        audio_rate: Option<u32>,
+    ) -> Result<Self> {
         let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         unsafe {
             let sink = MFCreateSinkWriterFromURL(PCWSTR(path.as_ptr()), None, None)?;
@@ -60,12 +69,24 @@ impl VideoWriter {
             input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
             input.SetUINT32(&MF_MT_DEFAULT_STRIDE, width)?;
             sink.SetInputMediaType(stream, &input, None)?;
+            let audio_stream = match audio_rate {
+                Some(rate) => {
+                    let output = audio_output(rate)?;
+                    let audio = sink.AddStream(&output)?;
+                    let input = audio_input(rate)?;
+                    sink.SetInputMediaType(audio, &input, None)?;
+                    Some(audio)
+                }
+                None => None,
+            };
             sink.BeginWriting()?;
             Ok(Self {
                 sink,
                 stream,
+                audio_stream,
                 width,
                 height,
+                audio_rate: audio_rate.unwrap_or(0),
             })
         }
     }
@@ -96,10 +117,40 @@ impl VideoWriter {
         Ok(())
     }
 
+    /// Interleaved stereo PCM. `time` is the first sample, on the same clock as video.
+    pub(super) fn write_audio(&self, pcm: &[i16], time: Duration) -> Result<()> {
+        let stream = self
+            .audio_stream
+            .context("audio was not requested")?;
+        ensure!(pcm.len() % 2 == 0 && !pcm.is_empty(), "invalid stereo buffer");
+        let frames = pcm.len() / 2;
+        let duration = pcm_duration(frames, self.audio_rate);
+        let bytes = pcm.len() * 2;
+        unsafe {
+            let buffer = MFCreateMemoryBuffer(u32::try_from(bytes)?)?;
+            let mut data = std::ptr::null_mut();
+            buffer.Lock(&mut data, None, None)?;
+            std::ptr::copy_nonoverlapping(pcm.as_ptr().cast::<u8>(), data, bytes);
+            buffer.Unlock()?;
+            buffer.SetCurrentLength(u32::try_from(bytes)?)?;
+            let sample = MFCreateSample()?;
+            sample.AddBuffer(&buffer)?;
+            sample.SetSampleTime(i64::try_from(time.as_nanos() / 100)?)?;
+            sample.SetSampleDuration(i64::try_from(duration.as_nanos() / 100)?.max(1))?;
+            self.sink.WriteSample(stream, &sample)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn finish(self) -> Result<()> {
         unsafe { self.sink.Finalize()? };
         Ok(())
     }
+}
+
+pub(super) fn pcm_duration(frames: usize, rate: u32) -> Duration {
+    let rate = u64::from(rate.max(1));
+    Duration::from_nanos(frames as u64 * 1_000_000_000 / rate)
 }
 
 unsafe fn video_type(width: u32, height: u32, fps: u32) -> Result<IMFMediaType> {
@@ -114,6 +165,35 @@ unsafe fn video_type(width: u32, height: u32, fps: u32) -> Result<IMFMediaType> 
     )?;
     ty.SetUINT64(&MF_MT_FRAME_RATE, (u64::from(fps) << 32) | 1)?;
     ty.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
+    Ok(ty)
+}
+
+unsafe fn audio_output(rate: u32) -> Result<IMFMediaType> {
+    let ty = MFCreateMediaType()?;
+    ty.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+    ty.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_AAC)?;
+    ty.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2)?;
+    ty.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
+    ty.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+    ty.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 16_000)?;
+    ty.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 1)?;
+    ty.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
+    ty.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
+    ty.SetUINT32(&MF_MT_AUDIO_PREFER_WAVEFORMATEX, 1)?;
+    Ok(ty)
+}
+
+unsafe fn audio_input(rate: u32) -> Result<IMFMediaType> {
+    let ty = MFCreateMediaType()?;
+    ty.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+    ty.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM)?;
+    ty.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2)?;
+    ty.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)?;
+    ty.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+    ty.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
+    ty.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate.saturating_mul(4))?;
+    ty.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
+    ty.SetUINT32(&MF_MT_AUDIO_PREFER_WAVEFORMATEX, 1)?;
     Ok(ty)
 }
 
@@ -148,7 +228,7 @@ fn bgra_to_nv12(source: &[u8], width: usize, height: usize, target: &mut [u8]) {
 fn native_writer_produces_h264_mp4() -> Result<()> {
     let path = std::env::temp_dir().join(format!("padada-encode-probe-{}.mp4", std::process::id()));
     let _media = MediaFoundation::startup()?;
-    let writer = VideoWriter::open(&path, 320, 240, 25)?;
+    let writer = VideoWriter::open(&path, 320, 240, 25, None)?;
     let frame = [185, 56, 17, 255].repeat(320 * 240);
     for index in 0..25 {
         writer.write(
@@ -165,6 +245,42 @@ fn native_writer_produces_h264_mp4() -> Result<()> {
             && bytes.windows(4).any(|chunk| chunk == b"moov")
             && bytes.windows(4).any(|chunk| chunk == b"mdat"),
         "invalid H.264 MP4"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the Windows Media Foundation AAC encoder"]
+fn native_writer_produces_aac_audio() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("padada-audio-probe-{}.mp4", std::process::id()));
+    let _media = MediaFoundation::startup()?;
+    let writer = VideoWriter::open(&path, 320, 240, 25, Some(48_000))?;
+    let frame = [185, 56, 17, 255].repeat(320 * 240);
+    for index in 0..25 {
+        writer.write(
+            &frame,
+            Duration::from_millis(index * 40),
+            Duration::from_millis(40),
+        )?;
+    }
+    let mut tone = Vec::with_capacity(48_000 * 2);
+    for index in 0..48_000 {
+        let sample = ((index as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 12000.0)
+            .round() as i16;
+        tone.push(sample);
+        tone.push(sample);
+    }
+    for (index, chunk) in tone.chunks(960 * 2).enumerate() {
+        writer.write_audio(chunk, Duration::from_millis(index as u64 * 20))?;
+    }
+    writer.finish()?;
+    let bytes = std::fs::read(&path)?;
+    std::fs::remove_file(path)?;
+    ensure!(
+        bytes.windows(4).any(|chunk| chunk == b"avc1")
+            && bytes.windows(4).any(|chunk| chunk == b"mp4a")
+            && bytes.windows(4).any(|chunk| chunk == b"moov"),
+        "invalid H.264/AAC MP4"
     );
     Ok(())
 }
