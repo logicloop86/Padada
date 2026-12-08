@@ -488,7 +488,10 @@ impl App {
             padada_core::history::HistoryKind::Text,
         ) {
             self.history.insert(0, entry);
-            self.load_thumbs(ctx);
+            // 缩略图不在这里上传：隐藏态/其它页看不到历史，等真正打开历史页再懒加载。
+            if self.history_popup {
+                self.load_thumbs(ctx);
+            }
             ctx.request_repaint();
         }
     }
@@ -511,7 +514,9 @@ impl App {
                 self.history.insert(0, entry);
             }
         }
-        self.load_thumbs(ctx);
+        if self.history_popup {
+            self.load_thumbs(ctx);
+        }
         ctx.request_repaint();
     }
 

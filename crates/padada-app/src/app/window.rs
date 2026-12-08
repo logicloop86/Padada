@@ -117,6 +117,8 @@ impl super::App {
         self.text_editor = None;
         self.eyedropper = false;
         self.hide_at = None;
+        // 缩略图纹理只在设置/历史可见时有意义，收起窗口就释放（30MB 级）。
+        self.thumbs.clear();
     }
 
     pub(crate) fn move_window_offscreen(&self, ctx: &Context) {
@@ -129,7 +131,8 @@ impl super::App {
     pub(crate) fn show_settings_window(&mut self, ctx: &Context) {
         self.mode = Mode::Settings;
         self.load_history();
-        self.load_thumbs(ctx);
+        // 缩略图**不在这里预载**：61 条历史要占 30MB 级纹理，打开「通用」页用不到。
+        // 真正的加载点在 view_settings 里，只有切到「历史记录」页才载。
 
         let list = monitors();
         let primary = list.iter().find(|m| m.primary);

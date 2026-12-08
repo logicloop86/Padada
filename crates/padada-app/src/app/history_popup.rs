@@ -35,6 +35,8 @@ fn compute_notch_pos() -> [f32; 2] {
 impl App {
     pub(crate) fn close_history_popup(&mut self, ctx: &Context) {
         self.history_popup = false;
+        // 关掉弹窗就放掉缩略图纹理；下次打开再按需上传。
+        self.thumbs.clear();
         ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
     }
 
