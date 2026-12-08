@@ -9,7 +9,7 @@ mod render;
 mod shapes;
 mod text;
 
-pub use fonts::{font_bytes, init_fonts, FontSet};
+pub use fonts::{font_bytes, init_fonts};
 pub use render::render;
 
 /// 把一段文本渲染成白底卡片（用于钉起剪贴板文本）。
