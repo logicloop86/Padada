@@ -13,6 +13,14 @@ impl App {
         }
     }
 
+    /// 进入编辑器：清掉上一次平移，并把当前工具切到手形。
+    ///
+    /// 手形拖选区时只移动虚线框，截图留在原地。整张画布平移要拖工具栏上的手形按钮。
+    pub(super) fn enter_editor_canvas(&mut self) {
+        self.reset_canvas_pan();
+        self.hand_tool = true;
+    }
+
     pub(super) fn start_canvas_pan(&mut self, ctx: &Context, image_rect: Rect) {
         if let Some(grab) = ctx.input(|i| i.pointer.press_origin()) {
             self.drag = Drag::PanningCanvas {

@@ -131,6 +131,11 @@ impl Rect {
         }
     }
 
+    /// 平移后夹进边界，宽高不变。框选拖动与编辑态拖绿框共用这一份。
+    pub fn translate_within(self, delta: Pt, bounds: Rect) -> Rect {
+        Rect::new(self.x + delta.x, self.y + delta.y, self.w, self.h).clamp_to(bounds)
+    }
+
     /// 约束到给定边界内（用于防止选区拖出屏幕）。
     pub fn clamp_to(&self, bounds: Rect) -> Rect {
         let w = self.w.min(bounds.w);
@@ -208,6 +213,25 @@ pub fn resize_by_handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translate_within_keeps_size_and_stays_inside() {
+        let r = Rect::new(10.0, 20.0, 100.0, 40.0);
+        let bounds = Rect::new(0.0, 0.0, 200.0, 100.0);
+        assert_eq!(
+            r.translate_within(Pt::new(15.0, -5.0), bounds),
+            Rect::new(25.0, 15.0, 100.0, 40.0)
+        );
+        // 再往左上推，贴边但不改宽高，内容不会被拉出冻结帧。
+        assert_eq!(
+            r.translate_within(Pt::new(-80.0, -80.0), bounds),
+            Rect::new(0.0, 0.0, 100.0, 40.0)
+        );
+        assert_eq!(
+            r.translate_within(Pt::new(500.0, 500.0), bounds),
+            Rect::new(100.0, 60.0, 100.0, 40.0)
+        );
+    }
 
     #[test]
     fn resize_corner_moves_only_that_corner() {

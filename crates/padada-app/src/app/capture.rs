@@ -97,11 +97,12 @@ impl App {
                     .clamp_to(bounds),
             );
         }
-        self.reset_canvas_pan();
+        self.enter_editor_canvas();
         self.doc = Some(doc);
         self.preview_dirty = true;
         self.active_id = None;
         self.selected = None;
+        // 底下仍记着矩形，关掉手形后可以画框；打开时的当前工具是手形。
         self.tool = Tool::Rect;
         self.mode = Mode::Edit;
         self.rebuild_preview(ctx);
@@ -130,7 +131,7 @@ impl App {
             .max(1.0);
         self.frozen = None;
         self.frozen_tex = None;
-        self.reset_canvas_pan();
+        self.enter_editor_canvas();
         self.doc = Some(Doc::new(img));
         self.preview_dirty = true;
         self.mode = Mode::Edit;
@@ -241,13 +242,10 @@ impl App {
                         }
                     }
                     Drag::MovingSelection { grab, original } => {
-                        let r = Rect::new(
-                            original.x + (ip.x - grab.x),
-                            original.y + (ip.y - grab.y),
-                            original.w,
-                            original.h,
-                        );
-                        self.selection = Some(r.clamp_to(bounds));
+                        self.selection = Some(original.translate_within(
+                            Pt::new(ip.x - grab.x, ip.y - grab.y),
+                            bounds,
+                        ));
                     }
                     Drag::ResizingSelection { handle, original } => {
                         // 角手柄在锁定比例时按「对角不动的比例约束」处理；
@@ -279,13 +277,14 @@ impl App {
         }
     }
 
-    /// 浮动编辑态里拖动 8 个手柄重新框选。
+    /// 浮动编辑态里拖动绿框或 8 个手柄，从冻结帧重裁。
     ///
-    /// 选区一变，文档坐标原点跟着移动；已有标注按差值平移，
-    /// 视觉效果是标注钉在屏幕原处不动。手柄命中与框选态共用
-    /// `padada_ui::widgets::selection_handle_points`，算式共用
-    /// `padada_core::geometry::resize_by_handle`（全项目唯一）。
-    pub(crate) fn capture_resize_input(&mut self, ctx: &Context, frame: &EditorFrame) {
+    /// 拖动只挪绿色虚线框，截图留在原地，用来换一块选区。
+    /// 松手才重裁：文档原点跟着新选区走，已有标注按差值平移，看起来仍钉在屏幕上。
+    /// 整张画布平移不走这里，只由工具栏上的手形按钮触发。
+    /// 手柄命中与框选态共用 `selection_handle_points`，
+    /// 平移算式是 `Rect::translate_within`，缩放算式是 `resize_by_handle`。
+    pub(crate) fn capture_resize_input(&mut self, ctx: &Context, frame: &EditorFrame, map: ImageMap) {
         let Some(sel) = self.selection else {
             return;
         };
@@ -293,20 +292,38 @@ impl App {
         let (true, Some(p)) = (pressed, pointer) else {
             return;
         };
-        if self.hand_tool || frame.over_action_controls(p) {
+        if frame.over_action_controls(p) {
             return;
         }
+        let tol = padada_ui::layout::editor::SELECTION_HIT;
         if let Some(handle) = widgets::selection_handle_points(frame.image_rect)
             .iter()
-            .position(|h| h.distance(p) <= 7.0)
+            .position(|h| h.distance(p) <= tol)
         {
             self.drag = Drag::ResizingSelection { handle, original: sel };
+            return;
+        }
+        // 边沿，以及手形下的整个选区窗口：只移动虚线框。
+        // 截图留在原地，松手再从冻结帧重裁。其它工具的内区留给标注。
+        let on_edge = widgets::pointer_on_selection_edge(frame.image_rect, p, tol);
+        let inside = frame.image_rect.expand(tol).contains(p);
+        if on_edge || (self.hand_tool && inside) {
+            self.drag = Drag::MovingSelection {
+                grab: map.to_image(p),
+                original: sel,
+            };
         }
     }
 
     /// 拖动中只更新屏幕选区，原文档和预览纹理保留到鼠标释放。
+    /// 返回拖拽开始时的选区，供这一帧用冻结帧 UV 预览，避免底图跟着框滑。
     pub(crate) fn update_capture_drag(&mut self, ctx: &Context, map: ImageMap) -> Option<Rect> {
-        let Drag::ResizingSelection { handle, original } = self.drag else { return None };
+        let original = match self.drag {
+            Drag::ResizingSelection { original, .. } | Drag::MovingSelection { original, .. } => {
+                original
+            }
+            _ => return None,
+        };
         let (down, released, pointer, shift) = ctx.input(|i| {
             (i.pointer.primary_down(), i.pointer.primary_released(), i.pointer.interact_pos(), i.modifiers.shift)
         });
@@ -320,7 +337,17 @@ impl App {
             let point = map.to_image(p);
             let bounds = Rect::new(0.0, 0.0, self.frozen_w(), self.frozen_h());
             let ratio = if shift { Some(1.0) } else { self.settings.aspect_lock };
-            if let Some(next) = geometry::resize_by_handle(original, handle, point, bounds, ratio) {
+            let next = match self.drag {
+                Drag::ResizingSelection { handle, original } => {
+                    geometry::resize_by_handle(original, handle, point, bounds, ratio)
+                }
+                Drag::MovingSelection { grab, original } => Some(original.translate_within(
+                    Pt::new(point.x - grab.x, point.y - grab.y),
+                    bounds,
+                )),
+                _ => None,
+            };
+            if let Some(next) = next {
                 self.selection = Some(next);
             }
         }

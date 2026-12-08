@@ -17,6 +17,29 @@ fn 出厂布局覆盖每个工具且不重复() {
 }
 
 #[test]
+fn 出厂布局手型在主栏最前() {
+    let l = ToolbarLayout::default_layout();
+    assert_eq!(l.primary[0], ToolbarItem::MoveSelection);
+    assert_eq!(l.primary[22], ToolbarItem::Redo);
+}
+
+#[test]
+fn 旧出厂顺序把手型挪到最前_改过的顺序不动() {
+    let mut old = ToolbarLayout::default_layout();
+    old.remove(ToolbarItem::MoveSelection);
+    old.primary.push(ToolbarItem::MoveSelection);
+    assert_ne!(old.primary[0], ToolbarItem::MoveSelection);
+    old.migrate_hand_to_front();
+    assert_eq!(old, ToolbarLayout::default_layout());
+
+    let mut custom = ToolbarLayout::default_layout();
+    assert!(custom.move_to(ToolbarItem::Rectangle, Section::Hidden, 0));
+    let before = custom.clone();
+    custom.migrate_hand_to_front();
+    assert_eq!(custom, before);
+}
+
+#[test]
 fn 出厂布局的数量与_padada_实测一致() {
     let l = ToolbarLayout::default_layout();
     assert_eq!(l.primary.len(), 23, "主工具栏 9+9+5");
@@ -50,7 +73,7 @@ fn 规范化会补回缺失的工具并且不重复() {
 #[test]
 fn 拖拽移动同分区向后拖不差一位() {
     let mut l = ToolbarLayout::default_layout();
-    // Circle 在 0 号位，拖到 0 号位之后（落点按"移除后"的列表算）
+    // 主栏第 0 格拖回原位：落点按"移除后"的列表算
     let item = l.primary[0];
     assert!(!l.move_to(item, Section::Primary, 0), "位置没变就不该报成功");
     assert_eq!(l.primary[0], item, "插回 0 号位应保持原样");

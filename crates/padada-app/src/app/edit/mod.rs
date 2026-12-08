@@ -1160,7 +1160,10 @@ impl App {
     pub(crate) fn view_edit(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let handling_capture_drag = self.drag.is_capture_adjustment();
-        if matches!(self.drag, Drag::ResizingSelection { .. }) && self.text_editor.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        if matches!(self.drag, Drag::ResizingSelection { .. } | Drag::MovingSelection { .. })
+            && self.text_editor.is_none()
+            && ctx.input(|i| i.key_pressed(Key::Escape))
+        {
             self.go_hidden(&ctx);
             return;
         }
@@ -1217,8 +1220,27 @@ impl App {
 
         // 浮动编辑（padada 流程）：画布就地贴在选区上；历史图再编辑没有冻结帧，
         // 走原来的居中自适应布局。
-        let capture_rect = capture_map.zip(self.selection).map(|(map, sel)| map.rect_to_screen(sel));
-        let drag_preview = (|| {
+        // 拖动虚线框时，截图停在按下时的位置；只有绿框跟指针走。
+        let moving_frame = matches!(self.drag, Drag::MovingSelection { .. });
+        let content_sel = if moving_frame {
+            drag_original.or(self.selection)
+        } else {
+            self.selection
+        };
+        let capture_rect = capture_map
+            .zip(content_sel)
+            .map(|(map, sel)| map.rect_to_screen(sel));
+        let frame_rect = if moving_frame {
+            capture_map
+                .zip(self.selection)
+                .map(|(map, sel)| map.rect_to_screen(sel))
+        } else {
+            None
+        };
+        let drag_preview = if moving_frame {
+            None
+        } else {
+            (|| {
             let (pixel_w, pixel_h) = capture_pixels?;
             let selection = self.selection?;
             let original = drag_original?;
@@ -1232,8 +1254,11 @@ impl App {
                 .and(shifted_capture_map)
                 .map(|map| map.rect_to_screen(original));
             Some(editor::CaptureDragPreview { frozen, uv, original_preview_rect })
-        })();
-        let image_size = if let (Some(_), Some(sel)) = (&drag_preview, self.selection) {
+        })()
+        };
+        let image_size = if moving_frame {
+            (w, h)
+        } else if let (Some(_), Some(sel)) = (&drag_preview, self.selection) {
             (sel.w.round() as u32, sel.h.round() as u32)
         } else {
             (w, h)
@@ -1262,6 +1287,7 @@ impl App {
             canvas_offset: self.canvas_offset,
             hand_tool: self.hand_tool,
             preferred_rect: capture_rect,
+            frame_rect,
             toolbar: &self.settings.toolbar,
             tool: self.tool,
             color: self.color,
@@ -1294,6 +1320,8 @@ impl App {
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if matches!(self.drag, Drag::MovingSelection { .. }) {
+            ctx.set_cursor_icon(egui::CursorIcon::Move);
         }
         if handling_capture_drag || self.image_picker.is_pending() {
             return;
@@ -1422,9 +1450,9 @@ impl App {
             }
         }
 
-        // 浮动编辑时允许拖 8 个手柄调整选区（与画标注互斥，见 editor_input 开头）。
-        if capture_map.is_some() {
-            self.capture_resize_input(&ctx, &frame);
+        // 绿框边沿、手柄，以及手形下的选区窗口：只改虚线框，松手再重裁。
+        if let Some(map) = shifted_capture_map {
+            self.capture_resize_input(&ctx, &frame, map);
         }
 
         let (esc, enter, del) = ctx.input(|i| {

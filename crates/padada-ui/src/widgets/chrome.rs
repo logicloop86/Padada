@@ -193,6 +193,22 @@ pub fn paint_size_chip(p: &Painter, at: Pos2, text: &str) -> Rect {
     chip
 }
 
+/// 指针是否落在选区边沿的命中带上（不含内区）。
+///
+/// 边沿只移动绿色虚线框，松手后从冻结帧重裁，框里的截图不跟着滑。
+/// 手形的内区也是同一件事；其它工具的内区留给标注。
+/// 手柄由 `selection_handle_points` 另行判断，调用方应先测手柄。
+pub fn pointer_on_selection_edge(rect: Rect, p: Pos2, tol: f32) -> bool {
+    if tol <= 0.0 || !rect.expand(tol).contains(p) {
+        return false;
+    }
+    let inner = rect.shrink(tol);
+    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+        return true;
+    }
+    !inner.contains(p)
+}
+
 /// 8 个手柄的位置（顺序同 `padada_core::geometry::Rect::handles`：左上起顺时针）。
 pub fn selection_handle_points(r: Rect) -> [Pos2; 8] {
     let c = r.center();
@@ -226,5 +242,20 @@ pub fn paint_selection_border(p: &Painter, r: Rect) {
 pub fn paint_selection_handles(p: &Painter, r: Rect) {
     for h in selection_handle_points(r) {
         p.circle_filled(h, 4.0, theme::accent());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_edge_is_the_frame_not_the_interior() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 80.0));
+        let tol = 7.0;
+        assert!(pointer_on_selection_edge(rect, pos2(50.0, 3.0), tol));
+        assert!(pointer_on_selection_edge(rect, pos2(50.0, -4.0), tol));
+        assert!(!pointer_on_selection_edge(rect, pos2(50.0, 40.0), tol));
+        assert!(!pointer_on_selection_edge(rect, pos2(50.0, -9.0), tol));
     }
 }

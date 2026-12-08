@@ -148,6 +148,11 @@ pub struct Settings {
     /// 编辑器工具栏布局（主 / 侧 / 隐藏），缺失时用出厂布局
     #[serde(default)]
     pub toolbar: crate::toolbar::ToolbarLayout,
+    /// 工具栏出厂顺序的迁移代次。旧文件没有这个字段时是 0，表示手型还在主栏末尾。
+    ///
+    /// 不能靠结构体的 `#[serde(default)]`：那会填 `Settings::default()`，而默认值已经是迁过的 1。
+    #[serde(default = "toolbar_rev_unset")]
+    pub toolbar_rev: u32,
     /// 编辑器工具快捷键覆盖：工具 id → 绑定文本（"" = 显式无绑定，缺项 = 用默认）
     #[serde(default)]
     pub tool_shortcuts: std::collections::BTreeMap<String, String>,
@@ -222,6 +227,7 @@ impl Default for Settings {
             default_color: [255, 59, 48, 255],
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
+            toolbar_rev: 1,
             tool_shortcuts: std::collections::BTreeMap::new(),
             countdown_secs: 3,
             window_shadow: true,
@@ -238,6 +244,11 @@ impl Default for Settings {
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }
+}
+
+/// 旧配置没有 `toolbar_rev` 时不要用 `Default`（那已经是迁过的 1）。
+fn toolbar_rev_unset() -> u32 {
+    0
 }
 
 /// 旧项目名的文件名前缀。拆成两段写，源码里不出现旧名字。
@@ -262,6 +273,12 @@ impl Settings {
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
         self.default_width = self.default_width.clamp(1.0, 16.0);
         self.default_font_size = self.default_font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+        // 只迁一次：仍是「手型在末尾」的旧出厂顺序时挪到主栏最前。
+        // 之后用户再把工具拖走，不会被下一次启动拽回来。
+        if self.toolbar_rev < 1 {
+            self.toolbar.migrate_hand_to_front();
+            self.toolbar_rev = 1;
+        }
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
     }
@@ -352,6 +369,40 @@ mod tests {
         s.default_font_size = 0.0;
         s.clamp();
         assert_eq!(s.default_font_size, FONT_SIZE_MIN);
+    }
+
+    #[test]
+    fn old_factory_toolbar_moves_hand_to_front_once() {
+        use crate::toolbar::{ToolbarItem, ToolbarLayout};
+
+        let mut legacy = ToolbarLayout::default_layout();
+        legacy.remove(ToolbarItem::MoveSelection);
+        legacy.primary.push(ToolbarItem::MoveSelection);
+        let mut saved = Settings {
+            toolbar: legacy,
+            toolbar_rev: 0,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&saved).unwrap();
+        saved = serde_json::from_str(&text).unwrap();
+        assert_eq!(saved.toolbar_rev, 0);
+        assert_ne!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        saved.clamp();
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar, ToolbarLayout::default_layout());
+        assert_eq!(saved.toolbar_rev, 1);
+
+        saved.toolbar.remove(ToolbarItem::MoveSelection);
+        saved.toolbar.primary.push(ToolbarItem::MoveSelection);
+        let rearranged = saved.toolbar.clone();
+        saved.clamp();
+        assert_eq!(saved.toolbar, rearranged, "迁过之后用户自己的顺序要留下");
+    }
+
+    #[test]
+    fn settings_without_toolbar_rev_count_as_unmigrated() {
+        let s: Settings = serde_json::from_str(r#"{"lang":"Zh"}"#).unwrap();
+        assert_eq!(s.toolbar_rev, 0);
     }
 
     #[test]
