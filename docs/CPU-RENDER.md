@@ -45,3 +45,30 @@
 - 多视口（贴图）是 eframe 已经做好的部分，自研 shell 要补；
 - CPU 光栅在 4K 全屏拖拽时是 13–15ms/帧，低于 60fps，需脏矩形优化；
 - IME/输入法在 egui-winit 里与 eframe 行为可能有差异，需要真机验收。
+
+## 已完成（第二步）：winit + softbuffer 外壳
+
+`crates/padada-shell`：
+
+- `run(app)`：winit 0.30 事件循环 + `egui-winit` 输入/DPI/剪贴板/IME + `softbuffer` 呈现；
+- 每帧：`take_egui_input` → `ctx.run_ui` → 应用 `textures_delta` → tessellate → `padada-render` → 写 softbuffer；
+- 已接的窗口指令：标题、InnerSize、OuterPosition、WindowLevel（置顶/普通）、Decorations、
+  Resizable、ContentProtected、Focus、Close；
+- 重绘调度：用 root viewport 的 `repaint_delay` 排 `ControlFlow::WaitUntil`，零延迟则立即 request_redraw。
+
+演示 `examples/window.rs`：1180×680 窗口，侧栏 + 3 张卡 + 中文 + 一个可点击按钮
+（悬停变亮、点击变绿并换字），验证输入闭环。
+
+实测（release，2360×1360 物理像素）：
+
+| 指标 | 数值 |
+|---|---|
+| 私有内存 | 48 MiB |
+| 工作集 | 60 MB |
+| 整帧光栅 | 10–17 ms（约 60–100 fps） |
+
+仍待完成：
+
+1. 把 `padada-app` 从 eframe 切到 `padada-shell`（main + App trait + 启动参数）；
+2. 多视口：贴图窗口 `show_viewport_deferred` 需要为每个 ViewportId 建窗口/surface；
+3. 纹理回收、脏矩形、与 GL 版逐像素回归。
