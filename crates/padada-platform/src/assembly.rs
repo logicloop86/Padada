@@ -415,6 +415,22 @@ pub fn virtual_bounds(monitors: &[MonitorInfo]) -> Option<Rect> {
 
 // ===================== 字体 =====================
 
+/// 把字体文件映射成 `'static` 字节，不再整份读进私有堆。
+///
+/// 字体是只读的系统文件（雅黑/苹方 20 MB 级，表情字体再加 10 MB）。原来
+/// `fs::read` + `Box::leak` 会让这几十 MB 全部计入本进程的私有提交内存；
+/// 改成只读映射后，页面由系统按需调页、可与其他进程共享，
+/// 空闲态内存明显下降，启动时也不用把整份文件读一遍。
+///
+/// 映射与字节都活到进程结束（进程级缓存），不做 unmap。
+fn map_font(path: &str) -> Option<&'static [u8]> {
+    let file = std::fs::File::open(path).ok()?;
+    // SAFETY: 只读映射系统字体文件；映射建立后本进程既不写它，也不提前 unmap。
+    let map = unsafe { memmap2::Mmap::map(&file).ok()? };
+    let leaked: &'static memmap2::Mmap = Box::leak(Box::new(map));
+    Some(&leaked[..])
+}
+
 /// 中文字体原始字节。
 ///
 /// 「逐个尝试候选路径、读取、缓存」是通用逻辑，只在这里写一次；
@@ -428,11 +444,8 @@ pub fn symbol_font() -> Option<(&'static [u8], u32)> {
             .fonts
             .symbol_font_candidates()
             .iter()
-            .find_map(|path| std::fs::read(path).ok())
-            .map(|bytes| {
-                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-                (leaked, 0u32)
-            })
+            .find_map(|path| map_font(path))
+            .map(|bytes| (bytes, 0u32))
     })
 }
 
@@ -444,11 +457,8 @@ pub fn emoji_font() -> Option<(&'static [u8], u32)> {
             .fonts
             .emoji_font_candidates()
             .iter()
-            .find_map(|path| std::fs::read(path).ok())
-            .map(|bytes| {
-                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-                (leaked, 0u32)
-            })
+            .find_map(|path| map_font(path))
+            .map(|bytes| (bytes, 0u32))
     })
 }
 
@@ -458,9 +468,8 @@ pub fn cjk_bold_font() -> Option<(&'static [u8], u32)> {
     static FACE: OnceLock<Option<(&'static [u8], u32)>> = OnceLock::new();
     *FACE.get_or_init(|| {
         let face = backend().fonts.cjk_bold_face()?;
-        let bytes = std::fs::read(face.path).ok()?;
-        let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-        Some((leaked, face.index))
+        let bytes = map_font(face.path)?;
+        Some((bytes, face.index))
     })
 }
 
@@ -473,19 +482,15 @@ pub fn cjk_font() -> Option<(&'static [u8], u32)> {
     *FACE.get_or_init(|| {
         let fonts = &backend().fonts;
         if let Some(face) = fonts.cjk_face() {
-            if let Ok(bytes) = std::fs::read(face.path) {
-                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-                return Some((leaked, face.index));
+            if let Some(bytes) = map_font(face.path) {
+                return Some((bytes, face.index));
             }
         }
         fonts
             .cjk_font_candidates()
             .iter()
-            .find_map(|path| std::fs::read(path).ok())
-            .map(|bytes| {
-                let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-                (leaked, 0u32)
-            })
+            .find_map(|path| map_font(path))
+            .map(|bytes| (bytes, 0u32))
     })
 }
 

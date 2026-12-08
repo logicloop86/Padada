@@ -23,6 +23,8 @@ hmac = { workspace = true }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }
+# 字体按文件映射读入（共享、按需调页），不整份拷进私有堆。
+memmap2 = "0.9"
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
