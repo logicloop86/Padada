@@ -146,8 +146,8 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 
 ## 6. 原生录制
 
-Windows 10/11 使用 Windows Graphics Capture 和 Media Foundation 输出 H.264 MP4。打开「录制系统音频」时，默认播放设备经 WASAPI 回环采集。打开「录制麦克风」时采集默认或指定的录音设备。两路都打开时按采样相加，再由 Media Foundation 编成一条 AAC。
-macOS 15+ 使用 ScreenCaptureKit 输出 H.264 MP4，可选 AAC 系统声音。录制、编码和保存均使用系统框架。
+Windows 10/11 使用 Windows Graphics Capture 和 Media Foundation 输出 H.264 MP4，画面包含鼠标光标。打开「录制系统音频」时，默认播放设备经 WASAPI 回环采集。打开「录制麦克风」时采集默认或指定的录音设备。两路都打开时按采样相加，再由 Media Foundation 编成一条 AAC。
+macOS 15+ 使用 ScreenCaptureKit 输出 H.264 MP4，画面包含鼠标光标，可选 AAC 系统声音。录制、编码和保存均使用系统框架。
 旧配置的 GIF 录制格式会迁移到「手动选择」，录制完成后选择 MP4 的保存位置。
 
 ## 7. 待接入的原生录制能力
