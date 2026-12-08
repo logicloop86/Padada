@@ -420,6 +420,12 @@ impl eframe::App for App {
         }
         self.expire_toast();
 
+        // 框选窗从屏幕外拉上来时，窗口 DPI 和屏幕 DPI 可能差一倍。
+        // 尺寸对上之后这一支什么都不做。
+        if matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
+            self.ensure_fullscreen(&ctx);
+        }
+
         match self.mode {
             Mode::Hidden if self.record_started.is_some() || self.record_rx.is_some() => {
                 self.view_recording(ui);
