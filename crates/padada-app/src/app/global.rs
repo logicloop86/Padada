@@ -30,9 +30,7 @@ fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::R
 impl App {
     /// 全局快捷键（任何窗口状态下都可能到达）。
     pub(crate) fn handle_hotkey(&mut self, ctx: &egui::Context, ev: HotkeyEvent) {
-        if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
-            eprintln!("[app] hotkey {:?} mode={:?}", ev.action, self.mode);
-        }
+        self.debug_log(&format!("hotkey {:?} mode={:?}", ev.action, self.mode));
         use Action::*;
         match ev.action {
             Capture => {

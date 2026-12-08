@@ -51,6 +51,7 @@ impl super::App {
     /// - 原样把逻辑点交出去：窗口还停在屏幕外时，Windows 给它的倍率可能仍是 1，
     ///   而屏幕是 2。1536×960 会落成 1536×960 物理像素，只盖住 3072×1920 的一半。
     pub(crate) fn fill_screen(&self, ctx: &Context, bounds: Rect) {
+        self.debug_log(&format!("fill_screen {:?}", bounds));
         let (x, y, w, h) = viewport_points(bounds, self.screen_scale, ctx.pixels_per_point());
         self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
@@ -136,6 +137,7 @@ impl super::App {
 
     /// 以常规窗口打开设置界面（居中、可缩放、带边框）。
     pub(crate) fn show_settings_window(&mut self, ctx: &Context) {
+        self.debug_log("show_settings_window");
         self.mode = Mode::Settings;
         self.load_history();
         // 缩略图**不在这里预载**：61 条历史要占 30MB 级纹理，打开「通用」页用不到。
