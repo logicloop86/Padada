@@ -46,6 +46,8 @@
 - CPU 光栅在 4K 全屏拖拽时是 13–15ms/帧，低于 60fps，需脏矩形优化；
 - IME/输入法在 egui-winit 里与 eframe 行为可能有差异，需要真机验收。
 
+![CPU 外壳窗口](cpu-shell-window.png)
+
 ## 已完成（第二步）：winit + softbuffer 外壳
 
 `crates/padada-shell`：
