@@ -377,7 +377,7 @@ fn try_blit_quad(
         let sy = sy_base as usize + (y - y0 as i32) as usize;
         let sx0 = sx_base as usize + (dx0 - x0 as i32) as usize;
         let n = (dx1 - dx0) as usize;
-        let src = &tex.pixels[sy * src_w + sx0..sy * src_w + sx0 + n];
+        let src = &tex.pixels()[sy * src_w + sx0..sy * src_w + sx0 + n];
         let dst_off = band_index(size, band_y0, dx0, y);
         let dst = &mut out[dst_off..dst_off + n];
         for (d, s) in dst.iter_mut().zip(src.iter()) {
