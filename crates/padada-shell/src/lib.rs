@@ -68,7 +68,8 @@ pub fn run<A: App + 'static>(app: A) -> Result<(), Box<dyn std::error::Error>> {
 /// 时，经 repaint 回调把事件循环叫醒，而不是等下一个定时器。
 #[derive(Clone, Copy, Debug)]
 pub enum UserEvent {
-    Repaint,
+    /// egui 请求在 delay 之后重绘；0 表示尽快。
+    Repaint { delay: Duration },
 }
 
 pub fn run_with<A: App + 'static>(
@@ -81,8 +82,10 @@ pub fn run_with<A: App + 'static>(
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
-    ctx.set_request_repaint_callback(move |_info| {
-        let _ = proxy.send_event(UserEvent::Repaint);
+    ctx.set_request_repaint_callback(move |info| {
+        let _ = proxy.send_event(UserEvent::Repaint {
+            delay: info.delay,
+        });
     });
     let mut shell = Shell::new(app, ctx, options);
     event_loop.run_app(&mut shell)?;
@@ -552,12 +555,17 @@ impl<A: App> Shell<A> {
 impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::Repaint => {
-                if let Some(root) = &self.root {
-                    root.surface.window.request_redraw();
-                }
-                for vp in self.viewports.values() {
-                    vp.surface.window.request_redraw();
+            UserEvent::Repaint { delay } => {
+                if delay.is_zero() {
+                    if let Some(root) = &self.root {
+                        root.surface.window.request_redraw();
+                    }
+                    for vp in self.viewports.values() {
+                        vp.surface.window.request_redraw();
+                    }
+                } else if let Some(at) = Instant::now().checked_add(delay) {
+                    // 只是“若干毫秒后重绘”：交给 about_to_wait 定时，不能立刻刷。
+                    self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
                 }
             }
         }

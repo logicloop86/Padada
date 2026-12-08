@@ -439,8 +439,9 @@ impl padada_shell::App for App {
                 self.view_recording(ui);
             }
             Mode::Hidden => {
-                // 隐藏态在屏幕外保留 2×2 窗口，让事件循环与轮询保持活着。
-                ctx.request_repaint_after(Duration::from_millis(60));
+                // 隐藏态在屏幕外保留 2×2 窗口。热键已经有 EventLoopProxy 即时唤醒，
+                // 这里只负责剪贴板/托盘/“露脸”请求的轮询：150ms 足够，空闲 CPU 更低。
+                ctx.request_repaint_after(Duration::from_millis(150));
             }
             Mode::Countdown => self.view_countdown(ui),
             Mode::Capture => self.view_capture(ui),
