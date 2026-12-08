@@ -389,6 +389,9 @@ impl<A: App> Shell<A> {
             return;
         };
         for cmd in commands {
+            if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+                eprintln!("[shell] cmd {:?} {:?}", id, cmd);
+            }
             match cmd {
                 ViewportCommand::Close => {
                     if id == ViewportId::ROOT {
