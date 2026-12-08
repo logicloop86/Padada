@@ -2232,7 +2232,6 @@ dependencies = [
  "image",
  "padada-render",
  "softbuffer",
- "windows-sys 0.61.2",
  "winit",
 ]
 
