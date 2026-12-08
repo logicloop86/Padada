@@ -168,6 +168,8 @@ pub struct App {
     pub(crate) upload_provider: Option<String>,
     /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
+    /// 历史缩略图后台解码的结果通道。
+    pub(crate) thumb_rx: Option<Receiver<(String, image::RgbaImage)>>,
     image_picker: image_picker::ImagePicker,
     /// 正在录制时的句柄与开始时间；保存结果走 record_rx。
     pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
@@ -301,7 +303,8 @@ impl App {
             history_query: String::new(),
             history_cursor: None,
             history_kind: None,
-            history_popup: false,
+            // 调试：PADADA_DEBUG_HISTORY=1 启动即打开历史面板，便于截图核对缩略图。
+            history_popup: std::env::var_os("PADADA_DEBUG_HISTORY").is_some(),
             history_popup_cursor: 0,
             history_popup_pos: None,
             annotation_clipboard: None,
@@ -334,6 +337,7 @@ impl App {
             upload_rx: None,
             upload_provider: None,
             save_rx: None,
+            thumb_rx: None,
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
             recorder: None,
@@ -386,6 +390,7 @@ impl padada_shell::App for App {
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_save(&ctx);
+        self.poll_thumbs(&ctx);
         self.poll_record(&ctx);
         if !self.image_picker.is_pending() {
             self.poll_pin_commands(&ctx);
