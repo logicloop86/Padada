@@ -2259,6 +2259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "padada-render"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "image",
+]
+
+[[package]]
 name = "padada-ui"
 version = "0.1.0"
 dependencies = [

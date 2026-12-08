@@ -13,6 +13,8 @@
 - `examples/page.rs`：用 egui 画一页「12 项侧栏 + 3 张卡 + 中文标签 + 开关」，
   交给 CPU 光栅器输出 3072×1920 位图。
 
+![CPU 光栅示例页](cpu-render-page.png)
+
 ## 实测（Windows 11 / Intel Arc / 3072×1920 @200% / release）
 
 | 指标 | CPU 光栅（本分支） | egui + OpenGL（padada 现状） |
