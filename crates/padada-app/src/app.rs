@@ -368,6 +368,12 @@ impl padada_shell::App for App {
         theme::window_bg()
     }
 
+    /// 关闭窗口 = 隐藏到托盘（托盘菜单“退出”才真的退进程）。
+    fn on_close(&mut self, ctx: &egui::Context) -> bool {
+        self.go_hidden(ctx);
+        false
+    }
+
     /// 根视口每帧入口。传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形。
     fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
