@@ -146,20 +146,20 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         let ch_y = title_cy;
         if has_fields {
             let cx = rect.max.x - 106.5;
-            if widgets::chevron_hit(ui, pos2(cx, ch_y), true, prov.id) {
+            if widgets::chevron_hit(ui, pos2(cx, ch_y), true, prov.id, tr(lang, "收起", "Collapse")) {
                 form.expanded = false;
                 view.settings.translate.forms.insert(prov.id.to_owned(), form.clone());
                 actions.push(SettingsAction::TranslateChanged);
             }
-            if widgets::chevron_hit(ui, pos2(cx + 30.0, ch_y), false, prov.id) {
+            if widgets::chevron_hit(ui, pos2(cx + 30.0, ch_y), false, prov.id, tr(lang, "展开", "Expand")) {
                 form.expanded = true;
                 view.settings.translate.forms.insert(prov.id.to_owned(), form.clone());
                 actions.push(SettingsAction::TranslateChanged);
             }
         } else {
             // 无字段表时仍画出两枚箭头（真机有），只是不响应，避免视觉缺件。
-            widgets::chevron_hit(ui, pos2(rect.max.x - 106.5, ch_y), true, prov.id);
-            widgets::chevron_hit(ui, pos2(rect.max.x - 76.5, ch_y), false, prov.id);
+            widgets::chevron_hit(ui, pos2(rect.max.x - 106.5, ch_y), true, prov.id, tr(lang, "收起", "Collapse"));
+            widgets::chevron_hit(ui, pos2(rect.max.x - 76.5, ch_y), false, prov.id, tr(lang, "展开", "Expand"));
         }
 
         let trect = Rect::from_center_size(
