@@ -472,11 +472,11 @@ impl App {
                                     ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                                 }
                             }
-                            if resp.as_ref().is_some_and(|r| r.double_clicked())
-                                || ui.input(|i| {
-                                    i.key_pressed(Key::Escape) || i.key_pressed(Key::X)
-                                })
-                            {
+                            // 不再用“双击关闭”：钉图窗口会跟着鼠标移动，连续拖动容易被
+                            // egui 判成双击，表现为“拖几次就关几次”。关窗只留 Esc / X / ×。
+                            if ui.input(|i| {
+                                i.key_pressed(Key::Escape) || i.key_pressed(Key::X)
+                            }) {
                                 alive.store(false, Ordering::Relaxed);
                                 ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                             }
