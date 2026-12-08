@@ -25,19 +25,100 @@ pub fn render(
     debug_assert_eq!(out.len(), (size[0] * size[1]) as usize);
     out.fill(clear);
     let mut stats = RenderStats::default();
+    draw_prims(
+        primitives,
+        textures,
+        size,
+        pixels_per_point,
+        None,
+        out,
+        &mut stats,
+    );
+    stats
+}
 
+/// 只重画一块像素区域（脏矩形）：先把区域清成底色，再按顺序重画所有与之相交的图元。
+pub fn render_region(
+    primitives: &[ClippedPrimitive],
+    textures: &TextureStore,
+    size: [u32; 2],
+    pixels_per_point: f32,
+    clear: Color32,
+    region: [i32; 4],
+    out: &mut [Color32],
+    stats: &mut RenderStats,
+) {
+    let r = clip_region(region, size);
+    if r[2] <= r[0] || r[3] <= r[1] {
+        return;
+    }
+    let w = size[0] as usize;
+    for y in r[1]..r[3] {
+        let row = y as usize * w;
+        out[row + r[0] as usize..row + r[2] as usize].fill(clear);
+    }
+    draw_prims(
+        primitives,
+        textures,
+        size,
+        pixels_per_point,
+        Some(r),
+        out,
+        stats,
+    );
+}
+
+fn clip_region(region: [i32; 4], size: [u32; 2]) -> [i32; 4] {
+    [
+        region[0].max(0).min(size[0] as i32),
+        region[1].max(0).min(size[1] as i32),
+        region[2].max(0).min(size[0] as i32),
+        region[3].max(0).min(size[1] as i32),
+    ]
+}
+
+fn draw_prims(
+    primitives: &[ClippedPrimitive],
+    textures: &TextureStore,
+    size: [u32; 2],
+    pixels_per_point: f32,
+    region: Option<[i32; 4]>,
+    out: &mut [Color32],
+    stats: &mut RenderStats,
+) {
     for p in primitives {
         let Primitive::Mesh(mesh) = &p.primitive else {
             continue;
         };
         let tex = textures.get(mesh.texture_id);
         let clip = p.clip_rect;
-        let clip_min_x = (clip.min.x * pixels_per_point).floor().max(0.0) as i32;
-        let clip_min_y = (clip.min.y * pixels_per_point).floor().max(0.0) as i32;
-        let clip_max_x = (clip.max.x * pixels_per_point).ceil().min(size[0] as f32) as i32;
-        let clip_max_y = (clip.max.y * pixels_per_point).ceil().min(size[1] as f32) as i32;
+        let mut clip_min_x = (clip.min.x * pixels_per_point).floor().max(0.0) as i32;
+        let mut clip_min_y = (clip.min.y * pixels_per_point).floor().max(0.0) as i32;
+        let mut clip_max_x = (clip.max.x * pixels_per_point).ceil().min(size[0] as f32) as i32;
+        let mut clip_max_y = (clip.max.y * pixels_per_point).ceil().min(size[1] as f32) as i32;
+        if let Some(r) = region {
+            clip_min_x = clip_min_x.max(r[0]);
+            clip_min_y = clip_min_y.max(r[1]);
+            clip_max_x = clip_max_x.min(r[2]);
+            clip_max_y = clip_max_y.min(r[3]);
+        }
         if clip_max_x <= clip_min_x || clip_max_y <= clip_min_y {
             continue;
+        }
+
+        // 整屏截图/预览图是「1:1 轴对齐四边形」：直接按行拷贝，逐像素采样太贵。
+        if let Some(t) = tex {
+            if try_blit_quad(
+                mesh,
+                t,
+                pixels_per_point,
+                [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
+                size,
+                out,
+                stats,
+            ) {
+                continue;
+            }
         }
 
         for tri in mesh.indices.chunks_exact(3) {
@@ -71,7 +152,7 @@ pub fn render(
                     [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
                     size,
                     out,
-                    &mut stats,
+                    stats,
                 );
             } else {
                 raster_triangle(
@@ -82,12 +163,88 @@ pub fn render(
                     [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
                     size,
                     out,
-                    &mut stats,
+                    stats,
                 );
             }
         }
     }
-    stats
+}
+
+/// 识别 1:1 轴对齐、uv 铺满的四边形，直接按行 blit。
+fn try_blit_quad(
+    mesh: &egui::epaint::Mesh,
+    tex: &Texture,
+    ppp: f32,
+    clip: [i32; 4],
+    size: [u32; 2],
+    out: &mut [Color32],
+    stats: &mut RenderStats,
+) -> bool {
+    if mesh.vertices.len() != 4 || mesh.indices.len() != 6 {
+        return false;
+    }
+    let mut x0 = f32::INFINITY;
+    let mut y0 = f32::INFINITY;
+    let mut x1 = f32::NEG_INFINITY;
+    let mut y1 = f32::NEG_INFINITY;
+    for v in &mesh.vertices {
+        let x = v.pos.x * ppp;
+        let y = v.pos.y * ppp;
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    let w = (x1 - x0).round() as i32;
+    let h = (y1 - y0).round() as i32;
+    if w <= 0 || h <= 0 {
+        return false;
+    }
+    if tex.width != w as usize || tex.height != h as usize {
+        return false;
+    }
+    // 四个角必须正好落在四边形的角上，uv 必须铺满。
+    for v in &mesh.vertices {
+        let ex = ((v.pos.x * ppp - x0) / w as f32).clamp(0.0, 1.0);
+        let ey = ((v.pos.y * ppp - y0) / h as f32).clamp(0.0, 1.0);
+        if (v.uv.x - ex).abs() > 0.02 || (v.uv.y - ey).abs() > 0.02 {
+            return false;
+        }
+    }
+
+    let dx0 = (x0 as i32).max(clip[0]).max(0);
+    let dy0 = (y0 as i32).max(clip[1]).max(0);
+    let dx1 = (x1 as i32).min(clip[2]).min(size[0] as i32);
+    let dy1 = (y1 as i32).min(clip[3]).min(size[1] as i32);
+    if dx1 <= dx0 || dy1 <= dy0 {
+        return true;
+    }
+    let tint = mesh.vertices[0].color;
+    let straight = tint == Color32::WHITE;
+    let out_w = size[0] as usize;
+    let src_w = tex.width;
+    for y in dy0..dy1 {
+        let sy = (y - y0 as i32) as usize;
+        let sx0 = (dx0 - x0 as i32) as usize;
+        let n = (dx1 - dx0) as usize;
+        let src = &tex.pixels[sy * src_w + sx0..sy * src_w + sx0 + n];
+        let dst_off = y as usize * out_w + dx0 as usize;
+        let dst = &mut out[dst_off..dst_off + n];
+        if straight {
+            dst.copy_from_slice(src);
+        } else {
+            for (d, s) in dst.iter_mut().zip(src.iter()) {
+                *d = Color32::from_rgba_premultiplied(
+                    ((s.r() as u32 * tint.r() as u32 + 127) / 255) as u8,
+                    ((s.g() as u32 * tint.g() as u32 + 127) / 255) as u8,
+                    ((s.b() as u32 * tint.b() as u32 + 127) / 255) as u8,
+                    ((s.a() as u32 * tint.a() as u32 + 127) / 255) as u8,
+                );
+            }
+        }
+    }
+    stats.pixels += ((dx1 - dx0) as u64) * ((dy1 - dy0) as u64);
+    true
 }
 
 #[allow(clippy::too_many_arguments)]

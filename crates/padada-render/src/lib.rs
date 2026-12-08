@@ -9,7 +9,9 @@
 //! 本 crate 不依赖任何平台 API。
 
 pub mod raster;
+pub mod renderer;
 pub mod texture;
 
 pub use raster::{render, RenderStats};
+pub use renderer::{FrameStats, Renderer};
 pub use texture::TextureStore;
