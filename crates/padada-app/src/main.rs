@@ -177,6 +177,8 @@ fn main() -> eframe::Result<()> {
         options.glow_options.vsync = false;
     }
 
+    // 导出字体不再在启动时解析：init_fonts 只存字节，第一次真的要画文字时才解析。
+    // 实测启动时同步解析三份字体要 750–850 ms，常驻内存也多占约 400 MB。
     eframe::run_native(
         padada_core::brand::NAME,
         options,

@@ -148,14 +148,16 @@ pub fn install_fonts(
     // 字体集合（.ttc）里必须带上 index：苹方的 Regular 是 index 3、Medium 是 7，
     // 丢了 index 就等于永远拿第一面（不同的字面/字重）。
     if let Some((bytes, index)) = cjk {
-        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        // `from_static` 借原始字节，不再 `to_vec()` 复制一份（雅黑/苹方 20 MB 级，
+        // 四份字体复制就是几十 MB 常驻内存）。字节本来就由平台层泄漏成 'static。
+        let mut data = egui::FontData::from_static(bytes);
         data.index = index;
         data.tweak.y_offset = TEXT_INK_DY;
         fonts.font_data.insert("cjk".to_owned(), std::sync::Arc::new(data));
         order.push("cjk".to_owned());
     }
     if let Some((bytes, index)) = symbol {
-        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        let mut data = egui::FontData::from_static(bytes);
         data.index = index;
         data.tweak.y_offset = TEXT_INK_DY;
         fonts
@@ -164,7 +166,7 @@ pub fn install_fonts(
         order.push("symbol".to_owned());
     }
     if let Some((bytes, index)) = emoji {
-        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        let mut data = egui::FontData::from_static(bytes);
         data.index = index;
         data.tweak.y_offset = TEXT_INK_DY;
         fonts
@@ -175,7 +177,7 @@ pub fn install_fonts(
     // 粗体字面：单独一个具名字体族，只给标题类文本用。
     let mut bold_installed = false;
     if let Some((bytes, index)) = bold {
-        let mut data = egui::FontData::from_owned(bytes.to_vec());
+        let mut data = egui::FontData::from_static(bytes);
         data.index = index;
         data.tweak.y_offset = TEXT_INK_DY;
         fonts

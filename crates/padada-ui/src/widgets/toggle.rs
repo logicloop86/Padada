@@ -27,6 +27,19 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
 
+/// 开关的动画进度：点击当帧直接画目标状态，其余帧走正常动画。
+///
+/// 只用 `animate_bool` 时，点击那一帧画的是**旧**状态（动画从旧值起步），
+/// 肉眼就是「点了没反应，过一会儿才滑过去」。用户明确抱怨过这个延迟，
+/// 所以点击帧把动画时长设成 0，直接落到新状态。
+pub fn toggle_progress(ui: &Ui, id: egui::Id, on: bool, clicked: bool) -> f32 {
+    if clicked {
+        ui.ctx().animate_bool_with_time(id, on, 0.0)
+    } else {
+        ui.ctx().animate_bool(id, on)
+    }
+}
+
 /// 独立的胶囊开关（用于没有整行标题的场景）。
 pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(vec2(TOGGLE_W, TOGGLE_H), Sense::click());
@@ -34,7 +47,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = toggle_progress(ui, resp.id, *on, resp.clicked());
     paint_toggle(ui.painter(), rect, t);
     resp
 }
@@ -47,7 +60,7 @@ pub fn toggle_at(ui: &mut Ui, rect: Rect, id: &str, on: &mut bool) -> bool {
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = toggle_progress(ui, resp.id, *on, resp.clicked());
     paint_toggle(ui.painter(), rect, t);
     resp.changed()
 }
