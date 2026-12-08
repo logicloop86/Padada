@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{Color32, Context, ViewportId};
-use padada_render::TextureStore;
+use padada_render::Renderer;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -79,8 +79,7 @@ struct Shell<A> {
     window: Option<Arc<Window>>,
     soft_context: Option<softbuffer::Context<Arc<Window>>>,
     surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
-    textures: TextureStore,
-    pixels: Vec<Color32>,
+    renderer: Renderer,
     next_repaint: Option<Instant>,
     pending_close: bool,
     options: WindowOptions,
@@ -95,8 +94,7 @@ impl<A: App> Shell<A> {
             window: None,
             soft_context: None,
             surface: None,
-            textures: TextureStore::new(),
-            pixels: Vec::new(),
+            renderer: Renderer::new(),
             next_repaint: None,
             pending_close: false,
             options,
@@ -147,32 +145,25 @@ impl<A: App> Shell<A> {
 
         // TexturesDelta 的 Drop 会断言「所有增量都处理过」，apply 之后必须 clear。
         let mut delta = std::mem::take(&mut full.textures_delta);
-        self.textures.apply(&delta);
+        self.renderer.apply_textures(&delta);
         delta.clear();
 
         let ppp = self.ctx.pixels_per_point();
         let size = window.inner_size();
         let prims = self.ctx.tessellate(full.shapes, ppp);
-        let need = (size.width * size.height) as usize;
-        if self.pixels.len() != need {
-            self.pixels.resize(need, Color32::TRANSPARENT);
-        }
         let t_raster = Instant::now();
-        let stats = padada_render::render(
-            &prims,
-            &self.textures,
-            [size.width, size.height],
-            ppp,
-            self.app.clear_color(),
-            &mut self.pixels,
-        );
+        let stats =
+            self.renderer
+                .render(&prims, [size.width, size.height], ppp, self.app.clear_color());
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!(
-                "[shell] {}x{} tris={} px={} raster={:.2}ms",
+                "[shell] {}x{} tris={} px={} dirty={} full={} raster={:.2}ms",
                 size.width,
                 size.height,
                 stats.triangles,
                 stats.pixels,
+                stats.dirty_area,
+                stats.full,
                 t_raster.elapsed().as_secs_f64() * 1000.0
             );
         }
@@ -182,7 +173,7 @@ impl<A: App> Shell<A> {
             if let (Some(w), Some(h)) = (w, h) {
                 let _ = surface.resize(w, h);
                 if let Ok(mut buffer) = surface.buffer_mut() {
-                    for (dst, c) in buffer.iter_mut().zip(self.pixels.iter()) {
+                    for (dst, c) in buffer.iter_mut().zip(self.renderer.pixels().iter()) {
                         let [r, g, b, _] = c.to_srgba_unmultiplied();
                         *dst = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
                     }
