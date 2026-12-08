@@ -47,23 +47,23 @@ pub(super) struct Loopback {
 impl Loopback {
     pub(super) fn open() -> Result<Self> {
         unsafe {
-            // 录制线程上 Media Foundation 也会初始化 COM。这里再调一次只是把引用
-            // 计数加上，失败才说明套间模型冲突。不在 Drop 里配对释放。
-            CoInitializeEx(None, COINIT_MULTITHREADED)
-                .ok()
-                .context("initialize COM for loopback")?;
+            ensure_com()?;
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                     .context("audio device enumerator")?;
             let device = enumerator
                 .GetDefaultAudioEndpoint(eRender, eConsole)
                 .context("default render endpoint")?;
-            match open_converted(&device) {
-                Ok(loopback) => Ok(loopback),
-                Err(converted) => open_mix(&device).with_context(|| {
-                    format!("system audio loopback ({converted:#}); mix format")
-                }),
-            }
+            open_endpoint(&device, true).context("system audio loopback")
+        }
+    }
+
+    /// `name` 为空时用系统默认录音设备。名字来自设置页的 winmm 列表，可能被截成 31 个字符。
+    pub(super) fn open_microphone(name: Option<&str>) -> Result<Self> {
+        unsafe {
+            ensure_com()?;
+            let device = super::device::capture_device(name)?;
+            open_endpoint(&device, false).context("microphone")
         }
     }
 
@@ -128,7 +128,33 @@ impl Drop for Loopback {
     }
 }
 
-unsafe fn open_converted(device: &IMMDevice) -> Result<Loopback> {
+fn ensure_com() -> Result<()> {
+    // 录制线程上 Media Foundation 也会初始化 COM。这里再调一次只是把引用
+    // 计数加上，失败才说明套间模型冲突。不在 Drop 里配对释放。
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+        .ok()
+        .context("initialize COM for audio")
+}
+
+fn stream_flags(loopback: bool) -> u32 {
+    let mut flags =
+        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    if loopback {
+        flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
+    }
+    flags
+}
+
+unsafe fn open_endpoint(device: &IMMDevice, loopback: bool) -> Result<Loopback> {
+    let flags = stream_flags(loopback);
+    match open_converted(device, flags) {
+        Ok(endpoint) => Ok(endpoint),
+        Err(converted) => open_mix(device, flags)
+            .with_context(|| format!("16-bit stereo capture ({converted:#}); mix format")),
+    }
+}
+
+unsafe fn open_converted(device: &IMMDevice, flags: u32) -> Result<Loopback> {
     let client = activate(device)?;
     let format = WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -139,9 +165,6 @@ unsafe fn open_converted(device: &IMMDevice) -> Result<Loopback> {
         wBitsPerSample: 16,
         cbSize: 0,
     };
-    let flags = AUDCLNT_STREAMFLAGS_LOOPBACK
-        | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-        | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
     client
         .Initialize(
             AUDCLNT_SHAREMODE_SHARED,
@@ -151,7 +174,7 @@ unsafe fn open_converted(device: &IMMDevice) -> Result<Loopback> {
             &format,
             None,
         )
-        .context("16-bit stereo loopback")?;
+        .context("16-bit stereo capture")?;
     finish(
         client,
         SourceFormat {
@@ -163,20 +186,13 @@ unsafe fn open_converted(device: &IMMDevice) -> Result<Loopback> {
     )
 }
 
-unsafe fn open_mix(device: &IMMDevice) -> Result<Loopback> {
+unsafe fn open_mix(device: &IMMDevice, flags: u32) -> Result<Loopback> {
     let client = activate(device)?;
     let mix = client.GetMixFormat().context("mix format")?;
     let described = describe(mix);
-    let started = client.Initialize(
-        AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_LOOPBACK,
-        BUFFER_100NS,
-        0,
-        mix,
-        None,
-    );
+    let started = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_100NS, 0, mix, None);
     CoTaskMemFree(Some(mix.cast()));
-    started.context("loopback in mix format")?;
+    started.context("capture in mix format")?;
     finish(client, described?)
 }
 
@@ -189,7 +205,7 @@ unsafe fn activate(device: &IMMDevice) -> Result<IAudioClient> {
 unsafe fn finish(client: IAudioClient, source: SourceFormat) -> Result<Loopback> {
     ensure!(source.channels >= 1 && source.rate >= 8_000 && source.block >= 2);
     let capture: IAudioCaptureClient = client.GetService().context("capture client")?;
-    client.Start().context("start loopback")?;
+    client.Start().context("start audio capture")?;
     let output_rate = if source.rate == 44_100 || source.rate == 48_000 {
         source.rate
     } else {
@@ -290,6 +306,25 @@ mod tests {
             }
         }
         ensure!(samples > 0, "loopback produced no samples");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "opens the default Windows microphone"]
+    fn microphone_open_survives_a_short_pull() -> Result<()> {
+        let mut mic = Loopback::open_microphone(None)?;
+        ensure!(mic.rate() == 44_100 || mic.rate() == 48_000);
+        let start = std::time::Instant::now();
+        let mut samples = 0usize;
+        while start.elapsed() < Duration::from_millis(250) {
+            if let Some(packet) = mic.pull()? {
+                ensure!(packet.pcm.len() % 2 == 0, "microphone packet is not stereo");
+                samples += packet.pcm.len();
+            } else {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        ensure!(samples > 0, "microphone produced no samples");
         Ok(())
     }
 }

@@ -24,7 +24,7 @@ pub struct RecordRequest {
     pub fps: u32,
     /// 采集系统播放的音频。
     pub system_audio: bool,
-    /// 麦克风设备名；None = 不录麦克风。
+    /// 麦克风设备名。`None` = 不录。`Some("")` = 系统默认录音设备。
     pub mic: Option<String>,
     /// 只录这块区域；None = 整屏。
     pub region: Option<RecordRegion>,

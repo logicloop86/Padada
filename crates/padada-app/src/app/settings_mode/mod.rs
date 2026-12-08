@@ -69,13 +69,17 @@ impl App {
 
         let record_system_audio_available = padada_platform::record::record_system_audio_supported();
         let record_microphone_available = padada_platform::record::record_microphone_supported();
-        // 只有支持录制麦克风的录制页需要枚举输入设备。
-        let mic_devices: Vec<String> =
-            if record_microphone_available && self.settings_tab == settings_panel::SettingsTab::Recording {
-                padada_platform::input_devices()
-            } else {
-                Vec::new()
-            };
+        // 设备枚举是系统调用，只在进入录制页的那一帧做。离开该页后清掉，下次进来再问。
+        if record_microphone_available && self.settings_tab == settings_panel::SettingsTab::Recording {
+            if !self.mic_devices_ready {
+                self.mic_device_names = padada_platform::input_devices();
+                self.mic_devices_ready = true;
+            }
+        } else if self.mic_devices_ready {
+            self.mic_device_names.clear();
+            self.mic_devices_ready = false;
+        }
+        let mic_devices = &self.mic_device_names;
 
         // 图床页日志要的是墙上时钟；查时间属平台层职责，UI 只拿字符串。
         let clock = padada_platform::local_now();
@@ -108,7 +112,7 @@ impl App {
                 naming: &naming,
                 naming_target: &mut self.naming_target,
                 // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
-                mic_devices: &mic_devices,
+                mic_devices,
                 record_system_audio_available,
                 record_microphone_available,
                 clock: &clock,
