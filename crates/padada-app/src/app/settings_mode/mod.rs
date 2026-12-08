@@ -19,6 +19,12 @@ impl App {
     pub(crate) fn view_settings(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
 
+        // 历史缩略图按页懒加载：只有真的在看历史时才上传纹理。
+        // 61 条 × 360×216 RGBA 实测约 33MB（打开设置默认页不该付这笔内存）。
+        if self.settings_tab == SettingsTab::History {
+            self.load_thumbs(&ctx);
+        }
+
         // 授权状态：**后台线程查，这里只读缓存**。
         //
         // 权限只有「权限」页看，所以只在这一页发刷新请求，且 800ms 节流——
