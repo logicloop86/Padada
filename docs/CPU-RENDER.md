@@ -74,3 +74,34 @@
 1. 把 `padada-app` 从 eframe 切到 `padada-shell`（main + App trait + 启动参数）；
 2. 多视口：贴图窗口 `show_viewport_deferred` 需要为每个 ViewportId 建窗口/surface；
 3. 纹理回收、脏矩形、与 GL 版逐像素回归。
+
+## 已完成（第三步）：padada 本体切到 CPU 外壳
+
+`padada-app` 不再依赖 eframe：
+
+- `main` 用 `padada_shell::run_with` 起步，窗口尺寸/位置/装饰/置顶全部走 `WindowOptions`；
+- `App` 实现 `padada_shell::App`（`ui(ui)` + `clear_color` + 可选 `setup`）；
+- eframe 的 `CreationContext` 换成 `egui::Context`，图片选择器暂时不设父窗口；
+- 贴图（deferred viewport）在外壳支持多窗口前先降级为提示，避免点了没反应。
+
+![设置窗](cpu-app-settings.png)
+
+![框选/编辑](cpu-app-capture.png)
+
+实测（release，1520×1120 设置窗）：
+
+| 状态 | 私有内存 | 工作集 | 整帧光栅 |
+|---|---|---|---|
+| 设置（通用页） | 19 MiB | 35 MB | 17–24 ms |
+| 框选/编辑（4K 冻结帧） | 99 MiB | 118 MB | 25–40 ms（估） |
+
+对比 OpenGL 版：设置 65/77、框选 130/233。
+
+### 已知差异（待办）
+
+1. 贴图窗口未接：`pin_image` 暂时提示「暂未接入 CPU 外壳」。
+2. 图片选择对话框无父窗口，全屏置顶编辑器下可能被压住。
+3. 从后台进程启动时 Windows 不允许抢前台，窗口可能出现在别的窗口后面；
+   由用户双击/热键触发时正常。
+4. 任务栏隐藏（skip_taskbar）未接，隐藏态可能占一个任务栏位。
+5. 多视口（贴图）与脏矩形重绘仍是下一步。

@@ -25,7 +25,6 @@
 //! 不改变任何业务行为。
 
 use padada_core::export;
-use egui::ViewportBuilder;
 
 mod app;
 
@@ -77,7 +76,7 @@ fn initial_mode() -> Option<app::Mode> {
     None
 }
 
-fn main() -> eframe::Result<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
@@ -136,62 +135,42 @@ fn main() -> eframe::Result<()> {
     let initial_tab = initial_tab();
     let initial_scroll = initial_scroll();
 
-    // 以设置态启动时，视口在创建那一刻就用目标尺寸与居中位置。
+    // 以设置态启动时，窗口在创建那一刻就用目标尺寸与居中位置。
     // 先以 220×120 藏在屏幕外、首帧再挪过去的话，Windows 会先把屏幕外
     // 的窗口夹回默认位置，用户能看到一次明显的跳动（甚至先闪在屏幕角落）。
-    let (win_size, win_pos) = match initial {
-        Some(app::Mode::Settings) => {
-            let w = padada_ui::layout::WINDOW_W;
-            let h = padada_ui::layout::WINDOW_H;
-            let bounds = padada_platform::monitors()
-                .iter()
-                .find(|m| m.primary)
-                .map(|m| m.bounds)
-                .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
-            (
-                [w, h],
-                [
-                    bounds.x + bounds.w / 2.0 - w / 2.0,
-                    bounds.y + bounds.h / 2.0 - h / 2.0,
-                ],
-            )
-        }
-        _ => ([220.0, 120.0], [-4000.0, -4000.0]),
+    let mut options = padada_shell::WindowOptions {
+        title: padada_core::brand::NAME.to_owned(),
+        inner_size: (220.0, 120.0),
+        position: Some((-4000.0, -4000.0)),
+        decorations: false,
+        resizable: false,
+        always_on_top: true,
     };
-
-    let mut options = eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(padada_core::brand::NAME)
-            .with_inner_size(win_size)
-            .with_position(win_pos)
-            .with_decorations(false)
-            .with_resizable(false)
-            .with_taskbar(false)
-            // 不透明。Windows 上带逐像素透明的无边框窗口走分层合成，
-            // 拖动和点按会比绘制本身慢一截（设置页 ui() 实测只有 0.5ms）。
-            // 四角不再挖空，外壳按整块矩形铺色。
-            .with_transparent(false)
-            .with_always_on_top(),
-        ..Default::default()
-    };
-    // On Windows, the blocking OpenGL swap pushed settings frames 32–47 ms
-    // apart even when app UI work took about 1 ms. Repaint remains event-driven.
-    if cfg!(windows) {
-        options.glow_options.vsync = false;
+    if matches!(initial, Some(app::Mode::Settings)) {
+        let w = padada_ui::layout::WINDOW_W;
+        let h = padada_ui::layout::WINDOW_H;
+        let bounds = padada_platform::monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.bounds)
+            .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        options.inner_size = (w, h);
+        options.position = Some((
+            bounds.x + bounds.w / 2.0 - w / 2.0,
+            bounds.y + bounds.h / 2.0 - h / 2.0,
+        ));
     }
 
-    // 导出字体不再在启动时解析：init_fonts 只存字节，第一次真的要画文字时才解析。
-    // 实测启动时同步解析三份字体要 750–850 ms，常驻内存也多占约 400 MB。
-    eframe::run_native(
-        padada_core::brand::NAME,
-        options,
-        Box::new(move |cc| {
-            Ok(Box::new(app::App::new(
-                cc,
-                initial,
-                initial_tab,
-                initial_scroll,
-            )))
-        }),
-    )
+    // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」。
+    // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
+    // 导出字体本身是懒解析的（init_fonts 只存字节），这里不会同步解析 750ms。
+    export::init_fonts(
+        padada_platform::cjk_font().map(|(b, _)| b),
+        padada_platform::emoji_font().map(|(b, _)| b),
+        padada_platform::cjk_bold_font().map(|(b, _)| b),
+    );
+
+    let ctx = egui::Context::default();
+    let app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
+    padada_shell::run_with(ctx, app, options)
 }
