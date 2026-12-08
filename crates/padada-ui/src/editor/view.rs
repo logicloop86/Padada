@@ -220,7 +220,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
-            8.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
+            9.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
         };
         // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
         // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
@@ -235,6 +235,40 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         );
         painter.rect_filled(style_bar, cr(10), theme::toolbar_bg());
         painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+
+        // 展开的调色盘：贴在样式条上方，放不下就翻到下方。
+        if view.color_panel && !emoji_mode {
+            let cols = 8usize;
+            let cell = 24.0;
+            let gap = 2.0;
+            let rows = theme::PALETTE.len().div_ceil(cols);
+            let pw = cols as f32 * (cell + gap) + gap;
+            let ph = rows as f32 * (cell + gap) + gap;
+            let mut px = style_bar.center().x - pw / 2.0;
+            let mut py = style_bar.min.y - ph - 6.0;
+            if py < full.min.y + 4.0 {
+                py = style_bar.max.y + 6.0;
+            }
+            px = px.clamp(full.min.x + 4.0, (full.max.x - pw - 4.0).max(full.min.x + 4.0));
+            let panel = ERect::from_min_size(pos2(px, py), vec2(pw, ph));
+            painter.rect_filled(panel, cr(10), theme::toolbar_bg());
+            painter.rect_stroke(
+                panel,
+                cr(10),
+                Stroke::new(1.0, theme::toolbar_border()),
+                egui::StrokeKind::Inside,
+            );
+            for (i, c) in theme::PALETTE.iter().enumerate() {
+                let cx = panel.min.x + gap + (i % cols) as f32 * (cell + gap);
+                let cy = panel.min.y + gap + (i / cols) as f32 * (cell + gap);
+                let rect = ERect::from_min_size(pos2(cx, cy), vec2(cell, cell));
+                let color = theme::to_color(*c);
+                let selected = view.color == color;
+                if tile_swatch(ui, &painter, rect, color, selected, Id::unique(("palette", i))) {
+                    actions.push(EditorAction::Color(color));
+                }
+            }
+        }
 
         if emoji_mode {
             // 表情选择：8 个常用表情，选中项描边高亮。
@@ -274,6 +308,18 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 }
                 sx += 26.0;
             }
+
+            // 调色盘开关：一个小四色格子，展开后是 8×5 的颜色面板。
+            if tile_color_panel(
+                ui,
+                &painter,
+                ERect::from_min_size(pos2(sx, sy), vec2(20.0, 20.0)),
+                view.color_panel,
+                Id::unique("color-panel"),
+            ) {
+                actions.push(EditorAction::ToggleColorPanel);
+            }
+            sx += 26.0;
 
             sx += 6.0;
             separator(&painter, sx - 6.0, style_bar.min.y + 8.0, style_h - 16.0);
@@ -932,4 +978,37 @@ mod tests {
         // 极窄也要至少每行 1 个，不许除零。
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
     }
+}
+
+/// 调色盘开关：四色小方格，打开时描边高亮。
+fn tile_color_panel(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    rect: ERect,
+    open: bool,
+    id: Id,
+) -> bool {
+    let resp = ui.interact(rect, id, Sense::click());
+    if resp.hovered() || open {
+        painter.rect_filled(rect.expand(2.0), cr(6), theme::tile_hover());
+    }
+    let c = rect.center();
+    let swatch = [
+        (pos2(c.x - 4.0, c.y - 4.0), theme::to_color([255, 59, 48, 255])),
+        (pos2(c.x + 4.0, c.y - 4.0), theme::to_color([255, 204, 0, 255])),
+        (pos2(c.x - 4.0, c.y + 4.0), theme::to_color([52, 199, 89, 255])),
+        (pos2(c.x + 4.0, c.y + 4.0), theme::to_color([0, 122, 255, 255])),
+    ];
+    for (p, color) in swatch {
+        painter.rect_filled(ERect::from_center_size(p, vec2(6.0, 6.0)), cr(2), color);
+    }
+    if open {
+        painter.rect_stroke(
+            rect.expand(2.0),
+            cr(6),
+            Stroke::new(1.0, theme::accent()),
+            egui::StrokeKind::Inside,
+        );
+    }
+    resp.clicked()
 }

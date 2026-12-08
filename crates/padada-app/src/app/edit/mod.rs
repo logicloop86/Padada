@@ -695,6 +695,7 @@ impl App {
         for action in actions {
             match action {
                 EditorAction::SetTool(t) => {
+                    self.debug_log(&format!("set_tool {:?}", t));
                     self.tool = t;
                     self.hand_tool = false;
                     self.selected = None;
@@ -725,7 +726,12 @@ impl App {
                 EditorAction::Cancel => self.go_hidden(ctx),
                 EditorAction::Color(c) => {
                     self.color = c;
+                    self.color_panel = false;
                     self.restyle_selected(|a| a.color = theme::to_rgba(c));
+                }
+                EditorAction::ToggleColorPanel => {
+                    self.color_panel = !self.color_panel;
+                    ctx.request_repaint();
                 }
                 EditorAction::Width(w) => {
                     self.width = w;
@@ -1313,6 +1319,7 @@ impl App {
             recording: self.recorder.is_some(),
             lang: self.settings.lang,
             eyedropper: self.eyedropper,
+            color_panel: self.color_panel,
             toast: self.toast_text(),
             scale_hint: None,
         };
