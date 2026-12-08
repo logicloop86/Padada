@@ -26,15 +26,11 @@ pub(super) struct ImagePicker {
 }
 
 impl ImagePicker {
-    pub(super) fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let dialog = AsyncFileDialog::new();
-        // An owned picker stays above the full-screen, always-on-top editor.
-        let dialog = match cc.winit_window() {
-            Some(window) => dialog.set_parent(window.as_ref()),
-            None => dialog,
-        };
+    pub(super) fn new() -> Self {
+        // 外壳目前没有把原生窗口句柄传进来；先不设父窗口。
+        // 全屏置顶编辑器下对话框可能被压在后面，这是已知差异，接入窗口句柄后补。
         Self {
-            dialog,
+            dialog: AsyncFileDialog::new(),
             pending: None,
         }
     }

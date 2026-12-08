@@ -209,19 +209,19 @@ pub struct App {
 
 impl App {
     pub fn new(
-        cc: &eframe::CreationContext<'_>,
+        ctx: &egui::Context,
         initial: Option<Mode>,
         initial_tab: Option<SettingsTab>,
         scroll_init: Option<f32>,
     ) -> Self {
         theme::install_fonts(
-            &cc.egui_ctx,
+            ctx,
             padada_platform::cjk_font(),
             padada_platform::symbol_font(),
             padada_platform::cjk_bold_font(),
             padada_platform::emoji_font(),
         );
-        theme::apply_style(&cc.egui_ctx);
+        theme::apply_style(ctx);
 
         let settings = storage::load_settings();
         // 剪贴板文本监听：系统调用放在后台线程，UI 帧内只做非阻塞收包。
@@ -254,7 +254,7 @@ impl App {
         // 用户哪怕直接强杀进程，磁盘上的配置也不会再出现别的项目名。
         let _ = storage::save_settings(&settings);
         let (tray, tray_events) = padada_platform::tray::spawn_tray();
-        let wake_ctx = cc.egui_ctx.clone();
+        let wake_ctx = ctx.clone();
         let hotkeys = padada_platform::hotkey::spawn_hotkeys(
             &settings.shortcuts,
             std::sync::Arc::new(move || wake_ctx.request_repaint()),
@@ -330,7 +330,7 @@ impl App {
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,
-            image_picker: image_picker::ImagePicker::new(cc),
+            image_picker: image_picker::ImagePicker::new(),
             scroll: None,
             recorder: None,
             record_started: None,
@@ -354,22 +354,14 @@ impl App {
     }
 }
 
-impl eframe::App for App {
+impl padada_shell::App for App {
     /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        let [r, g, b, _] = theme::window_bg().to_srgba_unmultiplied();
-        [
-            r as f32 / 255.0,
-            g as f32 / 255.0,
-            b as f32 / 255.0,
-            1.0,
-        ]
+    fn clear_color(&self) -> egui::Color32 {
+        theme::window_bg()
     }
 
-    /// 根视口每帧入口。0.37 起 `App::update` 已被 `App::ui` 取代。
-    ///
-    /// 传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形，框选遮罩直接铺满它。
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// 根视口每帧入口。传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形。
+    fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t_frame = Instant::now();
         // 调试入口：首帧消费一次，之后完全走正常流程。

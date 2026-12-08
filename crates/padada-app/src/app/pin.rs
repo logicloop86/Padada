@@ -71,6 +71,12 @@ impl App {
 
     /// 把任意一张图钉到屏幕上（编辑器、剪贴板、历史共用这一份）。
     pub(crate) fn pin_image(&mut self, ctx: &Context, img: &image::RgbaImage) {
+        // 贴图是 deferred viewport（独立小窗）。当前 CPU 外壳只支持单窗口，
+        // 先明确提示，避免点了没反应。
+        if !padada_shell::multi_viewport_supported() {
+            self.toast("贴图窗口暂未接入 CPU 外壳");
+            return;
+        }
         let fitted = tex::fit_width(img, PIN_MAX_W);
         let thumb = fitted.as_ref();
 

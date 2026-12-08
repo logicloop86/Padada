@@ -14,6 +14,38 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+/// 单窗口外壳的初始形态。
+#[derive(Clone, Debug)]
+pub struct WindowOptions {
+    pub title: String,
+    pub inner_size: (f32, f32),
+    /// 逻辑点；None 交给系统默认位置。
+    pub position: Option<(f32, f32)>,
+    pub decorations: bool,
+    pub resizable: bool,
+    pub always_on_top: bool,
+}
+
+impl Default for WindowOptions {
+    fn default() -> Self {
+        Self {
+            title: "padada".to_owned(),
+            inner_size: (1180.0, 680.0),
+            position: None,
+            decorations: true,
+            resizable: true,
+            always_on_top: false,
+        }
+    }
+}
+
+/// 当前外壳是否支持 deferred viewport（贴图多窗口）。
+///
+/// 单窗口版本先返回 false；padada 会据此把贴图入口降级成提示，而不是静默失败。
+pub const fn multi_viewport_supported() -> bool {
+    false
+}
+
 /// 应用逻辑：每帧拿到 egui 的根 Ui 画界面。
 pub trait App {
     /// 窗口建好、第一帧之前调用一次（装字体/主题/样式）。
@@ -25,9 +57,17 @@ pub trait App {
 }
 
 pub fn run<A: App + 'static>(app: A) -> Result<(), Box<dyn std::error::Error>> {
+    run_with(Context::default(), app, WindowOptions::default())
+}
+
+pub fn run_with<A: App + 'static>(
+    ctx: Context,
+    app: A,
+    options: WindowOptions,
+) -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
-    let mut shell = Shell::new(app);
+    let mut shell = Shell::new(app, ctx, options);
     event_loop.run_app(&mut shell)?;
     Ok(())
 }
@@ -43,13 +83,14 @@ struct Shell<A> {
     pixels: Vec<Color32>,
     next_repaint: Option<Instant>,
     pending_close: bool,
+    options: WindowOptions,
 }
 
 impl<A: App> Shell<A> {
-    fn new(app: A) -> Self {
+    fn new(app: A, ctx: Context, options: WindowOptions) -> Self {
         Self {
             app,
-            ctx: Context::default(),
+            ctx,
             state: None,
             window: None,
             soft_context: None,
@@ -58,6 +99,7 @@ impl<A: App> Shell<A> {
             pixels: Vec::new(),
             next_repaint: None,
             pending_close: false,
+            options,
         }
     }
 
@@ -68,7 +110,7 @@ impl<A: App> Shell<A> {
         let raw = state.take_egui_input(&window);
         let ctx = self.ctx.clone();
         let app = &mut self.app;
-        let full = ctx.run_ui(raw, |ui| app.ui(ui));
+        let mut full = ctx.run_ui(raw, |ui| app.ui(ui));
         state.handle_platform_output(&window, full.platform_output.clone());
 
         // egui 的窗口指令：padada 靠这些切「隐藏/全屏框选/设置窗」三种形态，
@@ -103,7 +145,10 @@ impl<A: App> Shell<A> {
             }
         }
 
-        self.textures.apply(&full.textures_delta);
+        // TexturesDelta 的 Drop 会断言「所有增量都处理过」，apply 之后必须 clear。
+        let mut delta = std::mem::take(&mut full.textures_delta);
+        self.textures.apply(&delta);
+        delta.clear();
 
         let ppp = self.ctx.pixels_per_point();
         let size = window.inner_size();
@@ -169,9 +214,20 @@ impl<A: App> ApplicationHandler for Shell<A> {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
-            .with_title("padada · CPU")
-            .with_inner_size(winit::dpi::LogicalSize::new(1180.0, 680.0));
+        let mut attrs = Window::default_attributes()
+            .with_title(self.options.title.clone())
+            .with_inner_size(winit::dpi::LogicalSize::new(
+                self.options.inner_size.0,
+                self.options.inner_size.1,
+            ))
+            .with_decorations(self.options.decorations)
+            .with_resizable(self.options.resizable);
+        if let Some((x, y)) = self.options.position {
+            attrs = attrs.with_position(winit::dpi::LogicalPosition::new(x, y));
+        }
+        if self.options.always_on_top {
+            attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+        }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -204,6 +260,9 @@ impl<A: App> ApplicationHandler for Shell<A> {
                 return;
             }
         };
+        // 新窗口默认不抢前台：设置窗/框选窗都要立刻可见，这里主动要一次焦点。
+        window.set_visible(true);
+        window.focus_window();
         self.soft_context = Some(soft_context);
         self.surface = Some(surface);
         self.state = Some(state);
