@@ -119,6 +119,13 @@ impl super::App {
         self.hide_at = None;
         // 缩略图纹理只在设置/历史可见时有意义，收起窗口就释放（30MB 级）。
         self.thumbs.clear();
+        // 冻结帧与预览图（4K 屏各 24MB，还有同尺寸 GPU 纹理）也只服务这一次框选：
+        // 不释放的话，截完一张图回到待机，内存会从 65MB 永久涨到 130MB+。
+        // 下一次框选会重新抓屏，历史/贴图走各自的加载路径，不依赖这里的残留。
+        self.frozen = None;
+        self.frozen_tex = None;
+        self.preview_tex = None;
+        self.preview_dirty = false;
     }
 
     pub(crate) fn move_window_offscreen(&self, ctx: &Context) {
