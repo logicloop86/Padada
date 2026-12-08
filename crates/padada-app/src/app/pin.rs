@@ -390,6 +390,27 @@ impl App {
                                 }
                             }
 
+                            // 第一次点击常常落在“工具条刚出现”的那一帧，egui 还没把按钮登记为
+                            // 可点击控件，于是第一下点空、要再点一次。这里按几何直接处理 ×，
+                            // 保证第一次点击就能关闭。
+                            if in_bar {
+                                if let Some(p) = pointer {
+                                    if ui.input(|i| i.pointer.any_pressed()) {
+                                        let close_rect = egui::Rect::from_min_size(
+                                            pos2(
+                                                rect.min.x + 8.0 + 3.0 + 5.0 * 30.0,
+                                                rect.min.y + 8.0 + 2.0,
+                                            ),
+                                            vec2(28.0, 26.0),
+                                        );
+                                        if close_rect.contains(p) {
+                                            alive.store(false, Ordering::Relaxed);
+                                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                        }
+                                    }
+                                }
+                            }
+
                             // 工具条按钮先注册、画布交互后注册；指针在条上时干脆不注册画布，
                             // 否则 click_and_drag 会抢走按钮的点击。
                             let resp = if in_bar {
