@@ -145,16 +145,7 @@ fn present_surface(surface: &mut Surface, stats: FrameStats) {
     let Ok(mut buffer) = surface.surface.buffer_mut() else {
         return;
     };
-    for (dst, c) in buffer.iter_mut().zip(surface.renderer.pixels().iter()) {
-        let [r, g, b, a] = c.to_array();
-        *dst = if a == 255 {
-            ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
-        } else {
-            // 预乘色需要反预乘才是屏幕像素
-            let [r, g, b, _] = c.to_srgba_unmultiplied();
-            ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
-        };
-    }
+    buffer.copy_from_slice(surface.renderer.pixels());
     let _ = buffer.present();
     surface.presented_size = Some((w.get(), h.get()));
 }

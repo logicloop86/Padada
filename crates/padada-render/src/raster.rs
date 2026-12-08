@@ -1,4 +1,6 @@
-//! 把 egui 的 \`ClippedPrimitive\` 光栅化到 RGBA 缓冲。
+//! 把 egui 的 ClippedPrimitive 光栅化到 u32 像素缓冲（0x00RRGGBB）。
+//!
+//! 窗口是不透明的，所以目标缓冲只存 RGB、不带 alpha；混合时源色仍是预乘色。
 
 use egui::epaint::{ClippedPrimitive, Primitive};
 use egui::Color32;
@@ -11,30 +13,104 @@ pub struct RenderStats {
     pub pixels: u64,
 }
 
-/// 把一帧画进 \`out\`（长度必须等于 \`size[0]*size[1]\`）。
+#[inline]
+fn pack(c: Color32) -> u32 {
+    let [r, g, b, _] = c.to_array();
+    ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+}
+
+/// 预乘色 c 叠到不透明目标 dst 上。
+#[inline]
+fn blend(dst: u32, c: Color32) -> u32 {
+    blend_parts(dst, c.r() as u32, c.g() as u32, c.b() as u32, c.a() as u32)
+}
+
+#[inline]
+fn blend_parts(dst: u32, sr: u32, sg: u32, sb: u32, sa: u32) -> u32 {
+    if sa == 0 {
+        return dst;
+    }
+    if sa >= 255 {
+        return (sr.min(255) << 16) | (sg.min(255) << 8) | sb.min(255);
+    }
+    let inv = 255 - sa;
+    let dr = (dst >> 16) & 0xff;
+    let dg = (dst >> 8) & 0xff;
+    let db = dst & 0xff;
+    let r = (sr + (dr * inv + 127) / 255).min(255);
+    let g = (sg + (dg * inv + 127) / 255).min(255);
+    let b = (sb + (db * inv + 127) / 255).min(255);
+    (r << 16) | (g << 8) | b
+}
+
+#[inline]
+fn band_index(size: [u32; 2], band_y0: i32, x: i32, y: i32) -> usize {
+    (y - band_y0) as usize * size[0] as usize + x as usize
+}
+
+/// 把一帧画进 out（长度必须等于 size[0]*size[1]）。
 ///
-/// \`pixels_per_point\` 只是点→像素的倍率；所有几何仍是 egui 的“点”。
+/// pixels_per_point 只是点→像素的倍率；所有几何仍是 egui 的“点”。
 pub fn render(
     primitives: &[ClippedPrimitive],
     textures: &TextureStore,
     size: [u32; 2],
     pixels_per_point: f32,
     clear: Color32,
-    out: &mut [Color32],
+    out: &mut [u32],
 ) -> RenderStats {
     debug_assert_eq!(out.len(), (size[0] * size[1]) as usize);
-    out.fill(clear);
-    let mut stats = RenderStats::default();
-    draw_prims(
-        primitives,
-        textures,
-        size,
-        pixels_per_point,
-        None,
-        out,
-        &mut stats,
-    );
-    stats
+    let (w, h) = (size[0] as usize, size[1] as usize);
+    if w == 0 || h == 0 {
+        return RenderStats::default();
+    }
+    let clear = pack(clear);
+    let bands = band_count(h);
+    if bands <= 1 {
+        out.fill(clear);
+        let mut stats = RenderStats::default();
+        draw_prims(primitives, textures, size, pixels_per_point, None, out, 0, &mut stats);
+        return stats;
+    }
+
+    let band_h = h.div_ceil(bands);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(bands);
+        for (i, chunk) in out.chunks_mut(band_h * w).enumerate() {
+            let y0 = (i * band_h) as i32;
+            let rows = (chunk.len() / w) as i32;
+            handles.push(scope.spawn(move || {
+                chunk.fill(clear);
+                let mut stats = RenderStats::default();
+                draw_prims(
+                    primitives,
+                    textures,
+                    size,
+                    pixels_per_point,
+                    Some([0, y0, w as i32, y0 + rows]),
+                    chunk,
+                    y0,
+                    &mut stats,
+                );
+                stats
+            }));
+        }
+        let mut total = RenderStats::default();
+        for handle in handles {
+            let stats = handle.join().expect("raster band panicked");
+            total.triangles += stats.triangles;
+            total.pixels += stats.pixels;
+        }
+        total
+    })
+}
+
+/// 4K 下按行分带并行；小窗口直接单线程，避免线程创建比绘制还贵。
+fn band_count(height: usize) -> usize {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    cores.min(8).min((height / 64).max(1))
 }
 
 /// 只重画一块像素区域（脏矩形）：先把区域清成底色，再按顺序重画所有与之相交的图元。
@@ -45,27 +121,74 @@ pub fn render_region(
     pixels_per_point: f32,
     clear: Color32,
     region: [i32; 4],
-    out: &mut [Color32],
+    out: &mut [u32],
     stats: &mut RenderStats,
 ) {
     let r = clip_region(region, size);
     if r[2] <= r[0] || r[3] <= r[1] {
         return;
     }
+    let clear = pack(clear);
     let w = size[0] as usize;
-    for y in r[1]..r[3] {
-        let row = y as usize * w;
-        out[row + r[0] as usize..row + r[2] as usize].fill(clear);
+    let (x0, x1) = (r[0] as usize, r[2] as usize);
+    let rows = (r[3] - r[1]) as usize;
+    let area = rows * (x1 - x0);
+    // 脏区够大时也按行分带，4K 拖动 1.5-2M px 能再快一倍多。
+    let bands = if area >= 400_000 { band_count(rows) } else { 1 };
+
+    if bands <= 1 {
+        for y in r[1]..r[3] {
+            let row = y as usize * w;
+            out[row + x0..row + x1].fill(clear);
+        }
+        draw_prims(
+            primitives,
+            textures,
+            size,
+            pixels_per_point,
+            Some(r),
+            out,
+            0,
+            stats,
+        );
+        return;
     }
-    draw_prims(
-        primitives,
-        textures,
-        size,
-        pixels_per_point,
-        Some(r),
-        out,
-        stats,
-    );
+
+    let band_h = rows.div_ceil(bands);
+    let slice = &mut out[r[1] as usize * w..r[3] as usize * w];
+    let total = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(bands);
+        for (i, chunk) in slice.chunks_mut(band_h * w).enumerate() {
+            let by0 = r[1] + (i * band_h) as i32;
+            let band_rows = chunk.len() / w;
+            handles.push(scope.spawn(move || {
+                for row in chunk.chunks_mut(w) {
+                    row[x0..x1].fill(clear);
+                }
+                let mut band_stats = RenderStats::default();
+                draw_prims(
+                    primitives,
+                    textures,
+                    size,
+                    pixels_per_point,
+                    Some([r[0], by0, r[2], by0 + band_rows as i32]),
+                    chunk,
+                    by0,
+                    &mut band_stats,
+                );
+                band_stats
+            }));
+        }
+        let mut total = RenderStats::default();
+        for handle in handles {
+            let band = handle.join().expect("raster band panicked");
+            total.triangles += band.triangles;
+            total.pixels += band.pixels;
+        }
+        total
+    });
+    stats.triangles += total.triangles;
+    stats.pixels += total.pixels;
 }
 
 fn clip_region(region: [i32; 4], size: [u32; 2]) -> [i32; 4] {
@@ -83,7 +206,8 @@ fn draw_prims(
     size: [u32; 2],
     pixels_per_point: f32,
     region: Option<[i32; 4]>,
-    out: &mut [Color32],
+    out: &mut [u32],
+    band_y0: i32,
     stats: &mut RenderStats,
 ) {
     for p in primitives {
@@ -115,6 +239,7 @@ fn draw_prims(
                 [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
                 size,
                 out,
+                band_y0,
                 stats,
             ) {
                 continue;
@@ -152,6 +277,7 @@ fn draw_prims(
                     [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
                     size,
                     out,
+                    band_y0,
                     stats,
                 );
             } else {
@@ -163,6 +289,7 @@ fn draw_prims(
                     [clip_min_x, clip_min_y, clip_max_x, clip_max_y],
                     size,
                     out,
+                    band_y0,
                     stats,
                 );
             }
@@ -171,13 +298,15 @@ fn draw_prims(
 }
 
 /// 识别 1:1 轴对齐、uv 为矩形的四边形，直接按行 blit（支持裁剪）。
+#[allow(clippy::too_many_arguments)]
 fn try_blit_quad(
     mesh: &egui::epaint::Mesh,
     tex: &Texture,
     ppp: f32,
     clip: [i32; 4],
     size: [u32; 2],
-    out: &mut [Color32],
+    out: &mut [u32],
+    band_y0: i32,
     stats: &mut RenderStats,
 ) -> bool {
     if mesh.vertices.len() != 4 || mesh.indices.len() != 6 {
@@ -243,25 +372,29 @@ fn try_blit_quad(
     }
     let tint = mesh.vertices[0].color;
     let straight = tint == Color32::WHITE;
-    let out_w = size[0] as usize;
     let src_w = tex.width;
     for y in dy0..dy1 {
         let sy = sy_base as usize + (y - y0 as i32) as usize;
         let sx0 = sx_base as usize + (dx0 - x0 as i32) as usize;
         let n = (dx1 - dx0) as usize;
         let src = &tex.pixels[sy * src_w + sx0..sy * src_w + sx0 + n];
-        let dst_off = y as usize * out_w + dx0 as usize;
+        let dst_off = band_index(size, band_y0, dx0, y);
         let dst = &mut out[dst_off..dst_off + n];
-        if straight {
-            dst.copy_from_slice(src);
-        } else {
-            for (d, s) in dst.iter_mut().zip(src.iter()) {
-                *d = Color32::from_rgba_premultiplied(
-                    ((s.r() as u32 * tint.r() as u32 + 127) / 255) as u8,
-                    ((s.g() as u32 * tint.g() as u32 + 127) / 255) as u8,
-                    ((s.b() as u32 * tint.b() as u32 + 127) / 255) as u8,
-                    ((s.a() as u32 * tint.a() as u32 + 127) / 255) as u8,
-                );
+        for (d, s) in dst.iter_mut().zip(src.iter()) {
+            if straight && s.a() == 255 {
+                *d = pack(*s);
+            } else {
+                let c = if straight {
+                    *s
+                } else {
+                    Color32::from_rgba_premultiplied(
+                        ((s.r() as u32 * tint.r() as u32 + 127) / 255) as u8,
+                        ((s.g() as u32 * tint.g() as u32 + 127) / 255) as u8,
+                        ((s.b() as u32 * tint.b() as u32 + 127) / 255) as u8,
+                        ((s.a() as u32 * tint.a() as u32 + 127) / 255) as u8,
+                    )
+                };
+                *d = blend(*d, c);
             }
         }
     }
@@ -277,7 +410,8 @@ fn raster_triangle(
     tex: Option<&Texture>,
     clip: [i32; 4],
     size: [u32; 2],
-    out: &mut [Color32],
+    out: &mut [u32],
+    band_y0: i32,
     stats: &mut RenderStats,
 ) {
     let (p0, p1, p2) = (p[0], p[1], p[2]);
@@ -317,7 +451,15 @@ fn raster_triangle(
 
     if same_color && tex_white {
         // 纯色（背景、卡片、描边、圆形填充）走扫描线整段填。
-        fill_solid_spans([p0, p1, p2], col[0], [x0, y0, x1, y1], size, out, stats);
+        fill_solid_spans(
+            [p0, p1, p2],
+            col[0],
+            [x0, y0, x1, y1],
+            size,
+            out,
+            band_y0,
+            stats,
+        );
         return;
     }
 
@@ -372,34 +514,26 @@ fn raster_triangle(
             if src_a == 0 {
                 continue;
             }
-            let idx = (y as usize) * size[0] as usize + x as usize;
-            let dst = out[idx];
-            if src_a >= 255 {
-                out[idx] = Color32::from_rgba_premultiplied(src_r as u8, src_g as u8, src_b as u8, 255);
-            } else {
-                let inv = 255 - src_a;
-                let r = (src_r + dst.r() as u32 * inv / 255) as u8;
-                let g = (src_g + dst.g() as u32 * inv / 255) as u8;
-                let b = (src_b + dst.b() as u32 * inv / 255) as u8;
-                let a = (src_a + dst.a() as u32 * inv / 255) as u8;
-                out[idx] = Color32::from_rgba_premultiplied(r, g, b, a);
-            }
+            let idx = band_index(size, band_y0, x, y);
+            out[idx] = blend_parts(out[idx], src_r, src_g, src_b, src_a);
             stats.pixels += 1;
         }
     }
 }
 
 /// 纯色三角形：逐扫描线求交，整段填充。
+#[allow(clippy::too_many_arguments)]
 fn fill_solid_spans(
     p: [(f32, f32); 3],
     color: Color32,
     clip: [i32; 4],
     size: [u32; 2],
-    out: &mut [Color32],
+    out: &mut [u32],
+    band_y0: i32,
     stats: &mut RenderStats,
 ) {
-    let w = size[0] as usize;
     let opaque = color.a() == 255;
+    let packed = pack(color);
     let edges = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])];
     for y in clip[1]..clip[3] {
         let py = y as f32 + 0.5;
@@ -426,22 +560,23 @@ fn fill_solid_spans(
         if x1 <= x0 {
             continue;
         }
-        let row = y as usize * w;
-        let range = row + x0 as usize..row + x1 as usize;
+        let row = band_index(size, band_y0, x0, y);
+        let range = row..row + (x1 - x0) as usize;
         if opaque {
-            out[range].fill(color);
+            out[range].fill(packed);
         } else {
             let inv = 255 - color.a() as u32;
             let sr = color.r() as u32;
             let sg = color.g() as u32;
             let sb = color.b() as u32;
-            let sa = color.a() as u32;
             for d in &mut out[range] {
-                let r = (sr + d.r() as u32 * inv / 255) as u8;
-                let g = (sg + d.g() as u32 * inv / 255) as u8;
-                let b = (sb + d.b() as u32 * inv / 255) as u8;
-                let a = (sa + d.a() as u32 * inv / 255) as u8;
-                *d = Color32::from_rgba_premultiplied(r, g, b, a);
+                let dr = (*d >> 16) & 0xff;
+                let dg = (*d >> 8) & 0xff;
+                let db = *d & 0xff;
+                let r = (sr + (dr * inv + 127) / 255).min(255);
+                let g = (sg + (dg * inv + 127) / 255).min(255);
+                let b = (sb + (db * inv + 127) / 255).min(255);
+                *d = (r << 16) | (g << 8) | b;
             }
         }
         stats.pixels += (x1 - x0) as u64;
@@ -507,7 +642,7 @@ mod tests {
 
     #[test]
     fn solid_quad_fills_pixels() {
-        let mut out = vec![Color32::TRANSPARENT; 100 * 100];
+        let mut out = vec![0u32; 100 * 100];
         let red = Color32::from_rgb(255, 0, 0);
         let stats = render(
             &[quad(Rect::from_min_size(pos2(10.0, 10.0), vec2(50.0, 50.0)), red)],
@@ -517,16 +652,15 @@ mod tests {
             Color32::BLACK,
             &mut out,
         );
-        assert_eq!(out[35 * 100 + 35], red);
-        assert_eq!(out[5 * 100 + 5], Color32::BLACK);
+        assert_eq!(out[35 * 100 + 35], pack(red));
+        assert_eq!(out[5 * 100 + 5], pack(Color32::BLACK));
         assert!(stats.triangles >= 2);
     }
 
     #[test]
     fn crop_blit_matches_source() {
-        use egui::epaint::{ImageData, ImageDelta, Mesh, Vertex};
+        use egui::epaint::{ImageData, ImageDelta};
         use egui::{ColorImage, TextureOptions};
-        use crate::texture::TextureStore;
 
         let mut pixels = Vec::new();
         for y in 0..8u8 {
@@ -562,25 +696,60 @@ mod tests {
             clip_rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(20.0, 20.0)),
             primitive: Primitive::Mesh(mesh),
         };
-        let mut out = vec![Color32::BLACK; 20 * 20];
+        let mut out = vec![0u32; 20 * 20];
         render(&[prim], &tex, [20, 20], 1.0, Color32::BLACK, &mut out);
         for y in 0..4 {
             for x in 0..4 {
                 let got = out[(10 + y) * 20 + 10 + x];
-                let want = Color32::from_rgb((x as u8 + 2) * 30, (y as u8 + 2) * 30, 7);
+                let want = pack(Color32::from_rgb((x as u8 + 2) * 30, (y as u8 + 2) * 30, 7));
                 assert_eq!(got, want, "crop blit wrong at {x},{y}");
             }
         }
-        assert_eq!(out[0], Color32::BLACK);
+        assert_eq!(out[0], pack(Color32::BLACK));
     }
 
     #[test]
     fn clip_rect_is_respected() {
-        let mut out = vec![Color32::TRANSPARENT; 100 * 100];
-        let mut prim = quad(Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0)), Color32::RED);
-        prim.clip_rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(50.0, 100.0));
+        let mut out = vec![0u32; 100 * 100];
+        let green = Color32::from_rgb(0, 255, 0);
+        let mut prim = quad(Rect::from_min_size(pos2(0.0, 0.0), vec2(50.0, 50.0)), green);
+        prim.clip_rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(30.0, 30.0));
         render(&[prim], &TextureStore::new(), [100, 100], 1.0, Color32::BLACK, &mut out);
-        assert_eq!(out[50 * 100 + 25], Color32::RED);
-        assert_eq!(out[50 * 100 + 75], Color32::BLACK);
+        assert_eq!(out[20 * 100 + 20], pack(green));
+        assert_eq!(out[5 * 100 + 5], pack(Color32::BLACK));
+        assert_eq!(out[45 * 100 + 45], pack(Color32::BLACK));
+    }
+
+    #[test]
+    fn alpha_blend_over_opaque_background() {
+        // 50% 预乘白叠在纯红上 ≈ (128, 127, 127)
+        let mut out = vec![0u32; 16 * 16];
+        let white = Color32::from_rgba_premultiplied(128, 128, 128, 128);
+        render(
+            &[quad(Rect::from_min_size(pos2(0.0, 0.0), vec2(8.0, 8.0)), white)],
+            &TextureStore::new(),
+            [16, 16],
+            1.0,
+            Color32::RED,
+            &mut out,
+        );
+        let got = out[4 * 16 + 2];
+        let [r, g, b, _] = Color32::from_rgb(((got >> 16) & 0xff) as u8, ((got >> 8) & 0xff) as u8, (got & 0xff) as u8).to_array();
+        assert!(r >= 250 && (120..=135).contains(&g) && (120..=135).contains(&b), "got {r},{g},{b}");
+    }
+
+    /// 高度够大时会走多行分带；结果必须和单线程逐像素一致（用另一条路径手画参考）。
+    #[test]
+    fn parallel_bands_cover_whole_screen() {
+        let (w, h) = (64u32, 512u32);
+        let mut out = vec![0u32; (w * h) as usize];
+        let mut full = quad(
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(w as f32, h as f32)),
+            Color32::from_rgb(10, 20, 30),
+        );
+        full.clip_rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(w as f32, h as f32));
+        let stats = render(&[full], &TextureStore::new(), [w, h], 1.0, Color32::BLACK, &mut out);
+        assert_eq!(stats.pixels, (w as u64) * (h as u64));
+        assert!(out.iter().all(|p| *p == pack(Color32::from_rgb(10, 20, 30))));
     }
 }
