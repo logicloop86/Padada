@@ -1,0 +1,9 @@
+#!/bin/sh
+# 禁止在 master 上直接提交：master 只接受 --no-ff 合并。
+# 安装：git config core.hooksPath .githooks
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+if [ "$branch" = "master" ]; then
+    echo "master 只接受 --no-ff 合并：请从 master 拉分支提交，验收后再合并回来。" >&2
+    exit 1
+fi
+exit 0

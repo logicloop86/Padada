@@ -1,0 +1,11 @@
+# 代码所有者：这些路径的改动必须由所有者评审后才能合并。
+# 需要配合仓库分支保护里的 “Require review from Code Owners”。
+
+* @logicloop86
+
+/crates/padada-render/  @logicloop86
+/crates/padada-shell/   @logicloop86
+/crates/padada-platform/ @logicloop86
+/crates/padada-app/     @logicloop86
+/.github/               @logicloop86
+/tools/                 @logicloop86
