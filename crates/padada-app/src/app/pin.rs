@@ -137,6 +137,11 @@ impl App {
     pub(crate) fn update_pins(&mut self, ctx: &Context) {
         let commands = self.pin_commands.clone();
         for pin in &self.pins {
+            // 已经点了关闭：本帧不要再 show_viewport_deferred，
+            // 否则关闭命令刚生效又会被下一帧重新创建出来。
+            if !pin.alive.load(Ordering::Relaxed) {
+                continue;
+            }
             let texture = pin.texture.clone();
             let image = pin.image.clone();
             let title = pin.title.clone();
