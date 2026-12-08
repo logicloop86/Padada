@@ -1,4 +1,6 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
+// 发行版按 GUI 子系统打包：不要控制台、不要 conhost 子进程，启动少一截。
+// 调试构建保留控制台，`--bench` / 调试日志还要往 stdout 打。
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! padada 入口。
 //!
 //! 设计说明：进程只有一个「主窗口」，通过视口尺寸/位置/置顶属性切换四种形态：
