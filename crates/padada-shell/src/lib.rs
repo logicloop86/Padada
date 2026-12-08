@@ -619,6 +619,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
                 }
             }
         } else if let Some(vp) = self.viewports.get_mut(&target) {
+            // 贴图窗口是 topmost，但从后台创建时 Windows 常常不给前台激活；
+            // 指针进入的瞬间主动要一次焦点，第一次点击才不会被“激活窗口”吃掉。
+            if matches!(event, WindowEvent::CursorEntered { .. }) {
+                window.focus_window();
+            }
             let resp = vp.state.on_window_event(&window, &event);
             if resp.repaint {
                 // 子视口（贴图/历史）很小，事件量也低，不做 8ms 限流：
