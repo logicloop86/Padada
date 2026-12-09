@@ -404,7 +404,11 @@ impl App {
                             }
                             Tool::Pen | Tool::Highlighter => {
                                 doc.snapshot();
-                                self.active_id = doc.create(tool, vec![ip], color, width, font_size);
+                                let press_ip = ctx
+                                    .input(|i| i.pointer.press_origin())
+                                    .map(|p| map.to_image(p))
+                                    .unwrap_or(ip);
+                                self.active_id = doc.create(tool, vec![press_ip], color, width, font_size);
                                 if matches!(tool, Tool::Pen) {
                                     if let Some(a) = self.active_id.and_then(|id| doc.get_mut(id)) {
                                         a.sketch = self.sketch;
@@ -413,7 +417,11 @@ impl App {
                             }
                             _ => {
                                 doc.snapshot();
-                                let id = doc.create(tool, vec![ip, ip], color, width, font_size);
+                                let press_ip = ctx
+                                    .input(|i| i.pointer.press_origin())
+                                    .map(|p| map.to_image(p))
+                                    .unwrap_or(ip);
+                                let id = doc.create(tool, vec![press_ip, ip], color, width, font_size);
                                 if matches!(
                                     tool,
                                     Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
