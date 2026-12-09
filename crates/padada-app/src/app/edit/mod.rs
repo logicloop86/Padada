@@ -404,7 +404,11 @@ impl App {
                             }
                             Tool::Pen | Tool::Highlighter => {
                                 doc.snapshot();
-                                self.active_id = doc.create(tool, vec![ip], color, width, font_size);
+                                let press_ip = ctx
+                                    .input(|i| i.pointer.press_origin())
+                                    .map(|p| map.to_image(p))
+                                    .unwrap_or(ip);
+                                self.active_id = doc.create(tool, vec![press_ip], color, width, font_size);
                                 if matches!(tool, Tool::Pen) {
                                     if let Some(a) = self.active_id.and_then(|id| doc.get_mut(id)) {
                                         a.sketch = self.sketch;
@@ -413,7 +417,11 @@ impl App {
                             }
                             _ => {
                                 doc.snapshot();
-                                let id = doc.create(tool, vec![ip, ip], color, width, font_size);
+                                let press_ip = ctx
+                                    .input(|i| i.pointer.press_origin())
+                                    .map(|p| map.to_image(p))
+                                    .unwrap_or(ip);
+                                let id = doc.create(tool, vec![press_ip, ip], color, width, font_size);
                                 if matches!(
                                     tool,
                                     Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
@@ -1181,6 +1189,12 @@ impl App {
         let ctx = ui.ctx().clone();
         // 必须先重建预览纹理再绘制：放在帧尾会让本帧画到已释放的旧纹理，
         // CPU 光栅找不到纹理会把整块选区画成白色（用户看到的“全屏一闪”）。
+        // 兜底：指针已经抬起但 active_id 还挂着，说明松开帧的收尾被跳过
+        // （快速连画时偶发），下一笔会被当成"还在拖拽"吞掉。这里强制清掉。
+        if self.active_id.is_some() && !ctx.input(|i| i.pointer.primary_down()) {
+            self.active_id = None;
+            self.preview_dirty = true;
+        }
         if self.preview_dirty {
             // 全屏大图导出一次要几十毫秒：连续快速画时每笔都同步重建会把
             // 输入事件挤掉（表现为“画着画着就不出图”）。拖拽中只画矢量草稿，
@@ -1399,6 +1413,17 @@ impl App {
             scale_hint: None,
         };
         let frame = editor::show(ui, &view);
+        {
+            // 8px 量化：同一档尺寸不重烘，避免每帧抖动把输入挤掉。
+            let ppp = ctx.pixels_per_point();
+            let q = |v: f32| (((v / 8.0).round().max(1.0)) * 8.0) as u32;
+            let target = (q(frame.image_rect.width() * ppp), q(frame.image_rect.height() * ppp));
+            if self.last_image_px != Some(target) {
+                self.last_image_px = Some(target);
+                // 缩放时不重烘：沿用现有纹理缩放显示，完全不卡；
+                // 下一次标注变更会按新尺寸自动重烘，画面自然变清晰。
+            }
+        }
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);

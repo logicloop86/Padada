@@ -110,7 +110,9 @@ fn band_count(height: usize) -> usize {
     let cores = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
-    cores.min(8).min((height / 64).max(1))
+    // 按真实核心数分带；不要写死 8，低配机多出来的带只是白开线程、
+    // 高配机也不该被无谓限制。高度太小时自然降到 1 带。
+    cores.min((height / 64).max(1))
 }
 
 /// 只重画一块像素区域（脏矩形）：先把区域清成底色，再按顺序重画所有与之相交的图元。

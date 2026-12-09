@@ -21,7 +21,18 @@ pub(crate) struct SaveDone {
 }
 
 /// 预览纹理的最大宽度：超过就等比缩小，避免每次标注都把 4K 大图推给 GPU。
-const PREVIEW_MAX_W: u32 = 2200;
+/// 编辑期预览纹理宽度上限：低核心数（老旧机器）自动降到 1600，
+/// 纹理内存和每次烘焙/上传的开销都随之下降。
+fn preview_max_w() -> u32 {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    if cores <= 4 {
+        1600
+    } else {
+        2200
+    }
+}
 
 impl App {
     /// 标注变更后重建预览纹理。
@@ -32,7 +43,28 @@ impl App {
         } else {
             Cow::Owned(export::render(doc))
         };
-        let fitted = tex::fit_width(&img, PREVIEW_MAX_W);
+        // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
+        // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
+        let fitted: std::borrow::Cow<'_, image::RgbaImage> = match self.last_image_px {
+            Some((w0, h0)) if w0 > 0 && h0 > 0 => {
+                // 放大后显示尺寸可能到 4K 甚至更大：烘焙纹理要封顶，
+                // 否则每落一笔都要缩放+上传几十 MB，快速连画直接丢笔。
+                // 封顶后放大时走纹理缩放（略软），但落笔永远不卡。
+                let max_w = preview_max_w();
+                let (mut w, mut h) = (w0, h0);
+                if w > max_w {
+                    h = ((h as u64 * max_w as u64) / w as u64).max(1) as u32;
+                    w = max_w;
+                }
+                std::borrow::Cow::Owned(image::imageops::resize(
+                    img.as_ref(),
+                    w,
+                    h,
+                    image::imageops::FilterType::Triangle,
+                ))
+            }
+            _ => tex::fit_width(&img, preview_max_w()),
+        };
         self.preview_tex = Some(tex::upload(ctx, "preview", fitted.as_ref()));
         self.preview_dirty = false;
     }

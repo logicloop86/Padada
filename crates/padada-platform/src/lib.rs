@@ -124,3 +124,4 @@ pub mod tray {
     pub use crate::api::{TrayAction, TrayControl, TrayLabels};
     pub use crate::assembly::{spawn_tray, tray_supported};
 }
+pub use assembly::trim_working_set;

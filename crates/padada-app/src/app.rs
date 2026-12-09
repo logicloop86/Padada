@@ -200,6 +200,8 @@ pub struct App {
     pub(crate) scroll_preview_at: std::time::Instant,
     /// 预览纹理重建节流时间戳（全屏大图时每笔都重建会拖慢输入）。
     pub(crate) preview_last: std::time::Instant,
+    /// 画布显示的物理像素尺寸（按 8px 量化），预览按它烘焙以命中 1:1 直拷。
+    pub(crate) last_image_px: Option<(u32, u32)>,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
@@ -386,6 +388,7 @@ impl App {
         scroll_preview_tex: None,
         scroll_preview_at: std::time::Instant::now(),
         preview_last: std::time::Instant::now(),
+        last_image_px: None,
             recorder: None,
             record_started: None,
             pending_record: None,

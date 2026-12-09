@@ -535,3 +535,20 @@ pub fn open_permission_settings(kind: PermissionKind) -> Result<(), PlatformErro
 pub fn permission_states() -> [PermissionState; PermissionKind::ALL.len()] {
     PermissionKind::ALL.map(permission_state)
 }
+
+/// 把已释放的页还给系统（Windows）。隐藏/退出编辑后调用，RSS 会立刻回落。
+#[cfg(windows)]
+pub fn trim_working_set() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn SetProcessWorkingSetSize(h: isize, min: usize, max: usize) -> i32;
+    }
+    // SAFETY: 只传本进程句柄与哨兵值，失败也无副作用。
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn trim_working_set() {}

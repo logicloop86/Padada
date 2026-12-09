@@ -468,6 +468,18 @@ impl<A: App> Shell<A> {
         let t_tess = Instant::now();
         let prims = ctx.tessellate(full.shapes, ppp);
         let tess_ms = t_tess.elapsed().as_secs_f64() * 1000.0;
+        let mut nprims = 0usize;
+        let mut nverts = 0usize;
+        let mut nidx = 0usize;
+        let mut biggest = 0usize;
+        for p in &prims {
+            if let egui::epaint::Primitive::Mesh(m) = &p.primitive {
+                nprims += 1;
+                nverts += m.vertices.len();
+                nidx += m.indices.len();
+                biggest = biggest.max(m.vertices.len());
+            }
+        }
         let t = Instant::now();
         let stats = root
             .surface
@@ -475,10 +487,14 @@ impl<A: App> Shell<A> {
             .render(&self.textures, &prims, [size.width, size.height], ppp, clear);
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!(
-                "[shell] root {}x{} tris={} px={} dirty={} full={} raster={:.2}ms",
+                "[shell] root {}x{} tris={} meshes={} verts={} idx={} big={} px={} dirty={} full={} raster={:.2}ms",
                 size.width,
                 size.height,
                 stats.triangles,
+                nprims,
+                nverts,
+                nidx,
+                biggest,
                 stats.pixels,
                 stats.dirty_area,
                 stats.full,
