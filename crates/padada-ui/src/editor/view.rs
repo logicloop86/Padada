@@ -28,6 +28,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
     let painter = ui.painter_at(full);
     let mut actions = Vec::new();
+    let toolbar_rect;
 
     // ---------- 画布布局 ----------
     let (iw, ih) = (
@@ -66,13 +67,15 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             image_rect.expand(tol).contains(p) || selection_frame.expand(tol).contains(p)
         });
     let mut pan_started = false;
+    // 全屏选区时浮动工具栏会落在图片内部：把底部工具条那条带从画布拖拽区里
+    // 挖掉，否则 hand-canvas 会抢走工具按钮的点击，表现为“所有工具都点不动”。
+    let mut hand_hit = image_rect.intersect(full);
+    if hand_hit.max.y > full.max.y - 80.0 {
+        hand_hit.max.y = (full.max.y - 80.0).max(hand_hit.min.y);
+    }
     if view.hand_tool && !inside_window {
         pan_started = ui
-            .interact(
-                image_rect.intersect(full),
-                Id::unique("hand-canvas"),
-                Sense::drag(),
-            )
+            .interact(hand_hit, Id::unique("hand-canvas"), Sense::drag())
             .on_hover_cursor(egui::CursorIcon::Grab)
             .drag_started_by(egui::PointerButton::Primary);
     }
@@ -162,6 +165,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let bar_x = (full.center().x + view.canvas_offset.x + follow_x - bar_w / 2.0)
         .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
     let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
+    toolbar_rect = Some(bar);
 
     painter.rect_filled(bar, cr(8), theme::toolbar_bg());
     painter.rect_stroke(bar, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
@@ -657,6 +661,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         pan_started,
         hand_button,
         action_bar,
+        toolbar: toolbar_rect,
     }
 }
 
