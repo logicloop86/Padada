@@ -38,24 +38,73 @@ impl App {
     }
 
     /// 复制到剪贴板，并写入历史。
+    ///
+    /// 全部放后台线程：剪贴板被别的程序占用时 arboard 会退避重试（最长约 1 秒），
+    /// 同步做会把“打对勾”卡死整整一秒；历史写盘（PNG + 缩略图 + JSON）也在里面。
     pub(crate) fn copy_current(&mut self, ctx: &Context) {
+        if self.copy_rx.is_some() {
+            return;
+        }
         let Some(img) = self.doc.as_ref().map(export::render) else {
             return;
         };
-        // 「压缩」档必须真的改变字节：先编码再解码，剪贴板里就是压缩后的像素。
-        let img = match self.settings.quality_clipboard {
-            OutputQuality::Original => img,
-            OutputQuality::Compressed => encode::compress(&img, encode::JPEG_QUALITY),
-        };
-        if let Err(e) = clipboard::copy_image(&img) {
-            self.toast(format!("复制失败：{e}"));
-            ctx.request_repaint();
+        let quality = self.settings.quality_clipboard;
+        let want_history = self.settings.history_enabled && !self.settings.history_locked;
+        let limit = self.settings.history_limit;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let history_tx = self.history_done_tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("padada-copy".into())
+            .spawn(move || {
+                // 「压缩」档必须真的改变字节：先编码再解码，剪贴板里就是压缩后的像素。
+                let img = match quality {
+                    OutputQuality::Original => img,
+                    OutputQuality::Compressed => encode::compress(&img, encode::JPEG_QUALITY),
+                };
+                let result = clipboard::copy_image(&img).map_err(|e| e.to_string());
+                if result.is_ok() && want_history {
+                    if let Ok(entry) = storage::push_history(&img, limit) {
+                        let _ = history_tx.send(entry);
+                    }
+                }
+                let _ = tx.send(result);
+                wake.request_repaint();
+            });
+        if spawned.is_err() {
+            self.toast("复制失败：无法启动复制线程");
             return;
         }
-        self.push_history(&img);
-        self.toast_copied("已复制到剪贴板");
-        self.schedule_close(650);
-        ctx.request_repaint();
+        self.copy_rx = Some(rx);
+    }
+
+    /// 非阻塞收取后台复制结果；成功后才提示并安排关窗。
+    pub(crate) fn poll_copy(&mut self, ctx: &Context) {
+        let Some(rx) = self.copy_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(result) => {
+                self.copy_rx = None;
+                match result {
+                    Ok(()) => {
+                        self.toast_copied("已复制到剪贴板");
+                        // 复制已经是后台完成，这里只留一小段让提示可见；
+                        // 原来 650ms 叠加同步写盘会让“打对勾”感觉要等一秒。
+                        self.schedule_close(300);
+                    }
+                    Err(e) => self.toast(format!("复制失败：{e}")),
+                }
+                ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.copy_rx = None;
+                self.toast("复制失败：后台线程已退出");
+            }
+        }
     }
 
     /// 保存为 PNG / JPEG：路径选择留在 UI 线程，编码/落盘/写历史都放后台。
@@ -190,16 +239,6 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.save_rx = None;
             }
-        }
-    }
-
-    /// 写入历史（受开关与上限约束）。
-    pub(crate) fn push_history(&mut self, img: &image::RgbaImage) {
-        if !self.settings.history_enabled || self.settings.history_locked {
-            return;
-        }
-        if let Ok(entry) = storage::push_history(img, self.settings.history_limit) {
-            self.history.insert(0, entry);
         }
     }
 
