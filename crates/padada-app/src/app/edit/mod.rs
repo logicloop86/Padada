@@ -1335,7 +1335,19 @@ impl App {
         // 注意：**不能**给纹理 tint 传黑色——egui 的纹理会乘以 tint 的 rgb，
         // 黑色 tint 会把整张冻结帧乘成纯黑（旧实现就是黑屏）。
         // 正确做法：原色画图，再叠一层半透明黑。
-        if let Some(bg) = &self.frozen_tex {
+        // 选区贴满整屏时，底图会完全盖住冻结帧和压暗层：这两层每帧要各画
+        // 一次 5.9M 像素（4K 下 10–20ms），纯属白费。整屏时直接跳过。
+        let covers_full = capture_rect
+            .map(|r| {
+                r.min.x <= full.min.x + 1.0
+                    && r.min.y <= full.min.y + 1.0
+                    && r.max.x >= full.max.x - 1.0
+                    && r.max.y >= full.max.y - 1.0
+            })
+            .unwrap_or(false);
+        if covers_full {
+            // 底图完全盖住整屏，什么背景都不用画。
+        } else if let Some(bg) = &self.frozen_tex {
             painter.image(
                 bg.id(),
                 full,
