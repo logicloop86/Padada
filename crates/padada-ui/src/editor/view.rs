@@ -393,6 +393,54 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 }
             }
 
+            // 虚线 / 实线开关（矩形、椭圆、直线、箭头）
+            let dashable = matches!(
+                effective_tool,
+                Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
+            );
+            if dashable {
+                let dx = if fillable {
+                    style_bar.max.x - PAD - 84.0
+                } else {
+                    style_bar.max.x - PAD - 24.0
+                };
+                let rect = ERect::from_min_size(
+                    pos2(dx, style_bar.center().y - 12.0),
+                    vec2(24.0, 24.0),
+                );
+                let resp = ui
+                    .interact(rect, Id::unique("dash-toggle"), Sense::click())
+                    .on_hover_text(tr(view.lang, "虚线 / 实线", "Dashed / solid"));
+                if view.dash {
+                    painter.rect_filled(rect, cr(5), theme::accent());
+                } else if resp.hovered() {
+                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                }
+                let ink = if view.dash {
+                    egui::Color32::WHITE
+                } else {
+                    theme::text()
+                };
+                let cy = rect.center().y;
+                if view.dash {
+                    for k in 0..3 {
+                        let x0 = rect.left() + 5.0 + k as f32 * 5.0;
+                        painter.line_segment(
+                            [pos2(x0, cy), pos2(x0 + 3.0, cy)],
+                            Stroke::new(2.0, ink),
+                        );
+                    }
+                } else {
+                    painter.line_segment(
+                        [pos2(rect.left() + 5.0, cy), pos2(rect.right() - 5.0, cy)],
+                        Stroke::new(2.0, ink),
+                    );
+                }
+                if resp.clicked() {
+                    actions.push(EditorAction::Dash(!view.dash));
+                }
+            }
+
             if boldable {
                 let rect = ERect::from_min_size(
                     pos2(style_bar.max.x - PAD - 24.0, style_bar.center().y - 12.0),

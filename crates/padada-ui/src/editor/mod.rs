@@ -41,6 +41,7 @@ pub enum EditorAction {
     InsertImage,
     /// 切换矩形/椭圆的填充。
     Filled(bool),
+    Dash(bool),
     /// 切换文字加粗。
     Bold(bool),
     /// 切换矩形圆角。
@@ -89,6 +90,8 @@ pub struct EditorView<'a> {
     pub font_size: f32,
     /// 矩形/椭圆是否填充。
     pub filled: bool,
+    /// 描边是否虚线。
+    pub dash: bool,
     /// 文字是否加粗。
     pub bold: bool,
     /// 矩形是否圆角。

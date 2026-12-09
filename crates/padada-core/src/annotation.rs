@@ -155,6 +155,9 @@ pub struct Annotation {
     pub width: f32,
     /// 矩形/椭圆是否填充
     pub filled: bool,
+    /// 描边是否用虚线（矩形/椭圆/直线/箭头）。
+    #[serde(default)]
+    pub dash: bool,
     /// 文字是否加粗。
     #[serde(default)]
     pub bold: bool,
@@ -195,6 +198,7 @@ impl Annotation {
             color: [255, 59, 48, 255],
             width: 4.0,
             filled: false,
+            dash: false,
             bold: false,
             corner: 0.0,
             outline: false,
@@ -486,6 +490,50 @@ pub fn point_segment_distance(p: Pt, a: Pt, b: Pt) -> f32 {
     let t = (((p.x - a.x) * abx + (p.y - a.y) * aby) / len2).clamp(0.0, 1.0);
     let proj = Pt::new(a.x + abx * t, a.y + aby * t);
     p.distance(proj)
+}
+
+
+/// 把一条折线切成虚线小段（图片坐标）；closed 表示首尾相接。
+///
+/// dash/gap 用图片像素，调用方一般传 width*3 和 width*2。
+pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<(Pt, Pt)> {
+    let mut out = Vec::new();
+    if points.len() < 2 {
+        return out;
+    }
+    let dash = dash.max(0.5);
+    let gap = gap.max(0.5);
+    let period = dash + gap;
+    let n = points.len();
+    let segs = if closed { n } else { n - 1 };
+    let mut phase = 0.0f32;
+    for i in 0..segs {
+        let a = points[i];
+        let b = points[(i + 1) % n];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len <= 0.0001 {
+            continue;
+        }
+        let mut t = 0.0f32;
+        while t < len - 0.0001 {
+            let p = (phase + t) % period;
+            if p < dash {
+                let step = (dash - p).min(len - t);
+                let t0 = t;
+                let t1 = (t + step).min(len);
+                let p0 = Pt::new(a.x + dx * (t0 / len), a.y + dy * (t0 / len));
+                let p1 = Pt::new(a.x + dx * (t1 / len), a.y + dy * (t1 / len));
+                out.push((p0, p1));
+                t = t1;
+            } else {
+                t += (period - p).min(len - t);
+            }
+        }
+        phase = (phase + len) % period;
+    }
+    out
 }
 
 #[cfg(test)]

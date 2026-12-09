@@ -74,6 +74,27 @@ fn round_rect_outline(r: padada_core::Rect, radius: f32, seg: usize) -> Vec<Pt> 
     pts
 }
 
+
+/// 用虚线笔画一条屏幕折线（dash 长度按屏幕像素给）。
+fn paint_dashed(
+    painter: &egui::Painter,
+    pts: &[egui::Pos2],
+    closed: bool,
+    width: f32,
+    color: Color32,
+    dash_px: f32,
+) {
+    let core: Vec<Pt> = pts.iter().map(|p| Pt::new(p.x, p.y)).collect();
+    for (a, b) in
+        padada_core::annotation::dashed_segments(&core, closed, dash_px, dash_px * 0.66)
+    {
+        painter.line_segment(
+            [egui::pos2(a.x, a.y), egui::pos2(b.x, b.y)],
+            Stroke::new(width, color),
+        );
+    }
+}
+
 pub fn paint_annotation(
     painter: &egui::Painter,
     a: &Annotation,
@@ -106,6 +127,9 @@ pub fn paint_annotation(
                     let radius = cr((a.corner * spx).clamp(0.0, 32.0) as u8);
                     if a.filled {
                         painter.rect_filled(r, radius, color);
+                    } else if a.dash {
+                        let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+                        paint_dashed(painter, &pts, true, width, color, (width * 3.0).max(3.0));
                     } else {
                         painter.rect_stroke(r, radius, Stroke::new(width, color), egui::StrokeKind::Middle);
                     }
@@ -131,6 +155,16 @@ pub fn paint_annotation(
                     } else {
                         painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
                     }
+                } else if a.dash {
+                    let c = r.center();
+                    let radii = r.size() / 2.0;
+                    let pts: Vec<egui::Pos2> = (0..64)
+                        .map(|i| {
+                            let t = i as f32 / 64.0 * std::f32::consts::TAU;
+                            egui::pos2(c.x + radii.x * t.cos(), c.y + radii.y * t.sin())
+                        })
+                        .collect();
+                    paint_dashed(painter, &pts, true, width, color, (width * 3.0).max(3.0));
                 } else if a.filled {
                     painter.add(egui::Shape::ellipse_filled(r.center(), r.size() / 2.0, color));
                 } else {
@@ -150,6 +184,15 @@ pub fn paint_annotation(
                         .map(|p| rp(p))
                         .collect();
                     painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
+                } else if a.dash {
+                    paint_dashed(
+                        painter,
+                        &[rp(a.points[0]), rp(a.points[1])],
+                        false,
+                        width,
+                        color,
+                        (width * 3.0).max(3.0),
+                    );
                 } else {
                     painter.line_segment(
                         [rp(a.points[0]), rp(a.points[1])],
@@ -179,6 +222,15 @@ pub fn paint_annotation(
                         .map(|p| rp(p))
                         .collect();
                     painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
+                } else if a.dash {
+                    paint_dashed(
+                        painter,
+                        &[from, base],
+                        false,
+                        width,
+                        color,
+                        (width * 3.0).max(3.0),
+                    );
                 } else {
                     painter.line_segment([from, base], Stroke::new(width, color));
                 }

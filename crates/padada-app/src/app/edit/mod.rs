@@ -299,6 +299,7 @@ impl App {
                                             if a.kind.is_area() {
                                                 self.filled = a.filled;
                                             }
+                                            self.dash = a.dash;
                                             if matches!(a.kind, AnnotationKind::Text(_)) {
                                                 self.bold = a.bold;
                                                 self.outline = a.outline;
@@ -413,9 +414,15 @@ impl App {
                             _ => {
                                 doc.snapshot();
                                 let id = doc.create(tool, vec![ip, ip], color, width, font_size);
-                                if matches!(tool, Tool::Rect | Tool::Ellipse) {
+                                if matches!(
+                                    tool,
+                                    Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
+                                ) {
                                     if let Some(a) = id.and_then(|id| doc.get_mut(id)) {
-                                        a.filled = self.filled;
+                                        if matches!(tool, Tool::Rect | Tool::Ellipse) {
+                                            a.filled = self.filled;
+                                        }
+                                        a.dash = self.dash;
                                         if matches!(tool, Tool::Rect) && self.rounded {
                                             a.corner = 12.0;
                                         }
@@ -641,6 +648,7 @@ impl App {
                                 if a.kind.is_area() {
                                     self.filled = a.filled;
                                 }
+                                self.dash = a.dash;
                                 if matches!(a.kind, AnnotationKind::Text(_)) {
                                     self.bold = a.bold;
                                     self.outline = a.outline;
@@ -744,6 +752,10 @@ impl App {
                 EditorAction::Filled(f) => {
                     self.filled = f;
                     self.restyle_selected(|a| a.filled = f);
+                }
+                EditorAction::Dash(d) => {
+                    self.dash = d;
+                    self.restyle_selected(|a| a.dash = d);
                 }
                 EditorAction::Bold(b) => {
                     self.bold = b;
@@ -1330,6 +1342,7 @@ impl App {
             width: self.width,
             font_size: self.font_size,
             filled: self.filled,
+            dash: self.dash,
             bold: self.bold,
             rounded: self.rounded,
             outline: self.outline,
