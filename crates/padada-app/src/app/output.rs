@@ -91,10 +91,16 @@ impl App {
                 self.copy_rx = None;
                 match result {
                     Ok(()) => {
-                        self.toast_copied("已复制到剪贴板");
-                        // 剪贴板已经写好，只需要让“已复制”提示闪一下；
-                        // 原来 650ms + 同步历史写盘 = 感觉要等一秒。
-                        self.schedule_close(120);
+                        // 复制完成就立刻收起编辑器：不再等“提示停留”的 120ms。
+                        // 反馈改由独立小浮窗承担（它不随编辑器一起消失）。
+                        if self.settings.copy_toast {
+                            self.toast_view_text = Some("已复制到剪贴板".to_owned());
+                            self.toast_view_until = Some(
+                                std::time::Instant::now()
+                                    + std::time::Duration::from_millis(1100),
+                            );
+                        }
+                        self.go_hidden(ctx);
                     }
                     Err(e) => self.toast(format!("复制失败：{e}")),
                 }

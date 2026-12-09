@@ -36,9 +36,63 @@ impl App {
         }
     }
 
-    /// 安排「过一会儿自动隐藏窗口」（复制成功后用）。
-    pub(crate) fn schedule_close(&mut self, ms: u64) {
-        self.hide_at = Some(Instant::now() + Duration::from_millis(ms));
+    /// 复制成功后的独立小浮窗：编辑器已经立刻收起，提示不能跟着一起消失。
+    ///
+    /// 用 deferred viewport 单独开一个小窗口，到点后停止 show，外壳会回收它。
+    pub(crate) fn show_toast_viewport(&mut self, ctx: &egui::Context) {
+        let Some(until) = self.toast_view_until else {
+            return;
+        };
+        let now = Instant::now();
+        if now >= until {
+            self.toast_view_until = None;
+            self.toast_view_text = None;
+            return;
+        }
+        let Some(text) = self.toast_view_text.clone() else {
+            return;
+        };
+        let id = egui::ViewportId::from_hash_of("padada-copy-toast");
+        let bounds = padada_platform::monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.bounds)
+            .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        let w = 220.0f32;
+        let h = 44.0f32;
+        // 主屏 bounds 含任务栏；再抬 96pt，避免提示压在任务栏上。
+        let pos = egui::pos2(bounds.x + bounds.w - w - 24.0, bounds.y + bounds.h - h - 96.0);
+        let builder = egui::ViewportBuilder::default()
+            .with_title("padada-copy-toast")
+            .with_decorations(false)
+            .with_always_on_top()
+            .with_taskbar(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_inner_size([w, h])
+            .with_position(pos);
+        ctx.show_viewport_deferred(id, builder, move |ctx, _class| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    let rect = ui.max_rect();
+                    let painter = ui.painter();
+                    painter.rect_filled(
+                        rect,
+                        egui::CornerRadius::from(10),
+                        egui::Color32::from_black_alpha(212),
+                    );
+                    padada_ui::widgets::text_ink_centered(
+                        painter,
+                        rect,
+                        &text,
+                        egui::FontId::proportional(13.0),
+                        egui::Color32::WHITE,
+                        w - 20.0,
+                    );
+                });
+        });
+        ctx.request_repaint_after(Duration::from_millis(100));
     }
 
     /// 到点则该隐藏。

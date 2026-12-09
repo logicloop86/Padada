@@ -338,8 +338,11 @@ impl<A: App> Shell<A> {
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
         window.set_visible(true);
-        // 贴图/历史面板需要键盘（Esc、快捷键），创建后主动拿一次焦点。
-        window.focus_window();
+        // 贴图/历史面板需要键盘（Esc、快捷键），创建后主动拿一次焦点；
+        // 提示浮窗（builder.active = Some(false)）不该抢焦点。
+        if builder.active.unwrap_or(true) {
+            window.focus_window();
+        }
         window.request_redraw();
         Some(Viewport {
             surface,
