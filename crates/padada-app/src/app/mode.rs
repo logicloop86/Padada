@@ -15,26 +15,10 @@ pub enum Mode {
     Settings,
 }
 
-/// 滚动截图的运行态。
+/// 滚动截图的运行态（抓帧/拼接在后台线程，UI 只留窗口位置）。
 pub struct ScrollCapture {
-    pub stitched: image::RgbaImage,
-    pub prev: image::RgbaImage,
-    pub selection: Rect,
     pub bounds: Rect,
-    pub scale: f32,
     pub status_pos: egui::Pos2,
-    pub frames: usize,
-    pub misses: u32,
-    /// 连续多少帧页面没动（自动滚动到页尾时用来收尾）。
-    pub stalls: u32,
-    pub last_shot: std::time::Instant,
-    pub hint: Option<String>,
-    /// 是否已经开始：false 时先让用户选「自动滚动 / 手动滚动」。
-    pub started: bool,
-    /// 自动滚动：每抓一帧就模拟一次滚轮；false = 手动滚动。
-    pub auto: bool,
-    /// 选区中心的屏幕逻辑点（发送滚轮前再乘 scale 换成物理像素）。
-    pub scroll_pt: egui::Pos2,
 }
 
 /// 当前正在进行的指针拖拽。一个字段记录所有拖拽类型，避免到处散落布尔开关。

@@ -187,8 +187,6 @@ pub struct App {
     pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
     /// 滚动截图后台任务（抓屏 + 拼接）。
     pub(crate) scroll_job: Option<std::sync::Arc<std::sync::Mutex<crate::app::global::ScrollJob>>>,
-    /// 滚动模式帧计数（仅调试日志节流用）。
-    pub(crate) scroll_debug_tick: u32,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
@@ -365,7 +363,6 @@ impl App {
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
         scroll_job: None,
-        scroll_debug_tick: 0,
             recorder: None,
             record_started: None,
             pending_record: None,
