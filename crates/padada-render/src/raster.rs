@@ -376,8 +376,16 @@ fn try_blit_quad(
     for y in dy0..dy1 {
         let sy = sy_base as usize + (y - y0 as i32) as usize;
         let sx0 = sx_base as usize + (dx0 - x0 as i32) as usize;
+        // 1:1 快速路径用四舍五入后的 x0/x1 推 w/h，图像矩形带小数
+        // （缩放过、或落点不是整数）时可能比纹理多出 1 像素，
+        // 直接切片会越界 panic（release 下 panic=abort，表现为“自动退出”）。
         let n = (dx1 - dx0) as usize;
-        let src = &tex.pixels()[sy * src_w + sx0..sy * src_w + sx0 + n];
+        let start = sy * src_w + sx0;
+        let n = n.min(tex.pixels().len().saturating_sub(start));
+        if n == 0 {
+            continue;
+        }
+        let src = &tex.pixels()[start..start + n];
         let dst_off = band_index(size, band_y0, dx0, y);
         let dst = &mut out[dst_off..dst_off + n];
         for (d, s) in dst.iter_mut().zip(src.iter()) {
