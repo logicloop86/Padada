@@ -536,12 +536,25 @@ impl App {
                             });
                         }
                         padada_core::stitch::Step::NoOverlap => {
-                            sc.misses += 1;
+                            // 滚太快没对上重叠：整帧接上去，宁可重复一屏也不丢内容。
+                            let w = sc.stitched.width();
+                            let h0 = frame.height();
+                            let mut out =
+                                image::RgbaImage::new(w, sc.stitched.height() + h0);
+                            image::imageops::overlay(&mut out, &sc.stitched, 0, 0);
+                            image::imageops::overlay(
+                                &mut out,
+                                &frame,
+                                0,
+                                sc.stitched.height() as i64,
+                            );
+                            sc.stitched = out;
+                            sc.prev = frame;
+                            sc.frames += 1;
+                            sc.misses = 0;
                             sc.stalls = 0;
-                            // 画面变了（用户滚太快没对上重叠），说明还在滚，
-                            // 不能算进“停止滚动”的空闲计时。
                             sc.last_change = Instant::now();
-                            sc.hint = Some("滚太快了，没找到重叠；慢一点更完整".into());
+                            sc.hint = Some("重叠不足，已整帧接上".into());
                         }
                     }
                 } else {
