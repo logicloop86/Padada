@@ -144,6 +144,9 @@ pub struct App {
     pub(crate) history: Vec<padada_core::history::HistoryEntry>,
     pub(crate) thumbs: HashMap<String, TextureHandle>,
     pub(crate) settings_tab: SettingsTab,
+    /// 录制页的麦克风名字。只在进入该页时问一次系统，避免每帧枚举设备。
+    pub(crate) mic_device_names: Vec<String>,
+    pub(crate) mic_devices_ready: bool,
     /// 正在录制的快捷键动作（设置页「录制」按钮触发）
     pub(crate) recording: Option<padada_core::shortcut::Action>,
     /// 双击修饰键录制的瞬态：上次按下的修饰键与四个键的上一帧状态。
@@ -345,6 +348,8 @@ impl App {
             history: Vec::new(),
             thumbs: HashMap::new(),
             settings_tab: initial_tab.unwrap_or(SettingsTab::General),
+            mic_device_names: Vec::new(),
+            mic_devices_ready: false,
             recording: None,
             rec_mod_last: None,
             rec_mod_down: [false; 4],

@@ -306,6 +306,7 @@ fn capture_configuration(
     configure_region(&config, &display, &filter, request.region)?;
     unsafe {
         config.setMinimumFrameInterval(CMTime::new(1, request.fps.clamp(1, 60) as i32));
+        config.setShowsCursor(true);
         config.setCapturesAudio(request.system_audio);
         config.setExcludesCurrentProcessAudio(true);
     }

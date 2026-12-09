@@ -69,7 +69,7 @@
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
 | 42 | 图片合并 | 多图拼接、拖拽排序、设置持久化 | core::merge | ✅ 多选竖排合并（白底/居中/12px 间隔），core 单测覆盖 |
-| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（含可选系统声）；Windows 原生无声 MP4。GIF 和麦克风待接原生实现（见 #90/#91） |
+| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（含可选系统声）；Windows 原生 MP4，系统声与麦克风可分别打开并混成一条 AAC。GIF 和 macOS 麦克风仍待接（见 #90/#91） |
 | 44 | 文本二维码 | 文本/剪贴板生成、编辑器内识别 | core::qrcode | ✅ 托盘「文本二维码」读取剪贴板，生成二维码进编辑器；编辑器内识别未做 |
 | 45 | 历史再进编辑器 | 复用不重截 | app | ✅ |
 
@@ -237,6 +237,6 @@ python3 tools/ui_check.py                                          # 含静态�
 | # | 功能 | 原版/目标行为 | 归属 | 状态 |
 |---|---|---|---|---|
 | 90a | Windows 原生无声区域录制 | 在 Windows 交互桌面用 `padada.exe --capture` 框选单屏区域，录制 3–5 秒，点击停止并回放 MP4，核对 H.264、尺寸及实际时长 | platform::win::record + app::recording | 🟡 当前工作树通过 Windows x64 MSVC 全目标交叉检查，成功链接 `padada.exe`。历史 Windows 会话的测试画面 H.264/MP4 封装通过，显示器采集曾返回 `0x80070005`，真实显示器采集待验收 |
-| 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用 |
-| 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | ⬜ 原生有声 MP4 和 GIF 待实现 |
-| 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | ⬜ Windows 系统声、两端原生麦克风和混音待实现。当前录制页按平台能力禁用未接音源 |
+| 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用，画面包含鼠标光标 |
+| 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | 🟡 无声、系统声、麦克风和双路混音的 H.264/AAC MP4 已接，画面包含鼠标光标。GIF 未接。框选回放仍待验收（历史采集曾返回 `0x80070005`） |
+| 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | 🟡 Windows 系统声与麦克风已混成一条 AAC。macOS 麦克风和长录音画同步仍待接 |

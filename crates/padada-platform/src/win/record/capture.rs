@@ -129,6 +129,8 @@ impl Capture {
             Ok(())
         }))?;
         let session = pool.CreateCaptureSession(&item)?;
+        // 默认不采集光标。旧系统拒绝这个开关时，仍然录画面。
+        let _ = session.SetIsCursorCaptureEnabled(true);
         let capture = Self {
             session,
             pool,

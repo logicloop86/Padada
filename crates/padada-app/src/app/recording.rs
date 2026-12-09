@@ -62,7 +62,8 @@ impl App {
             && padada_platform::record::record_system_audio_supported();
         let mic =
             if self.settings.record_mic && padada_platform::record::record_microphone_supported() {
-                self.settings.mic_device.clone()
+                // 开关打开且设备为「系统默认」时 mic_device 是 None，不能当成“不录”。
+                Some(self.settings.mic_device.clone().unwrap_or_default())
             } else {
                 None
             };
