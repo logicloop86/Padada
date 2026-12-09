@@ -1177,7 +1177,8 @@ impl App {
                 cmd && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)),
                 cmd && i.key_pressed(Key::Minus),
                 cmd && i.key_pressed(Key::Num0),
-                if cmd { i.smooth_scroll_delta.y } else { 0.0 },
+                // 滚轮直接缩放（不需要按 Ctrl）；Ctrl+滚轮同样生效。
+                i.smooth_scroll_delta.y,
             )
         });
         if zoom_reset {
