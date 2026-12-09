@@ -38,10 +38,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let zoom = view.zoom.clamp(0.1, 8.0);
     let (image_rect, spx) = match view.preferred_rect {
         // 浮动编辑：画布就地贴在选区上（与截图时的屏幕位置、物理像素 1:1）。
-        Some(r) => (
-            ERect::from_center_size(r.center(), r.size() * zoom),
-            (r.width() / iw).max(0.0001) * zoom,
-        ),
+        // 必须按图片宽高比等比缩放：只拿 r.width()/iw 会在 r 与图片比例不一致时
+        // 把图纵向拉伸，指针映射用同一个 spx 就出现“越往下画越偏上”。
+        Some(r) => {
+            let base = (r.width() / iw).min(r.height() / ih).max(0.0001);
+            let spx = base * zoom;
+            (
+                ERect::from_center_size(r.center(), vec2(iw * spx, ih * spx)),
+                spx,
+            )
+        }
         None => {
             let margin = 92.0;
             let avail = vec2(full.width() - margin * 2.0, full.height() - margin * 2.0);

@@ -1218,7 +1218,13 @@ impl App {
         }
         let full = ui.max_rect();
         self.update_canvas_pan(&ctx, full);
-        let capture_pixels = self.frozen.as_ref().map(|frozen| frozen.dimensions());
+        // 注意：窗口点选（带投影）时 self.frozen 可能是裁剪后的文档图，
+        // 用它当“冻结帧尺寸”会把窗口画布映射到整屏，比例尺错掉。
+        // 冻结帧纹理始终是整屏，尺寸只认它。
+        let capture_pixels = self
+            .frozen_tex
+            .as_ref()
+            .map(|t| (t.size()[0] as u32, t.size()[1] as u32));
         let capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full, pixels));
         let shifted_capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full.translate(self.canvas_offset), pixels));
         let drag_original = shifted_capture_map.and_then(|map| self.update_capture_drag(&ctx, map));
