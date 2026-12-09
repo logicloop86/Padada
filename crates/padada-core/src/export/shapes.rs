@@ -362,10 +362,13 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                     } else {
                         a.width
                     };
+                    // 画笔用平头收笔：圆头会在起笔/收笔各多出半个线宽。
+                    let mut stroke = stroke_of(width);
+                    stroke.line_cap = LineCap::Butt;
                     pixmap.stroke_path(
                         &path,
                         &paint_of(color),
-                        &stroke_of(width),
+                        &stroke,
                         Transform::identity(),
                         None,
                     );

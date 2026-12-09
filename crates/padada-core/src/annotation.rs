@@ -292,13 +292,17 @@ impl Annotation {
     /// 手绘笔触：按点序号做确定性抖动，预览与导出共用。
     pub fn sketch_points(&self, phase: f32) -> Vec<Pt> {
         let amp = (self.width * 0.35).clamp(0.6, 2.2);
+        let last = self.points.len().saturating_sub(1);
         self.points
             .iter()
             .enumerate()
             .map(|(i, p)| {
+                // 两端不做抖动：起笔/收笔必须正好落在用户画的位置，不能“多出来”。
+                let edge = (i.min(last.saturating_sub(i)) as f32 / 2.0).min(1.0);
+                let a = amp * edge;
                 let n = (i as f32 * 1.7 + phase).sin();
                 let m = (i as f32 * 2.3 + phase * 1.7).cos();
-                Pt::new(p.x + n * amp, p.y + m * amp)
+                Pt::new(p.x + n * a, p.y + m * a)
             })
             .collect()
     }
