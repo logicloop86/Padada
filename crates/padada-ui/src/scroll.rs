@@ -107,7 +107,11 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
     let hint = view.hint.unwrap_or(if view.auto {
         tr(view.lang, "自动滚动中…", "Auto scrolling…")
     } else {
-        tr(view.lang, "请手动滚动页面，自动拼接中…", "Scroll manually, auto stitching…")
+        tr(
+            view.lang,
+            "滚页面拼接 · P 放大预览 · Enter 完成",
+            "Scroll to stitch · P preview · Enter done",
+        )
     });
     widgets::text_ink_left(
         p,
