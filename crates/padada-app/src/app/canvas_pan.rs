@@ -18,6 +18,7 @@ impl App {
     /// 手形拖选区时只移动虚线框，截图留在原地。整张画布平移要拖工具栏上的手形按钮。
     pub(super) fn enter_editor_canvas(&mut self) {
         self.reset_canvas_pan();
+        self.canvas_zoom = 1.0;
         self.hand_tool = true;
     }
 

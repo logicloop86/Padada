@@ -72,6 +72,8 @@ pub struct EditorView<'a> {
     /// Live crop of the frozen screen. The previous preview may be drawn in its original position.
     pub capture_drag: Option<CaptureDragPreview<'a>>,
     pub canvas_offset: Vec2,
+    /// 预览图缩放倍数（1.0 = 适应窗口）。
+    pub zoom: f32,
     pub hand_tool: bool,
     /// 指定画布在屏幕上的位置（padada 的浮动编辑：图片就地贴在选区上）；
     /// 为 None 时按「居中、最大不超过原尺寸」自动布局（历史图再编辑走这条路）。

@@ -85,6 +85,8 @@ pub struct App {
     pub(crate) preview_tex: Option<TextureHandle>,
     pub(crate) preview_dirty: bool,
     pub(crate) canvas_offset: egui::Vec2,
+    /// 预览图缩放倍数（1.0 = 适应窗口）。Ctrl+滚轮 / Ctrl+± / Ctrl+0 控制。
+    pub(crate) canvas_zoom: f32,
     pub(crate) hand_tool: bool,
     pub(crate) tool: Tool,
     pub(crate) color: Color32,
@@ -307,6 +309,7 @@ impl App {
             preview_tex: None,
             preview_dirty: false,
             canvas_offset: egui::Vec2::ZERO,
+        canvas_zoom: 1.0,
             hand_tool: false,
             active_id: None,
             selected: None,

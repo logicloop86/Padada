@@ -1170,6 +1170,29 @@ impl App {
         if self.preview_dirty {
             self.rebuild_preview(&ctx);
         }
+        // 预览图缩放：Ctrl+滚轮、Ctrl+= / Ctrl+-、Ctrl+0 复位。
+        let (zoom_in, zoom_out, zoom_reset, wheel) = ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            (
+                cmd && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)),
+                cmd && i.key_pressed(Key::Minus),
+                cmd && i.key_pressed(Key::Num0),
+                if cmd { i.smooth_scroll_delta.y } else { 0.0 },
+            )
+        });
+        if zoom_reset {
+            self.canvas_zoom = 1.0;
+        }
+        if zoom_in {
+            self.canvas_zoom = (self.canvas_zoom * 1.2).min(8.0);
+        }
+        if zoom_out {
+            self.canvas_zoom = (self.canvas_zoom / 1.2).max(0.1);
+        }
+        if wheel != 0.0 {
+            self.canvas_zoom =
+                (self.canvas_zoom * (1.0 + wheel * 0.0015)).clamp(0.1, 8.0);
+        }
         let handling_capture_drag = self.drag.is_capture_adjustment();
         if matches!(self.drag, Drag::ResizingSelection { .. } | Drag::MovingSelection { .. })
             && self.text_editor.is_none()
@@ -1296,6 +1319,7 @@ impl App {
             image_size,
             capture_drag: drag_preview,
             canvas_offset: self.canvas_offset,
+            zoom: self.canvas_zoom,
             hand_tool: self.hand_tool,
             preferred_rect: capture_rect,
             frame_rect,
