@@ -14,7 +14,8 @@ use super::App;
 
 /// 后台保存完成后回传的结果。
 pub(crate) struct SaveDone {
-    pub path: PathBuf,
+    /// None = 用户在保存对话框里取消了。
+    pub path: Option<PathBuf>,
     pub result: Result<(), String>,
     pub history: Option<padada_core::history::HistoryEntry>,
 }
@@ -79,44 +80,74 @@ impl App {
         let stem = self.expanded_image_name(&dir, &img);
         let default_name = format!("{stem}.{ext}");
 
-        let path = if self.settings.ask_save_path {
-            rfd::FileDialog::new()
-                .set_directory(&dir)
-                .set_file_name(&default_name)
-                .add_filter(if compressed { "JPEG" } else { "PNG" }, &[ext])
-                .save_file()
-        } else {
-            Some(unique_path(&dir.join(&default_name)))
-        };
-        let Some(path) = path else { return };
-
+        // 保存对话框也走后台线程：编辑窗口是全屏置顶的，同步弹 rfd 会
+        // 1) 对话框被压在置顶窗口后面，2) 整个 UI 线程被模态循环卡住。
+        // 线程里弹框 + 编码 + 落盘，主线程先降到普通层，对话框就能到前面。
+        let ask = self.settings.ask_save_path;
         let want_history = self.settings.history_enabled && !self.settings.history_locked;
         let limit = self.settings.history_limit;
         let quality = encode::JPEG_QUALITY;
+        let dir2 = dir.clone();
+        let name2 = default_name.clone();
+        let filter = if compressed { "JPEG" } else { "PNG" };
+        if ask {
+            self.save_lowered = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::viewport::WindowLevel::Normal,
+            ));
+        }
         let (tx, rx) = std::sync::mpsc::channel();
-        let path2 = path.clone();
         let img2 = img.clone();
-        std::thread::spawn(move || {
-            let result = if compressed {
-                encode::jpeg_bytes(&img2, quality)
-                    .map_err(|e| e.to_string())
-                    .and_then(|bytes| std::fs::write(&path2, bytes).map_err(|e| e.to_string()))
-            } else {
-                img2
-                    .save_with_format(&path2, image::ImageFormat::Png)
-                    .map_err(|e| e.to_string())
-            };
-            let history = if result.is_ok() && want_history {
-                storage::push_history(&img2, limit).ok()
-            } else {
-                None
-            };
-            let _ = tx.send(SaveDone {
-                path: path2,
-                result,
-                history,
+        let spawned = std::thread::Builder::new()
+            .name("padada-save".into())
+            .spawn(move || {
+                let path = if ask {
+                    rfd::FileDialog::new()
+                        .set_directory(&dir2)
+                        .set_file_name(&name2)
+                        .add_filter(filter, &[ext])
+                        .save_file()
+                } else {
+                    Some(unique_path(&dir2.join(&name2)))
+                };
+                let Some(path) = path else {
+                    let _ = tx.send(SaveDone {
+                        path: None,
+                        result: Ok(()),
+                        history: None,
+                    });
+                    return;
+                };
+                let result = if compressed {
+                    encode::jpeg_bytes(&img2, quality)
+                        .map_err(|e| e.to_string())
+                        .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
+                } else {
+                    img2
+                        .save_with_format(&path, image::ImageFormat::Png)
+                        .map_err(|e| e.to_string())
+                };
+                let history = if result.is_ok() && want_history {
+                    storage::push_history(&img2, limit).ok()
+                } else {
+                    None
+                };
+                let _ = tx.send(SaveDone {
+                    path: Some(path),
+                    result,
+                    history,
+                });
             });
-        });
+        if spawned.is_err() {
+            if self.save_lowered {
+                self.save_lowered = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                    egui::viewport::WindowLevel::AlwaysOnTop,
+                ));
+            }
+            self.toast("无法启动保存线程");
+            return;
+        }
         self.save_rx = Some(rx);
         self.toast("正在保存…");
         ctx.request_repaint_after(std::time::Duration::from_millis(60));
@@ -130,17 +161,26 @@ impl App {
         match rx.try_recv() {
             Ok(done) => {
                 self.save_rx = None;
-                match done.result {
-                    Ok(()) => {
+                if self.save_lowered {
+                    self.save_lowered = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                        egui::viewport::WindowLevel::AlwaysOnTop,
+                    ));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                match (done.path, done.result) {
+                    (Some(path), Ok(())) => {
                         if let Some(entry) = done.history {
                             self.history.insert(0, entry);
                         }
-                        self.toast(format!("已保存：{}", done.path.display()));
+                        self.toast(format!("已保存：{}", path.display()));
                         if self.settings.show_in_finder {
-                            let _ = padada_platform::shell::reveal_in_file_manager(&done.path);
+                            let _ = padada_platform::shell::reveal_in_file_manager(&path);
                         }
                     }
-                    Err(e) => self.toast(format!("保存失败：{e}")),
+                    (Some(_), Err(e)) => self.toast(format!("保存失败：{e}")),
+                    // 用户取消：不提示，只恢复窗口层级。
+                    (None, _) => {}
                 }
                 ctx.request_repaint();
             }

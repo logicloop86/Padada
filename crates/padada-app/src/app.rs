@@ -170,6 +170,8 @@ pub struct App {
     pub(crate) upload_provider: Option<String>,
     /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
+    /// 保存对话框期间是否把编辑窗口临时降成了普通层。
+    pub(crate) save_lowered: bool,
     /// 历史缩略图后台解码的结果通道。
     pub(crate) thumb_rx: Option<Receiver<(String, image::RgbaImage)>>,
     image_picker: image_picker::ImagePicker,
@@ -340,6 +342,7 @@ impl App {
             upload_rx: None,
             upload_provider: None,
             save_rx: None,
+        save_lowered: false,
             thumb_rx: None,
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
