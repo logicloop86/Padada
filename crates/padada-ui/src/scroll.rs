@@ -41,7 +41,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
 
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 8.0), full.max - vec2(14.0, 50.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 8.0), full.max - vec2(14.0, 88.0)),
         tr(view.lang, "滚动截图", "Scrolling capture"),
         theme::text_label_medium(),
         theme::text(),
@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
 
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 32.0), full.max - vec2(14.0, 30.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 30.0), full.max - vec2(14.0, 66.0)),
         &format!(
             "{} {} · {} {} px",
             tr(view.lang, "已拼接", "Stitched"),
@@ -111,7 +111,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
     });
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 47.0), full.max - vec2(14.0, 42.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 52.0), full.max - vec2(14.0, 38.0)),
         hint,
         theme::text_note(),
         theme::text_dim(),
