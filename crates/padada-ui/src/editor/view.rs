@@ -216,11 +216,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         let roundable = effective_tool == Tool::Rect;
         let outlineable = effective_tool == Tool::Text;
         let sketchable = effective_tool == Tool::Pen;
+        let dashable = matches!(
+            effective_tool,
+            Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
+        );
+        // 虚线按钮比普通 24×24 开关宽（48），按两格给它留位置。
         let extra = fillable as u8
             + boldable as u8
             + roundable as u8
             + outlineable as u8
-            + sketchable as u8;
+            + sketchable as u8
+            + dashable as u8 * 2;
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
@@ -366,9 +372,18 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 );
             }
 
+            // 虚线/实线放在最右侧，做成 48×26 的文字按钮，避免 24×24 太难点。
+            let dash_w = 48.0;
+            let dash_x = style_bar.max.x - PAD - dash_w;
+            let fill_x = if dashable {
+                dash_x - 30.0
+            } else {
+                style_bar.max.x - PAD - 24.0
+            };
+
             if fillable {
                 let rect = ERect::from_min_size(
-                    pos2(style_bar.max.x - PAD - 24.0, style_bar.center().y - 12.0),
+                    pos2(fill_x, style_bar.center().y - 12.0),
                     vec2(24.0, 24.0),
                 );
                 let resp = ui
@@ -393,49 +408,46 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 }
             }
 
-            // 虚线 / 实线开关（矩形、椭圆、直线、箭头）
-            let dashable = matches!(
-                effective_tool,
-                Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
-            );
             if dashable {
-                let dx = if fillable {
-                    style_bar.max.x - PAD - 84.0
-                } else {
-                    style_bar.max.x - PAD - 24.0
-                };
                 let rect = ERect::from_min_size(
-                    pos2(dx, style_bar.center().y - 12.0),
-                    vec2(24.0, 24.0),
+                    pos2(dash_x, style_bar.center().y - 13.0),
+                    vec2(dash_w, 26.0),
                 );
                 let resp = ui
                     .interact(rect, Id::unique("dash-toggle"), Sense::click())
-                    .on_hover_text(tr(view.lang, "虚线 / 实线", "Dashed / solid"));
+                    .on_hover_text(tr(view.lang, "切换实线 / 虚线", "Solid / dashed"));
                 if view.dash {
-                    painter.rect_filled(rect, cr(5), theme::accent());
-                } else if resp.hovered() {
-                    painter.rect_filled(rect, cr(5), theme::tile_hover());
+                    painter.rect_filled(rect, cr(6), theme::accent());
+                } else {
+                    painter.rect_filled(
+                        rect,
+                        cr(6),
+                        if resp.hovered() {
+                            theme::tile_hover()
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        },
+                    );
+                    painter.rect_stroke(
+                        rect,
+                        cr(6),
+                        Stroke::new(1.0, theme::toolbar_border()),
+                        egui::StrokeKind::Inside,
+                    );
                 }
                 let ink = if view.dash {
                     egui::Color32::WHITE
                 } else {
                     theme::text()
                 };
-                let cy = rect.center().y;
-                if view.dash {
-                    for k in 0..3 {
-                        let x0 = rect.left() + 5.0 + k as f32 * 5.0;
-                        painter.line_segment(
-                            [pos2(x0, cy), pos2(x0 + 3.0, cy)],
-                            Stroke::new(2.0, ink),
-                        );
-                    }
-                } else {
-                    painter.line_segment(
-                        [pos2(rect.left() + 5.0, cy), pos2(rect.right() - 5.0, cy)],
-                        Stroke::new(2.0, ink),
-                    );
-                }
+                crate::widgets::text_ink_centered(
+                    &painter,
+                    rect,
+                    tr(view.lang, if view.dash { "虚线" } else { "实线" }, if view.dash { "Dash" } else { "Solid" }),
+                    theme::text_label(),
+                    ink,
+                    rect.width() - 6.0,
+                );
                 if resp.clicked() {
                     actions.push(EditorAction::Dash(!view.dash));
                 }
@@ -472,8 +484,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             }
 
             if roundable {
+                let round_x = if dashable {
+                    fill_x - 30.0
+                } else {
+                    style_bar.max.x - PAD - 54.0
+                };
                 let rect = ERect::from_min_size(
-                    pos2(style_bar.max.x - PAD - 24.0 - 30.0, style_bar.center().y - 12.0),
+                    pos2(round_x, style_bar.center().y - 12.0),
                     vec2(24.0, 24.0),
                 );
                 let resp = ui
