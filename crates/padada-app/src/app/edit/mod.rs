@@ -1185,9 +1185,11 @@ impl App {
             // 全屏大图导出一次要几十毫秒：连续快速画时每笔都同步重建会把
             // 输入事件挤掉（表现为“画着画着就不出图”）。拖拽中只画矢量草稿，
             // 松手后按 70ms 节流重建，空闲时补上最后一次。
-            let busy = self.active_id.is_some();
-            let due = self.preview_last.elapsed() >= Duration::from_millis(70);
-            if !busy && due {
+            // 拖拽中标注点每帧都在变，重建一次就卡一帧；直接跳过，
+            // 由矢量草稿负责显示，松手后再按 70ms 节流补烘焙。
+            if self.active_id.is_some() {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            } else if self.preview_last.elapsed() >= Duration::from_millis(70) {
                 self.rebuild_preview(&ctx);
                 self.preview_last = std::time::Instant::now();
             } else {
