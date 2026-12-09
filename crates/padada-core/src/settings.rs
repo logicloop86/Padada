@@ -281,6 +281,11 @@ impl Settings {
         }
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
+        // 新版本新增的默认快捷键：老配置缺项时补上；
+        // 显式清空（空串）是用户意图，保持为空。
+        for (id, trigger) in crate::shortcut::default_bindings() {
+            self.shortcuts.entry(id).or_insert(trigger);
+        }
     }
 }
 
@@ -312,6 +317,19 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.image_template, "padada-{date}-{time}");
         assert_eq!(s.record_template, "padada-rec-{date}-{time}");
+    }
+
+    #[test]
+    fn old_config_gets_new_default_shortcuts() {
+        let mut s = Settings::default();
+        s.shortcuts.clear();
+        s.shortcuts.insert("capture".into(), "double:meta".into());
+        // 显式清空的项不能被默认值补回来
+        s.shortcuts.insert("ocr".into(), String::new());
+        s.clamp();
+        assert!(s.shortcuts.contains_key("capture_full_screen"));
+        assert!(s.shortcuts.contains_key("record"));
+        assert_eq!(s.shortcuts.get("ocr").map(|v| v.as_str()), Some(""));
     }
 
     #[test]

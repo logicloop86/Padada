@@ -247,6 +247,10 @@ impl ToolbarItem {
             ToolbarItem::Eraser => key('E'),
             ToolbarItem::Numbered => key('N'),
             ToolbarItem::Text => key('T'),
+            // 主流习惯：V=移动、C=裁剪、I=取色（Photoshop / Snipaste 等）
+            ToolbarItem::MoveSelection => key('V'),
+            ToolbarItem::Crop => key('C'),
+            ToolbarItem::ColorPicker => key('I'),
             ToolbarItem::Undo => Some(Trigger::Key { mods: MOD_META, key: Key::Char('Z') }),
             ToolbarItem::Redo => key('Z'),
             ToolbarItem::Pin => key('P'),

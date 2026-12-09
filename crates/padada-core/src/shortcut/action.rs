@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::i18n::{tr, Lang};
 
-use super::{Key, Trigger, MOD_META};
+use super::{Key, Trigger, MOD_META, MOD_SHIFT};
 
 /// 可绑定快捷键的动作。顺序即为设置页的行顺序，必须与 padada 一致。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,35 +126,40 @@ impl Action {
     }
 }
 
-/// 默认绑定：与 padada 出厂状态一致（只有前 5 条有值）。
+/// 默认绑定。
+///
+/// 前 5 条是 padada 出厂值（双击 ⌘ 截图/复制、⌘S、逗号/句号翻历史）；
+/// 其余是 Windows 版补齐的默认值：参考 Snipaste / Flameshot / ShareX 与 macOS
+/// 截图键位（⌘⇧3/4/5），统一用 Ctrl+Shift+数字 —— 浏览器/IDE 的
+/// Ctrl+Shift+字母 太常用，注册成全局热键会抢别人的键。
 pub fn default_bindings() -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     let dbl_cmd = Trigger::DoubleMod(MOD_META).to_id();
+    let key = |mods: u8, c: char| Trigger::Key { mods, key: Key::Char(c) }.to_id();
+    let cmd_shift = MOD_META | MOD_SHIFT;
+
+    // ---- padada 出厂 ----
     m.insert(Action::Capture.id().to_string(), dbl_cmd.clone());
     m.insert(Action::CopyToClipboard.id().to_string(), dbl_cmd);
-    m.insert(
-        Action::SaveToFile.id().to_string(),
-        Trigger::Key {
-            mods: MOD_META,
-            key: Key::Char('S'),
-        }
-        .to_id(),
-    );
-    m.insert(
-        Action::PrevCapture.id().to_string(),
-        Trigger::Key {
-            mods: 0,
-            key: Key::Char(','),
-        }
-        .to_id(),
-    );
-    m.insert(
-        Action::NextCapture.id().to_string(),
-        Trigger::Key {
-            mods: 0,
-            key: Key::Char('.'),
-        }
-        .to_id(),
-    );
+    m.insert(Action::SaveToFile.id().to_string(), key(MOD_META, 's'));
+    m.insert(Action::PrevCapture.id().to_string(), key(0, ','));
+    m.insert(Action::NextCapture.id().to_string(), key(0, '.'));
+
+    // ---- 全局（Ctrl+Shift+数字）----
+    m.insert(Action::CaptureFullScreen.id().to_string(), key(cmd_shift, '3'));
+    m.insert(Action::QuickPin.id().to_string(), key(cmd_shift, '4'));
+    m.insert(Action::Record.id().to_string(), key(cmd_shift, '5'));
+    m.insert(Action::HistoryPanel.id().to_string(), key(cmd_shift, '6'));
+    m.insert(Action::UploadFile.id().to_string(), key(cmd_shift, '7'));
+    m.insert(Action::MergeImages.id().to_string(), key(cmd_shift, '8'));
+    m.insert(Action::CopyImageText.id().to_string(), key(cmd_shift, '9'));
+    m.insert(Action::EditClipboardImage.id().to_string(), key(cmd_shift, '0'));
+    m.insert(Action::Ocr.id().to_string(), key(cmd_shift, '1'));
+    m.insert(Action::TranslateCapture.id().to_string(), key(cmd_shift, '2'));
+
+    // ---- 仅编辑器 ----
+    m.insert(Action::PinSelectedImage.id().to_string(), key(MOD_META, 'p'));
+    m.insert(Action::Eyedropper.id().to_string(), key(cmd_shift, 'i'));
+
     m
 }

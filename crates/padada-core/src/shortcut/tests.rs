@@ -33,13 +33,17 @@ fn 绑定文本可以往返() {
 #[test]
 fn 默认绑定与出厂一致() {
     let d = default_bindings();
-    assert_eq!(d.len(), 5);
-    assert_eq!(
-        d.get("capture").map(|s| s.as_str()),
-        Some("double:meta")
-    );
+    assert_eq!(d.len(), 17);
+    assert_eq!(d.get("capture").map(|s| s.as_str()), Some("double:meta"));
     assert_eq!(d.get("save_to_file").map(|s| s.as_str()), Some("cmd+s"));
     assert_eq!(d.get("next_capture").map(|s| s.as_str()), Some("."));
+    // 全局补充：Ctrl+Shift+数字（落盘顺序 shift+cmd）
+    assert_eq!(d.get("capture_full_screen").map(|s| s.as_str()), Some("shift+cmd+3"));
+    assert_eq!(d.get("ocr").map(|s| s.as_str()), Some("shift+cmd+1"));
+    assert_eq!(d.get("record").map(|s| s.as_str()), Some("shift+cmd+5"));
+    // 编辑器内
+    assert_eq!(d.get("pin_selected_image").map(|s| s.as_str()), Some("cmd+p"));
+    assert_eq!(d.get("eyedropper").map(|s| s.as_str()), Some("shift+cmd+i"));
 }
 
 #[test]
