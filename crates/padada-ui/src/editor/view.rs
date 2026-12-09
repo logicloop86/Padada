@@ -226,7 +226,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             + roundable as u8
             + outlineable as u8
             + sketchable as u8
-            + dashable as u8 * 2;
+            + dashable as u8 * 3;
         let style_w = if emoji_mode {
             EMOJIS.len() as f32 * 28.0 + PAD * 2.0
         } else {
@@ -373,7 +373,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             }
 
             // 虚线/实线放在最右侧，做成 48×26 的文字按钮，避免 24×24 太难点。
-            let dash_w = 48.0;
+            let dash_w = 66.0;
             let dash_x = style_bar.max.x - PAD - dash_w;
             let fill_x = if dashable {
                 dash_x - 30.0
@@ -409,49 +409,66 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             }
 
             if dashable {
-                let rect = ERect::from_min_size(
-                    pos2(dash_x, style_bar.center().y - 13.0),
-                    vec2(dash_w, 26.0),
-                );
-                let resp = ui
-                    .interact(rect, Id::unique("dash-toggle"), Sense::click())
-                    .on_hover_text(tr(view.lang, "切换实线 / 虚线", "Solid / dashed"));
-                if view.dash {
-                    painter.rect_filled(rect, cr(6), theme::accent());
-                } else {
-                    painter.rect_filled(
-                        rect,
-                        cr(6),
-                        if resp.hovered() {
-                            theme::tile_hover()
-                        } else {
-                            egui::Color32::TRANSPARENT
-                        },
-                    );
-                    painter.rect_stroke(
-                        rect,
-                        cr(6),
-                        Stroke::new(1.0, theme::toolbar_border()),
-                        egui::StrokeKind::Inside,
-                    );
+                let bw = 32.0;
+                let bh = 26.0;
+                let by = style_bar.center().y - bh / 2.0;
+                let solid = ERect::from_min_size(pos2(dash_x, by), vec2(bw, bh));
+                let dashed =
+                    ERect::from_min_size(pos2(dash_x + bw + 2.0, by), vec2(bw, bh));
+                let solid_resp = ui
+                    .interact(solid, Id::unique("dash-solid"), Sense::click())
+                    .on_hover_text(tr(view.lang, "实线", "Solid"));
+                let dashed_resp = ui
+                    .interact(dashed, Id::unique("dash-dashed"), Sense::click())
+                    .on_hover_text(tr(view.lang, "虚线", "Dashed"));
+                for (rect, active, hovered) in [
+                    (solid, !view.dash, solid_resp.hovered()),
+                    (dashed, view.dash, dashed_resp.hovered()),
+                ] {
+                    if active {
+                        painter.rect_filled(rect, cr(6), theme::accent());
+                    } else {
+                        if hovered {
+                            painter.rect_filled(rect, cr(6), theme::tile_hover());
+                        }
+                        painter.rect_stroke(
+                            rect,
+                            cr(6),
+                            Stroke::new(1.0, theme::toolbar_border()),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
-                let ink = if view.dash {
+                let cy = solid.center().y;
+                let ink_solid = if view.dash {
+                    theme::text()
+                } else {
+                    egui::Color32::WHITE
+                };
+                let ink_dash = if view.dash {
                     egui::Color32::WHITE
                 } else {
                     theme::text()
                 };
-                crate::widgets::text_ink_centered(
-                    &painter,
-                    rect,
-                    tr(view.lang, if view.dash { "虚线" } else { "实线" }, if view.dash { "Dash" } else { "Solid" }),
-                    theme::text_label(),
-                    ink,
-                    rect.width() - 6.0,
+                painter.line_segment(
+                    [pos2(solid.left() + 5.0, cy), pos2(solid.right() - 5.0, cy)],
+                    Stroke::new(2.0, ink_solid),
                 );
-                if resp.clicked() {
-                    actions.push(EditorAction::Dash(!view.dash));
+                for k in 0..3 {
+                    let x0 = dashed.left() + 5.0 + k as f32 * 7.0;
+                    painter.line_segment(
+                        [pos2(x0, cy), pos2(x0 + 4.0, cy)],
+                        Stroke::new(2.0, ink_dash),
+                    );
+                }
+                if solid_resp.clicked() {
+                    actions.push(EditorAction::Dash(false));
+                }
+                if dashed_resp.clicked() {
+                    actions.push(EditorAction::Dash(true));
                 }
             }
+
 
             if boldable {
                 let rect = ERect::from_min_size(
