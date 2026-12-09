@@ -362,9 +362,12 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                     } else {
                         a.width
                     };
-                    // 画笔用平头收笔：圆头会在起笔/收笔各多出半个线宽。
+                    // 画笔用平头收笔 + 尖角连接：圆头/圆角会在起笔、转弯处
+                    // “自动改成圆角”，看起来像被软件修过。
                     let mut stroke = stroke_of(width);
                     stroke.line_cap = LineCap::Butt;
+                    stroke.line_join = LineJoin::Miter;
+                    stroke.miter_limit = 4.0;
                     pixmap.stroke_path(
                         &path,
                         &paint_of(color),
