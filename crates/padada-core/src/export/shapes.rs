@@ -18,6 +18,33 @@ pub(super) fn paint_of(color: [u8; 4]) -> Paint<'static> {
     paint
 }
 
+/// 虚线：把折线切成小段后一次性描边。
+fn stroke_dashes(pixmap: &mut Pixmap, pts: &[crate::geometry::Pt], closed: bool, a: &Annotation) {
+    let segs = crate::annotation::dashed_segments(
+        pts,
+        closed,
+        (a.width * 3.0).max(2.0),
+        (a.width * 2.0).max(1.5),
+    );
+    if segs.is_empty() {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    for (p0, p1) in segs {
+        pb.move_to(p0.x, p0.y);
+        pb.line_to(p1.x, p1.y);
+    }
+    if let Some(path) = pb.finish() {
+        pixmap.stroke_path(
+            &path,
+            &paint_of(a.color),
+            &stroke_of(a.width),
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
 pub(super) fn stroke_of(width: f32) -> Stroke {
     Stroke {
         width: width.max(1.0),
@@ -216,7 +243,19 @@ fn rotation_transform(a: &Annotation) -> Transform {
 pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
     match &a.kind {
         AnnotationKind::Rect => {
-            if let Some(r) = rect_path(a) {
+            if a.dash && !a.filled && a.points.len() >= 2 {
+                let r = crate::geometry::Rect::from_points(a.points[0], a.points[1]);
+                let pts: Vec<crate::geometry::Pt> = [
+                    crate::geometry::Pt::new(r.x, r.y),
+                    crate::geometry::Pt::new(r.right(), r.y),
+                    crate::geometry::Pt::new(r.right(), r.bottom()),
+                    crate::geometry::Pt::new(r.x, r.bottom()),
+                ]
+                .iter()
+                .map(|p| a.rotate_point(*p))
+                .collect();
+                stroke_dashes(pixmap, &pts, true, a);
+            } else if let Some(r) = rect_path(a) {
                 let paint = paint_of(a.color);
                 let t = rotation_transform(a);
                 if a.filled {
@@ -227,7 +266,20 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
             }
         }
         AnnotationKind::Ellipse => {
-            if let Some((rx, ry, cx, cy)) = ellipse_geom(a) {
+            if a.dash && !a.filled {
+                if let Some((rx, ry, cx, cy)) = ellipse_geom(a) {
+                    let pts: Vec<crate::geometry::Pt> = (0..64)
+                        .map(|i| {
+                            let t = i as f32 / 64.0 * std::f32::consts::TAU;
+                            a.rotate_point(crate::geometry::Pt::new(
+                                cx + rx * t.cos(),
+                                cy + ry * t.sin(),
+                            ))
+                        })
+                        .collect();
+                    stroke_dashes(pixmap, &pts, true, a);
+                }
+            } else if let Some((rx, ry, cx, cy)) = ellipse_geom(a) {
                 if let Some(path) = ellipse_path(cx, cy, rx, ry) {
                     let paint = paint_of(a.color);
                     let t = rotation_transform(a);
@@ -240,7 +292,20 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
             }
         }
         AnnotationKind::Line => {
-            if let (Some(from), Some(to)) = (a.points.first(), a.points.last()) {
+            if (a.dash) && a.points.len() >= 2 {
+                let pts: Vec<crate::geometry::Pt> = if a.bend.abs() > 0.5 {
+                    (0..=24)
+                        .filter_map(|i| a.curve_point(i as f32 / 24.0))
+                        .map(|p| a.rotate_point(p))
+                        .collect()
+                } else {
+                    vec![
+                        a.rotate_point(a.points[0]),
+                        a.rotate_point(*a.points.last().unwrap_or(&a.points[0])),
+                    ]
+                };
+                stroke_dashes(pixmap, &pts, false, a);
+            } else if let (Some(from), Some(to)) = (a.points.first(), a.points.last()) {
                 let from = a.rotate_point(*from);
                 let to = a.rotate_point(*to);
                 let angled = rotated_copy(a);
@@ -623,7 +688,14 @@ fn draw_arrow(pixmap: &mut Pixmap, from: crate::geometry::Pt, to: crate::geometr
 
     let paint = paint_of(a.color);
     // 杆：曲线时整段描边；直线止于箭头根部，避免钝头。
-    if curved {
+    if a.dash && !curved {
+        stroke_dashes(
+            pixmap,
+            &[from, crate::geometry::Pt::new(base.0, base.1)],
+            false,
+            a,
+        );
+    } else if curved {
         if let Some(c) = a.curve_control() {
             let mut pb = PathBuilder::new();
             pb.move_to(from.x, from.y);
