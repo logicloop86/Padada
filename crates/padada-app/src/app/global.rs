@@ -567,14 +567,11 @@ impl App {
                 sc.hint = Some(format!("抓屏失败：{e}"));
             }
         }
-        // 自动：连续 3 帧不动 = 页尾。
-        // 手动：只有“画面确实 3 秒没变”才收尾；用户滚得快导致的 NoOverlap
-        // 会刷新 last_change，不会把还在滚动的页面提前结束。
-        let idle_done = !sc.auto && sc.frames > 0 && sc.last_change.elapsed()
-            >= Duration::from_millis(3000);
-        let stop = idle_done
-            || (sc.auto && sc.stalls >= 3)
-            || sc.misses >= 12
+        // 手动模式只在用户明确结束（Enter / Esc / 面板按钮）时收尾，
+        // 不再因为“停了几秒”自动暂停——用户可能只是在看页面。
+        // 连续抓屏失败 40 次才放弃，避免设备异常时无限空转。
+        let stop = (sc.auto && sc.stalls >= 3)
+            || sc.misses >= 40
             || sc.stitched.height() > 20_000;
         // 抓完这一帧再把页面往前滚，下一次 tick（450ms 后）抓滚过的内容。
         if sc.auto && !stop {

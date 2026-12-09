@@ -545,7 +545,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         .unwrap_or_else(|| {
             tr(
                 view.lang,
-                "Shift 多选 · Enter 复制 · Ctrl+S 保存 · Esc 取消",
+                "Shift 多选 · Enter 复制 · Ctrl+S 保存 · 滚轮缩放 · Esc 取消",
                 "Shift multi-select · Enter copy · Ctrl+S save · Esc cancel",
             )
         });
