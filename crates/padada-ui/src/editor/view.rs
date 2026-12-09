@@ -642,8 +642,18 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             )
         });
     let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::text_dim());
+    // 全屏/窗口选区时工具栏贴在屏幕底部，提示文字原来画在 max.y-28，
+    // 正好被工具栏压住。与工具栏相交时整体上移到工具栏上方。
+    let mut hint_y = full.max.y - 28.0;
+    let hint_x = full.center().x - galley.size().x / 2.0;
+    let hint_rect = ERect::from_min_size(pos2(hint_x, hint_y), galley.size());
+    if let Some(bar) = toolbar_rect {
+        if bar.intersects(hint_rect) {
+            hint_y = (bar.min.y - galley.size().y - 6.0).max(full.min.y + 8.0);
+        }
+    }
     painter.galley(
-        pos2(full.center().x - galley.size().x / 2.0, full.max.y - 28.0),
+        pos2(hint_x, hint_y),
         galley,
         theme::text_dim(),
     );
