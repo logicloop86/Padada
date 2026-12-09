@@ -15,6 +15,9 @@ pub trait InputBackend: Send + Sync {
 }
 
 /// 暂不支持输入模拟的平台（macOS 未接入 / Linux 预留）。
+///
+/// Windows 构建里不会被构造，但接口层不允许写 cfg，所以这里统一压掉 dead_code。
+#[allow(dead_code)]
 pub struct UnsupportedInput;
 
 impl InputBackend for UnsupportedInput {
