@@ -1399,6 +1399,19 @@ impl App {
             scale_hint: None,
         };
         let frame = editor::show(ui, &view);
+        {
+            // 8px 量化：同一档尺寸不重烘，避免每帧抖动把输入挤掉。
+            let ppp = ctx.pixels_per_point();
+            let q = |v: f32| (((v / 8.0).round().max(1.0)) * 8.0) as u32;
+            let target = (q(frame.image_rect.width() * ppp), q(frame.image_rect.height() * ppp));
+            if self.last_image_px != Some(target) {
+                self.last_image_px = Some(target);
+                // 正在画的时候绝不重烘，松手后那一帧再补。
+                if self.active_id.is_none() {
+                    self.preview_dirty = true;
+                }
+            }
+        }
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);

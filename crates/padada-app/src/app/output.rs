@@ -32,7 +32,14 @@ impl App {
         } else {
             Cow::Owned(export::render(doc))
         };
-        let fitted = tex::fit_width(&img, PREVIEW_MAX_W);
+        // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
+        // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
+        let fitted: std::borrow::Cow<'_, image::RgbaImage> = match self.last_image_px {
+            Some((w, h)) if w > 0 && h > 0 => std::borrow::Cow::Owned(
+                image::imageops::resize(img.as_ref(), w, h, image::imageops::FilterType::Triangle),
+            ),
+            _ => tex::fit_width(&img, PREVIEW_MAX_W),
+        };
         self.preview_tex = Some(tex::upload(ctx, "preview", fitted.as_ref()));
         self.preview_dirty = false;
     }
