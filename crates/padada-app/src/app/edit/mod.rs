@@ -1182,7 +1182,17 @@ impl App {
         // 必须先重建预览纹理再绘制：放在帧尾会让本帧画到已释放的旧纹理，
         // CPU 光栅找不到纹理会把整块选区画成白色（用户看到的“全屏一闪”）。
         if self.preview_dirty {
-            self.rebuild_preview(&ctx);
+            // 全屏大图导出一次要几十毫秒：连续快速画时每笔都同步重建会把
+            // 输入事件挤掉（表现为“画着画着就不出图”）。拖拽中只画矢量草稿，
+            // 松手后按 70ms 节流重建，空闲时补上最后一次。
+            let busy = self.active_id.is_some();
+            let due = self.preview_last.elapsed() >= Duration::from_millis(70);
+            if !busy && due {
+                self.rebuild_preview(&ctx);
+                self.preview_last = std::time::Instant::now();
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
         }
         // 预览图缩放：Ctrl+滚轮、Ctrl+= / Ctrl+-、Ctrl+0 复位。
         let (zoom_in, zoom_out, zoom_reset, wheel) = ctx.input(|i| {

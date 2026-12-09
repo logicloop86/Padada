@@ -198,6 +198,8 @@ pub struct App {
     pub(crate) scroll_preview_offset: egui::Vec2,
     pub(crate) scroll_preview_tex: Option<egui::TextureHandle>,
     pub(crate) scroll_preview_at: std::time::Instant,
+    /// 预览纹理重建节流时间戳（全屏大图时每笔都重建会拖慢输入）。
+    pub(crate) preview_last: std::time::Instant,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
@@ -383,6 +385,7 @@ impl App {
         scroll_preview_offset: egui::Vec2::ZERO,
         scroll_preview_tex: None,
         scroll_preview_at: std::time::Instant::now(),
+        preview_last: std::time::Instant::now(),
             recorder: None,
             record_started: None,
             pending_record: None,
