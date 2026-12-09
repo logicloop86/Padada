@@ -23,6 +23,8 @@ type PickResult = Result<Option<RgbaImage>, String>;
 pub(super) struct ImagePicker {
     dialog: AsyncFileDialog,
     pending: Option<(ImagePick, Receiver<PickResult>)>,
+    /// 这次选择期间是否临时把编辑窗口从置顶降成了普通层（用于完成后恢复）。
+    lowered: bool,
 }
 
 impl ImagePicker {
@@ -32,6 +34,7 @@ impl ImagePicker {
         Self {
             dialog: AsyncFileDialog::new(),
             pending: None,
+            lowered: false,
         }
     }
 
@@ -57,6 +60,15 @@ impl App {
                 tr(lang, "图片", "Images"),
                 &["png", "jpg", "jpeg", "webp", "bmp", "gif"],
             );
+        // 编辑窗口是全屏置顶的；原生文件对话框没有父窗口，会被压在它后面。
+        // 用户看到的就是“点了插入图片，整个软件卡死、点什么都没反应”。
+        // 选择期间先把编辑窗口降到普通层，对话框才能到前面来，完成后再恢复置顶。
+        if self.mode == Mode::Edit {
+            self.image_picker.lowered = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::viewport::WindowLevel::Normal,
+            ));
+        }
         let (tx, rx) = mpsc::channel();
         let wake = ctx.clone();
         match std::thread::Builder::new()
@@ -70,14 +82,22 @@ impl App {
                 self.image_picker.pending = Some((purpose, rx));
                 ctx.request_repaint();
             }
-            Err(error) => self.toast(format!(
-                "{} {error}",
-                tr(
-                    lang,
-                    "无法打开图片选择框。",
-                    "Could not open the image picker."
-                )
-            )),
+            Err(error) => {
+                if self.image_picker.lowered {
+                    self.image_picker.lowered = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                        egui::viewport::WindowLevel::AlwaysOnTop,
+                    ));
+                }
+                self.toast(format!(
+                    "{} {error}",
+                    tr(
+                        lang,
+                        "无法打开图片选择框。",
+                        "Could not open the image picker."
+                    )
+                ))
+            }
         }
     }
 
@@ -101,6 +121,13 @@ impl App {
             .into()),
         };
         self.image_picker.pending = None;
+        if self.image_picker.lowered {
+            // 恢复编辑窗口置顶（开始选择时临时降过层）。
+            self.image_picker.lowered = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::viewport::WindowLevel::AlwaysOnTop,
+            ));
+        }
         if self.mode != Mode::Hidden {
             // The modal can deactivate the editor. Give its owner input again
             // after the dialog has fully closed, on both selection and cancel.
