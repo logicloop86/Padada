@@ -337,8 +337,8 @@ impl App {
             crop_anchor: None,
             emoji: "😀".to_string(),
             eyedropper: false,
-            // 默认展开调色盘：第一次用就能看到全部颜色。
-        color_panel: true,
+            // 默认收起：点四色格子再展开 40 色面板；默认色仍是第一种（红）。
+        color_panel: false,
             text_editor: None,
             toast: None,
             hide_at: None,
