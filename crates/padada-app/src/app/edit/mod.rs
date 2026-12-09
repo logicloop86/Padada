@@ -1420,10 +1420,8 @@ impl App {
             let target = (q(frame.image_rect.width() * ppp), q(frame.image_rect.height() * ppp));
             if self.last_image_px != Some(target) {
                 self.last_image_px = Some(target);
-                // 正在画的时候绝不重烘，松手后那一帧再补。
-                if self.active_id.is_none() {
-                    self.preview_dirty = true;
-                }
+                // 缩放时不重烘：沿用现有纹理缩放显示，完全不卡；
+                // 下一次标注变更会按新尺寸自动重烘，画面自然变清晰。
             }
         }
 
