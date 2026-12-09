@@ -36,6 +36,8 @@ pub struct ScrollCapture {
     pub auto: bool,
     /// 选区中心的屏幕逻辑点（发送滚轮前再乘 scale 换成物理像素）。
     pub scroll_pt: egui::Pos2,
+    /// 最后一次“画面确实变了”的时间：手动模式下用它判断用户是否还在滚。
+    pub last_change: std::time::Instant,
 }
 
 /// 当前正在进行的指针拖拽。一个字段记录所有拖拽类型，避免到处散落布尔开关。

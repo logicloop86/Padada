@@ -355,6 +355,7 @@ impl App {
             started: true,
             auto: false,
             scroll_pt,
+            last_change: Instant::now(),
         });
         self.mode = Mode::Scroll;
         self.show_scroll_status(ctx);
@@ -397,7 +398,10 @@ impl App {
         let hint = sc.hint.clone();
         let auto = sc.auto;
         let started = sc.started;
-        let due = sc.last_shot.elapsed() >= Duration::from_millis(450);
+        // 手动抓得更勤：每 200ms 一帧，鼠标滚轮的步长小一点，重叠更容易命中，
+        // 长图里就不容易缺一段。自动模式要等页面滚完，保留 450ms。
+        let interval = if sc.auto { 450 } else { 200 };
+        let due = sc.last_shot.elapsed() >= Duration::from_millis(interval);
         let action = {
             let view = padada_ui::scroll::ScrollView {
                 frames,
@@ -518,6 +522,7 @@ impl App {
                                 sc.frames += 1;
                                 sc.misses = 0;
                                 sc.stalls = 0;
+                                sc.last_change = Instant::now();
                                 sc.hint = None;
                             }
                         }
@@ -533,7 +538,10 @@ impl App {
                         padada_core::stitch::Step::NoOverlap => {
                             sc.misses += 1;
                             sc.stalls = 0;
-                            sc.hint = Some("没找到重叠，请慢一点滚动".into());
+                            // 画面变了（用户滚太快没对上重叠），说明还在滚，
+                            // 不能算进“停止滚动”的空闲计时。
+                            sc.last_change = Instant::now();
+                            sc.hint = Some("滚太快了，没找到重叠；慢一点更完整".into());
                         }
                     }
                 } else {
@@ -546,10 +554,15 @@ impl App {
                 sc.hint = Some(format!("抓屏失败：{e}"));
             }
         }
-        // 自动：连续 3 帧不动 = 页尾。手动：拼过一帧后连续 6 帧（约 3 秒）
-        // 不动 = 用户滚完了，自动收尾，不依赖面板按钮。
-        let stall_limit = if sc.auto { 3 } else { 6 };
-        let stop = sc.misses >= 4 || (sc.stalls >= stall_limit && sc.frames > 0);
+        // 自动：连续 3 帧不动 = 页尾。
+        // 手动：只有“画面确实 3 秒没变”才收尾；用户滚得快导致的 NoOverlap
+        // 会刷新 last_change，不会把还在滚动的页面提前结束。
+        let idle_done = !sc.auto && sc.frames > 0 && sc.last_change.elapsed()
+            >= Duration::from_millis(3000);
+        let stop = idle_done
+            || (sc.auto && sc.stalls >= 3)
+            || sc.misses >= 12
+            || sc.stitched.height() > 20_000;
         // 抓完这一帧再把页面往前滚，下一次 tick（450ms 后）抓滚过的内容。
         if sc.auto && !stop {
             let x = sc.scroll_pt.x * sc.scale;
