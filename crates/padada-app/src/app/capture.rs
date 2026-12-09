@@ -191,18 +191,26 @@ impl App {
             self.hover_window = if self.selection.is_some() {
                 None
             } else {
-                platform_windows::window_at(&self.window_list, abs).map(|w| {
-                    // 反过来：逻辑点 → 冻结帧像素，才能当选区用。
-                    (
-                        Rect::new(
-                            (w.rect.x - self.screen_bounds.x) * s,
-                            (w.rect.y - self.screen_bounds.y) * s,
-                            w.rect.w * s,
-                            w.rect.h * s,
-                        ),
-                        w.title.clone(),
-                    )
-                })
+                platform_windows::window_at(&self.window_list, abs)
+                    .map(|w| {
+                        // 反过来：逻辑点 → 冻结帧像素，才能当选区用。
+                        (
+                            Rect::new(
+                                (w.rect.x - self.screen_bounds.x) * s,
+                                (w.rect.y - self.screen_bounds.y) * s,
+                                w.rect.w * s,
+                                w.rect.h * s,
+                            ),
+                            w.title.clone(),
+                        )
+                    })
+                    // 指针下没有应用窗口（桌面/壁纸）：高亮整屏，提示“单击就是全屏”。
+                    .or_else(|| {
+                        Some((
+                            Rect::new(0.0, 0.0, self.frozen_w(), self.frozen_h()),
+                            "全屏".to_string(),
+                        ))
+                    })
             };
         }
 

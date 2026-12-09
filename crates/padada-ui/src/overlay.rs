@@ -85,7 +85,17 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
         );
         painter.image(view.texture.id(), r, uv, Color32::WHITE);
         // 选区边框（padada：绿色虚线 + 绿色圆手柄）
-        widgets::paint_selection_border(&painter, r);
+        // 贴满整屏时内缩 1.5px：线正好压在屏幕边界会被裁掉，用户看不到已吸附全屏。
+        let border = if r.min.x <= full.min.x + 1.0
+            && r.min.y <= full.min.y + 1.0
+            && r.max.x >= full.max.x - 1.0
+            && r.max.y >= full.max.y - 1.0
+        {
+            r.shrink(1.5)
+        } else {
+            r
+        };
+        widgets::paint_selection_border(&painter, border);
 
         if !view.confirmed {
             widgets::paint_selection_handles(&painter, r);
@@ -99,7 +109,18 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
         if let Some((rect, title)) = &view.hover {
             let r = view.rect_to_screen(base, *rect);
             painter.rect_filled(r, cr(2), theme::sel_hint());
-            painter.rect_stroke(r, cr(2), Stroke::new(1.5, theme::accent()), egui::StrokeKind::Outside);
+            // 整屏高亮时描边必须画在里侧，否则 1.5px 全被屏幕边缘裁掉，
+            // 用户看不到“已吸附全屏”的绿线。
+            let full_bleed = r.min.x <= full.min.x + 1.0
+                && r.min.y <= full.min.y + 1.0
+                && r.max.x >= full.max.x - 1.0
+                && r.max.y >= full.max.y - 1.0;
+            let kind = if full_bleed {
+                egui::StrokeKind::Inside
+            } else {
+                egui::StrokeKind::Outside
+            };
+            painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::accent()), kind);
 
             let label = if title.is_empty() { "窗口" } else { title.as_str() };
             let short: String = label.chars().take(28).collect();
