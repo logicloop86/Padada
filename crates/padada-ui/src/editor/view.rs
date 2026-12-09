@@ -30,6 +30,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut actions = Vec::new();
     let toolbar_rect;
     let mut style_rect_opt: Option<ERect> = None;
+    let mut color_panel_opt: Option<ERect> = None;
 
     // ---------- 画布布局 ----------
     let (iw, ih) = (
@@ -279,6 +280,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             }
             px = px.clamp(full.min.x + 4.0, (full.max.x - pw - 4.0).max(full.min.x + 4.0));
             let panel = ERect::from_min_size(pos2(px, py), vec2(pw, ph));
+            color_panel_opt = Some(panel);
             painter.rect_filled(panel, cr(10), theme::toolbar_bg());
             painter.rect_stroke(
                 panel,
@@ -655,7 +657,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut hint_y = full.max.y - 28.0;
     let hint_x = full.center().x - galley.size().x / 2.0;
     let hint_rect = ERect::from_min_size(pos2(hint_x, hint_y), galley.size());
-    for blocker in [toolbar_rect, style_rect_opt].into_iter().flatten() {
+    for blocker in [toolbar_rect, style_rect_opt, color_panel_opt]
+        .into_iter()
+        .flatten()
+    {
         if blocker.intersects(hint_rect) {
             let y = (blocker.min.y - galley.size().y - 6.0).max(full.min.y + 8.0);
             if y < hint_y {
