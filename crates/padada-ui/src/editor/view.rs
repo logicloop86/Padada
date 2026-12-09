@@ -29,6 +29,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let painter = ui.painter_at(full);
     let mut actions = Vec::new();
     let toolbar_rect;
+    let mut style_rect_opt: Option<ERect> = None;
 
     // ---------- 画布布局 ----------
     let (iw, ih) = (
@@ -249,10 +250,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         } else {
             (anchor.max.y + 6.0).min(full.max.y - style_h - 6.0)
         };
-        let style_bar = ERect::from_min_size(
+        let mut style_bar = ERect::from_min_size(
             pos2(bar.center().x - style_w / 2.0, style_top),
             vec2(style_w, style_h),
         );
+        // 全屏选区时工具栏贴在屏幕底边，样式条按 anchor 会落在同一位置：
+        // 样式条（以及展开的调色盘）会压住工具栏，整条上移到工具栏上方。
+        if style_bar.intersects(bar) {
+            let y = (bar.min.y - style_h - 6.0).max(full.min.y + 6.0);
+            style_bar = ERect::from_min_size(pos2(style_bar.min.x, y), style_bar.size());
+        }
+        style_rect_opt = Some(style_bar);
         painter.rect_filled(style_bar, cr(10), theme::toolbar_bg());
         painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
@@ -647,9 +655,12 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut hint_y = full.max.y - 28.0;
     let hint_x = full.center().x - galley.size().x / 2.0;
     let hint_rect = ERect::from_min_size(pos2(hint_x, hint_y), galley.size());
-    if let Some(bar) = toolbar_rect {
-        if bar.intersects(hint_rect) {
-            hint_y = (bar.min.y - galley.size().y - 6.0).max(full.min.y + 8.0);
+    for blocker in [toolbar_rect, style_rect_opt].into_iter().flatten() {
+        if blocker.intersects(hint_rect) {
+            let y = (blocker.min.y - galley.size().y - 6.0).max(full.min.y + 8.0);
+            if y < hint_y {
+                hint_y = y;
+            }
         }
     }
     painter.galley(
