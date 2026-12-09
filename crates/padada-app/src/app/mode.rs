@@ -25,8 +25,14 @@ pub struct ScrollCapture {
     pub status_pos: egui::Pos2,
     pub frames: usize,
     pub misses: u32,
+    /// 连续多少帧页面没动（自动滚动到页尾时用来收尾）。
+    pub stalls: u32,
     pub last_shot: std::time::Instant,
     pub hint: Option<String>,
+    /// 自动滚动：每抓一帧就模拟一次滚轮；UI 可暂停。
+    pub auto: bool,
+    /// 选区中心的屏幕逻辑点（发送滚轮前再乘 scale 换成物理像素）。
+    pub scroll_pt: egui::Pos2,
 }
 
 /// 当前正在进行的指针拖拽。一个字段记录所有拖拽类型，避免到处散落布尔开关。
