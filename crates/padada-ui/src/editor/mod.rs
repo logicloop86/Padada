@@ -151,3 +151,42 @@ impl EditorFrame {
     }
 }
 
+
+
+/// 画布布局的唯一算式：view 与预览烘焙共用，避免两处比例尺不一致。
+pub fn canvas_layout(
+    preferred: Option<egui::Rect>,
+    image_size: (u32, u32),
+    zoom: f32,
+    full: egui::Rect,
+    offset: egui::Vec2,
+) -> (egui::Rect, f32) {
+    let (iw, ih) = (image_size.0.max(1) as f32, image_size.1.max(1) as f32);
+    let zoom = zoom.clamp(0.1, 8.0);
+    let (rect, spx) = match preferred {
+        Some(r) => {
+            let base = (r.width() / iw).min(r.height() / ih).max(0.0001);
+            let spx = base * zoom;
+            (
+                egui::Rect::from_center_size(r.center(), egui::Vec2::new(iw * spx, ih * spx)),
+                spx,
+            )
+        }
+        None => {
+            let margin = 92.0;
+            let avail = egui::Vec2::new(
+                full.width() - margin * 2.0,
+                full.height() - margin * 2.0,
+            );
+            let spx = ((avail.x / iw).min(avail.y / ih).min(1.0)) * zoom;
+            (
+                egui::Rect::from_center_size(
+                    egui::pos2(full.center().x, full.center().y - 8.0),
+                    egui::Vec2::new(iw * spx, ih * spx),
+                ),
+                spx,
+            )
+        }
+    };
+    (rect.translate(offset), spx)
+}

@@ -28,35 +28,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut color_panel_opt: Option<ERect> = None;
 
     // ---------- 画布布局 ----------
-    let (iw, ih) = (
-        view.image_size.0.max(1) as f32,
-        view.image_size.1.max(1) as f32,
+    let (image_rect, spx) = crate::editor::canvas_layout(
+        view.preferred_rect,
+        view.image_size,
+        view.zoom,
+        full,
+        view.canvas_offset,
     );
-    let zoom = view.zoom.clamp(0.1, 8.0);
-    let (image_rect, spx) = match view.preferred_rect {
-        // 浮动编辑：画布就地贴在选区上（与截图时的屏幕位置、物理像素 1:1）。
-        // 必须按图片宽高比等比缩放：只拿 r.width()/iw 会在 r 与图片比例不一致时
-        // 把图纵向拉伸，指针映射用同一个 spx 就出现“越往下画越偏上”。
-        Some(r) => {
-            let base = (r.width() / iw).min(r.height() / ih).max(0.0001);
-            let spx = base * zoom;
-            (
-                ERect::from_center_size(r.center(), vec2(iw * spx, ih * spx)),
-                spx,
-            )
-        }
-        None => {
-            let margin = 92.0;
-            let avail = vec2(full.width() - margin * 2.0, full.height() - margin * 2.0);
-            let spx = ((avail.x / iw).min(avail.y / ih).min(1.0)) * zoom;
-            let draw_size = vec2(iw * spx, ih * spx);
-            (
-                ERect::from_center_size(pos2(full.center().x, full.center().y - 8.0), draw_size),
-                spx,
-            )
-        }
-    };
-    let image_rect = image_rect.translate(view.canvas_offset);
     // 拖选区时虚线框跟指针走，截图本身留在 image_rect。
     let selection_frame = view
         .frame_rect
