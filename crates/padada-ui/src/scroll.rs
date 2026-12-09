@@ -78,13 +78,14 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
             manual_resp.hovered(),
         );
         paint_button(p, cancel, tr(view.lang, "取消", "Cancel"), theme::danger(), cancel_resp.hovered());
-        if auto_resp.clicked() {
+        let pressed = ui.input(|i| i.pointer.any_pressed());
+        if auto_resp.clicked() || (pressed && auto_resp.hovered()) {
             return Some(ScrollAction::StartAuto);
         }
-        if manual_resp.clicked() {
+        if manual_resp.clicked() || (pressed && manual_resp.hovered()) {
             return Some(ScrollAction::StartManual);
         }
-        if cancel_resp.clicked() {
+        if cancel_resp.clicked() || (pressed && cancel_resp.hovered()) {
             return Some(ScrollAction::Cancel);
         }
         return None;
@@ -92,7 +93,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
 
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 32.0), full.max - vec2(14.0, 30.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 30.0), full.max - vec2(14.0, 52.0)),
         &format!(
             "{} {} · {} {} px",
             tr(view.lang, "已拼接", "Stitched"),
@@ -111,7 +112,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
     });
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 47.0), full.max - vec2(14.0, 42.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 60.0), full.max - vec2(14.0, 36.0)),
         hint,
         theme::text_note(),
         theme::text_dim(),
@@ -134,13 +135,14 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
     );
     paint_button(p, manual_btn, tr(view.lang, "完成", "Done"), theme::accent(), done_resp.hovered());
     paint_button(p, cancel, tr(view.lang, "取消", "Cancel"), theme::danger(), cancel_resp.hovered());
-    if toggle.clicked() {
+    let pressed = ui.input(|i| i.pointer.any_pressed());
+    if toggle.clicked() || (pressed && toggle.hovered()) {
         return Some(ScrollAction::ToggleAuto);
     }
-    if done_resp.clicked() {
+    if done_resp.clicked() || (pressed && done_resp.hovered()) {
         return Some(ScrollAction::Done);
     }
-    if cancel_resp.clicked() {
+    if cancel_resp.clicked() || (pressed && cancel_resp.hovered()) {
         return Some(ScrollAction::Cancel);
     }
     None
