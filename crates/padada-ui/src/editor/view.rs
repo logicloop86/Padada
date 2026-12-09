@@ -668,11 +668,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             }
         }
     }
-    painter.galley(
-        pos2(hint_x, hint_y),
-        galley,
-        theme::text_dim(),
-    );
+    // 调色盘展开时不画快捷键提示：调色盘是从样式条向上展开的临时浮层，
+    // 提示留着只会被它压住。收起调色盘后提示自动回来，位置不变。
+    if color_panel_opt.is_none() {
+        painter.galley(pos2(hint_x, hint_y), galley, theme::text_dim());
+    }
 
     // ---------- toast ----------
     if let Some(msg) = view.toast {
