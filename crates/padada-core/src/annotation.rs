@@ -523,7 +523,8 @@ pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<
             if p < dash {
                 let step = (dash - p).min(len - t);
                 if step <= 0.0001 {
-                    break;
+                    t += 0.0005;
+                    continue;
                 }
                 let t0 = t;
                 let t1 = (t + step).min(len);
@@ -538,7 +539,8 @@ pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<
             } else {
                 let step = (period - p).min(len - t);
                 if step <= 0.0001 {
-                    break;
+                    t += 0.0005;
+                    continue;
                 }
                 t += step;
             }
