@@ -770,7 +770,11 @@ impl App {
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
                 EditorAction::Upload => self.start_upload(ctx),
                 EditorAction::Record => self.toggle_recording(ctx),
-                EditorAction::ScrollCapture => self.begin_scroll_capture(ctx),
+                // 滚动截图改版中：旧实现会缩主窗口导致收尾/输入失效，
+            // 新结构（窗口内面板 + 抓屏排除自身）做好前先停用入口。
+            EditorAction::ScrollCapture => {
+                self.toast("滚动截图改版中，暂时停用");
+            }
                 EditorAction::Emoji(e) => {
                     self.emoji = e;
                 }
