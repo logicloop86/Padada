@@ -12,6 +12,9 @@ pub trait InputBackend: Send + Sync {
     ///
     /// 实现要保证不改变用户的鼠标最终位置：临时移到目标点、发滚轮、再移回去。
     fn scroll_at(&self, x: f32, y: f32, notches: i32) -> Result<(), PlatformError>;
+
+    /// 结束自动滚动时把指针还原到第一次滚动前的位置。不支持的平台不用实现。
+    fn restore_cursor(&self) {}
 }
 
 /// 暂不支持输入模拟的平台（macOS 未接入 / Linux 预留）。

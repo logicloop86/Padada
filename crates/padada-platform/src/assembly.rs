@@ -253,6 +253,11 @@ pub fn scroll_wheel_at(x: f32, y: f32, notches: i32) -> Result<(), PlatformError
     backend().input.scroll_at(x, y, notches)
 }
 
+/// 自动滚动结束：把指针放回用户原来的位置。
+pub fn restore_pointer() {
+    backend().input.restore_cursor();
+}
+
 // ===================== 文件管理器 =====================
 
 pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError> {
