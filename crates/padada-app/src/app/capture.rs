@@ -124,6 +124,17 @@ impl App {
         self.tool = Tool::Rect;
         self.mode = Mode::Edit;
         self.rebuild_preview(ctx);
+        // 整屏选区时底图完全覆盖屏幕，冻结帧纹理不再需要（编辑器会跳过背景），
+        // 立刻释放这 ~24MB；之后若缩小选区，背景走纯黑兜底。
+        if let (Some(sel), Some(frozen)) = (self.selection, self.frozen.as_ref()) {
+            let full = sel.x <= 0.5
+                && sel.y <= 0.5
+                && sel.w >= frozen.width() as f32 - 1.0
+                && sel.h >= frozen.height() as f32 - 1.0;
+            if full {
+                self.frozen_tex = None;
+            }
+        }
     }
 
     /// 从历史记录再进编辑器（复用原图，不重新抓屏）。
