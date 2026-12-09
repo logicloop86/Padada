@@ -170,6 +170,11 @@ pub struct App {
     pub(crate) upload_provider: Option<String>,
     /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
+    /// 后台复制（压缩 + 剪贴板 + 历史）的完成信号。
+    pub(crate) copy_rx: Option<Receiver<Result<(), String>>>,
+    /// 后台写历史（PNG 编码 + 缩略图）完成后回传条目。
+    pub(crate) history_done_tx: std::sync::mpsc::Sender<padada_core::history::HistoryEntry>,
+    pub(crate) history_done_rx: Receiver<padada_core::history::HistoryEntry>,
     /// 保存对话框期间是否把编辑窗口临时降成了普通层。
     pub(crate) save_lowered: bool,
     /// 历史缩略图后台解码的结果通道。
@@ -268,6 +273,7 @@ impl App {
             &settings.shortcuts,
             std::sync::Arc::new(move || wake_ctx.request_repaint()),
         );
+        let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
         let app = Self {
             hotkey_control: hotkeys.control,
             hotkey_events: hotkeys.events,
@@ -342,6 +348,9 @@ impl App {
             upload_rx: None,
             upload_provider: None,
             save_rx: None,
+        copy_rx: None,
+        history_done_tx,
+        history_done_rx,
         save_lowered: false,
             thumb_rx: None,
             image_picker: image_picker::ImagePicker::new(),
@@ -424,10 +433,14 @@ impl padada_shell::App for App {
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_save(&ctx);
+        self.poll_copy(&ctx);
         self.poll_thumbs(&ctx);
         self.poll_record(&ctx);
         if !self.image_picker.is_pending() {
             self.poll_pin_commands(&ctx);
+        }
+        while let Ok(entry) = self.history_done_rx.try_recv() {
+            self.history.insert(0, entry);
         }
         while let Ok(ev) = self.clipboard_rx.try_recv() {
             match ev {
