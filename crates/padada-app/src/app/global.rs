@@ -349,20 +349,8 @@ impl App {
             bounds.y + (sel.y + sel.h * 0.5) / scale,
         );
         self.scroll = Some(ScrollCapture {
-            stitched: initial.clone(),
-            prev: initial.clone(),
-            selection: sel,
             bounds,
-            scale,
             status_pos,
-            frames: 0,
-            misses: 0,
-            stalls: 0,
-            last_shot: Instant::now(),
-            hint: None,
-            started: true,
-            auto: false,
-            scroll_pt,
         });
         let job = std::sync::Arc::new(std::sync::Mutex::new(ScrollJob {
             stitched: initial.clone(),
