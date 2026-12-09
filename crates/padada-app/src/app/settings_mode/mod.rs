@@ -492,7 +492,11 @@ impl App {
                 match padada_platform::clipboard::copy_image(&img) {
                     Ok(()) => {
                         copied = true;
-                        self.toast_copied("已复制历史截图");
+                        // 与编辑器复制一致：关掉「复制成功后显示提示」就静默复制，
+                        // 错误提示不受影响。
+                        if self.settings.copy_toast {
+                            self.toast_copied("已复制历史截图");
+                        }
                     }
                     Err(e) => self.toast(format!("复制失败：{e}")),
                 }
