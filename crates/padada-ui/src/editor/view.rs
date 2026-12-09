@@ -11,18 +11,13 @@ use crate::theme::{self, cr};
 
 use super::{paint_annotation, EditorAction, EditorFrame, EditorView};
 
-// 浮动工具栏度量（实测自 padada editor.png @2x）：
-// 列距 76px=38pt、工具栏高 80px=40pt、图标墨迹高 31px≈16pt、圆角 ≈16px=8pt。
-// 反解：tile 32 + 间隙 6 = 38；上下内边距 4 → 高 40。
-const TILE: f32 = 32.0;
-const GAP: f32 = 6.0;
-const PAD: f32 = 4.0;
-/// 工具图标绘制边长（真机编辑器工具条墨迹 15.5pt，取 16）
-const TOOL_ICON: f32 = 16.0;
-/// 工具栏与选区边缘的间距（真机 13px ≈ 6.5pt，取 7）
-const BAR_GAP: f32 = 7.0;
-/// 换行时两行之间的竖向间隙（比横向 GAP 略紧，避免工具栏显得散）
-const ROW_GAP: f32 = 4.0;
+// 尺寸只认 `layout::editor`。比真机 32pt 大一档，方便点，也方便认图标。
+const TILE: f32 = crate::layout::editor::TOOL_TILE;
+const GAP: f32 = crate::layout::editor::TOOL_GAP;
+const PAD: f32 = crate::layout::editor::TOOL_PAD;
+const TOOL_ICON: f32 = crate::layout::editor::TOOL_ICON;
+const BAR_GAP: f32 = crate::layout::editor::TOOL_BAR_GAP;
+const ROW_GAP: f32 = crate::layout::editor::TOOL_ROW_GAP;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
@@ -167,10 +162,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         (full.max.y - bar_h - 8.0).max(full.min.y + 8.0)
     };
     let placed_above = bar_y < anchor.min.y;
-    // 水平夹取：默认与选区同宽居中；屏幕放不下时整体推回屏内，避免左端跑出屏幕。
-    // 未拖动时选区与截图重合，水平位置与原来一致；拖动时按框的位移跟着走。
-    let follow_x = anchor.center().x - image_rect.center().x;
-    let bar_x = (full.center().x + view.canvas_offset.x + follow_x - bar_w / 2.0)
+    // 贴着选区水平居中，再夹回屏幕。不要钉在屏幕中央，否则选区在边上时还得先找工具栏。
+    let bar_x = (anchor.center().x - bar_w / 2.0)
         .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
     let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
     toolbar_rect = Some(bar);
@@ -956,8 +949,12 @@ fn tool_tile(
     let icon_rect = ERect::from_center_size(rect.center(), vec2(TOOL_ICON, TOOL_ICON));
     crate::tool_icons::paint(painter, icon_rect, item, color, theme::toolbar_bg());
     if active {
+        let mark_h = rect.height() * 0.44;
         painter.rect_filled(
-            ERect::from_min_size(pos2(rect.min.x + 1.0, rect.center().y - 7.0), vec2(2.0, 14.0)),
+            ERect::from_min_size(
+                pos2(rect.min.x + 1.0, rect.center().y - mark_h / 2.0),
+                vec2(2.0, mark_h),
+            ),
             cr(1),
             theme::accent(),
         );
@@ -1004,9 +1001,12 @@ fn tile(
     };
     icons::paint(painter, icon, rect, color);
     if active {
-        // 左侧 2px 强调条
+        let mark_h = rect.height() * 0.44;
         painter.rect_filled(
-            ERect::from_min_size(pos2(rect.min.x + 1.0, rect.center().y - 7.0), vec2(2.0, 14.0)),
+            ERect::from_min_size(
+                pos2(rect.min.x + 1.0, rect.center().y - mark_h / 2.0),
+                vec2(2.0, mark_h),
+            ),
             cr(1),
             theme::accent(),
         );
@@ -1092,20 +1092,20 @@ mod tests {
 
     #[test]
     fn toolbar_fits_in_one_row_on_wide_screens() {
-        // 23 个工具 × 38pt 列距 ≈ 876pt，1536×960 桌面一行放得下。
+        // 44pt 格 + 8pt 间隙：23 个工具一行约 1200pt，1536 宽的桌面仍然一行。
         assert_eq!(toolbar_rows(23, 1520.0), (23, 1));
-        assert_eq!(toolbar_rows(23, 876.0), (23, 1));
+        assert_eq!(toolbar_rows(23, 1200.0), (23, 1));
         assert_eq!(toolbar_rows(0, 800.0), (1, 1));
     }
 
     #[test]
     fn toolbar_wraps_preserving_order_when_narrow() {
-        // 800pt：k = floor((800 − 8 + 6) / 38) = 21 → 两行（21 + 2）。
-        assert_eq!(toolbar_rows(23, 800.0), (21, 2));
-        // 600pt：k = floor(598 / 38) = 15 → 两行（15 + 8）。
-        assert_eq!(toolbar_rows(23, 600.0), (15, 2));
-        // 300pt：k = floor(298 / 38) = 7 → 四行（7+7+7+2）。
-        assert_eq!(toolbar_rows(23, 300.0), (7, 4));
+        // 800pt：k = floor((800 − 12 + 8) / 52) = 15 → 两行（15 + 8）。
+        assert_eq!(toolbar_rows(23, 800.0), (15, 2));
+        // 600pt：k = floor(596 / 52) = 11 → 三行（11 + 11 + 1）。
+        assert_eq!(toolbar_rows(23, 600.0), (11, 3));
+        // 300pt：k = floor(296 / 52) = 5 → 五行。
+        assert_eq!(toolbar_rows(23, 300.0), (5, 5));
         // 极窄也要至少每行 1 个，不许除零。
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
     }

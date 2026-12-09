@@ -255,7 +255,7 @@ impl<A: App> Shell<A> {
                 return;
             }
         };
-        let state = egui_winit::State::new(
+        let mut state = egui_winit::State::new(
             self.ctx.clone(),
             ViewportId::ROOT,
             &window,
@@ -263,6 +263,8 @@ impl<A: App> Shell<A> {
             window.theme(),
             None,
         );
+        // egui 默认单边 2048。冻结帧是屏幕物理像素，这台机器是 3072，不放开框选一打开就退出。
+        state.set_max_texture_side(8192);
         let surface = match Surface::new(window.clone()) {
             Ok(s) => s,
             Err(e) => {
@@ -326,7 +328,7 @@ impl<A: App> Shell<A> {
                 return None;
             }
         };
-        let state = egui_winit::State::new(
+        let mut state = egui_winit::State::new(
             self.ctx.clone(),
             id,
             &window,
@@ -334,6 +336,7 @@ impl<A: App> Shell<A> {
             window.theme(),
             None,
         );
+        state.set_max_texture_side(8192);
         let surface = Surface::new(window.clone()).ok()?;
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
