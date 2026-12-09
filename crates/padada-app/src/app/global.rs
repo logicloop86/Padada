@@ -289,6 +289,7 @@ impl App {
     const SCROLL_STATUS_W: f32 = 320.0;
     const SCROLL_STATUS_H: f32 = 116.0;
 
+    #[allow(dead_code)] // 滚动截图改版期间保留，入口暂时关闭。
     pub(crate) fn begin_scroll_capture(&mut self, ctx: &egui::Context) {
         let (Some(doc), Some(sel)) = (self.doc.as_ref(), self.selection) else {
             self.toast("请先框选一个区域");
@@ -357,6 +358,7 @@ impl App {
         self.show_scroll_status(ctx);
     }
 
+    #[allow(dead_code)]
     fn show_scroll_status(&self, ctx: &egui::Context) {
         let Some(sc) = self.scroll.as_ref() else {
             return;

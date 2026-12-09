@@ -11,6 +11,7 @@ pub enum Mode {
     Capture,
     Edit,
     /// 滚动截图：窗口缩成一个小浮窗，按间隔抓取选区并拼接。
+    #[allow(dead_code)] // 改版期间入口暂时关闭，状态保留。
     Scroll,
     Settings,
 }
