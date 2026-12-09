@@ -29,7 +29,9 @@ pub struct ScrollCapture {
     pub stalls: u32,
     pub last_shot: std::time::Instant,
     pub hint: Option<String>,
-    /// 自动滚动：每抓一帧就模拟一次滚轮；UI 可暂停。
+    /// 是否已经开始：false 时先让用户选「自动滚动 / 手动滚动」。
+    pub started: bool,
+    /// 自动滚动：每抓一帧就模拟一次滚轮；false = 手动滚动。
     pub auto: bool,
     /// 选区中心的屏幕逻辑点（发送滚轮前再乘 scale 换成物理像素）。
     pub scroll_pt: egui::Pos2,

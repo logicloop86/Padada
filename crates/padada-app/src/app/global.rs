@@ -349,7 +349,8 @@ impl App {
             stalls: 0,
             last_shot: Instant::now() - Duration::from_secs(1),
             hint: None,
-            auto: padada_platform::scroll_input_supported(),
+            started: false,
+            auto: false,
             scroll_pt,
         });
         self.mode = Mode::Scroll;
@@ -387,6 +388,7 @@ impl App {
         let height = sc.stitched.height();
         let hint = sc.hint.clone();
         let auto = sc.auto;
+        let started = sc.started;
         let due = sc.last_shot.elapsed() >= Duration::from_millis(450);
         let action = {
             let view = padada_ui::scroll::ScrollView {
@@ -395,6 +397,7 @@ impl App {
                 lang: self.settings.lang,
                 hint: hint.as_deref(),
                 auto,
+                started,
             };
             padada_ui::scroll::show(ui, &view)
         };
@@ -417,9 +420,27 @@ impl App {
                     }
                 }
             }
+            Some(padada_ui::scroll::ScrollAction::StartAuto) => {
+                if let Some(sc) = self.scroll.as_mut() {
+                    sc.started = true;
+                    sc.auto = true;
+                    sc.stalls = 0;
+                    sc.last_shot = Instant::now() - Duration::from_secs(1);
+                }
+            }
+            Some(padada_ui::scroll::ScrollAction::StartManual) => {
+                padada_platform::restore_pointer();
+                if let Some(sc) = self.scroll.as_mut() {
+                    sc.started = true;
+                    sc.auto = false;
+                    sc.stalls = 0;
+                    sc.last_shot = Instant::now() - Duration::from_secs(1);
+                    sc.hint = None;
+                }
+            }
             None => {}
         }
-        if due {
+        if started && due {
             self.capture_scroll_step(&ctx);
         }
         ctx.request_repaint_after(Duration::from_millis(80));
@@ -494,12 +515,13 @@ impl App {
                         }
                         padada_core::stitch::Step::Unchanged => {
                             sc.misses = 0;
-                            sc.stalls += 1;
-                            sc.hint = Some(if sc.auto {
-                                "自动滚动中…".into()
+                            if sc.auto {
+                                sc.stalls += 1;
+                                sc.hint = Some("自动滚动中…".into());
                             } else {
-                                "请滚动页面，自动拼接中…".into()
-                            });
+                                sc.stalls = 0;
+                                sc.hint = Some("请手动滚动页面，自动拼接中…".into());
+                            }
                         }
                         padada_core::stitch::Step::NoOverlap => {
                             sc.misses += 1;
@@ -518,7 +540,8 @@ impl App {
             }
         }
         // 自动滚动：连续 3 帧页面不动 = 到页尾，收尾。
-        let stop = sc.misses >= 4 || sc.stalls >= 3;
+        // 手动模式不自动收尾——用户可能只是停下来看看，什么时候完成由他点。
+        let stop = sc.misses >= 4 || (sc.auto && sc.stalls >= 3);
         // 抓完这一帧再把页面往前滚，下一次 tick（450ms 后）抓滚过的内容。
         if sc.auto && !stop {
             let x = sc.scroll_pt.x * sc.scale;
