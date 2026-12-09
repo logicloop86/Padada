@@ -185,8 +185,6 @@ pub struct App {
     image_picker: image_picker::ImagePicker,
     /// 正在录制时的句柄与开始时间；保存结果走 record_rx。
     pub(crate) scroll: Option<crate::app::mode::ScrollCapture>,
-    /// 滚动截图后台任务（抓屏 + 拼接）。
-    pub(crate) scroll_job: Option<std::sync::Arc<std::sync::Mutex<crate::app::global::ScrollJob>>>,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
@@ -362,7 +360,6 @@ impl App {
             thumb_rx: None,
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
-        scroll_job: None,
             recorder: None,
             record_started: None,
             pending_record: None,
