@@ -63,13 +63,16 @@ impl App {
                     OutputQuality::Compressed => encode::compress(&img, encode::JPEG_QUALITY),
                 };
                 let result = clipboard::copy_image(&img).map_err(|e| e.to_string());
-                if result.is_ok() && want_history {
+                // 先回传剪贴板结果：历史 PNG/缩略图/JSON 还要几百毫秒，
+                // 不能让它拖住“提示 + 关窗”的时机。
+                let ok = result.is_ok();
+                let _ = tx.send(result);
+                wake.request_repaint();
+                if ok && want_history {
                     if let Ok(entry) = storage::push_history(&img, limit) {
                         let _ = history_tx.send(entry);
                     }
                 }
-                let _ = tx.send(result);
-                wake.request_repaint();
             });
         if spawned.is_err() {
             self.toast("复制失败：无法启动复制线程");
@@ -89,9 +92,9 @@ impl App {
                 match result {
                     Ok(()) => {
                         self.toast_copied("已复制到剪贴板");
-                        // 复制已经是后台完成，这里只留一小段让提示可见；
-                        // 原来 650ms 叠加同步写盘会让“打对勾”感觉要等一秒。
-                        self.schedule_close(300);
+                        // 剪贴板已经写好，只需要让“已复制”提示闪一下；
+                        // 原来 650ms + 同步历史写盘 = 感觉要等一秒。
+                        self.schedule_close(120);
                     }
                     Err(e) => self.toast(format!("复制失败：{e}")),
                 }
