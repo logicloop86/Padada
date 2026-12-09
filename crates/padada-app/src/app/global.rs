@@ -382,7 +382,19 @@ impl App {
     pub(crate) fn view_scroll(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.finish_scroll(&ctx, false);
+            if self.scroll_preview_open {
+                self.close_scroll_preview(&ctx);
+            } else {
+                self.finish_scroll(&ctx, false);
+            }
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::P)) {
+            self.toggle_scroll_preview(&ctx);
+        }
+        // 预览打开时暂停抓帧，让用户安静看长图；P/Esc 返回后继续。
+        if self.scroll_preview_open {
+            self.show_scroll_preview(&ctx, ui);
             return;
         }
         if ctx.input(|i| i.key_pressed(Key::Enter)) {
@@ -456,6 +468,106 @@ impl App {
             self.capture_scroll_step(&ctx);
         }
         ctx.request_repaint_after(Duration::from_millis(80));
+    }
+
+    /// P：把滚动面板临时放大成长图预览（再按 P / Esc 返回）。
+    fn toggle_scroll_preview(&mut self, ctx: &egui::Context) {
+        if self.scroll_preview_open {
+            self.close_scroll_preview(ctx);
+            return;
+        }
+        self.scroll_preview_open = true;
+        self.scroll_preview_zoom = 1.0;
+        self.scroll_preview_offset = egui::Vec2::ZERO;
+        self.scroll_preview_at = Instant::now() - Duration::from_secs(1);
+        let b = self.screen_bounds;
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+            egui::WindowLevel::Normal,
+        ))
+        ;
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(900.0, 700.0)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(
+            b.x + (b.w - 900.0) * 0.5,
+            b.y + (b.h - 700.0) * 0.5,
+        )));
+        ctx.request_repaint();
+    }
+
+    fn close_scroll_preview(&mut self, ctx: &egui::Context) {
+        self.scroll_preview_open = false;
+        self.scroll_preview_tex = None;
+        if let Some(sc) = self.scroll.as_ref() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                Self::SCROLL_STATUS_W,
+                Self::SCROLL_STATUS_H,
+            )));
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(sc.status_pos));
+        }
+        ctx.request_repaint();
+    }
+
+    fn show_scroll_preview(&mut self, ctx: &egui::Context, ui: &mut Ui) {
+        if self.scroll_preview_at.elapsed() >= Duration::from_millis(600) {
+            if let Some(sc) = self.scroll.as_ref() {
+                let (w, h) = (
+                    sc.stitched.width().max(1) as f32,
+                    sc.stitched.height().max(1) as f32,
+                );
+                let scale = (1400.0 / w).min(1600.0 / h).min(1.0);
+                let tw = (w * scale).round().max(1.0) as u32;
+                let th = (h * scale).round().max(1.0) as u32;
+                let img = image::imageops::resize(
+                    &sc.stitched,
+                    tw,
+                    th,
+                    image::imageops::FilterType::Triangle,
+                );
+                self.scroll_preview_tex = Some(tex::upload(ctx, "scroll-preview", &img));
+                self.scroll_preview_at = Instant::now();
+            }
+        }
+        let full = ui.max_rect();
+        let painter = ui.painter();
+        painter.rect_filled(full, 0, padada_ui::theme::toolbar_bg());
+        if let Some(t) = &self.scroll_preview_tex {
+            let ts = t.size_vec2();
+            let fit = (full.width() / ts.x).min(full.height() / ts.y).min(1.0);
+            let zoom = self.scroll_preview_zoom.clamp(0.5, 8.0);
+            let draw = ts * fit * zoom;
+            let rect =
+                egui::Rect::from_center_size(full.center() + self.scroll_preview_offset, draw);
+            painter.image(
+                t.id(),
+                rect,
+                egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        }
+        let resp = ui.interact(
+            full,
+            egui::Id::unique("scroll-preview"),
+            egui::Sense::drag(),
+        );
+        if resp.dragged() {
+            self.scroll_preview_offset += resp.drag_delta();
+        }
+        let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+        if wheel != 0.0 {
+            self.scroll_preview_zoom =
+                (self.scroll_preview_zoom * (1.0 + wheel * 0.0015)).clamp(0.5, 8.0);
+        }
+        padada_ui::widgets::text_ink_centered(
+            painter,
+            egui::Rect::from_min_size(
+                pos2(full.left(), full.bottom() - 28.0),
+                egui::vec2(full.width(), 22.0),
+            ),
+            "滚轮缩放 · 拖动平移 · P/Esc 返回",
+            egui::FontId::proportional(12.0),
+            egui::Color32::WHITE,
+            full.width() - 20.0,
+        );
+        ctx.request_repaint_after(Duration::from_millis(60));
     }
 
     fn capture_scroll_step(&mut self, ctx: &egui::Context) {
@@ -594,6 +706,8 @@ impl App {
         let Some(sc) = self.scroll.take() else {
             return;
         };
+        self.scroll_preview_open = false;
+        self.scroll_preview_tex = None;
         padada_platform::restore_pointer();
         self.fill_screen(ctx, sc.bounds);
         if keep && sc.frames > 0 {
