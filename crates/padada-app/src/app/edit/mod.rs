@@ -734,7 +734,9 @@ impl App {
                 EditorAction::Cancel => self.go_hidden(ctx),
                 EditorAction::Color(c) => {
                     self.color = c;
-                    self.color_panel = false;
+                    // 调色盘保持展开，方便连续试色；颜色立即落盘，下次启动沿用。
+                    self.settings.default_color = theme::to_rgba(c);
+                    self.persist_settings();
                     self.restyle_selected(|a| a.color = theme::to_rgba(c));
                 }
                 EditorAction::ToggleColorPanel => {

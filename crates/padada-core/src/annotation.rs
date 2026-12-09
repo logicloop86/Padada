@@ -507,6 +507,7 @@ pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<
     let n = points.len();
     let segs = if closed { n } else { n - 1 };
     let mut phase = 0.0f32;
+    let mut emitted = 0usize;
     for i in 0..segs {
         let a = points[i];
         let b = points[(i + 1) % n];
@@ -521,14 +522,25 @@ pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<
             let p = (phase + t) % period;
             if p < dash {
                 let step = (dash - p).min(len - t);
+                if step <= 0.0001 {
+                    break;
+                }
                 let t0 = t;
                 let t1 = (t + step).min(len);
                 let p0 = Pt::new(a.x + dx * (t0 / len), a.y + dy * (t0 / len));
                 let p1 = Pt::new(a.x + dx * (t1 / len), a.y + dy * (t1 / len));
                 out.push((p0, p1));
+                emitted += 1;
+                if emitted > 4000 {
+                    return out;
+                }
                 t = t1;
             } else {
-                t += (period - p).min(len - t);
+                let step = (period - p).min(len - t);
+                if step <= 0.0001 {
+                    break;
+                }
+                t += step;
             }
         }
         phase = (phase + len) % period;
