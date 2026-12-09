@@ -412,6 +412,9 @@ impl App {
                     sc.auto = !sc.auto;
                     sc.stalls = 0;
                     sc.hint = None;
+                    if !sc.auto {
+                        padada_platform::restore_pointer();
+                    }
                 }
             }
             None => {}
@@ -455,17 +458,38 @@ impl App {
             Ok(snapshot) => {
                 if let Some(frame) = crop_frame(&snapshot.image, sc.selection) {
                     match padada_core::stitch::step(&sc.prev, &frame) {
-                        padada_core::stitch::Step::Appended(img, added) => {
-                            if img.height() > 20_000 {
+                        padada_core::stitch::Step::Appended(added) => {
+                            let w = sc.stitched.width();
+                            let h0 = sc.prev.height();
+                            let next_h = sc.stitched.height().saturating_add(added);
+                            if next_h > 20_000 || added == 0 || added > h0 {
                                 sc.hint = Some("已达到最大高度，点击完成".into());
                             } else {
-                                sc.stitched = img;
+                                // step 只告诉我们 overlap；真正接上去的是 next 末尾 added 行，
+                                // 这样长图才会一帧一帧往上长，而不是每次都被两张帧的临时图覆盖。
+                                let strip = image::imageops::crop_imm(
+                                    &frame,
+                                    0,
+                                    h0 - added,
+                                    w,
+                                    added,
+                                )
+                                .to_image();
+                                let mut out =
+                                    image::RgbaImage::new(w, sc.stitched.height() + added);
+                                image::imageops::overlay(&mut out, &sc.stitched, 0, 0);
+                                image::imageops::overlay(
+                                    &mut out,
+                                    &strip,
+                                    0,
+                                    sc.stitched.height() as i64,
+                                );
+                                sc.stitched = out;
                                 sc.prev = frame;
                                 sc.frames += 1;
                                 sc.misses = 0;
                                 sc.stalls = 0;
                                 sc.hint = None;
-                                let _ = added;
                             }
                         }
                         padada_core::stitch::Step::Unchanged => {
@@ -516,6 +540,7 @@ impl App {
         let Some(sc) = self.scroll.take() else {
             return;
         };
+        padada_platform::restore_pointer();
         self.fill_screen(ctx, sc.bounds);
         if keep && sc.frames > 0 {
             self.open_image_doc(ctx, sc.stitched);

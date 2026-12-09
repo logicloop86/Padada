@@ -14,8 +14,8 @@ const TOLERANCE: i16 = 8;
 const MIN_OVERLAP_RATIO: f32 = 0.05;
 
 pub enum Step {
-    /// 拼上了，参数是 (新图, 新增行数)。
-    Appended(RgbaImage, u32),
+    /// 拼上了，参数是新增的行数（调用方把 next 的末尾 added 行接到长图底部）。
+    Appended(u32),
     /// 两帧完全一样（没滚动），不追加。
     Unchanged,
     /// 找不到足够重叠（滚动太快/内容变化太大），调用方应停止或提示。
@@ -40,11 +40,7 @@ pub fn step(prev: &RgbaImage, next: &RgbaImage) -> Step {
     if overlap >= h {
         return Step::Unchanged;
     }
-    let new_h = h + h - overlap;
-    let mut out = RgbaImage::new(prev.width(), new_h);
-    image::imageops::overlay(&mut out, prev, 0, 0);
-    image::imageops::overlay(&mut out, next, 0, (h - overlap) as i64);
-    Step::Appended(out, h - overlap)
+    Step::Appended(h - overlap)
 }
 
 /// next 顶部有多少行与 prev 底部重合。
@@ -103,8 +99,12 @@ fn signature(img: &RgbaImage, y: u32) -> Vec<u8> {
     if w == 0 {
         return out;
     }
+    // 只取中间 60% 的列：网页/资源管理器两侧常有固定侧栏、滚动条，
+    // 整行采样会被这些不动的区域带偏，找不到真正的重叠。
+    let x0 = w / 5;
+    let span = (w as u64 * 3 / 5).max(1);
     for i in 0..SAMPLES {
-        let x = ((i as u64 + 1) * w as u64 / (SAMPLES as u64 + 1)) as u32;
+        let x = x0 + ((i as u64 + 1) * span / (SAMPLES as u64 + 1)) as u32;
         let p = img.get_pixel(x.min(w - 1), y);
         // 灰度近似，足够比较内容是否同一段。
         out.push(((p[0] as u16 + p[1] as u16 + p[2] as u16) / 3) as u8);
@@ -134,13 +134,51 @@ mod tests {
         let next = gradient(30, 100);
         assert_eq!(find_overlap(&prev, &next), Some(70));
         match step(&prev, &next) {
-            Step::Appended(img, added) => {
-                assert_eq!(added, 30);
-                assert_eq!(img.height(), 130);
-                assert_eq!(img.get_pixel(0, 129)[0], 129);
-            }
+            Step::Appended(added) => assert_eq!(added, 30),
             _ => panic!("should append"),
         }
+    }
+
+
+    #[test]
+    fn accumulates_frames_into_long_image() {
+        // 400 行的源图，每行颜色唯一；按滚动截图的方式一帧帧接起来。
+        // 每行一条随机的黑白指纹（16 列采样后几乎不会撞行）。
+        let mut src = RgbaImage::new(32, 460);
+        for y in 0..460u32 {
+            let mut seed = y
+                .wrapping_mul(2_654_435_761)
+                .wrapping_add(0x9E37_79B9);
+            for x in 0..32 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let v = if seed & 0x8000_0000 != 0 { 255 } else { 0 };
+                src.put_pixel(x, y, Rgba([v, v, v, 255]));
+            }
+        }
+        let h = 100u32;
+        let mut stitched = image::imageops::crop_imm(&src, 0, 0, 32, h).to_image();
+        let mut prev = stitched.clone();
+        let mut y = 0u32;
+        while y + 40 + h <= 460 {
+            let next_y = y + 40;
+            let next = image::imageops::crop_imm(&src, 0, next_y, 32, h).to_image();
+            match step(&prev, &next) {
+                Step::Appended(added) => {
+                    assert_eq!(added, 40, "scroll step at {y}");
+                    let strip =
+                        image::imageops::crop_imm(&next, 0, h - added, 32, added).to_image();
+                    let mut out = RgbaImage::new(32, stitched.height() + added);
+                    image::imageops::overlay(&mut out, &stitched, 0, 0);
+                    image::imageops::overlay(&mut out, &strip, 0, stitched.height() as i64);
+                    stitched = out;
+                    prev = next;
+                    y = next_y;
+                }
+                _ => panic!("step failed at {y}"),
+            }
+        }
+        assert_eq!(stitched.height(), 460);
+        assert!(stitched.as_raw() == src.as_raw());
     }
 
     #[test]
