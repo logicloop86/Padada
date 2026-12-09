@@ -139,12 +139,15 @@ pub struct EditorFrame {
     pub hand_button: Option<ERect>,
     /// Action controls can overlap the selection when it reaches a screen edge.
     pub action_bar: Option<ERect>,
+    /// 浮动工具栏矩形：全屏选区时它就落在图片内部，必须从画布命中里排除。
+    pub toolbar: Option<ERect>,
 }
 
 impl EditorFrame {
     pub fn over_action_controls(&self, pointer: egui::Pos2) -> bool {
         self.action_bar.is_some_and(|bar| bar.contains(pointer))
             || self.hand_button.is_some_and(|button| button.contains(pointer))
+            || self.toolbar.is_some_and(|bar| bar.contains(pointer))
     }
 }
 
