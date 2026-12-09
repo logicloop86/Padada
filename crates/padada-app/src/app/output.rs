@@ -35,9 +35,23 @@ impl App {
         // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
         // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
         let fitted: std::borrow::Cow<'_, image::RgbaImage> = match self.last_image_px {
-            Some((w, h)) if w > 0 && h > 0 => std::borrow::Cow::Owned(
-                image::imageops::resize(img.as_ref(), w, h, image::imageops::FilterType::Triangle),
-            ),
+            Some((w0, h0)) if w0 > 0 && h0 > 0 => {
+                // 放大后显示尺寸可能到 4K 甚至更大：烘焙纹理要封顶，
+                // 否则每落一笔都要缩放+上传几十 MB，快速连画直接丢笔。
+                // 封顶后放大时走纹理缩放（略软），但落笔永远不卡。
+                const MAX_W: u32 = 2200;
+                let (mut w, mut h) = (w0, h0);
+                if w > MAX_W {
+                    h = ((h as u64 * MAX_W as u64) / w as u64).max(1) as u32;
+                    w = MAX_W;
+                }
+                std::borrow::Cow::Owned(image::imageops::resize(
+                    img.as_ref(),
+                    w,
+                    h,
+                    image::imageops::FilterType::Triangle,
+                ))
+            }
             _ => tex::fit_width(&img, PREVIEW_MAX_W),
         };
         self.preview_tex = Some(tex::upload(ctx, "preview", fitted.as_ref()));
