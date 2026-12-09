@@ -127,6 +127,8 @@ impl super::App {
         self.frozen_tex = None;
         self.preview_tex = None;
         self.preview_dirty = false;
+        // 大块缓冲刚释放，主动把工作集还给系统（Windows 下 RSS 会立刻回落）。
+        padada_platform::trim_working_set();
     }
 
     pub(crate) fn move_window_offscreen(&self, ctx: &Context) {
