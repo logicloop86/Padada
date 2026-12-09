@@ -1416,7 +1416,8 @@ impl App {
         {
             // 8px 量化：同一档尺寸不重烘，避免每帧抖动把输入挤掉。
             let ppp = ctx.pixels_per_point();
-            let q = |v: f32| (((v / 8.0).round().max(1.0)) * 8.0) as u32;
+            // 向上取整：纹理永不小于显示尺寸，避免整图（含椭圆）被缩小几像素。
+            let q = |v: f32| (((v / 8.0).ceil().max(1.0)) * 8.0) as u32;
             let target = (q(frame.image_rect.width() * ppp), q(frame.image_rect.height() * ppp));
             if self.last_image_px != Some(target) {
                 self.last_image_px = Some(target);
