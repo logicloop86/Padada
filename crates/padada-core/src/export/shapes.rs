@@ -38,11 +38,28 @@ fn stroke_dashes(pixmap: &mut Pixmap, pts: &[crate::geometry::Pt], closed: bool,
         pixmap.stroke_path(
             &path,
             &paint_of(a.color),
-            &stroke_of(a.width),
+            &stroke_for(&a.kind, a.width),
             Transform::identity(),
             None,
         );
     }
+}
+
+/// 按图元类型给描边：直线/箭头/画笔平头收笔，矩形尖角连接。
+/// 预览（egui）侧没有 cap/join 配置，但规则要与这里一致。
+pub(super) fn stroke_for(kind: &AnnotationKind, width: f32) -> Stroke {
+    let mut s = stroke_of(width);
+    match kind {
+        AnnotationKind::Line | AnnotationKind::Arrow => {
+            s.line_cap = LineCap::Butt;
+        }
+        AnnotationKind::Rect => {
+            s.line_join = LineJoin::Miter;
+            s.miter_limit = 4.0;
+        }
+        _ => {}
+    }
+    s
 }
 
 pub(super) fn stroke_of(width: f32) -> Stroke {
@@ -261,7 +278,7 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                 if a.filled {
                     pixmap.fill_path(&r, &paint, FillRule::Winding, t, None);
                 } else {
-                    pixmap.stroke_path(&r, &paint, &stroke_of(a.width), t, None);
+                    pixmap.stroke_path(&r, &paint, &stroke_for(&a.kind, a.width), t, None);
                 }
             }
         }
@@ -286,7 +303,7 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                     if a.filled {
                         pixmap.fill_path(&path, &paint, FillRule::Winding, t, None);
                     } else {
-                        pixmap.stroke_path(&path, &paint, &stroke_of(a.width), t, None);
+                        pixmap.stroke_path(&path, &paint, &stroke_for(&a.kind, a.width), t, None);
                     }
                 }
             }
@@ -323,7 +340,7 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                     pixmap.stroke_path(
                         &path,
                         &paint_of(a.color),
-                        &stroke_of(a.width),
+                        &stroke_for(&a.kind, a.width),
                         Transform::identity(),
                         None,
                     );
@@ -707,11 +724,11 @@ fn draw_arrow(pixmap: &mut Pixmap, from: crate::geometry::Pt, to: crate::geometr
             pb.move_to(from.x, from.y);
             pb.quad_to(c.x, c.y, to.x, to.y);
             if let Some(path) = pb.finish() {
-                pixmap.stroke_path(&path, &paint, &stroke_of(a.width), Transform::identity(), None);
+                pixmap.stroke_path(&path, &paint, &stroke_for(&a.kind, a.width), Transform::identity(), None);
             }
         }
     } else if let Some(path) = polyline_path(&[from, crate::geometry::Pt::new(base.0, base.1)], false) {
-        pixmap.stroke_path(&path, &paint, &stroke_of(a.width), Transform::identity(), None);
+        pixmap.stroke_path(&path, &paint, &stroke_for(&a.kind, a.width), Transform::identity(), None);
     }
     // 头：实心三角
     let mut pb = PathBuilder::new();
