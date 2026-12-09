@@ -13,14 +13,32 @@ pub struct PortableClipboard;
 impl ClipboardBackend for PortableClipboard {
     /// 把图片写入系统剪贴板（原始像素，粘贴到 Word / 微信 / Figma 均为无损）。
     fn copy_image(&self, img: &RgbaImage) -> Result<(), PlatformError> {
-        let mut cb = arboard::Clipboard::new().map_err(wrap)?;
-        let data = arboard::ImageData {
-            width: img.width() as usize,
-            height: img.height() as usize,
-            bytes: std::borrow::Cow::Borrowed(img.as_raw().as_slice()),
-        };
-        cb.set_image(data).map_err(wrap)?;
-        Ok(())
+        // 剪贴板可能被别的程序（包括本进程 900ms 一次的文字监听线程）短暂占着。
+        // arboard 自己的重试窗口只有几十毫秒，经常不够，用户看到的就是
+        // “写入剪贴板失败：The native clipboard is not accessible due to being held by another party”。
+        // 这里最多重试约 1 秒，只有真正一直占用才报错。
+        let mut last: Option<arboard::Error> = None;
+        for attempt in 0..10 {
+            let data = arboard::ImageData {
+                width: img.width() as usize,
+                height: img.height() as usize,
+                bytes: std::borrow::Cow::Borrowed(img.as_raw().as_slice()),
+            };
+            // 每次重试都新建 Clipboard：Windows 上 SetClipboardData 偶发
+            // “线程没有打开的剪贴板”(os error 1418)，复用同一个实例不会恢复。
+            match arboard::Clipboard::new() {
+                Ok(mut cb) => match cb.set_image(data) {
+                    Ok(()) => return Ok(()),
+                    Err(e) => last = Some(e),
+                },
+                Err(e) => last = Some(e),
+            }
+            let wait = if attempt < 3 { 40 } else { 150 };
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+        }
+        Err(last.map(wrap).unwrap_or_else(|| {
+            PlatformError::Failed(anyhow::anyhow!("写入{}失败", Capability::Clipboard.label()))
+        }))
     }
 
     fn copy_text(&self, text: &str) -> Result<(), PlatformError> {
