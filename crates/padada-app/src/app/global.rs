@@ -350,7 +350,9 @@ impl App {
             stalls: 0,
             last_shot: Instant::now() - Duration::from_secs(1),
             hint: None,
-            started: false,
+            // 手动模式直接开始：面板按钮在缩小的窗口里可能收不到点击，
+            // 但 Enter 完成 / Esc 取消 / 停滚自动完成都不依赖按钮。
+            started: true,
             auto: false,
             scroll_pt,
         });
@@ -380,6 +382,10 @@ impl App {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.finish_scroll(&ctx, false);
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::Enter)) {
+            self.finish_scroll(&ctx, true);
             return;
         }
         let Some(sc) = self.scroll.as_ref() else {
@@ -517,13 +523,12 @@ impl App {
                         }
                         padada_core::stitch::Step::Unchanged => {
                             sc.misses = 0;
-                            if sc.auto {
-                                sc.stalls += 1;
-                                sc.hint = Some("自动滚动中…".into());
+                            sc.stalls += 1;
+                            sc.hint = Some(if sc.auto {
+                                "自动滚动中…".into()
                             } else {
-                                sc.stalls = 0;
-                                sc.hint = Some("请手动滚动页面，自动拼接中…".into());
-                            }
+                                "请滚动页面；停止约 3 秒后自动完成".into()
+                            });
                         }
                         padada_core::stitch::Step::NoOverlap => {
                             sc.misses += 1;
@@ -541,9 +546,10 @@ impl App {
                 sc.hint = Some(format!("抓屏失败：{e}"));
             }
         }
-        // 自动滚动：连续 3 帧页面不动 = 到页尾，收尾。
-        // 手动模式不自动收尾——用户可能只是停下来看看，什么时候完成由他点。
-        let stop = sc.misses >= 4 || (sc.auto && sc.stalls >= 3);
+        // 自动：连续 3 帧不动 = 页尾。手动：拼过一帧后连续 6 帧（约 3 秒）
+        // 不动 = 用户滚完了，自动收尾，不依赖面板按钮。
+        let stall_limit = if sc.auto { 3 } else { 6 };
+        let stop = sc.misses >= 4 || (sc.stalls >= stall_limit && sc.frames > 0);
         // 抓完这一帧再把页面往前滚，下一次 tick（450ms 后）抓滚过的内容。
         if sc.auto && !stop {
             let x = sc.scroll_pt.x * sc.scale;
