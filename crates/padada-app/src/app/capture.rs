@@ -10,6 +10,24 @@ use egui::{Color32, Context, Key, Ui};
 
 use super::{App, Drag, Mode};
 
+/// 拖到屏幕边缘时吸附到整屏边：从一角拖到对角就能得到整屏选区。
+fn snap_to_screen_edge(p: Pt, bounds: Rect, tol: f32) -> Pt {
+    let mut q = p;
+    if (q.x - bounds.x).abs() <= tol {
+        q.x = bounds.x;
+    }
+    if (q.x - bounds.right()).abs() <= tol {
+        q.x = bounds.right();
+    }
+    if (q.y - bounds.y).abs() <= tol {
+        q.y = bounds.y;
+    }
+    if (q.y - bounds.bottom()).abs() <= tol {
+        q.y = bounds.bottom();
+    }
+    q
+}
+
 impl App {
     /// 抓一张冻结帧，进入框选态。
     ///
@@ -236,7 +254,10 @@ impl App {
                 let bounds = Rect::new(0.0, 0.0, self.frozen_w(), self.frozen_h());
                 match &self.drag {
                     Drag::Creating { anchor } => {
-                        let r = aspect::constrain(*anchor, ip, ratio);
+                        let tol = 24.0 / self.screen_scale.max(0.0001);
+                        let a = snap_to_screen_edge(*anchor, bounds, tol);
+                        let b = snap_to_screen_edge(ip, bounds, tol);
+                        let r = aspect::constrain(a, b, ratio);
                         if !r.is_empty() {
                             self.selection = Some(r);
                         }
@@ -265,8 +286,26 @@ impl App {
             if matches!(self.drag, Drag::Creating { .. })
                 && self.selection.map(|s| s.w < 4.0 || s.h < 4.0).unwrap_or(true)
             {
-                self.selection = self.hover_window.clone().map(|(r, _)| r);
-                self.selection_is_window = self.selection.is_some();
+                // 指针下没有应用窗口（点在桌面/壁纸）时，单击就是“整屏截图”。
+                self.selection = self
+                    .hover_window
+                    .clone()
+                    .map(|(r, _)| r)
+                    .or_else(|| {
+                        Some(Rect::new(0.0, 0.0, self.frozen_w(), self.frozen_h()))
+                    });
+                // 选区已经覆盖整屏时不再当“窗口”加投影：否则文档比屏幕还大，
+                // 编辑器又要缩放，坐标会再次对不上。
+                let full_screen = self
+                    .selection
+                    .map(|s| {
+                        s.x <= 0.5
+                            && s.y <= 0.5
+                            && s.w >= self.frozen_w() - 1.0
+                            && s.h >= self.frozen_h() - 1.0
+                    })
+                    .unwrap_or(false);
+                self.selection_is_window = self.hover_window.is_some() && !full_screen;
             }
             self.drag = Drag::None;
             // padada 流程：选区一旦成形就进入浮动编辑（工具/颜色/保存立刻可用），
