@@ -34,13 +34,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         view.image_size.0.max(1) as f32,
         view.image_size.1.max(1) as f32,
     );
+    let zoom = view.zoom.clamp(0.1, 8.0);
     let (image_rect, spx) = match view.preferred_rect {
         // 浮动编辑：画布就地贴在选区上（与截图时的屏幕位置、物理像素 1:1）。
-        Some(r) => (r, (r.width() / iw).max(0.0001)),
+        Some(r) => (
+            ERect::from_center_size(r.center(), r.size() * zoom),
+            (r.width() / iw).max(0.0001) * zoom,
+        ),
         None => {
             let margin = 92.0;
             let avail = vec2(full.width() - margin * 2.0, full.height() - margin * 2.0);
-            let spx = (avail.x / iw).min(avail.y / ih).min(1.0);
+            let spx = ((avail.x / iw).min(avail.y / ih).min(1.0)) * zoom;
             let draw_size = vec2(iw * spx, ih * spx);
             (
                 ERect::from_center_size(pos2(full.center().x, full.center().y - 8.0), draw_size),
