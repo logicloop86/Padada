@@ -287,7 +287,7 @@ impl App {
     // ------------------------------------------------------------------
 
     const SCROLL_STATUS_W: f32 = 320.0;
-    const SCROLL_STATUS_H: f32 = 96.0;
+    const SCROLL_STATUS_H: f32 = 116.0;
 
     pub(crate) fn begin_scroll_capture(&mut self, ctx: &egui::Context) {
         let (Some(doc), Some(sel)) = (self.doc.as_ref(), self.selection) else {
@@ -300,21 +300,57 @@ impl App {
             return;
         }
         let bounds = self.screen_bounds;
-        let status_pos = pos2(
+        let scale = self.screen_scale.max(0.0001);
+        // 状态窗原来贴着屏幕底边（bounds 含任务栏），按钮会被任务栏盖住点不到；
+        // 抬到任务栏上方，并且尽量放在选区之外，避免每帧抓屏都要把它挪走。
+        let sel_screen = egui::Rect::from_min_max(
+            pos2(bounds.x + sel.x / scale, bounds.y + sel.y / scale),
+            pos2(
+                bounds.x + (sel.x + sel.w) / scale,
+                bounds.y + (sel.y + sel.h) / scale,
+            ),
+        );
+        let panel = |x: f32, y: f32| {
+            egui::Rect::from_min_size(
+                pos2(x, y),
+                egui::vec2(Self::SCROLL_STATUS_W, Self::SCROLL_STATUS_H),
+            )
+        };
+        let bottom_right = pos2(
             bounds.x + bounds.w - Self::SCROLL_STATUS_W - 16.0,
-            bounds.y + bounds.h - Self::SCROLL_STATUS_H - 16.0,
+            bounds.y + bounds.h - Self::SCROLL_STATUS_H - 64.0,
+        );
+        let top_right = pos2(
+            bounds.x + bounds.w - Self::SCROLL_STATUS_W - 16.0,
+            bounds.y + 16.0,
+        );
+        let top_left = pos2(bounds.x + 16.0, bounds.y + 16.0);
+        let bottom_left = pos2(
+            bounds.x + 16.0,
+            bounds.y + bounds.h - Self::SCROLL_STATUS_H - 64.0,
+        );
+        let status_pos = [bottom_right, top_right, top_left, bottom_left]
+            .into_iter()
+            .find(|p| !panel(p.x, p.y).intersects(sel_screen))
+            .unwrap_or(bottom_right);
+        let scroll_pt = pos2(
+            bounds.x + (sel.x + sel.w * 0.5) / scale,
+            bounds.y + (sel.y + sel.h * 0.5) / scale,
         );
         self.scroll = Some(ScrollCapture {
             stitched: initial.clone(),
             prev: initial,
             selection: sel,
             bounds,
-            scale: self.screen_scale.max(0.0001),
+            scale,
             status_pos,
             frames: 0,
             misses: 0,
+            stalls: 0,
             last_shot: Instant::now() - Duration::from_secs(1),
             hint: None,
+            auto: padada_platform::scroll_input_supported(),
+            scroll_pt,
         });
         self.mode = Mode::Scroll;
         self.show_scroll_status(ctx);
@@ -350,6 +386,7 @@ impl App {
         let frames = sc.frames;
         let height = sc.stitched.height();
         let hint = sc.hint.clone();
+        let auto = sc.auto;
         let due = sc.last_shot.elapsed() >= Duration::from_millis(450);
         let action = {
             let view = padada_ui::scroll::ScrollView {
@@ -357,6 +394,7 @@ impl App {
                 height,
                 lang: self.settings.lang,
                 hint: hint.as_deref(),
+                auto,
             };
             padada_ui::scroll::show(ui, &view)
         };
@@ -368,6 +406,13 @@ impl App {
             Some(padada_ui::scroll::ScrollAction::Cancel) => {
                 self.finish_scroll(&ctx, false);
                 return;
+            }
+            Some(padada_ui::scroll::ScrollAction::ToggleAuto) => {
+                if let Some(sc) = self.scroll.as_mut() {
+                    sc.auto = !sc.auto;
+                    sc.stalls = 0;
+                    sc.hint = None;
+                }
             }
             None => {}
         }
@@ -418,16 +463,23 @@ impl App {
                                 sc.prev = frame;
                                 sc.frames += 1;
                                 sc.misses = 0;
+                                sc.stalls = 0;
                                 sc.hint = None;
                                 let _ = added;
                             }
                         }
                         padada_core::stitch::Step::Unchanged => {
                             sc.misses = 0;
-                            sc.hint = Some("请滚动页面，自动拼接中…".into());
+                            sc.stalls += 1;
+                            sc.hint = Some(if sc.auto {
+                                "自动滚动中…".into()
+                            } else {
+                                "请滚动页面，自动拼接中…".into()
+                            });
                         }
                         padada_core::stitch::Step::NoOverlap => {
                             sc.misses += 1;
+                            sc.stalls = 0;
                             sc.hint = Some("没找到重叠，请慢一点滚动".into());
                         }
                     }
@@ -441,7 +493,17 @@ impl App {
                 sc.hint = Some(format!("抓屏失败：{e}"));
             }
         }
-        let stop = sc.misses >= 4;
+        // 自动滚动：连续 3 帧页面不动 = 到页尾，收尾。
+        let stop = sc.misses >= 4 || sc.stalls >= 3;
+        // 抓完这一帧再把页面往前滚，下一次 tick（450ms 后）抓滚过的内容。
+        if sc.auto && !stop {
+            let x = sc.scroll_pt.x * sc.scale;
+            let y = sc.scroll_pt.y * sc.scale;
+            if let Err(e) = padada_platform::scroll_wheel_at(x, y, 3) {
+                sc.auto = false;
+                sc.hint = Some(format!("自动滚动不可用，请手动滚动：{e}"));
+            }
+        }
         self.scroll = Some(sc);
         if stop {
             self.finish_scroll(ctx, true);

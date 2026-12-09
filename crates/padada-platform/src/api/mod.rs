@@ -16,6 +16,7 @@
 
 mod error;
 pub(crate) mod hotkey;
+mod input;
 pub(crate) mod ocr;
 pub(crate) mod shell;
 pub(crate) mod tray;
@@ -28,6 +29,8 @@ mod types;
 
 pub use error::{Capability, PlatformError};
 pub use hotkey::{HotkeyControl, HotkeyEvent, HotkeyService};
+#[allow(unused_imports)]
+pub use input::{InputBackend, UnsupportedInput};
 pub use ocr::OcrBackend;
 pub use translate::{TranslateBackend, TranslateRequest};
 pub use upload::{UploadBackend, UploadRequest};

@@ -24,7 +24,7 @@ use crate::api::{
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, RecordRequest, RecorderBackend, ScreenBackend,
     ShellBackend, Snapshot, TranslateBackend, TranslateRequest, UploadBackend, UploadRequest,
-    WindowBackend, WindowInfo, WindowPinBackend, DragBackend,
+    WindowBackend, WindowInfo, WindowPinBackend, DragBackend, InputBackend,
 };
 use crate::portable::{
     PortableClipboard, PortableScreen, PortableTranslate, PortableUpload, PortableWindow,
@@ -52,6 +52,7 @@ struct Backend {
     recorder: Box<dyn RecorderBackend>,
     window_pin: Box<dyn WindowPinBackend>,
     drag: Box<dyn DragBackend>,
+    input: Box<dyn InputBackend>,
 }
 
 /// 全进程唯一的后端实例。
@@ -79,6 +80,8 @@ fn assemble() -> Backend {
         Box::new(crate::win::WinRecorder) as Box<dyn RecorderBackend>,
     );
     #[cfg(windows)]
+    let input = Box::new(crate::win::WinInput) as Box<dyn InputBackend>;
+    #[cfg(windows)]
     let window_pin = Box::new(crate::win::WinWindowPin) as Box<dyn WindowPinBackend>;
     #[cfg(windows)]
     let drag = Box::new(crate::win::WinDrag) as Box<dyn DragBackend>;
@@ -98,6 +101,8 @@ fn assemble() -> Backend {
         Box::new(crate::macos::MacRecorder) as Box<dyn RecorderBackend>,
     );
     #[cfg(target_os = "macos")]
+    let input = Box::new(crate::api::UnsupportedInput) as Box<dyn InputBackend>;
+    #[cfg(target_os = "macos")]
     let window_pin = Box::new(crate::macos::MacWindowPin) as Box<dyn WindowPinBackend>;
     #[cfg(target_os = "macos")]
     let drag = Box::new(crate::macos::MacDrag) as Box<dyn DragBackend>;
@@ -116,6 +121,8 @@ fn assemble() -> Backend {
         Box::new(crate::stub::StubOcr) as Box<dyn OcrBackend>,
         Box::new(crate::stub::StubRecorder) as Box<dyn RecorderBackend>,
     );
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let input = Box::new(UnsupportedInput) as Box<dyn InputBackend>;
     #[cfg(not(any(windows, target_os = "macos")))]
     let window_pin = Box::new(crate::stub::StubWindowPin) as Box<dyn WindowPinBackend>;
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -140,6 +147,7 @@ fn assemble() -> Backend {
         recorder,
         window_pin,
         drag,
+        input,
     }
 }
 
@@ -231,6 +239,18 @@ pub fn start_recording(
     req: &RecordRequest,
 ) -> Result<Box<dyn crate::api::Recorder>, PlatformError> {
     backend().recorder.start(req)
+}
+
+// ===================== 指针输入 =====================
+
+/// 本系统是否支持模拟滚轮（目前仅 Windows）。
+pub fn scroll_input_supported() -> bool {
+    backend().input.supported()
+}
+
+/// 在屏幕坐标（**物理像素**）处滚动滚轮；正数向下。
+pub fn scroll_wheel_at(x: f32, y: f32, notches: i32) -> Result<(), PlatformError> {
+    backend().input.scroll_at(x, y, notches)
 }
 
 // ===================== 文件管理器 =====================
