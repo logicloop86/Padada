@@ -654,18 +654,26 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::text_dim());
     // 全屏/窗口选区时工具栏贴在屏幕底部，提示文字原来画在 max.y-28，
     // 正好被工具栏压住。与工具栏相交时整体上移到工具栏上方。
-    let mut hint_y = full.max.y - 28.0;
     let hint_x = full.center().x - galley.size().x / 2.0;
-    let hint_rect = ERect::from_min_size(pos2(hint_x, hint_y), galley.size());
-    for blocker in [toolbar_rect, style_rect_opt, color_panel_opt]
+    let hint_h = galley.size().y;
+    let blockers: Vec<ERect> = [toolbar_rect, style_rect_opt, color_panel_opt]
         .into_iter()
         .flatten()
-    {
-        if blocker.intersects(hint_rect) {
-            let y = (blocker.min.y - galley.size().y - 6.0).max(full.min.y + 8.0);
-            if y < hint_y {
-                hint_y = y;
-            }
+        .collect();
+    let mut hint_y = full.max.y - 28.0;
+    // 逐个避让：抬到工具栏上方后可能又压到样式条，必须重新检查，
+    // 直到不再和任何遮挡物相交（最多几层）。
+    for _ in 0..4 {
+        let rect = ERect::from_min_size(pos2(hint_x, hint_y), galley.size());
+        let next = blockers
+            .iter()
+            .filter(|b| b.intersects(rect))
+            .map(|b| (b.min.y - hint_h - 6.0).max(full.min.y + 8.0))
+            .filter(|y| *y < hint_y)
+            .reduce(f32::min);
+        match next {
+            Some(y) => hint_y = y,
+            None => break,
         }
     }
     // 调色盘展开时不画快捷键提示：调色盘是从样式条向上展开的临时浮层，
