@@ -2,11 +2,13 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 当前状态（2026-12-10 17:40，master @ 27869b4 之后）
+## 当前状态（2026-12-10 22:25，master @ 33ac5a3）
 
 - 已修复：
   - 抓屏 DXGI（默认关，`PADADA_FAST_CAPTURE=1`）、窗口枚举原生实现、空闲事件化、拖拽局部重画、
     折线 miter limit、**预览描边改真圆角连接 + 圆头收笔（与导出同形）**。
+  - **放大镜实时镜片**（`5b7235e`）：编辑器里拖动即采样画布纹理（48 段圆 mesh），环宽与导出共用一条规则，
+    外圈反色 hairline；验收截图 `docs/magnifier-live-lens.png`。
   - **双击 Ctrl 真修好**（`283982f`）：左侧修饰键 Raw Input 报通用码（左 Ctrl=0x11），旧映射只认 0xA2；
     加上键盘 Raw Input 是"后注册覆盖先注册"、会被 winit 抢走 → 改成首帧启动 + 注册归属守卫。
 - 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip）。
@@ -65,9 +67,24 @@
 - 空闲隐藏 5.9MB / 0.156% CPU；设置窗 38MB；框选 135MB；编辑 170MB（4K@200%，release）。
 - 抓屏 GDI 66.7ms；`PADADA_FAST_CAPTURE=1` 时 DXGI 8.9–11.3ms（+49MB）。
 - 窗口枚举、单测（186 条）、`cargo check --workspace` 0 warning。
-## 交接（2026-12-10 22:05，master @ ce78c11）
+## 交接（2026-12-10 22:25，master @ 33ac5a3）
 
-本轮已完成（编辑器坐标模型 + 放大镜松绑）：
+本轮已完成（放大镜实时镜片，`5b7235e` → merge `33ac5a3`）：
+
+- 编辑器里的放大镜不再是"一个空圆"：`paint_annotation` 增加画布纹理参数（`Option<CanvasTexture>`），
+  Magnifier 分支用 48 段圆 mesh 按「源点 = 圆心 + (屏幕点 − 圆心) / zoom」采样预览纹理，
+  **拖动过程中就能看到放大的内容**；拖动选区（画布换成冻结帧）时传 None，镜片退回半透明底。
+- 环宽规则收口到 `core::annotation::magnifier_ring_width_px`（≥2 图片像素），导出与预览共用；
+  预览再按 `[1, radius/4]` 夹一次，小镜片不会只剩一圈环。
+- **egui 的 `circle_stroke` 画在圆外**（`PathStroke::outside`）：环半径必须传 `radius-ring`、
+  外圈 hairline 从 `radius` 起画；按"居中描边"写成 `radius-ring/2` 会让环一半长在镜片外、
+  白 hairline 夹在红环中间（`ring_sits_inside_lens_and_hairline_outside` 已钉死）。
+- 验收：`--capture --capture-rect=553,346,1966,1075` 直接进编辑器，SendInput 拖到一半截图
+  （`docs/magnifier-live-lens.png`）：镜片内已是放大内容；环带 x=900..915（= [radius−ring, radius]）、
+  hairline x=898..899；拖动中 vs 提交后的烘焙成品逐点平均差 7.0（三通道和，115,781 px）。
+- 测试：ui 53→59 条；`cargo test --workspace` 全过、`cargo check --workspace` 0 warning。
+
+上一轮已完成（编辑器坐标模型 + 放大镜松绑，保留备查）：
 
 - **编辑器只留一个坐标模型**：`padada_ui::editor::Viewport { zoom, pan }` + 唯一一对
   `image_to_screen / screen_to_image`；单测 `viewport_round_trips_at_any_zoom` 覆盖 0.1–8 倍与平移。
@@ -84,18 +101,23 @@
 
 下一步（按顺序，每条单开分支、`--no-ff` 合回 master、未验收不许合）：
 
-1. `feat/magnifier-live-lens`：`padada_ui::editor::annotation::paint_annotation` 增加画布纹理参数，
-   Magnifier 分支用圆形 mesh（48 段）采样画布纹理做**实时镜片**；环宽 `clamp(1, radius*0.25)` + 外圈反色 hairline。
-   验收：`--capture-rect` 进编辑器 → 合成拖一个镜片 → 截图确认「拖动中已有内容」。
-2. `feat/magnifier-source-focus`：`Annotation` 加 `source: Option<Pt>`，导出按 source 采样
+1. `feat/magnifier-source-focus`：`Annotation` 加 `source: Option<Pt>`，导出按 source 采样
    （对齐 CapCap 的 `translatedPreservingSourceFocus`），并画源区域指示框。
-3. `feat/editor-opt`（可选）：无标注时不烘预览纹理，画布直接借冻结帧纹理 + UV（省一张整屏纹理 + 一次烘焙）。
+   注意预览侧 `paint_magnifier_lens` 必须跟着改采样中心（现在是镜片圆心），否则预览与导出又分叉。
+2. `feat/editor-opt`（可选）：无标注时不烘预览纹理，画布直接借冻结帧纹理 + UV（省一张整屏纹理 + 一次烘焙）。
+3. 更早的清单仍在（见上）：编辑态内存 170MB→120MB、整行 SIMD 打包铺屏、`debug_log` 门控、
+   吸附改 `WindowFromPoint`。
 
 自测工具（别靠肉眼猜）：
 
 - `padada --capture --capture-rect=x,y,w,h`（冻结帧像素）直接进编辑器，绕开 Windows 前台窗口锁定；
+  **`--capture-rect` 必须与 `--capture` 同时传**，只传前者会进设置窗（本轮踩过）。
 - `PADADA_DEBUG_LOG=1` 编辑器调试日志；`PADADA_DEBUG_HOTKEY=1` 热键注册/投递日志；
 - `PADADA_TIMING=1` 唤起延迟探针（`%TEMP%` 下的 `padada-timing.log`）；
+- 合成鼠标（本机实测可用）：脚本里先 `SetProcessDpiAwarenessContext(-4)`，再用
+  `SetCursorPos` + `mouse_event(0x0002/0x0004)`；按住不放时直接截图 = "拖动中"的证据。
+  脚本文件被执行策略拦住时用 `powershell -NoProfile -ExecutionPolicy Bypass -File`。
 - 构建若遇到 cargo 谎报 Fresh（`target/` 指纹损坏时的老毛病），改用 `CARGO_TARGET_DIR=D:\padada-build`。
 
-环境注意：部署时先 `Remove-Item` 目标 exe 再拷（运行中的 exe 会让 `Copy-Item -Force` 静默失败），拷完比对哈希。
+环境注意：部署时先 `Remove-Item` 目标 exe 再拷（运行中的 exe 会让 `Copy-Item -Force` 静默失败），拷完比对哈希；
+构建 release 前也要先停掉正在运行的 padada（否则 `failed to remove target\release\padada.exe`）。

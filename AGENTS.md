@@ -822,6 +822,7 @@
 | 75 | 双击 Ctrl 截图**完全没反应**，而 Ctrl+Shift+数字 一切正常（同一个后端） | 两个独立原因叠在一起：① Raw Input 对**左侧**修饰键报的是通用码（左 Ctrl=0x11、左 Shift=0x10、左 Alt=0x12），具体码 0xA2/0xA0/0xA4 只有右侧带 E0 时才出现，旧 `mod_bit` 只认具体码 → 一个边沿都收不到；② 键盘 Raw Input 是**进程级、后注册覆盖先注册**，热键线程在 `App::new` 起，和 winit 的 `EventLoop::build()` 抢时序，winit 会把键盘注册到自己窗口上 → 时灵时不灵。**分辨特征**：能收到 `WM_HOTKEY`（RegisterHotKey 那条路）却收不到 `WM_INPUT`，就不是"热键没注册上" | 铁律六·40/41：左侧修饰键的通用码必须映射到左位；热键线程改到**首帧**（`run_app` 之后）启动，并用 `GetRegisteredRawInputDevices` 做归属守卫（`PADADA_DEBUG_HOTKEY=1` 可看每个原始按键） |
 | 76 | 同一笔画，预览里拐角是"倒角"、两端是"平头"，画完一提交（导出）却变成圆角圆头，线头和拐角会"挪半格" | 预览用自己拼的 ribbon（miter 上限砍到 1.0 = 倒角、不画 cap），导出用 tiny-skia 的 Round/Round；两边只是"差不多"，没有同形 | 铁律二：`ui::widgets::stroke` 现在按 tiny-skia 的几何拼——内侧交点共用、外侧半径=半宽的圆弧扇面、两端半圆；并加"预览 vs 导出"回归测试（包围盒 ≤1.5px、双向 1px 内、重心 ≤0.5px） |
 | 69 | 反复"感觉卡"就想改绘制，改了也没用；一开始连"卡在哪一层"都说不清 | 没有量化工具。`sample` 抓到的都是空闲线程池，看不出问题；真正有用的证据是"把可疑调用换成常量再量一次"的 A/B | 铁律六·33：卡顿一律先用 `--bench` 拿 cpu/gap，再用"替换成常量"做 A/B，禁止先动绘制代码 |
+| 77 | 放大镜的镜片环一半长在圆外、外圈反色 hairline 被夹在红环**内部**（截图里是一条白线夹在红环中间） | 把 `painter.circle_stroke(..)` 当成"居中描边"来摆环（传 `radius − ring/2`）。epaint 的 `tessellate_circle` 用的是 `PathStroke::outside()`：描边从给定半径**向外**长，环区间变成 `[r−ring/2, r+ring/2]`，hairline 自然落进环里 | 铁律二：环区间照导出 `[radius−ring, radius]` 画 → 半径传 `radius − ring`；hairline 从 `radius` 起画；断言 `ring_sits_inside_lens_and_hairline_outside` 用 `Shape::Circle` 的 radius/stroke.width 钉死内外位置 |
 
 ### 铁律四十：抓图必须按屏取原分辨率，不许"拼整桌再切"
 
