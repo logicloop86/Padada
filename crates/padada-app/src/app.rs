@@ -21,6 +21,7 @@ mod output;
 mod pin;
 mod recording;
 mod settings_mode;
+mod timing;
 mod toast;
 mod tray;
 mod window;
@@ -51,8 +52,9 @@ pub(crate) use padada_platform::clipboard::ClipboardWatchEvent as ClipboardEvent
 pub struct App {
     /// 全局快捷键服务。**必须等事件循环建好之后再启动**，见 `start_hotkeys`。
     pub(crate) hotkeys: Option<padada_platform::hotkey::HotkeyService>,
-    /// 后台线程叫醒界面用；热键线程延迟到首帧启动，所以这里要留一份。
-    wake: Arc<dyn Fn() + Send + Sync>,
+    /// 热键专用的唤醒：先打延迟探针的时间戳，再请求重绘。
+    /// 其它后台线程（剪贴板/托盘/第二个实例）各用自己那份，不进延迟统计。
+    hotkey_wake: Arc<dyn Fn() + Send + Sync>,
     /// 上一次真正注册到系统的绑定，避免滑块每动一下都重注册。
     pub(crate) hotkey_bound: std::collections::BTreeMap<String, String>,
     pub(crate) tray: TrayControl,
@@ -264,6 +266,15 @@ impl App {
         let wake_ctx = ctx.clone();
         let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
             std::sync::Arc::new(move || wake_ctx.request_repaint());
+        // 热键单独一份：先打延迟探针的时间戳，再叫醒界面。
+        // 其它后台线程（剪贴板/托盘/第二个实例）不参与唤起延迟统计。
+        let hotkey_wake: std::sync::Arc<dyn Fn() + Send + Sync> = {
+            let inner = wake.clone();
+            std::sync::Arc::new(move || {
+                timing::mark_wake();
+                inner();
+            })
+        };
         // 剪贴板、托盘、热键、第二个实例都在自己的线程里等系统消息，
         // 有事才叫醒界面。隐藏态不再靠定时器空转。
         let clipboard_rx = padada_platform::clipboard::spawn_clipboard_watch(wake.clone());
@@ -273,7 +284,7 @@ impl App {
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
-            wake,
+            hotkey_wake,
             hotkey_bound: settings.shortcuts.clone(),
             tray,
             tray_events,
@@ -430,7 +441,7 @@ impl App {
         }
         self.hotkeys = Some(padada_platform::hotkey::spawn_hotkeys(
             &self.hotkey_bound,
-            self.wake.clone(),
+            self.hotkey_wake.clone(),
         ));
     }
 }
@@ -451,6 +462,8 @@ impl padada_shell::App for App {
     fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t_frame = Instant::now();
+        // 唤醒之后的第一个帧：记下"热键 → 开始跑帧"这一段。
+        timing::begin_frame();
         // 调试入口：首帧消费一次，之后完全走正常流程。
         if let Some(initial) = self.pending_initial.take() {
             match initial {

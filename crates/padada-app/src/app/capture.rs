@@ -74,9 +74,11 @@ impl App {
             self.toast("抓屏失败");
             return;
         };
+        crate::app::timing::phase("capture");
         let view_img = snapshot.image;
 
         self.frozen_tex = Some(tex::upload(ctx, "frozen", &view_img));
+        crate::app::timing::phase("upload");
         self.screen_bounds = snapshot.bounds;
         // 冻结帧像素 / 桌面逻辑点。Retina 上是 2.0，普通屏是 1.0。
         self.screen_scale = if snapshot.bounds.w > 0.0 {
@@ -93,6 +95,7 @@ impl App {
         self.mode = Mode::Capture;
         // 单屏尺寸，AppKit 不会再把它拽走。
         self.fill_screen(ctx, bounds);
+        crate::app::timing::phase("fill");
     }
 
     /// 确认选区 → 裁剪成文档 → 进入编辑态。
@@ -529,6 +532,8 @@ impl App {
             confirmed: false,
         };
         let _ = overlay::draw(ui, &view);
+        // 冻结画面这一帧的内容已经构建完，交给 shell 合成；唤醒延迟分段到此为止。
+        crate::app::timing::first_frame();
 
         // R 键循环切换锁定比例（自由 → 1:1 → 4:3 → 16:9），并记住到设置
         if ctx.input(|i| i.key_pressed(Key::R)) {
