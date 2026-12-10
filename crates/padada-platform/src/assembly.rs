@@ -443,8 +443,25 @@ pub fn tray_supported() -> bool {
     tray_backend().supported()
 }
 
-pub fn spawn_tray() -> (crate::api::TrayControl, Receiver<crate::api::TrayAction>) {
-    tray_backend().spawn()
+pub fn spawn_tray(
+    wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+) -> (crate::api::TrayControl, Receiver<crate::api::TrayAction>) {
+    tray_backend().spawn(wake)
+}
+
+/// 剪贴板变化通知。Windows 用系统监听；其它平台低频轮询。
+/// 内容变化时调用 `wake`，主线程再来收事件。
+pub fn spawn_clipboard_watch(
+    wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+) -> std::sync::mpsc::Receiver<crate::portable::clipboard_watch::ClipboardWatchEvent> {
+    #[cfg(windows)]
+    {
+        crate::win::spawn_clipboard_watch(wake)
+    }
+    #[cfg(not(windows))]
+    {
+        crate::portable::clipboard_watch::spawn_polling(wake)
+    }
 }
 
 /// 能力总览，供设置界面统一查询（避免 UI 到处写平台判断）。

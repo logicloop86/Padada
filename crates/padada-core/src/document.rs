@@ -34,6 +34,19 @@ impl Doc {
         Self::from_arc(std::sync::Arc::new(image))
     }
 
+    /// 复制/保存拿到的快照：共享底图像素，标注只克隆列表，不带撤销栈。
+    ///
+    /// 光栅放到后台线程时用它。界面线程只做引用计数，不克隆整图。
+    pub fn snapshot_for_export(&self) -> Self {
+        Self {
+            image: std::sync::Arc::clone(&self.image),
+            annotations: self.annotations.clone(),
+            next_id: self.next_id,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
     /// 已有共享底图时用这个：零拷贝。
     pub fn from_arc(image: std::sync::Arc<RgbaImage>) -> Self {
         Self {
@@ -349,6 +362,14 @@ pub fn crop_to_doc(full: &RgbaImage, origin: Pt, selection: Rect) -> Option<Doc>
 mod tests {
     use super::*;
     use image::RgbaImage;
+
+    #[test]
+    fn export_snapshot_shares_pixels_and_drops_undo() {
+        let doc = Doc::new(RgbaImage::new(4, 4));
+        let snap = doc.snapshot_for_export();
+        assert!(std::sync::Arc::ptr_eq(&doc.image, &snap.image));
+        assert!(snap.annotations.is_empty());
+    }
 
     /// 文字工具点已有文字时应「选中文字」；点在别的标注上不能被当成文字。
     #[test]

@@ -70,7 +70,9 @@ pub mod permission {
 pub mod clipboard {
     pub use crate::assembly::{
         copy_files, copy_image, copy_text, read_clipboard_image, read_clipboard_text, read_files,
+        spawn_clipboard_watch,
     };
+    pub use crate::portable::clipboard_watch::ClipboardWatchEvent;
 }
 
 /// 全局按键与开机自启。

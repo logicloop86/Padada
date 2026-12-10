@@ -84,7 +84,8 @@ impl App {
         if self.copy_rx.is_some() {
             return;
         }
-        let Some(img) = self.doc.as_ref().map(export::render) else {
+        // 界面线程只克隆标注列表和底图的引用。整图光栅在后台，按下复制立刻返回。
+        let Some(doc) = self.doc.as_ref().map(|d| d.snapshot_for_export()) else {
             return;
         };
         let quality = self.settings.quality_clipboard;
@@ -96,6 +97,7 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name("padada-copy".into())
             .spawn(move || {
+                let img = export::render(&doc);
                 // 「压缩」档必须真的改变字节：先编码再解码，剪贴板里就是压缩后的像素。
                 let img = match quality {
                     OutputQuality::Original => img,
@@ -161,7 +163,7 @@ impl App {
             self.toast("正在保存…");
             return;
         }
-        let Some(img) = self.doc.as_ref().map(export::render) else {
+        let Some(doc) = self.doc.as_ref().map(|d| d.snapshot_for_export()) else {
             return;
         };
         let dir = self
@@ -174,7 +176,8 @@ impl App {
 
         let compressed = matches!(self.settings.quality_save, OutputQuality::Compressed);
         let ext = if compressed { "jpg" } else { "png" };
-        let stem = self.expanded_image_name(&dir, &img);
+        let (w, h) = doc.size();
+        let stem = self.expanded_file_name(&dir, &self.settings.image_template, w, h);
         let default_name = format!("{stem}.{ext}");
 
         // 保存对话框也走后台线程：编辑窗口是全屏置顶的，同步弹 rfd 会
@@ -194,10 +197,10 @@ impl App {
             ));
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let img2 = img.clone();
         let spawned = std::thread::Builder::new()
             .name("padada-save".into())
             .spawn(move || {
+                let img2 = export::render(&doc);
                 let path = if ask {
                     rfd::FileDialog::new()
                         .set_directory(&dir2)

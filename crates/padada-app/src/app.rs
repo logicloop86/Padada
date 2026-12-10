@@ -46,11 +46,8 @@ use egui::{Color32, TextureHandle};
 
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// 剪贴板后台线程送给主线程的事件。
-pub(crate) enum ClipboardEvent {
-    Text(String),
-    Files(Vec<PathBuf>),
-}
+/// 剪贴板后台线程送给主线程的事件。差分在平台层，这里只收结果。
+pub(crate) use padada_platform::clipboard::ClipboardWatchEvent as ClipboardEvent;
 
 pub struct App {
     /// 全局快捷键：控制端用于设置变更后重注册，事件端每帧非阻塞轮询。
@@ -79,6 +76,8 @@ pub struct App {
     pub(crate) drag: Drag,
     pub(crate) hover_window: Option<(Rect, String)>,
     pub(crate) window_list: Vec<padada_platform::windows::WindowInfo>,
+    /// 框选开始时窗口枚举和抓屏并行。抓屏返回后若枚举还没完，下一帧再收。
+    pub(crate) window_list_rx: Option<Receiver<Vec<padada_platform::windows::WindowInfo>>>,
 
     // 编辑态
     pub(crate) doc: Option<Doc>,
@@ -238,8 +237,7 @@ pub struct App {
     /// 实测 21.5ms/帧，会把整窗帧率从 82 拖到 37。详见 `permission_watch.rs`。
     pub(crate) perm: padada_platform::PermissionWatch,
 
-    /// `show-settings.req` 的轮询节流与上次看到的时间戳。
-    last_show_req: Instant,
+    /// `show-settings.req` 上次看到的时间戳。后台线程发现它变了才叫醒界面。
     show_req_seen: Option<std::time::SystemTime>,
 }
 
@@ -260,41 +258,18 @@ impl App {
         theme::apply_style(ctx);
 
         let settings = storage::load_settings();
-        // 剪贴板文本监听：系统调用放在后台线程，UI 帧内只做非阻塞收包。
-        let (clipboard_tx, clipboard_rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut last_text = String::new();
-            let mut last_files: Vec<PathBuf> = Vec::new();
-            loop {
-                std::thread::sleep(Duration::from_millis(900));
-                if let Ok(files) = padada_platform::clipboard::read_files() {
-                    if !files.is_empty() {
-                        if files != last_files {
-                            last_files = files.clone();
-                            let _ = clipboard_tx.send(ClipboardEvent::Files(files));
-                        }
-                        last_text.clear();
-                        continue;
-                    }
-                    last_files.clear();
-                }
-                if let Ok(Some(text)) = padada_platform::clipboard::read_clipboard_text() {
-                    if !text.trim().is_empty() && text != last_text {
-                        last_text = text.clone();
-                        let _ = clipboard_tx.send(ClipboardEvent::Text(text));
-                    }
-                }
-            }
-        });
         // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
         // 用户哪怕直接强杀进程，磁盘上的配置也不会再出现别的项目名。
         let _ = storage::save_settings(&settings);
-        let (tray, tray_events) = padada_platform::tray::spawn_tray();
         let wake_ctx = ctx.clone();
-        let hotkeys = padada_platform::hotkey::spawn_hotkeys(
-            &settings.shortcuts,
-            std::sync::Arc::new(move || wake_ctx.request_repaint()),
-        );
+        let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
+            std::sync::Arc::new(move || wake_ctx.request_repaint());
+        // 剪贴板、托盘、热键、第二个实例都在自己的线程里等系统消息，
+        // 有事才叫醒界面。隐藏态不再靠定时器空转。
+        let clipboard_rx = padada_platform::clipboard::spawn_clipboard_watch(wake.clone());
+        spawn_show_request_watch(wake.clone());
+        let (tray, tray_events) = padada_platform::tray::spawn_tray(wake.clone());
+        let hotkeys = padada_platform::hotkey::spawn_hotkeys(&settings.shortcuts, wake);
         let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
         let app = Self {
             hotkey_control: hotkeys.control,
@@ -323,6 +298,7 @@ impl App {
             drag: Drag::None,
             hover_window: None,
             window_list: Vec::new(),
+            window_list_rx: None,
             doc: None,
             preview_tex: None,
             preview_dirty: false,
@@ -363,7 +339,6 @@ impl App {
             toolbar_drag: None,
             toolbar_menu: None,
             scroll_init,
-            last_show_req: Instant::now(),
             show_req_seen: show_request_mtime(),
             naming_target: 0,
             last_capture_size: None,
@@ -418,6 +393,11 @@ impl App {
     /// 轻量排障日志：只在“显示/热键”这类关键路径写一行，超过 256KB 自截断。
     pub(crate) fn debug_log(&self, msg: &str) {
         use std::io::Write;
+        // 抓屏路径会调用这里。默认不碰磁盘，只有排障时才打开。
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !ON.get_or_init(|| std::env::var_os("PADADA_DEBUG_LOG").is_some()) {
+            return;
+        }
         let dir = padada_platform::data_dir();
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("debug.log");
@@ -488,12 +468,11 @@ impl padada_shell::App for App {
         }
         self.poll_tray(&ctx);
         self.poll_image_picker(&ctx);
-        // 第二个实例被单实例守卫拦下时会写一个请求文件；主实例看到就露脸。
-        // 300ms 轮询一次即可——这只是"叫窗口"，不值得每帧 stat。
+        // 第二个实例被单实例守卫拦下时会写一个请求文件。
+        // 后台线程看到时间戳变化才把界面叫醒，这里只在已经醒着的帧上读一次。
         // 设置窗已经开着时也要处理：连续点两次应用，期望是把被压住的同一扇窗
         // 拉回前台（解除最小化 + 抢焦点），而不是什么都不发生。
-        if !self.image_picker.is_pending() && self.last_show_req.elapsed() > Duration::from_millis(300) {
-            self.last_show_req = Instant::now();
+        if !self.image_picker.is_pending() {
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {
                     self.show_req_seen = Some(t);
@@ -518,9 +497,9 @@ impl padada_shell::App for App {
                 self.view_recording(ui);
             }
             Mode::Hidden => {
-                // 隐藏态在屏幕外保留 2×2 窗口。热键已经有 EventLoopProxy 即时唤醒，
-                // 这里只负责剪贴板/托盘/“露脸”请求的轮询：150ms 足够，空闲 CPU 更低。
-                ctx.request_repaint_after(Duration::from_millis(400));
+                // 隐藏态停在屏幕外的 2×2 窗口上，不再定时重绘。
+                // 热键、托盘、剪贴板、第二个实例各自在后台等消息，到了再 request_repaint。
+                // 复制提示、录制条这些还在进行的事，由它们自己的 request_repaint_after 续上。
             }
             Mode::Countdown => self.view_countdown(ui),
             Mode::Capture => self.view_capture(ui),
@@ -589,6 +568,25 @@ impl Bench {
 }
 
 fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
+
+/// 第二个实例写请求文件。这里每 400ms 看一次时间戳，变了才叫醒界面。
+/// 这一下是睡眠唤醒，不跑 egui。
+fn spawn_show_request_watch(wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+    std::thread::Builder::new()
+        .name("padada-show-req".into())
+        .spawn(move || {
+            let mut seen = show_request_mtime();
+            loop {
+                std::thread::sleep(Duration::from_millis(400));
+                let now = show_request_mtime();
+                if now.is_some() && now != seen {
+                    seen = now;
+                    wake();
+                }
+            }
+        })
+        .ok();
+}
 
 
 /// 请求文件的时间戳。文件不存在 = `None`（未请求过）。

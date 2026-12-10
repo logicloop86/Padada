@@ -9,6 +9,7 @@
 #[cfg(unix)]
 mod clock;
 mod clipboard;
+pub(crate) mod clipboard_watch;
 mod screen;
 mod translate;
 mod upload;

@@ -19,6 +19,65 @@ fn pack(c: Color32) -> u32 {
     ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
 }
 
+/// 1:1 不透明行：RGBA → 帧缓冲的 `0x00RRGGBB`。
+///
+/// 整行都是不透明像素时，x86_64 上用 SSSE3 一次处理 4 个像素。
+/// 出现透明像素就退回逐点混合，结果和原来的标量循环一致。
+fn write_straight_row(dst: &mut [u32], src: &[Color32]) {
+    let n = dst.len().min(src.len());
+    let mut i = 0;
+    #[cfg(target_arch = "x86_64")]
+    if ssse3_ready() {
+        while i + 4 <= n {
+            // SAFETY: 上面确认了 CPU 有 SSSE3，且这一段至少 4 个像素。
+            unsafe { write_four_ssse3(&mut dst[i..i + 4], &src[i..i + 4]) };
+            i += 4;
+        }
+    }
+    while i < n {
+        write_straight_one(&mut dst[i], src[i]);
+        i += 1;
+    }
+}
+
+fn write_straight_one(dst: &mut u32, src: Color32) {
+    let [r, g, b, a] = src.to_array();
+    if a == 255 {
+        *dst = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    } else {
+        *dst = blend_parts(*dst, r as u32, g as u32, b as u32, a as u32);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn ssse3_ready() -> bool {
+    static READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READY.get_or_init(|| std::is_x86_feature_detected!("ssse3"))
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "ssse3")]
+unsafe fn write_four_ssse3(dst: &mut [u32], src: &[Color32]) {
+    use core::arch::x86_64::*;
+    let px = unsafe { _mm_loadu_si128(src.as_ptr().cast()) };
+    // 小端内存上 Color32 是 a<<24 | b<<16 | g<<8 | r。不透明时高字节是 0xFF。
+    let alpha_mask = _mm_set1_epi32(0xFF00_0000u32 as i32);
+    let alphas = _mm_and_si128(px, alpha_mask);
+    let opaque = _mm_cmpeq_epi32(alphas, alpha_mask);
+    if _mm_movemask_epi8(opaque) != 0xFFFF {
+        for i in 0..4 {
+            write_straight_one(&mut dst[i], src[i]);
+        }
+        return;
+    }
+    // 每个像素 r,g,b,a → b,g,r,0，正好是帧缓冲的 0x00RRGGBB。
+    let shuf = _mm_setr_epi8(
+        2, 1, 0, -1, 6, 5, 4, -1, 10, 9, 8, -1, 14, 13, 12, -1,
+    );
+    let out = _mm_shuffle_epi8(px, shuf);
+    unsafe { _mm_storeu_si128(dst.as_mut_ptr().cast(), out) };
+}
+
 /// 预乘色 c 叠到不透明目标 dst 上。
 #[inline]
 fn blend(dst: u32, c: Color32) -> u32 {
@@ -390,20 +449,17 @@ fn try_blit_quad(
         let src = &tex.pixels()[start..start + n];
         let dst_off = band_index(size, band_y0, dx0, y);
         let dst = &mut out[dst_off..dst_off + n];
-        for (d, s) in dst.iter_mut().zip(src.iter()) {
-            if straight && s.a() == 255 {
-                *d = pack(*s);
-            } else {
-                let c = if straight {
-                    *s
-                } else {
-                    Color32::from_rgba_premultiplied(
-                        ((s.r() as u32 * tint.r() as u32 + 127) / 255) as u8,
-                        ((s.g() as u32 * tint.g() as u32 + 127) / 255) as u8,
-                        ((s.b() as u32 * tint.b() as u32 + 127) / 255) as u8,
-                        ((s.a() as u32 * tint.a() as u32 + 127) / 255) as u8,
-                    )
-                };
+        if straight {
+            // 截图几乎全不透明。这一支按行打包，不走逐像素的方法调用。
+            write_straight_row(dst, src);
+        } else {
+            for (d, s) in dst.iter_mut().zip(src.iter()) {
+                let c = Color32::from_rgba_premultiplied(
+                    ((s.r() as u32 * tint.r() as u32 + 127) / 255) as u8,
+                    ((s.g() as u32 * tint.g() as u32 + 127) / 255) as u8,
+                    ((s.b() as u32 * tint.b() as u32 + 127) / 255) as u8,
+                    ((s.a() as u32 * tint.a() as u32 + 127) / 255) as u8,
+                );
                 *d = blend(*d, c);
             }
         }
@@ -751,6 +807,23 @@ mod tests {
         let got = out[4 * 16 + 2];
         let [r, g, b, _] = Color32::from_rgb(((got >> 16) & 0xff) as u8, ((got >> 8) & 0xff) as u8, (got & 0xff) as u8).to_array();
         assert!(r >= 250 && (120..=135).contains(&g) && (120..=135).contains(&b), "got {r},{g},{b}");
+    }
+
+    #[test]
+    fn straight_row_packs_opaque_and_keeps_destination_when_clear() {
+        let mut dst = [0u32, 0x00FF_FFFF, 0, 0, 0];
+        let src = [
+            Color32::from_rgb(10, 20, 30),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 0),
+            Color32::from_rgb(1, 2, 3),
+            Color32::from_rgb(4, 5, 6),
+            Color32::from_rgb(7, 8, 9),
+        ];
+        write_straight_row(&mut dst, &src);
+        assert_eq!(dst[0], pack(src[0]));
+        assert_eq!(dst[1], 0x00FF_FFFF);
+        assert_eq!(dst[2], pack(src[2]));
+        assert_eq!(dst[4], pack(src[4]));
     }
 
     /// 高度够大时会走多行分带；结果必须和单线程逐像素一致（用另一条路径手画参考）。

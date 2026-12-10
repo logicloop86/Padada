@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 
 use padada_core::shortcut::Action;
 
@@ -22,23 +23,43 @@ pub struct HotkeyEvent {
 /// 重新注册绑定（设置页改完快捷键后调用）。
 pub struct HotkeyControl {
     updates: Option<Sender<BTreeMap<String, String>>>,
+    /// 绑定已经进通道之后，把阻塞在 `GetMessage` 上的线程叫醒。
+    kick: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl HotkeyControl {
     pub fn new(updates: Sender<BTreeMap<String, String>>) -> Self {
         Self {
             updates: Some(updates),
+            kick: None,
+        }
+    }
+
+    /// Windows 热键线程阻塞等消息，改绑定后必须再踢它一下，否则要等到下一次按键。
+    pub fn with_kick(
+        updates: Sender<BTreeMap<String, String>>,
+        kick: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self {
+            updates: Some(updates),
+            kick: Some(kick),
         }
     }
 
     pub fn none() -> Self {
-        Self { updates: None }
+        Self {
+            updates: None,
+            kick: None,
+        }
     }
 
     /// 把最新绑定推给平台热键线程。线程不在（不支持的平台）时静默忽略。
     pub fn update(&self, bindings: &BTreeMap<String, String>) {
         if let Some(tx) = &self.updates {
             let _ = tx.send(bindings.clone());
+        }
+        if let Some(kick) = &self.kick {
+            kick();
         }
     }
 }

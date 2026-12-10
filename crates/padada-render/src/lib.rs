@@ -8,6 +8,7 @@
 //! 呈现层（Windows GDI/DIB、macOS CoreGraphics、Linux SHM）由 softbuffer 负责，
 //! 本 crate 不依赖任何平台 API。
 
+mod damage;
 pub mod raster;
 pub mod renderer;
 pub mod texture;
