@@ -29,8 +29,10 @@ impl ModBits {
     /// `lparam` 是 `WM_INPUT` 的 `HRAWINPUT`。返回刚被按下的逻辑修饰键下标。
     pub(super) fn on_input(&mut self, lparam: LPARAM) -> Option<usize> {
         let Some((vkey, flags)) = read_vkey(lparam) else {
+            super::trace("read_vkey failed");
             return None;
         };
+        super::trace(&format!("vkey={vkey:#06x} flags={flags:#06x}"));
         let (index, bit) = mod_bit(vkey)?;
         let was = self.bits[index] != 0;
         if flags & RI_KEY_BREAK != 0 {
@@ -73,20 +75,25 @@ fn read_vkey(lparam: LPARAM) -> Option<(u16, u16)> {
     Some((kb.VKey, kb.Flags))
 }
 
-/// 左右键的虚拟键码 → (逻辑修饰键下标, 位)。
+/// 虚拟键码 → (逻辑修饰键下标, 位)。0 Ctrl，1 Alt，2 Shift，3 Win。
 ///
-/// 0 Ctrl，1 Alt，2 Shift，3 Win。通用 VK_CONTROL 不在这里：
-/// Raw Input 给出的是左/右具体键，通用码再计一次会把一次按下算成两下。
+/// 左侧修饰键在 Raw Input 里报的是**通用码**：左 Ctrl 是 0x11 而不是 0xA2，
+/// 左 Shift 是 0x10 而不是 0xA0，左 Alt 是 0x12 而不是 0xA4 —— 只有右侧因为
+/// 带 E0 前缀才报具体码（0xA3 / 0xA1 / 0xA5）。默认的「双击 Ctrl」按的是左 Ctrl，
+/// 所以通用码必须映射到左位；漏掉它就是「双击 Ctrl 完全没反应」。
+///
+/// 一次物理按下只会报其中一个码，不会通用码 + 具体码各报一次，
+/// 所以两者映射到同一位不会把一次按下算成两下。
 fn mod_bit(vk: u16) -> Option<(usize, u8)> {
     Some(match vk as u32 {
-        0xA2 => (0, 1),
-        0xA3 => (0, 2),
-        0xA4 => (1, 1),
-        0xA5 => (1, 2),
-        0xA0 => (2, 1),
-        0xA1 => (2, 2),
-        0x5B => (3, 1),
-        0x5C => (3, 2),
+        0x11 | 0xA2 => (0, 1), // VK_CONTROL / VK_LCONTROL
+        0xA3 => (0, 2),        // VK_RCONTROL
+        0x12 | 0xA4 => (1, 1), // VK_MENU / VK_LMENU
+        0xA5 => (1, 2),        // VK_RMENU
+        0x10 | 0xA0 => (2, 1), // VK_SHIFT / VK_LSHIFT
+        0xA1 => (2, 2),        // VK_RSHIFT
+        0x5B => (3, 1),        // VK_LWIN
+        0x5C => (3, 2),        // VK_RWIN
         _ => return None,
     })
 }
@@ -190,6 +197,36 @@ mod tests {
         assert_eq!(mods.note_for_test(0xA3, true), None);
         assert_eq!(mods.note_for_test(0xA3, false), Some(0));
         assert_eq!(mods.note_for_test(0xA4, false), Some(1));
+    }
+
+    /// Raw Input 对**左侧**修饰键报通用码。默认截图键是「双击左 Ctrl」，
+    /// 这一条挂了就等于双击 Ctrl 完全没反应（2026-12-10 的真实故障）。
+    #[test]
+    fn left_modifiers_report_generic_vk_codes() {
+        assert_eq!(mod_bit(0x11), Some((0, 1))); // 左 Ctrl
+        assert_eq!(mod_bit(0x12), Some((1, 1))); // 左 Alt
+        assert_eq!(mod_bit(0x10), Some((2, 1))); // 左 Shift
+        assert_eq!(mod_bit(0x5B), Some((3, 1))); // 左 Win
+    }
+
+    /// 右侧带 E0 前缀，报具体码，落到同一位的另一个 bit 上：左右共用「是否按下」。
+    #[test]
+    fn right_modifiers_share_the_logical_bit() {
+        assert_eq!(mod_bit(0xA3), Some((0, 2)));
+        assert_eq!(mod_bit(0xA5), Some((1, 2)));
+        assert_eq!(mod_bit(0xA1), Some((2, 2)));
+        assert_eq!(mod_bit(0x5C), Some((3, 2)));
+    }
+
+    /// 左键按下、右键松开不能算「松开」：两侧共用一个逻辑修饰键。
+    #[test]
+    fn holding_left_ctrl_then_tapping_right_keeps_it_down() {
+        let mut mods = ModBits::default();
+        assert_eq!(mods.note_for_test(0x11, false), Some(0));
+        assert_eq!(mods.note_for_test(0xA3, false), None);
+        assert_eq!(mods.note_for_test(0xA3, true), None);
+        assert_eq!(mods.note_for_test(0x11, true), None);
+        assert_eq!(mods.note_for_test(0x11, false), Some(0));
     }
 
     impl ModBits {

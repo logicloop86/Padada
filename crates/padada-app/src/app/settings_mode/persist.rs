@@ -18,7 +18,9 @@ impl App {
         self.settings.clamp();
         // 快捷键是"注册到系统"的状态：变了才重新注册，滑块拖动不动它。
         if self.hotkey_bound != self.settings.shortcuts {
-            self.hotkey_control.update(&self.settings.shortcuts);
+            if let Some(hotkeys) = self.hotkeys.as_ref() {
+                hotkeys.control.update(&self.settings.shortcuts);
+            }
             self.hotkey_bound = self.settings.shortcuts.clone();
         }
         let _ = storage::save_settings(&self.settings);
