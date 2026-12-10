@@ -210,7 +210,8 @@ fn capture_one(bounds: &Rect, unit: BoundsUnit) -> anyhow::Result<RgbaImage> {
 mod tests {
     use super::*;
 
-    /// macOS 分支：`CGDisplayBounds` 已经是逻辑点，必须**原样**透传。
+
+    /// macOS 分支：\`CGDisplayBounds\` 已经是逻辑点，必须**原样**透传。
     ///
     /// 这条测试就是当年那个 bug 的墓碑：把 3360×1080 再除以 ppp(2)
     /// 会得到 1680×540，测试立刻红。
