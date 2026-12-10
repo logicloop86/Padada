@@ -2,7 +2,7 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 当前状态（2026-12-10 23:05，master @ db0eb3f 之后）
+## 当前状态（2026-12-10 23:10，master @ 73a6cc9 之后）
 
 - 已修复：
   - 抓屏 DXGI（默认关，`PADADA_FAST_CAPTURE=1`）、窗口枚举原生实现、空闲事件化、拖拽局部重画、
@@ -13,7 +13,7 @@
     镜片保留原处内容 + 连线/小圆圈指示取样位置；验收截图 `docs/magnifier-source-focus.png`。
   - **双击 Ctrl 真修好**（`283982f`）：左侧修饰键 Raw Input 报通用码（左 Ctrl=0x11），旧映射只认 0xA2；
     加上键盘 Raw Input 是"后注册覆盖先注册"、会被 winit 抢走 → 改成首帧启动 + 注册归属守卫。
-- 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip；本轮已更新，SHA256 `9BD5A055…32DB`，`--tray` 启动）。
+- 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip；本轮已更新，SHA256 `B70D2A2D…6421`，`--tray` 启动）。
 - 排障开关：`PADADA_DEBUG_LOG=1`（app 日志）、`PADADA_DEBUG_HOTKEY=1`（原始按键 → `%TEMP%\padada-hotkey.log`）。
 
 ## 环境（2026-12-10 修好 Windows 权限）
