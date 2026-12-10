@@ -126,8 +126,9 @@ pub fn paint_annotation(
                         // 结果旋转一下虚线就消失了，和导出对不上。
                         paint_dashed(painter, &pts, true, width, color, (width * 3.0).max(3.0));
                     } else {
-                        // 直角/锐角交给 miter limit 削平，避免四角"尖出去"。
-                        widgets::paint_polyline(painter, &pts, true, width, color);
+                        // 闭合轮廓用尖角连接（与导出侧矩形的 LineJoin::Miter 一致）；
+                        // 圆角矩形的圆角由轮廓上的密集采样点表达，不靠 join 风格。
+                        widgets::paint_outline(painter, &pts, width, color);
                     }
                 } else {
                     let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
@@ -215,9 +216,13 @@ pub fn paint_annotation(
                         (width * 3.0).max(3.0),
                     );
                 } else {
-                    painter.line_segment(
-                        [rp(a.points[0]), rp(a.points[1])],
-                        Stroke::new(width, color),
+                    // 直线也走描边带：导出侧是 LineCap::Round，平头会让两端各短半个线宽。
+                    widgets::paint_polyline(
+                        painter,
+                        &[rp(a.points[0]), rp(a.points[1])],
+                        false,
+                        width,
+                        color,
                     );
                 }
             }
@@ -253,7 +258,8 @@ pub fn paint_annotation(
                         (width * 3.0).max(3.0),
                     );
                 } else {
-                    painter.line_segment([from, base], Stroke::new(width, color));
+                    // 杆与折线同一套描边（圆头）：导出侧也是 LineCap::Round。
+                    widgets::paint_polyline(painter, &[from, base], false, width, color);
                 }
                 let normal = vec2(-unit.y, unit.x) * (head_len * 0.38);
                 painter.add(egui::Shape::convex_polygon(

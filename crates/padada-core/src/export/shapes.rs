@@ -38,29 +38,29 @@ fn stroke_dashes(pixmap: &mut Pixmap, pts: &[crate::geometry::Pt], closed: bool,
         pixmap.stroke_path(
             &path,
             &paint_of(a.color),
-            &stroke_for(&a.kind, a.width),
+            &stroke_dashed(a.width),
             Transform::identity(),
             None,
         );
     }
 }
 
-/// 按图元类型给描边：直线/箭头/画笔平头收笔，矩形尖角连接。
-/// 预览（egui）侧没有 cap/join 配置，但规则要与这里一致。
+/// 按图元类型给描边：实线一律圆头圆角（预览侧的 ribbon 就是这套几何），
+/// 矩形轮廓尖角连接。**规则必须与预览一致**，否则画完提交后线头会"长"半格。
 pub(super) fn stroke_for(kind: &AnnotationKind, width: f32) -> Stroke {
     let mut s = stroke_of(width);
-    match kind {
-        // 预览侧是平头（ribbon 不画 cap），这里必须一致，否则画完提交后
-        // 笔画两端会各"长"出半个线宽 —— 用户看到的就是"线挪了一下"。
-        AnnotationKind::Line | AnnotationKind::Arrow | AnnotationKind::Pen | AnnotationKind::Highlighter => {
-            s.line_cap = LineCap::Butt;
-        }
-        AnnotationKind::Rect => {
-            s.line_join = LineJoin::Miter;
-            s.miter_limit = 4.0;
-        }
-        _ => {}
+    if matches!(kind, AnnotationKind::Rect) {
+        s.line_join = LineJoin::Miter;
+        s.miter_limit = 4.0;
     }
+    s
+}
+
+/// 虚线专用：预览侧用 line_segment 画每一段（平头），这里必须一样，
+/// 否则每一小段的端头会各圆出半个线宽，虚线看起来变"胖"。
+pub(super) fn stroke_dashed(width: f32) -> Stroke {
+    let mut s = stroke_of(width);
+    s.line_cap = LineCap::Butt;
     s
 }
 
@@ -381,12 +381,9 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                     } else {
                         a.width
                     };
-                    // 画笔用平头收笔 + 尖角连接：圆头/圆角会在起笔、转弯处
-                    // “自动改成圆角”，看起来像被软件修过。
-                    let mut stroke = stroke_of(width);
-                    stroke.line_cap = LineCap::Butt;
-                    stroke.line_join = LineJoin::Miter;
-                    stroke.miter_limit = 4.0;
+                    // 圆头圆角，与预览的 ribbon 同形：预览改真圆角之后，
+                    // 平头/尖角反而会让"画完提交"时线头缩进半格。
+                    let stroke = stroke_of(width);
                     pixmap.stroke_path(
                         &path,
                         &paint_of(color),
