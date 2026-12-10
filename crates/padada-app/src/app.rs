@@ -34,7 +34,6 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
-use padada_platform::hotkey::{HotkeyControl, HotkeyEvent};
 use padada_platform::tray::TrayControl;
 use std::time::{Duration, Instant};
 
@@ -50,9 +49,10 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) use padada_platform::clipboard::ClipboardWatchEvent as ClipboardEvent;
 
 pub struct App {
-    /// 全局快捷键：控制端用于设置变更后重注册，事件端每帧非阻塞轮询。
-    pub(crate) hotkey_control: HotkeyControl,
-    pub(crate) hotkey_events: Receiver<HotkeyEvent>,
+    /// 全局快捷键服务。**必须等事件循环建好之后再启动**，见 `start_hotkeys`。
+    pub(crate) hotkeys: Option<padada_platform::hotkey::HotkeyService>,
+    /// 后台线程叫醒界面用；热键线程延迟到首帧启动，所以这里要留一份。
+    wake: Arc<dyn Fn() + Send + Sync>,
     /// 上一次真正注册到系统的绑定，避免滑块每动一下都重注册。
     pub(crate) hotkey_bound: std::collections::BTreeMap<String, String>,
     pub(crate) tray: TrayControl,
@@ -269,11 +269,11 @@ impl App {
         let clipboard_rx = padada_platform::clipboard::spawn_clipboard_watch(wake.clone());
         spawn_show_request_watch(wake.clone());
         let (tray, tray_events) = padada_platform::tray::spawn_tray(wake.clone());
-        let hotkeys = padada_platform::hotkey::spawn_hotkeys(&settings.shortcuts, wake);
         let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
         let app = Self {
-            hotkey_control: hotkeys.control,
-            hotkey_events: hotkeys.events,
+            // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
+            hotkeys: None,
+            wake,
             hotkey_bound: settings.shortcuts.clone(),
             tray,
             tray_events,
@@ -416,6 +416,25 @@ impl App {
     }
 }
 
+impl App {
+    /// 启动全局快捷键线程。**只在首帧调用一次**，晚到「事件循环已经建好」。
+    ///
+    /// 为什么不能放在 App::new：winit 在 EventLoop::build() 里会把键盘 Raw Input
+    /// 注册到自己那个隐藏窗口上（它只用鼠标/设备事件，键盘用不到）。Raw Input 是
+    /// **进程级、后注册覆盖先注册**，所以先起的线程会被静默顶掉 —— 表现就是
+    /// 「双击 Ctrl 完全没反应，但 Ctrl+Shift+数字 正常」（后者走 RegisterHotKey）。
+    /// 首帧一定在 run_app 之后，这时再注册才是最后一步、才拿得到键盘。
+    fn start_hotkeys(&mut self) {
+        if self.hotkeys.is_some() {
+            return;
+        }
+        self.hotkeys = Some(padada_platform::hotkey::spawn_hotkeys(
+            &self.hotkey_bound,
+            self.wake.clone(),
+        ));
+    }
+}
+
 impl padada_shell::App for App {
     /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
     fn clear_color(&self) -> egui::Color32 {
@@ -441,7 +460,14 @@ impl padada_shell::App for App {
                 Mode::Edit | Mode::Countdown | Mode::Scroll => {}
             }
         }
-        while let Ok(ev) = self.hotkey_events.try_recv() {
+        self.start_hotkeys();
+        let mut hotkey_batch = Vec::new();
+        if let Some(hotkeys) = self.hotkeys.as_ref() {
+            while let Ok(ev) = hotkeys.events.try_recv() {
+                hotkey_batch.push(ev);
+            }
+        }
+        for ev in hotkey_batch {
             if !self.image_picker.is_pending() {
                 self.handle_hotkey(&ctx, ev);
             }
