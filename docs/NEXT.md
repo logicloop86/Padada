@@ -12,6 +12,17 @@
 - 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip）。
 - 排障开关：`PADADA_DEBUG_LOG=1`（app 日志）、`PADADA_DEBUG_HOTKEY=1`（原始按键 → `%TEMP%\padada-hotkey.log`）。
 
+## 环境（2026-12-10 修好 Windows 权限）
+
+- 症状：任何"给工作区加写权限"的工具（DSH 沙箱、别的 AI 的沙箱）报
+  `SetNamedSecurityInfoW failed (Win32 5)`，看起来像 `.git` 拒绝写入。
+- 真因：`D:\AiProjects\padada` 的 DACL 只有继承来的 `Authenticated Users:(M)` /
+  `Administrators:(F)`。当前用户是 owner，而 owner 的隐式权限只给 `READ_CONTROL` +
+  `WRITE_DAC`，**不给 `WRITE_OWNER`**；工具的安全描述符只要带 owner 字段就返回 5。
+- 修复：用 `diagnose-windows-sandbox-acl` 给当前用户加显式 FullControl（含继承），
+  校验 `writeDac=true` / `writeOwner=true`；备份与回滚脚本在 `D:\AiProjects\padada-acl-recovery\`。
+- 另清掉 `.git\objects` 下 1544 个只读属性文件（会影响 gc/repack 与部分工具的写探测）。
+- git 本身写入正常（建分支/提交实测通过）；"另一个 AI 合不进来"是它的沙箱挡的 + 改动压根没提交。
 ## 1. 编辑态内存 170MB → ~120MB（下一步）
 
 - 非整屏选区时 `frozen`(23.6MB) 与 `frozen_tex`(23.6MB) 都留着，其实文档已持有底图；
