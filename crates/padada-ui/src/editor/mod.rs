@@ -155,6 +155,32 @@ impl EditorFrame {
 
 
 
+
+/// 缩放/平移之后，冻结帧那张图在屏幕上的位置。
+///
+/// 画布只显示选区那块（文档），所以「指针对应冻结帧的哪个像素」必须按**画布**
+/// 反推：把冻结帧按画布的同一比例尺铺开，让选区左上角对齐画布左上角。
+/// 两处一旦用不同算式，缩放后边框的命中区就会和画面对不上
+/// （实测：缩小画布后鼠标定位不到边框、也拖不大）。
+///
+/// 返回 (冻结帧在屏幕上的矩形, 画布矩形, 每像素几个点)。
+pub fn frozen_rect_on_screen(
+    preferred: Option<egui::Rect>,
+    image_size: (u32, u32),
+    frozen_size: (u32, u32),
+    selection: padada_core::geometry::Rect,
+    zoom: f32,
+    full: egui::Rect,
+    offset: egui::Vec2,
+) -> (egui::Rect, egui::Rect, f32) {
+    let (image_rect, spx) = canvas_layout(preferred, image_size, zoom, full, offset);
+    let frozen = egui::Rect::from_min_size(
+        image_rect.min - egui::vec2(selection.x * spx, selection.y * spx),
+        egui::vec2(frozen_size.0 as f32 * spx, frozen_size.1 as f32 * spx),
+    );
+    (frozen, image_rect, spx)
+}
+
 /// 画布布局的唯一算式：view 与预览烘焙共用，避免两处比例尺不一致。
 pub fn canvas_layout(
     preferred: Option<egui::Rect>,
@@ -191,4 +217,42 @@ pub fn canvas_layout(
         }
     };
     (rect.translate(offset), spx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 缩放/平移之后，「冻结帧像素 ↔ 屏幕」的映射必须和画布严丝合缝：
+    /// 选区四角映射回去，正好落在画布四角。否则边框命中区会和画面对不上
+    /// （实测现象：缩小画布后鼠标定位不到边框、也拖不大）。
+    #[test]
+    fn frozen_map_matches_canvas_at_any_zoom() {
+        let full = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1536.0, 960.0));
+        // 选区是冻结帧像素（1600×1000），画到屏幕上就是 800×500 点（200% 缩放）。
+        let sel = padada_core::geometry::Rect::new(600.0, 400.0, 1600.0, 1000.0);
+        let (dw, dh) = (1600u32, 1000u32);
+        let frozen = (3072u32, 1920u32);
+        for &zoom in &[0.1f32, 0.5, 1.0, 2.0, 8.0] {
+            for &off in &[egui::Vec2::ZERO, egui::vec2(37.0, -21.0)] {
+                let preferred =
+                    egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(800.0, 500.0));
+                let (f, img, spx) = frozen_rect_on_screen(
+                    Some(preferred),
+                    (dw, dh),
+                    frozen,
+                    sel,
+                    zoom,
+                    full,
+                    off,
+                );
+                let tl = f.min + egui::vec2(sel.x * spx, sel.y * spx);
+                let br = f.min + egui::vec2(sel.right() * spx, sel.bottom() * spx);
+                assert!((tl.x - img.min.x).abs() < 0.01, "zoom={zoom} off={off:?} tl.x");
+                assert!((tl.y - img.min.y).abs() < 0.01, "zoom={zoom} off={off:?} tl.y");
+                assert!((br.x - img.max.x).abs() < 0.01, "zoom={zoom} off={off:?} br.x");
+                assert!((br.y - img.max.y).abs() < 0.01, "zoom={zoom} off={off:?} br.y");
+            }
+        }
+    }
 }

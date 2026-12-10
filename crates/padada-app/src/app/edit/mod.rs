@@ -1271,7 +1271,29 @@ impl App {
             .as_ref()
             .map(|t| (t.size()[0] as u32, t.size()[1] as u32));
         let capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full, pixels));
-        let shifted_capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full.translate(self.canvas_offset), pixels));
+        // 画布实际画在哪：与 UI 用同一个 canvas_layout 算式（缩放、平移都在里面）。
+        // 指针 → 冻结帧像素必须走这张图，否则缩放之后画面缩了、虚线框的命中区
+        // 还停在原处，表现就是「缩小后鼠标定位不到边框、也拖不大」。
+        let canvas_map = match (capture_pixels, self.selection, self.doc.as_ref()) {
+            (Some(pixels), Some(sel), Some(doc)) => {
+                let (dw, dh) = doc.size();
+                let preferred = ImageMap::from_rect(full, pixels).rect_to_screen(sel);
+                let (frozen_rect, _, _) = padada_ui::editor::frozen_rect_on_screen(
+                    Some(preferred),
+                    (dw, dh),
+                    pixels,
+                    sel,
+                    self.canvas_zoom,
+                    full,
+                    self.canvas_offset,
+                );
+                Some(ImageMap::from_rect(frozen_rect, pixels))
+            }
+            _ => None,
+        };
+        let shifted_capture_map = canvas_map.or_else(|| {
+            capture_pixels.map(|pixels| ImageMap::from_rect(full.translate(self.canvas_offset), pixels))
+        });
         let drag_original = shifted_capture_map.and_then(|map| self.update_capture_drag(&ctx, map));
         let (Some(tex_handle), Some((w, h))) = (
             self.preview_tex.clone(),
