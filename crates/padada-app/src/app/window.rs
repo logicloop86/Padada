@@ -86,9 +86,10 @@ impl super::App {
         }
         // `viewport_rect` 是窗口内坐标，原点在窗口左上，只能对宽高。
         let got = ctx.viewport_rect();
-        let rw = got.width() / w;
-        let rh = got.height() / h;
-        if (0.97..=1.03).contains(&rw) && (0.97..=1.03).contains(&rh) {
+        let ppp = ctx.pixels_per_point();
+        if (got.width() * ppp).round() == (w * ppp).round()
+            && (got.height() * ppp).round() == (h * ppp).round()
+        {
             return;
         }
         self.fill_screen(ctx, self.screen_bounds);
