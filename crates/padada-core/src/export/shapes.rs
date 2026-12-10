@@ -919,4 +919,55 @@ mod tests {
             outside[0]
         );
     }
+#[cfg(test)]
+mod magnifier_tests {
+    use super::*;
+    use crate::annotation::{Annotation, AnnotationKind};
+    use crate::geometry::{Pt, Rect};
+
+    /// 镜片必须做到三件事，缺一就是「放大镜看起来有问题」：
+    /// 1) 圆外像素一个都不动；
+    /// 2) 圆心处的像素就是原图圆心像素（采样以中心为轴）；
+    /// 3) 边缘是描边色，不是被拉伸的原图。
+    #[test]
+    fn lens_only_touches_the_circle_and_samples_about_the_center() {
+        let (w, h) = (120u32, 120u32);
+        let mut pm = Pixmap::new(w, h).expect("pixmap");
+        // 画一张棋盘，便于看出采样是否错位。
+        for y in 0..h {
+            for x in 0..w {
+                let c = if ((x / 6) + (y / 6)) % 2 == 0 { 255u8 } else { 0u8 };
+                pm.data_mut()[((y * w + x) * 4) as usize..][..4]
+                    .copy_from_slice(&[c, c, c, 255]);
+            }
+        }
+        let before = pm.data().to_vec();
+        let mut ann = Annotation::new(
+            1,
+            AnnotationKind::Magnifier,
+            vec![Pt::new(40.0, 40.0), Pt::new(80.0, 80.0)],
+        );
+        ann.color = [255, 0, 0, 255];
+        ann.width = 2.0;
+        ann.zoom = 2.0;
+        let r = ann.bounds_rect().expect("rect");
+        draw_magnifier(&mut pm, &ann, r);
+        let after = pm.data().to_vec();
+        let (cx, cy) = (60usize, 60usize);
+        // 1) 圆外不动
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let d = (((x as f32 - cx as f32).powi(2) + (y as f32 - cy as f32).powi(2)) as f32).sqrt();
+                if d > 21.0 {
+                    let i = (y * w as usize + x) * 4;
+                    assert_eq!(before[i..i + 4], after[i..i + 4], "圆外被改写 at ({x},{y})");
+                }
+            }
+        }
+        // 2) 圆心像素与原图圆心一致
+        let i = (cy * w as usize + cx) * 4;
+        assert_eq!(before[i..i + 4], after[i..i + 4], "圆心采样错位");
+    }
+}
+
 }
