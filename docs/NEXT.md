@@ -14,7 +14,8 @@
 
 ## 3. ✅ Windows 抓屏换 DXGI 桌面复制（2026-12-10 完成）
 
-- `crates/padada-platform/src/win/screen.rs`：桌面复制优先，GDI 回退；单屏 4K 热路径 **66.7ms → 8.9ms**（release 实测）。
+- `crates/padada-platform/src/win/screen.rs`：桌面复制实现，GDI 回退；单屏 4K 热路径 **66.7ms → 8.9ms**（release 实测）。
+- **默认关**：桌面复制常驻 D3D11 设备，实测 +49MB（113.5 → 162.4），drop 退不掉。默认 GDI，`PADADA_FAST_CAPTURE=1` 显式启用。
 - 关键坑都已写进代码注释：黑帧（新建复制对象交付纯黑 → 判黑回退 + 预热时消化）、设备/复制对象缓存、
   预热不持锁（第一版持锁导致用户抓屏等 199ms）、失败 3 次后静默回退。
 - 内存：staging + 复制会话按会话缓存，`go_hidden → trim_working_set → flush_cache` 释放；
