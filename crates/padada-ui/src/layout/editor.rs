@@ -39,6 +39,11 @@ pub const TOOL_BAR_GAP: f32 = 7.0;
 /// 换行后两行之间的间隙。
 pub const TOOL_ROW_GAP: f32 = 4.0;
 
+/// 浮动条与窗口边沿的最小距离。四条（工具栏/样式条/动作栏/竖栏）共用。
+pub const SCREEN_MARGIN: f32 = 8.0;
+/// 两条浮动条之间的最小缝：任何两条都不许贴在一起（更不许互相遮挡）。
+pub const BAR_GAP: f32 = 6.0;
+
 /// Keep a grabbable portion of a canvas visible after panning.
 pub const PAN_VISIBLE_EDGE: f32 = 40.0;
 /// 选区手柄与绿框边沿的命中半径（逻辑点）。手柄圆半径 4，再留一圈才点得中。

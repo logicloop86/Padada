@@ -10,6 +10,7 @@ use padada_core::{Annotation, Lang, Tool};
 use egui::{Color32, Rect as ERect, Vec2};
 
 mod annotation;
+mod bars;
 mod view;
 
 pub use annotation::{
