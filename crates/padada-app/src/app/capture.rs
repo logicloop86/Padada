@@ -467,13 +467,15 @@ impl App {
     pub(crate) fn view_capture(&mut self, ui: &mut Ui) {
         self.poll_window_list();
         let ctx = ui.ctx().clone();
-        let (Some(tex_handle), Some(frozen)) = (self.frozen_tex.clone(), self.frozen.as_ref())
+        let (Some(tex_handle), Some(_)) = (self.frozen_tex.clone(), self.frozen.as_ref())
         else {
             self.go_hidden(&ctx);
             return;
         };
         let full = ui.max_rect();
-        let map = ImageMap::from_rect(full, (frozen.width(), frozen.height()));
+        // A pending native resize may leave the first viewport at its old size.
+        // Clip the frozen desktop to that viewport while preserving its pixel grid.
+        let map = ImageMap::new(full.min, ctx.pixels_per_point().recip());
         self.capture_input(&ctx, full, map.scale);
         // 松手这帧仍画冻结帧，下一帧用已经完成的选区显示编辑工具栏。
         if self.mode == Mode::Edit {
