@@ -69,7 +69,8 @@ impl App {
                     if self.thumbs.contains_key(&id) {
                         continue;
                     }
-                    let handle = tex::upload(ctx, format!("thumb-{id}"), &rgba);
+                    // 缩略图是解码产物、随用随丢，直接交所有权（省一次整图拷贝）。
+                    let handle = tex::upload_owned(ctx, format!("thumb-{id}"), rgba, egui::TextureOptions::LINEAR);
                     self.thumbs.insert(id, handle);
                     any = true;
                 }
