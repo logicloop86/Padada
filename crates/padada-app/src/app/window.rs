@@ -129,6 +129,8 @@ impl super::App {
         self.window_list_rx = None;
         self.preview_tex = None;
         self.preview_dirty = false;
+        self.live_annotations.clear();
+        self.live_bake_pending = false;
         // 大块缓冲刚释放，主动把工作集还给系统（Windows 下 RSS 会立刻回落）。
         padada_platform::trim_working_set();
     }

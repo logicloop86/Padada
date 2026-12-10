@@ -5,7 +5,7 @@ use std::time::Duration;
 use padada_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use padada_core::shortcut::{Action, Trigger};
 use padada_core::toolbar::{effective_shortcut, ToolbarItem};
-use padada_core::{AnnotationKind, Pt, Rect, Tool};
+use padada_core::{Annotation, AnnotationKind, Pt, Rect, Tool};
 use padada_platform::clipboard;
 use padada_ui::editor::{self, EditorAction, EditorFrame, EditorView};
 use padada_ui::keymap;
@@ -219,6 +219,7 @@ impl App {
             }
         }
 
+        let mut live_begin: Option<Vec<u64>> = None;
         {
             let Some(doc) = self.doc.as_mut() else { return };
 
@@ -456,6 +457,15 @@ impl App {
             if down {
                 if let Some(p) = pointer {
                     let ip = map.to_image(p);
+                    // 只是按住、还没动：先不要进入"拖动中"，
+                    // 否则一次普通点选也要白烘一次整图。
+                    let moved = match &self.drag {
+                        Drag::MovingAnnotations { last, .. } => *last != ip,
+                        _ => true,
+                    };
+                    // 本帧正在被改写的既有标注。先取出来：begin_live 要 &mut self，
+                    // 和这里 doc 的 &mut 借用会打架。
+                    let live_ids = self.drag.live_annotation_ids();
                     match self.drag.clone() {
                         Drag::MagnifierSource { id } => {
                             // 8pt 是屏幕上的手势阈值（CapCap 的 sourceResetDistance），
@@ -482,8 +492,8 @@ impl App {
                                 }
                             }
                             self.drag = Drag::MovingAnnotations { ids, last: ip };
-                            // 拖动期间逐帧重烘焙：否则预览里的字形停在原地，
-                            // 只有选中框跟着指针跑（"拖边框文字不跟着跑"）。
+                            // 拖动期间**不**逐帧重烘焙（见 view_edit 的 live 分支）：
+                            // 标注改由矢量叠加跟着指针走，纹理只在手势开始/结束各烘一次。
                             dirty = true;
                         }
                         Drag::RotatingGroup {
@@ -623,6 +633,10 @@ impl App {
                         _ => {}
                     }
 
+                    if dirty && moved && !live_ids.is_empty() {
+                        live_begin = Some(live_ids);
+                    }
+
                     if let Some(id) = self.active_id {
                         if let Some(a) = doc.get_mut(id) {
                             // 自由绘制只追加轨迹点；拖拽形状才把第 2 点拉到当前指针。
@@ -721,6 +735,10 @@ impl App {
             }
         }
 
+        // 拖动中的标注：从这一帧起由矢量叠加绘制、并从烘焙纹理里排除。
+        if let Some(ids) = live_begin {
+            self.begin_live(ids);
+        }
         if dirty {
             self.preview_dirty = true;
         }
@@ -732,6 +750,33 @@ impl App {
             }
             self.eyedropper = false;
         }
+    }
+
+    /// 进入「拖动中」：这一组标注改由矢量叠加绘制，并从烘焙纹理里排除。
+    ///
+    /// 只在**真的开始变化**时调用（比如按下后第一次移动），
+    /// 避免"点一下就白白重烘一次"。
+    fn begin_live(&mut self, ids: Vec<u64>) {
+        if self.live_annotations != ids {
+            self.live_annotations = ids;
+            self.live_bake_pending = true;
+        }
+    }
+
+    /// 手势结束后收尾：把拖动的标注重新烘回纹理。
+    ///
+    /// 用"当前拖拽还持不持有这一组"来判定，而不是在每个退出点手写清理：
+    /// 松手、Esc、撤销、切窗口都会让 drag 变掉，一处兜住全部路径。
+    fn sync_live_annotations(&mut self) {
+        if self.live_annotations.is_empty() {
+            return;
+        }
+        if self.drag.holds_live(&self.live_annotations) {
+            return;
+        }
+        self.live_annotations.clear();
+        self.live_bake_pending = true;
+        self.preview_dirty = true;
     }
 
     /// 统一处理界面回传的动作。所有「选中标注就跟着改样式」的规则只写在这里。
@@ -1262,6 +1307,17 @@ impl App {
 
     pub(crate) fn view_edit(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        // 拖动结束（松手 / Esc / 切窗口）后，下一帧第一件事就是把标注烘回纹理。
+        self.sync_live_annotations();
+        // 撤销/重做改了标注数量时，叠加层记录的那组 id 已不可信：先收尾重烘。
+        if !self.live_annotations.is_empty() {
+            let n_now = self.doc.as_ref().map(|d| d.annotations.len()).unwrap_or(0);
+            if n_now != self.baked {
+                self.live_annotations.clear();
+                self.live_bake_pending = true;
+                self.preview_dirty = true;
+            }
+        }
         // 必须先重建预览纹理再绘制：放在帧尾会让本帧画到已释放的旧纹理，
         // CPU 光栅找不到纹理会把整块选区画成白色（用户看到的“全屏一闪”）。
         // 兜底：指针已经抬起但 active_id 还挂着，说明松开帧的收尾被跳过
@@ -1272,37 +1328,49 @@ impl App {
             self.active_id = None;
             self.preview_dirty = true;
         }
-        if self.preview_dirty {
-            // 未烘焙标注先由矢量叠加显示；空闲 150ms 且不在画/不缩放才烘焙。
-            // 特效类必须烘焙才能正确显示，立即烘焙。
-            let n = self.doc.as_ref().map(|d| d.annotations.len()).unwrap_or(0);
-            let has_pending = n > self.baked;
-            let pending_effect = self
-                .doc
-                .as_ref()
-                .map(|d| {
-                    d.annotations[self.baked.min(n)..].iter().any(|a| {
-                        matches!(
-                            a.kind,
-                            AnnotationKind::Mosaic
-                                | AnnotationKind::Blur
-                                | AnnotationKind::Spotlight
-                                | AnnotationKind::Image
-                                | AnnotationKind::Magnifier
-                        )
-                    })
+        // 本帧要不要重烘预览。判定集中在 plan_preview_bake，便于回归测试。
+        //
+        // 拖动中的标注由矢量叠加实时绘制，这时**绝不按 preview_dirty 逐帧重烘**：
+        // 一次烘焙 = 整图光栅（3072×1920 实测 6.4ms）+ 整图 Triangle 重采样
+        // （1201×801→1208×808 实测 130ms+）+ 24MB 纹理上传，鼠标一动就是
+        // 每帧上百毫秒，手感就是"拖不动"。只在进入/退出拖动时各烘一次：
+        // 进入时把它们从纹理里拿掉（否则旧位置留残影），退出时烘回去。
+        let n = self.doc.as_ref().map(|d| d.annotations.len()).unwrap_or(0);
+        let has_pending = n > self.baked;
+        let pending_effect = has_pending
+            && self.doc.as_ref().is_some_and(|d| {
+                d.annotations[self.baked.min(n)..].iter().any(|a| {
+                    matches!(
+                        a.kind,
+                        AnnotationKind::Mosaic
+                            | AnnotationKind::Blur
+                            | AnnotationKind::Spotlight
+                            | AnnotationKind::Image
+                            | AnnotationKind::Magnifier
+                    )
                 })
-                .unwrap_or(false);
-            let busy = self.active_id.is_some();
-            if has_pending
-                && !pending_effect
-                && (busy || self.preview_last.elapsed() < Duration::from_millis(150))
-            {
-                ctx.request_repaint_after(Duration::from_millis(16));
-            } else {
+            });
+        let live = !self.live_annotations.is_empty();
+        let plan = plan_preview_bake(
+            self.preview_dirty,
+            live,
+            self.live_bake_pending,
+            has_pending,
+            pending_effect,
+            self.active_id.is_some(),
+            self.preview_last.elapsed() < Duration::from_millis(150),
+        );
+        match plan {
+            PreviewBake::Skip => {}
+            PreviewBake::Defer => ctx.request_repaint_after(Duration::from_millis(16)),
+            PreviewBake::Now => {
                 self.rebuild_preview(&ctx);
                 self.preview_last = std::time::Instant::now();
             }
+        }
+        if live {
+            // 拖动中的像素变化由叠加层负责；纹理保持拖动开始时的内容。
+            self.preview_dirty = false;
         }
         // 预览图缩放：Ctrl+滚轮、Ctrl+= / Ctrl+-、Ctrl+0 复位。
         let (zoom_in, zoom_out, zoom_reset, wheel) = ctx.input(|i| {
@@ -1522,6 +1590,12 @@ impl App {
         } else {
             None
         };
+        // 叠加层 = 尚未烘进纹理的后缀标注 + 正在拖动、被烘焙排除的标注。
+        let pending: Vec<Annotation> = self
+            .doc
+            .as_ref()
+            .map(|d| overlay_annotations(d, self.baked, &self.live_annotations))
+            .unwrap_or_default();
         let view = EditorView {
             texture: &tex_handle,
             // 实时镜片采样预览纹理。拖动选区时画布换成冻结帧（capture_drag），
@@ -1557,11 +1631,7 @@ impl App {
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),
-            pending: self
-                .doc
-                .as_ref()
-                .map(|d| &d.annotations[self.baked.min(d.annotations.len())..])
-                .unwrap_or(&[]),
+            pending: &pending,
             selected: self.selected,
             selected_tool: self
                 .doc
@@ -1949,5 +2019,167 @@ impl App {
         if self.hide_at.is_some() {
             ctx.request_repaint_after(Duration::from_millis(40));
         }
+    }
+}
+
+/// 矢量叠加层要画哪些标注。
+///
+/// 两类：一是还没烘进纹理的**后缀**（新画的标注），二是正在拖动、
+/// 被烘焙纹理**排除**的那一组（它们不在后缀里，必须按 id 并入）。
+/// 顺序保持文档顺序 —— 叠加层的层叠关系不能和成品不一致。
+fn overlay_annotations(doc: &padada_core::Doc, baked: usize, live: &[u64]) -> Vec<Annotation> {
+    let start = baked.min(doc.annotations.len());
+    doc.annotations
+        .iter()
+        .enumerate()
+        .filter(|(i, a)| *i >= start || live.contains(&a.id))
+        .map(|(_, a)| a.clone())
+        .collect()
+}
+
+/// 预览纹理这一帧该怎么处理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreviewBake {
+    /// 什么都不做（拖动中，或本来就不脏）。
+    Skip,
+    /// 现在整图重烘。
+    Now,
+    /// 有未烘焙的标注：先由矢量叠加显示，等手势结束/空闲再烘。
+    Defer,
+}
+
+/// 预览烘焙的唯一判定。
+///
+/// 参数里的 idle = 「距上次烘焙不足 150ms」。拖动中的标注已经由矢量叠加
+/// 实时绘制，这时 preview_dirty 每帧都为真，但**一次都不能烘** ——
+/// 一帧整图光栅 + 重采样 + 上传就是百毫秒级，拖动必然卡死。
+fn plan_preview_bake(
+    preview_dirty: bool,
+    live: bool,
+    live_bake_pending: bool,
+    has_pending: bool,
+    pending_effect: bool,
+    busy: bool,
+    idle: bool,
+) -> PreviewBake {
+    if live {
+        // 拖动中只在这一组「从纹理里进出」时烘一次。
+        return if live_bake_pending {
+            PreviewBake::Now
+        } else {
+            PreviewBake::Skip
+        };
+    }
+    if live_bake_pending {
+        // 手势刚结束：必须立刻烘回纹理，不能让标注停在旧位置。
+        return PreviewBake::Now;
+    }
+    if !preview_dirty {
+        return PreviewBake::Skip;
+    }
+    if has_pending && !pending_effect && (busy || idle) {
+        PreviewBake::Defer
+    } else {
+        PreviewBake::Now
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{overlay_annotations, plan_preview_bake, PreviewBake};
+
+    fn plan(
+        dirty: bool,
+        live: bool,
+        live_pending: bool,
+        has_pending: bool,
+        effect: bool,
+        busy: bool,
+        idle: bool,
+    ) -> PreviewBake {
+        plan_preview_bake(dirty, live, live_pending, has_pending, effect, busy, idle)
+    }
+
+    #[test]
+    fn dragging_a_baked_annotation_does_not_rebake() {
+        // 核心回归：移动已画好的标注时 n == baked、preview_dirty 每帧为真，
+        // 但纹理一帧都不许再烘（否则就是"移动特别卡"）。
+        assert_eq!(plan(true, true, false, false, false, false, false), PreviewBake::Skip);
+        assert_eq!(plan(true, true, false, false, false, true, false), PreviewBake::Skip);
+    }
+
+    #[test]
+    fn entering_and_leaving_the_drag_bakes_exactly_once() {
+        // 进入拖动：把标注从纹理里拿掉；退出：烘回去。
+        assert_eq!(plan(false, true, true, false, false, false, false), PreviewBake::Now);
+        assert_eq!(plan(false, false, true, false, false, false, false), PreviewBake::Now);
+    }
+
+    #[test]
+    fn drawing_a_new_annotation_still_defers_until_idle() {
+        assert_eq!(plan(true, false, false, true, false, true, false), PreviewBake::Defer);
+        assert_eq!(plan(true, false, false, true, false, false, true), PreviewBake::Defer);
+        assert_eq!(plan(true, false, false, true, false, false, false), PreviewBake::Now);
+    }
+
+    #[test]
+    fn effects_bake_immediately() {
+        assert_eq!(plan(true, false, false, true, true, true, true), PreviewBake::Now);
+    }
+
+    #[test]
+    fn clean_texture_is_a_noop() {
+        assert_eq!(plan(false, false, false, false, false, false, false), PreviewBake::Skip);
+    }
+
+    fn doc_with_three_rects() -> (padada_core::Doc, Vec<u64>) {
+        use padada_core::{Pt, Tool};
+        let base = image::RgbaImage::from_pixel(32, 32, image::Rgba([0, 0, 0, 0]));
+        let mut doc = padada_core::Doc::new(base);
+        let mut ids = Vec::new();
+        for i in 0..3u32 {
+            let x = i as f32 * 8.0;
+            ids.push(
+                doc.create(
+                    Tool::Rect,
+                    vec![Pt::new(x, 0.0), Pt::new(x + 4.0, 4.0)],
+                    [255, 0, 0, 255],
+                    1.0,
+                    10.0,
+                )
+                .expect("rect"),
+            );
+        }
+        (doc, ids)
+    }
+
+    #[test]
+    fn live_annotations_are_drawn_as_overlay_even_when_baked() {
+        let (doc, ids) = doc_with_three_rects();
+        // 三条都已烘进纹理，但第二条正在拖动 → 叠加层只画它（否则旧位置有残影）。
+        let got: Vec<u64> = overlay_annotations(&doc, 3, &[ids[1]])
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(got, vec![ids[1]]);
+    }
+
+    #[test]
+    fn overlay_keeps_document_order_and_never_duplicates() {
+        let (doc, ids) = doc_with_three_rects();
+        // 后缀从第 1 条开始 + 第 0 条正在拖动：三条都要画，且按文档顺序。
+        let got: Vec<u64> = overlay_annotations(&doc, 1, &[ids[0]])
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(got, vec![ids[0], ids[1], ids[2]]);
+    }
+
+    #[test]
+    fn baked_texture_without_live_has_nothing_to_overlay() {
+        let (doc, _) = doc_with_three_rects();
+        assert!(overlay_annotations(&doc, 3, &[]).is_empty());
+        // baked 大于标注数也不能越界。
+        assert!(overlay_annotations(&doc, 99, &[]).is_empty());
     }
 }

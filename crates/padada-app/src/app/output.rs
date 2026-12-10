@@ -37,10 +37,14 @@ impl App {
     pub(crate) fn rebuild_preview(&mut self, ctx: &Context) {
         let Some(doc) = &self.doc else { return };
         let n_ann = doc.annotations.len();
+        // 正在拖动的那一组标注由 UI 矢量叠加绘制，烘进纹理只会留下旧位置的残影。
+        let live = self.live_annotations.clone();
         let img = if doc.annotations.is_empty() {
             Cow::Borrowed(doc.image.as_ref())
-        } else {
+        } else if live.is_empty() {
             Cow::Owned(export::render(doc))
+        } else {
+            Cow::Owned(export::render_excluding(doc, &live))
         };
         // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
         // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
@@ -56,7 +60,15 @@ impl App {
                     w = max_w;
                 }
                 // 目标尺寸与来源一致时直接复用，省一次整图拷贝（4K 24MB）。
-                if w == img.width() && h == img.height() {
+                //
+                // 8px 量化是「向上取整到 8 的倍数」，所以目标天生可能比原图多 0..7px：
+                // 2937×1652 会算成 2944×1656。为这几像素做整图 Triangle 重采样
+                // 实测要 130ms+（3072×1920 上采样甚至 1s），而显示侧本来就是
+                // LINEAR 采样，差 8px 以内肉眼不可分 —— 直接复用原图，
+                // 否则每次松手/落笔都要白卡一百多毫秒。
+                let close_to_native =
+                    w.abs_diff(img.width()) <= 8 && h.abs_diff(img.height()) <= 8;
+                if (w == img.width() && h == img.height()) || close_to_native {
                     img
                 } else {
                     std::borrow::Cow::Owned(image::imageops::resize(
@@ -77,6 +89,7 @@ impl App {
         });
         self.baked = n_ann;
         self.preview_dirty = false;
+        self.live_bake_pending = false;
     }
 
     /// 复制到剪贴板，并写入历史。

@@ -126,4 +126,76 @@ impl Drag {
                 | Self::PanningCanvas { .. }
         )
     }
+
+    /// 这个拖拽正在改写哪些既有标注。
+    ///
+    /// 命中的这一组会在拖动期间改由矢量叠加绘制、并从预览纹理里排除；
+    /// 空表示"没有在改既有标注"（框选、画新标注、橡皮擦等）。
+    pub fn live_annotation_ids(&self) -> Vec<u64> {
+        match self {
+            Self::MovingAnnotations { ids, .. } => ids.clone(),
+            Self::MagnifierSource { id }
+            | Self::BendingArrow { id }
+            | Self::Rotating { id, .. }
+            | Self::ResizingText { id, .. }
+            | Self::ResizingShape { id, .. } => vec![*id],
+            Self::RotatingGroup { originals, .. } => {
+                originals.iter().map(|(id, ..)| *id).collect()
+            }
+            Self::ResizingGroup { originals, .. } => {
+                originals.iter().map(|(id, ..)| *id).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// 这一组标注是否仍由当前拖拽持有（手势没断）。
+    pub fn holds_live(&self, live: &[u64]) -> bool {
+        let ids = self.live_annotation_ids();
+        !ids.is_empty() && ids == live
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Drag;
+    use padada_core::Pt;
+
+    #[test]
+    fn live_ids_follow_the_annotation_being_dragged() {
+        let d = Drag::MovingAnnotations {
+            ids: vec![3, 7],
+            last: Pt::ZERO,
+        };
+        assert_eq!(d.live_annotation_ids(), vec![3, 7]);
+        assert!(d.holds_live(&[3, 7]));
+        assert!(!d.holds_live(&[3]));
+
+        let d = Drag::ResizingShape {
+            id: 9,
+            handle: 2,
+            original: padada_core::Rect::new(0.0, 0.0, 10.0, 10.0),
+        };
+        assert_eq!(d.live_annotation_ids(), vec![9]);
+    }
+
+    #[test]
+    fn non_document_drags_have_no_live_ids() {
+        assert!(Drag::None.live_annotation_ids().is_empty());
+        assert!(Drag::Erasing.live_annotation_ids().is_empty());
+        assert!(Drag::Marquee {
+            start: Pt::ZERO,
+            current: Pt::ZERO,
+            additive: false,
+        }
+        .live_annotation_ids()
+        .is_empty());
+        // 框选态的手柄调整不碰标注。
+        assert!(Drag::MovingSelection {
+            grab: Pt::ZERO,
+            original: padada_core::Rect::new(0.0, 0.0, 1.0, 1.0),
+        }
+        .live_annotation_ids()
+        .is_empty());
+    }
 }

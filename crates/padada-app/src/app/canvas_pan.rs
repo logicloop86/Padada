@@ -20,6 +20,9 @@ impl App {
         self.reset_canvas_pan();
         self.canvas_zoom = 1.0;
         self.hand_tool = true;
+        // 新文档：上一轮拖动留下的叠加层 id 不再有意义。
+        self.live_annotations.clear();
+        self.live_bake_pending = false;
     }
 
     pub(super) fn start_canvas_pan(&mut self, ctx: &Context, image_rect: Rect) {
