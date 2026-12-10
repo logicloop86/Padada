@@ -1198,18 +1198,35 @@ impl App {
             self.preview_dirty = true;
         }
         if self.preview_dirty {
-            // 全屏大图导出一次要几十毫秒：连续快速画时每笔都同步重建会把
-            // 输入事件挤掉（表现为“画着画着就不出图”）。拖拽中只画矢量草稿，
-            // 松手后按 70ms 节流重建，空闲时补上最后一次。
-            // 拖拽中标注点每帧都在变，重建一次就卡一帧；直接跳过，
-            // 由矢量草稿负责显示，松手后再按 70ms 节流补烘焙。
-            if self.active_id.is_some() {
+            // 未烘焙标注先由矢量叠加显示；空闲 150ms 且不在画/不缩放才烘焙。
+            // 特效类必须烘焙才能正确显示，立即烘焙。
+            let n = self.doc.as_ref().map(|d| d.annotations.len()).unwrap_or(0);
+            let has_pending = n > self.baked;
+            let pending_effect = self
+                .doc
+                .as_ref()
+                .map(|d| {
+                    d.annotations[self.baked.min(n)..].iter().any(|a| {
+                        matches!(
+                            a.kind,
+                            AnnotationKind::Mosaic
+                                | AnnotationKind::Blur
+                                | AnnotationKind::Spotlight
+                                | AnnotationKind::Image
+                                | AnnotationKind::Magnifier
+                        )
+                    })
+                })
+                .unwrap_or(false);
+            let busy = self.active_id.is_some();
+            if has_pending
+                && !pending_effect
+                && (busy || self.preview_last.elapsed() < Duration::from_millis(150))
+            {
                 ctx.request_repaint_after(Duration::from_millis(16));
-            } else if self.preview_last.elapsed() >= Duration::from_millis(70) {
+            } else {
                 self.rebuild_preview(&ctx);
                 self.preview_last = std::time::Instant::now();
-            } else {
-                ctx.request_repaint_after(Duration::from_millis(16));
             }
         }
         // 预览图缩放：Ctrl+滚轮、Ctrl+= / Ctrl+-、Ctrl+0 复位。
