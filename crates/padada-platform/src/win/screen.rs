@@ -305,16 +305,10 @@ impl WinScreen {
         let Some(dup) = st.duplication.as_mut() else {
             return Err(CaptureFallback::Internal);
         };
+        // frame() 的契约：Ok 一定是**非黑帧**，黑帧已经在里面重试过、
+        // 只有连取几次都拿不到真画面时才会以 Err(Blank) 出来。
+        // 黑帧判断只在 frame() 里做一次（铁律二：同一件事不留第二份）。
         match dup.frame() {
-            // 黑帧：桌面还没被合成进复制表面时拿到的就是纯黑（实测：冷启动立刻抓屏）。
-            // 这次回退 GDI；**对象留着**——桌面下一次更新后它就能交付真画面。
-            Ok(image) if blank_frame(&image) => {
-                debug(format_args!(
-                    "拿到全黑帧（{:.2}ms），本次回退 GDI",
-                    started.elapsed().as_secs_f64() * 1000.0
-                ));
-                Err(CaptureFallback::BlackFrame)
-            }
             Ok(image) => {
                 st.failures = 0;
                 debug(format_args!(
@@ -330,6 +324,14 @@ impl WinScreen {
                     started.elapsed().as_secs_f64() * 1000.0
                 ));
                 Err(CaptureFallback::StaleFrame)
+            }
+            // 连取几次都是黑帧（或没有可复用的上一帧）：这条 GPU 路这次确实给不出画面。
+            Err(FrameError::Blank) => {
+                debug(format_args!(
+                    "连续黑帧（{:.2}ms），本次回退 GDI",
+                    started.elapsed().as_secs_f64() * 1000.0
+                ));
+                Err(CaptureFallback::BlackFrame)
             }
             // ACCESS_LOST 之类：对象已经废了，丢掉，下次重建。
             Err(FrameError::Fatal(e)) => {
@@ -515,9 +517,12 @@ fn desktop_keys(monitor: &MonitorInfo) -> (DesktopRect, DesktopRect) {
     (physical, logical)
 }
 
-/// 取帧失败的两种性质：等不到新帧（可以留着重试）vs 对象已废（必须重建）。
+/// 取帧失败的三种性质：等不到新帧（可以复用上一帧）vs 拿到黑帧（值得再等一帧）
+/// vs 对象已废（必须重建）。
 enum FrameError {
     Stale(anyhow::Error),
+    /// 连续取到的帧都没有合成内容（全黑）。不能交出去，也不该立刻回退 GDI。
+    Blank,
     Fatal(anyhow::Error),
 }
 
@@ -562,6 +567,9 @@ impl Duplication {
                     let output1: IDXGIOutput1 = output.cast().context("IDXGIOutput1")?;
                     let duplication =
                         output1.DuplicateOutput(device).context("DuplicateOutput")?;
+                    // 新建会话的第一帧可能还没有合成内容（全黑）。这条日志用来
+                    // 把"全黑帧"与"会话刚重建"对上号，见 FEATURES 的唤起基线。
+                    debug(format_args!("重建复制会话 {:?}", key));
                     return Ok(Self {
                         key,
                         duplication,
@@ -576,7 +584,49 @@ impl Duplication {
     }
 
     /// 取一帧并转成 RGBA。失败统一当成"这次不可用"：调用方重建、回退 GDI。
+    ///
+    /// # 为什么要连着取几次
+    ///
+    /// 桌面复制在两种时刻会先给一张**全黑帧**：刚建会话（桌面还没合成进来）、
+    /// 以及桌面刚整屏切换（我们的框选窗刚收起）。实测 100 次里有 2 次，每次都让
+    /// 旧逻辑回退 GDI，白付 60–120ms。
+    ///
+    /// 现在的处理：黑帧不算结果，接着等下一帧（8ms 超时）；
+    /// 等到超时说明桌面真的静止，那时本会话的上一帧**就是**当前画面，直接复用；
+    /// 连取 3 次都是黑帧（或没有可复用的上一帧）才回退 GDI。
     fn frame(&mut self) -> Result<RgbaImage, FrameError> {
+        // 见过黑帧之后就不能再拿「上一帧」冒充了：那说明画面正在切换，
+        // 上一帧很可能是切换前的（比如还盖着我们的框选窗）。
+        let mut saw_blank = false;
+        for _ in 0..3 {
+            match self.acquire_once() {
+                Ok(image) if !blank_frame(&image) => {
+                    // 留一份给「下一个静止帧」用；克隆 24MB 约 2–3ms，
+                    // 比回退 GDI 便宜一个数量级。
+                    self.last = Some(image.clone());
+                    return Ok(image);
+                }
+                // 黑帧：不能交出去（框选背景会全黑），也不进缓存（下次静止会把它当桌面）。
+                Ok(_) => {
+                    saw_blank = true;
+                }
+                Err(FrameError::Stale(e)) if !saw_blank => {
+                    // 桌面静止：本会话上一帧就是当前画面，直接复用。
+                    return match self.last.as_ref() {
+                        Some(image) => Ok(image.clone()),
+                        None => Err(FrameError::Stale(e)),
+                    };
+                }
+                // 见过黑帧、现在又没新帧：画面还在切换中，多等一帧。
+                Err(FrameError::Stale(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(FrameError::Blank)
+    }
+
+    /// 取一次帧（含类型转换与释放帧），不做黑帧判断与缓存。
+    fn acquire_once(&mut self) -> Result<RgbaImage, FrameError> {
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource: Option<IDXGIResource> = None;
         // SAFETY: 帧必须在 ReleaseFrame 之前用完；下面保证任何路径都会释放。
@@ -587,11 +637,7 @@ impl Duplication {
             {
                 Ok(()) => {}
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                    // 桌面静止：本会话上一帧就是当前画面，直接复用。
-                    return match self.last.as_ref() {
-                        Some(image) => Ok(image.clone()),
-                        None => Err(FrameError::Stale(anyhow!("桌面静止，且还没有可用帧"))),
-                    };
+                    return Err(FrameError::Stale(anyhow!("桌面静止，且还没取到帧")));
                 }
                 Err(e) => return Err(FrameError::Fatal(anyhow!("AcquireNextFrame: {e}"))),
             }
@@ -601,13 +647,7 @@ impl Duplication {
         unsafe {
             let _ = self.duplication.ReleaseFrame();
         }
-        let image = result.map_err(FrameError::Fatal)?;
-        // 留一份给「下一个静止帧」用；克隆 24MB 约 2-3ms，比回退 GDI 便宜一个数量级。
-        // 黑帧（刚建复制对象、桌面还没合成进来）不能进缓存，否则下次静止会把它当桌面。
-        if !blank_frame(&image) {
-            self.last = Some(image.clone());
-        }
-        Ok(image)
+        result.map_err(FrameError::Fatal)
     }
 
     fn copy_resource(&mut self, resource: &Option<IDXGIResource>) -> Result<RgbaImage> {
@@ -796,6 +836,17 @@ mod tests {
             dark.put_pixel(x, 5, image::Rgba([120, 120, 120, 255]));
         }
         assert!(!blank_frame(&dark), "有点亮的像素就不是黑帧");
+
+        // 阈值边界（32×32 采样、2% = 20 点）：
+        // 一个亮点远远不够 → 仍是黑帧；一条落在采样列上的 1px 亮边（32 点）→ 不是黑帧。
+        let mut dot = black.clone();
+        dot.put_pixel(31, 31, image::Rgba([255, 255, 255, 255]));
+        assert!(blank_frame(&dot), "单个亮点不该把黑帧救回来");
+        let mut edge = black.clone();
+        for y in 0..64 {
+            edge.put_pixel(0, y, image::Rgba([255, 255, 255, 255]));
+        }
+        assert!(!blank_frame(&edge), "一条亮边已经超过 2% 的采样点");
     }
 
     /// 8 字节（两个像素）的 BGRA→RGBA：字节 0/2 对调、alpha 置 255。
