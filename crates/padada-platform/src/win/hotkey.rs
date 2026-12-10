@@ -149,6 +149,7 @@ fn run(
             continue;
         }
         if msg.message == WM_HOTKEY {
+            trace(&format!("wm_hotkey id={}", msg.wParam));
             dispatch_hotkey(msg.wParam as i32, &registered, mods.down(1), &events, &wake);
             continue;
         }
@@ -325,7 +326,11 @@ fn register(hwnd: HWND, bound: &[Bound]) -> Vec<(i32, Action)> {
         let id = (i + 1) as i32;
         let ok = unsafe { RegisterHotKey(hwnd, id, win_mods(mods), vk) };
         if ok != 0 {
+            trace(&format!("reg ok id={id} vk={vk:#04x} mods={mods:#04x} action={}", b.action.id()));
             out.push((id, b.action));
+        } else {
+            let err = std::io::Error::last_os_error();
+            trace(&format!("reg FAIL id={id} vk={vk:#04x} mods={mods:#04x} action={} err={err}", b.action.id()));
         }
     }
     out
