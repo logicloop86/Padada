@@ -119,6 +119,11 @@ pub fn paint_annotation(
                         .collect::<Vec<_>>();
                     if a.filled {
                         painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+                    } else if a.dash {
+                        // 旋转与虚线互不排斥：导出侧早就是"先转点再切段"
+                        // （core::export::shapes 的 Rect 分支），预览过去只画实线，
+                        // 结果旋转一下虚线就消失了，和导出对不上。
+                        paint_dashed(painter, &pts, true, width, color, (width * 3.0).max(3.0));
                     } else {
                         painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
                     }
@@ -143,15 +148,21 @@ pub fn paint_annotation(
                     let ir = padada_core::Rect::from_points(a.points[0], a.points[1]);
                     let c = ir.center();
                     let radii = Pt::new(ir.w / 2.0, ir.h / 2.0);
-                    let pts = (0..48)
+                    // 虚线要按段切，采样密度与不旋转时的虚线分支保持一致（64）。
+                    let n = if a.dash && !a.filled { 64 } else { 48 };
+                    let pts = (0..n)
                         .map(|i| {
-                            let t = i as f32 / 48.0 * std::f32::consts::TAU;
+                            let t = i as f32 / n as f32 * std::f32::consts::TAU;
                             let p = Pt::new(c.x + radii.x * t.cos(), c.y + radii.y * t.sin());
                             to_screen(a.rotate_point(p))
                         })
                         .collect::<Vec<_>>();
                     if a.filled {
                         painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+                    } else if a.dash {
+                        // 同上：旋转分支也必须走虚线，否则与导出（core::export::shapes
+                        // 的 Ellipse 分支）不一致。
+                        paint_dashed(painter, &pts, true, width, color, (width * 3.0).max(3.0));
                     } else {
                         painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
                     }
@@ -581,5 +592,121 @@ pub fn paint_selection_box(
     paint_selection_frame(painter, bounds, to_screen);
     for p in selection_handles(bounds, to_screen) {
         painter.rect_filled(ERect::from_center_size(p, vec2(5.0, 5.0)), cr(0), theme::accent());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use padada_core::{Annotation, AnnotationKind};
+
+    /// 构造一条 100×100、绕中心转 0.3 弧度的标注。
+    fn rotated(kind: AnnotationKind, dash: bool) -> Annotation {
+        let mut a = Annotation::new(1, kind, vec![Pt::new(10.0, 10.0), Pt::new(110.0, 110.0)]);
+        a.rotation = 0.3;
+        a.dash = dash;
+        a.width = 1.0;
+        a
+    }
+
+    /// 画一遍，把这一帧产生的形状取回来。
+    ///
+    /// 实线是**一个**闭合路径；虚线按段切开，每段一个 `Shape::LineSegment`。
+    /// 所以"段数 + 段的位置"就是判定虚线分支与旋转是否都对的证据，不靠肉眼看图。
+    fn painted_shapes(a: &Annotation) -> Vec<egui::Shape> {
+        let ctx = egui::Context::default();
+        let screen = ERect::from_min_size(egui::Pos2::ZERO, vec2(200.0, 200.0));
+        let mut out = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ctx| {
+                let p = egui::Painter::new(
+                    ctx.clone(),
+                    egui::LayerId::new(egui::Order::Middle, egui::Id::unique("annotation")),
+                    screen,
+                );
+                paint_annotation(
+                    &p,
+                    a,
+                    &|pt: Pt| egui::pos2(pt.x, pt.y),
+                    1.0,
+                    Color32::WHITE,
+                    screen,
+                );
+            },
+        );
+        // egui 要求纹理增量必须被"消费"掉，否则 Drop 时 debug_assert 会炸。
+        // 这里只关心形状，纹理直接丢弃。
+        out.textures_delta.clear();
+        out.shapes.into_iter().map(|c| c.shape).collect()
+    }
+
+    /// 点到线段的距离（用来判断虚线端点是否落在旋转后的边上）。
+    fn dist_to_segment(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
+        let ab = b - a;
+        let len2 = ab.length_sq();
+        if len2 < 1e-6 {
+            return (p - a).length();
+        }
+        let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
+        (p - (a + ab * t)).length()
+    }
+
+    /// 旋转后的矩形：勾了虚线就必须是分段画，而且是沿**旋转后**的四条边分段。
+    ///
+    /// 这条测试对应 2026-12-10 的差异：导出侧（core::export::shapes）早就是
+    /// "先按旋转后的点切段"，预览侧却只在**未旋转**时走虚线，
+    /// 于是旋转一下虚线就变回实线，预览与成品不一致。
+    #[test]
+    fn rotated_rect_keeps_dashes() {
+        let solid = painted_shapes(&rotated(AnnotationKind::Rect, false));
+        assert_eq!(solid.len(), 1, "实线矩形应当是一个闭合路径，实际 {}", solid.len());
+
+        let a = rotated(AnnotationKind::Rect, true);
+        let dashed = painted_shapes(&a);
+        assert!(dashed.len() > 30, "虚线矩形应当切成很多段，实际 {}", dashed.len());
+
+        // 旋转 0.3 弧度后，四角离轴对齐包围盒约 15px；如果画的是没旋转的框，
+        // 端点会明显跑出下面这四条边——差异足够被 1.5px 的容差抓到。
+        let ir = padada_core::Rect::from_points(a.points[0], a.points[1]);
+        let corners: Vec<egui::Pos2> = [
+            Pt::new(ir.x, ir.y),
+            Pt::new(ir.right(), ir.y),
+            Pt::new(ir.right(), ir.bottom()),
+            Pt::new(ir.x, ir.bottom()),
+        ]
+        .iter()
+        .map(|p| {
+            let r = a.rotate_point(*p);
+            egui::pos2(r.x, r.y)
+        })
+        .collect();
+        let mut segments = 0;
+        for shape in &dashed {
+            if let egui::Shape::LineSegment { points, .. } = shape {
+                segments += 1;
+                for p in points {
+                    let d = (0..4)
+                        .map(|i| dist_to_segment(*p, corners[i], corners[(i + 1) % 4]))
+                        .fold(f32::MAX, f32::min);
+                    assert!(
+                        d < 1.5,
+                        "虚线端点 {p:?} 不在旋转后的矩形边上（距边 {d:.2}px）"
+                    );
+                }
+            }
+        }
+        assert_eq!(segments, dashed.len(), "虚线应当全部由线段组成");
+    }
+
+    /// 旋转后的椭圆同理：勾了虚线必须是分段画。
+    #[test]
+    fn rotated_ellipse_keeps_dashes() {
+        let solid = painted_shapes(&rotated(AnnotationKind::Ellipse, false));
+        assert_eq!(solid.len(), 1, "实线椭圆应当是一个闭合路径，实际 {}", solid.len());
+        let dashed = painted_shapes(&rotated(AnnotationKind::Ellipse, true));
+        assert!(dashed.len() > 30, "虚线椭圆应当切成很多段，实际 {}", dashed.len());
     }
 }
