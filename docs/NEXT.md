@@ -2,38 +2,41 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 1. ✅ Windows 原生窗口枚举（2026-12-10 完成）
+## 当前状态（2026-12-10 17:05，master @ ee1502a 之后）
 
-- `crates/padada-platform/src/win/window.rs`：`EnumWindows` + 可见/未最小化/未 Cloaked/非本进程/非桌面外壳过滤；
-  矩形取 `DWMWA_EXTENDED_FRAME_BOUNDS`；按 `GetDpiForWindow/96` 折逻辑点；排序用 `GetTopWindow` + `GW_HWNDNEXT` 的真 z 序。
-- 真机验收：Chrome / 资源管理器 / 系统设置三窗口矩形与独立 ctypes 枚举逐条一致，悬停高亮逐边差 ≤2px。
+- 已修复：抓屏 DXGI（默认关，`PADADA_FAST_CAPTURE=1`）、窗口枚举原生实现、空闲事件化、拖拽局部重画、
+  折线 miter limit（拐角不超半宽）、画笔平头与导出一致、**热键 Raw Input 改挂顶层隐藏窗**（`ee1502a`）。
+- 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip）。
 
-## 2. ✅ 旋转后的矩形/椭圆虚线（2026-12-10 完成）
+## 1. 预览改真 round join + round cap（进行中，下一步）
 
-- 预览旋转分支补 `paint_dashed`，与导出对齐；`editor/annotation.rs` 2 条测试用 `Context::run_pass` 取回 `Shape` 断言。
+- 现状：预览是"倒角 + 平头"，导出是 `Round` join（`export/shapes.rs::stroke_of`），两者在拐角/端头仍差一点。
+- 做法：`ui/widgets/stroke.rs` 的 ribbon 在每个拐点外侧插半径=半宽的圆弧点、两端各加半圆扇面；
+  相邻截面共用顶点，半透明笔刷不会叠深。
+- 验收：新增"预览 vs 导出"对比测试（90°/30° 拐角 + 圆头端点），ink 包围盒差 >1.5px 即失败。
 
-## 3. ✅ Windows 抓屏换 DXGI 桌面复制（2026-12-10 完成）
+## 2. 编辑态内存 170MB → ~120MB
 
-- `crates/padada-platform/src/win/screen.rs`：桌面复制实现，GDI 回退；单屏 4K 热路径 **66.7ms → 8.9ms**（release 实测）。
-- **默认关**：桌面复制常驻 D3D11 设备，实测 +49MB（113.5 → 162.4），drop 退不掉。默认 GDI，`PADADA_FAST_CAPTURE=1` 显式启用。
-- 关键坑都已写进代码注释：黑帧（新建复制对象交付纯黑 → 判黑回退 + 预热时消化）、设备/复制对象缓存、
-  预热不持锁（第一版持锁导致用户抓屏等 199ms）、失败 3 次后静默回退。
-- 内存：staging + 复制会话按会话缓存，`go_hidden → trim_working_set → flush_cache` 释放；
-  实测 RSS 设置窗 87.8MB / 单屏框选 166.4MB / 回隐藏 28.5MB。
-- 详见 `docs/FEATURES.md` 2026-12-10 的记录。
+- 非整屏选区时 `frozen`(23.6MB) 与 `frozen_tex`(23.6MB) 都留着，其实文档已持有底图；
+  `frozen` 只在取色/放大镜需要。按"文档已持有底图"释放冻结纹理（整屏分支已有先例）。
 
-## 4. macOS 抓屏走 ScreenCaptureKit（未开始）
+## 3. 整行 SIMD 打包铺屏（首帧 20–35ms → 5–8ms）
 
-- 目标：与 Windows 侧同构 —— `macos/screen.rs` 实现 `ScreenBackend`，复用 `portable::screen::capture_monitor_grab`
-  做快照组装，`assembly::screen_backend()` 加一个分支。
-- 前提：本机无 macOS 环境，需要一台能跑 ScreenCaptureKit 的机器做验收（4K、单屏、Retina 1x/2x 各一次）。
-- 注意：macOS 抓屏需要屏幕录制授权，首次会返回 PermissionDenied，UI 已有引导路径。
+- `padada-render/src/raster.rs:393` 的不透明分支逐像素 `pack`；改 16 字节块字节置换（同 `win/screen.rs::swap_bgra_word`）。
+- 先写基准：同一张 4K 纹理，旧循环 vs 新循环各 100 次。
+
+## 4. `debug_log` 门控
+
+- `app/window.rs:54`（fill_screen）、`app/edit/mod.rs:714`（set_tool）仍无条件写盘；
+  改成只在 `PADADA_DEBUG_CAPTURE` 下写。
+
+## 5. 吸附改 `WindowFromPoint`
+
+- 抓屏时全量 `EnumWindows`（每窗口 DWM×2 + OpenProcess + z 序）→ 改为按下时查指针下那一个窗口；
+  需给 `WindowBackend` 加点查询方法（Windows 原生、macOS 回退列表扫描）。
 
 ## 已验证基线
 
-- 4K 编辑 122MB、隐藏 27MB、待机 CPU 0.4%、绘制单帧 4–6ms；
-- 直线平头、矩形尖角、椭圆预览/快速画、延迟烘焙、撤销 Arc 化、冻结帧共享；
-- Windows 窗口枚举（3072×1920 @200%）：Chrome `110.5,53.5 1281×820.5`、资源管理器 `5.5,0 925.5×545.5`、
-  系统设置 `164,105 1026×801.5`，与独立枚举逐条一致，悬停高亮差 ≤2px；
-- Windows 抓屏（3072×1920 @200%，release）：GDI 66.7ms → DXGI **8.9ms**（热路径，预热后按快捷键）；
-  `--capture` 冷启动走"黑帧 → GDI 回退"仍正确；RSS 设置窗 87.8MB、框选态 166.4MB、回隐藏 28.5MB。
+- 空闲隐藏 5.9MB / 0.156% CPU；设置窗 38MB；框选 135MB；编辑 170MB（4K@200%，release）。
+- 抓屏 GDI 66.7ms；`PADADA_FAST_CAPTURE=1` 时 DXGI 8.9–11.3ms（+49MB）。
+- 窗口枚举、单测（176 条）、`cargo check --workspace` 0 warning。
