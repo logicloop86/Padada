@@ -59,7 +59,7 @@
   | 快捷键动作表、绑定序列化、默认绑定 | `padada-core::shortcut` |
   | 历史上限/时间格式 | `padada-core::history` |
   | 多屏抓屏与虚拟桌面 | `padada-platform::portable::screen` |
-  | 顶层窗口枚举与命中 | `padada-platform::portable::window` |
+  | 顶层窗口枚举与命中 | `win::window`（Windows：EnumWindows + DWM 边界 + 真 z 序）/ `portable::window`（macOS/Linux），命中唯一 `api::window_at` |
   | 剪贴板图片/文本 | `padada-platform::portable::clipboard` |
   | 设置/历史落盘 | `padada-platform::storage` |
   | 双击 Ctrl 触发 | `win::hotkey` / `macos::hotkey`，统一走 `HotkeyBackend` |

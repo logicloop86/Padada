@@ -12,6 +12,9 @@ mod clipboard;
 mod screen;
 mod translate;
 mod upload;
+// 窗口枚举只在非 Windows 走 xcap：Windows 的 xcap 枚举不到 Chrome /
+// 资源管理器 / 系统设置（见 `win/window.rs` 的说明），那一端改用原生实现。
+#[cfg(not(windows))]
 mod window;
 
 #[cfg(unix)]
@@ -20,4 +23,5 @@ pub use clipboard::PortableClipboard;
 pub use screen::PortableScreen;
 pub use translate::PortableTranslate;
 pub use upload::PortableUpload;
+#[cfg(not(windows))]
 pub use window::PortableWindow;
