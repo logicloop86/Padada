@@ -9,7 +9,7 @@
 
 | 能力 | Windows 10 | Windows 11 | macOS | Linux（stub） | 未实现时的表现 |
 |---|---|---|---|---|---|
-| 多屏抓屏 | ✅ | ✅ | ✅（需屏幕录制授权） | ✅（xcap） | `Unsupported`，框选报抓屏失败 |
+| 多屏抓屏 | ✅ DXGI 桌面复制，失败回退 GDI（单屏 4K 8.9ms） | ✅ 同上 | ✅ xcap（需屏幕录制授权；ScreenCaptureKit 未接） | ✅（xcap） | `Unsupported`，框选报抓屏失败 |
 | 窗口枚举/吸附 | ✅ 原生 `EnumWindows`（z 序优先） | ✅ 同上 | ✅ xcap | ✅（xcap） | 窗口吸附不出现，拖拽框选仍可用 |
 | 剪贴板图片/文本 | ✅ | ✅ | ✅ | ✅（arboard） | 复制/读取失败 toast |
 | 全局快捷键 | ✅ | ✅ | ❌ 未接 CGEventTap | ❌ | 设置页可录制，但不触发；不弹错误 |

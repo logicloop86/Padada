@@ -44,6 +44,40 @@ impl PortableScreen {
         Self { bounds_unit }
     }
 
+    /// 抓一块屏，像素由 `grab` 提供；显示器匹配、快照组装、倍率计算只此一份。
+    ///
+    /// Windows 的桌面复制后端（`win::screen`）与这里的 GDI 实现共用它，
+    /// 免得"逻辑点 → 显示器 → Snapshot"这套换算在两边各写一遍。
+    pub fn capture_monitor_grab(
+        &self,
+        bounds: Rect,
+        grab: impl Fn(&MonitorInfo) -> Option<RgbaImage>,
+    ) -> Result<Snapshot, PlatformError> {
+        let monitors = self.monitors();
+        let m = monitors
+            .iter()
+            .find(|m| (m.bounds.x - bounds.x).abs() < 1.0 && (m.bounds.y - bounds.y).abs() < 1.0)
+            .cloned()
+            .ok_or_else(|| PlatformError::Failed(anyhow!("显示器已失效")))?;
+        let image = grab(&m).ok_or_else(|| PlatformError::Failed(anyhow!("抓屏失败")))?;
+        let image_scale = if m.bounds.w > 0.0 {
+            image.width() as f32 / m.bounds.w
+        } else {
+            m.scale
+        };
+        Ok(Snapshot {
+            image,
+            bounds: m.bounds,
+            monitors: vec![m],
+            image_scale,
+        })
+    }
+
+    /// 用 xcap/GDI 抓一块屏的像素。平台后端（如 Windows 桌面复制）拿它做回退。
+    pub(crate) fn grab_monitor(&self, m: &MonitorInfo) -> Option<RgbaImage> {
+        capture_one(&m.bounds, self.bounds_unit).ok()
+    }
+
     /// 把后端原生单位的矩形折算成逻辑点。
     fn to_points(&self, r: Rect, scale: f32) -> Rect {
         let s = match self.bounds_unit {
@@ -91,25 +125,7 @@ impl ScreenBackend for PortableScreen {
     }
 
     fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError> {
-        let monitors = self.monitors();
-        let m = monitors
-            .iter()
-            .find(|m| (m.bounds.x - bounds.x).abs() < 1.0 && (m.bounds.y - bounds.y).abs() < 1.0)
-            .cloned()
-            .ok_or_else(|| PlatformError::Failed(anyhow!("显示器已失效")))?;
-        let image = capture_one(&m.bounds, self.bounds_unit)
-            .map_err(|e| PlatformError::Failed(anyhow!("抓屏失败: {e}")))?;
-        let image_scale = if m.bounds.w > 0.0 {
-            image.width() as f32 / m.bounds.w
-        } else {
-            m.scale
-        };
-        Ok(Snapshot {
-            image,
-            bounds: m.bounds,
-            monitors: vec![m],
-            image_scale,
-        })
+        self.capture_monitor_grab(bounds, |m| self.grab_monitor(m))
     }
 
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError> {
