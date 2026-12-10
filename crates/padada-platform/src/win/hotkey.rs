@@ -24,7 +24,7 @@ mod keys;
 use keys::{alt_down, logical_mod, mod_down, vk_for, win_mods, ModBits};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PeekMessageW, PostMessageW,
-    RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, PM_REMOVE, WM_HOTKEY, WM_INPUT, WNDCLASSW,
+    RegisterClassW, TranslateMessage, MSG, PM_REMOVE, WM_HOTKEY, WM_INPUT, WNDCLASSW,
 };
 
 use crate::api::{HotkeyBackend, HotkeyControl, HotkeyEvent, HotkeyService};
@@ -194,7 +194,10 @@ unsafe fn create_window() -> HWND {
         0,
         0,
         0,
-        HWND_MESSAGE,
+        // 必须是**桌面上的顶层窗口**：RIDEV_INPUTSINK 不会把 WM_INPUT 投给
+        // message-only 窗口（HWND_MESSAGE）——上一版就是这里让人以为"热键失效"。
+        // 无父窗口 + 不 ShowWindow：不可见、不进任务栏、不抢焦点。
+        std::ptr::null_mut(),
         std::ptr::null_mut(),
         instance,
         std::ptr::null(),
