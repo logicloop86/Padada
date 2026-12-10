@@ -168,11 +168,27 @@ pub fn paint_annotation(
                 } else if a.filled {
                     painter.add(egui::Shape::ellipse_filled(r.center(), r.size() / 2.0, color));
                 } else {
-                    painter.add(egui::Shape::ellipse_stroke(
-                        r.center(),
-                        r.size() / 2.0,
-                        Stroke::new(width, color),
-                    ));
+                    // egui 的 ellipse_stroke 固定 Outside：描边整条画在路径外侧。
+                    // 导出是居中描边。半径先收半个线宽，Outside 再推回来，
+                    // 预览中心线才落在拖拽框上，松手烘焙不会整圈往里收。
+                    let radii = r.size() / 2.0 - vec2(width, width) * 0.5;
+                    if radii.x > 0.0 && radii.y > 0.0 {
+                        painter.add(egui::Shape::ellipse_stroke(
+                            r.center(),
+                            radii,
+                            Stroke::new(width, color),
+                        ));
+                    } else {
+                        let c = r.center();
+                        let rad = r.size() / 2.0;
+                        let pts = (0..48)
+                            .map(|i| {
+                                let t = i as f32 / 48.0 * std::f32::consts::TAU;
+                                pos2(c.x + rad.x * t.cos(), c.y + rad.y * t.sin())
+                            })
+                            .collect::<Vec<_>>();
+                        painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
+                    }
                 }
             }
         }
