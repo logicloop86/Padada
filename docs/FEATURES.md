@@ -173,7 +173,7 @@ python3 tools/ui_check.py                                          # 含静态�
 
 - 2026-12-07（设置控件统一 + 品牌图标 + 平台标题栏）：①开关全站只保留一种外观（44×20 轨道 + ⌀16 圆把手，开态 #397BF5、关态 #414449、滑块 #E3E3E4），删除 `ToggleShape` 与 `SUB_TOGGLE_*`，截图页不再单独用 42×21；②SwiftUI 滑杆填充改强调蓝 #397BF5；③关于页图标改为品牌图位图 `assets/brand/app-icon.png`（`tools/gen_app_icon.py` 生成，透明圆角），删除 `app_icon_*` 调色字段；④标题栏按平台摆放：macOS 左侧红绿灯、Windows 右侧关闭钮（`platform::window_controls_on_left`）。`cargo check --workspace` 0 warning，86 个单测全过；实机截图核对通用/截图/文件/图床/关于五页。
 
-- 2026-12-07（框选→浮动编辑，padada 流程对齐）：框选松手即进入浮动编辑（不再需要双击/回车确认），画布就地贴在选区上（不再跳到屏幕中央放大），选区改为 padada 的绿色虚线 + 绿色圆手柄，尺寸标签与工具栏位置（默认贴选区下方，放不下才翻上方）；编辑态**不再**拖框重裁（2026-12-10 对齐 CapCap：编辑器只标注，绿框只作指示；改范围按 Esc 回框选态），手柄算式仍是 `padada_core::geometry::resize_by_handle`（框选态唯一实现）。修掉编辑器背景纯黑：egui 纹理 tint 传黑色会把整图乘成黑，改为原色画图 + 叠半透明黑。实测：1000×600 框选与拖拽坐标逐像素吻合（边框 299..1301 / 299..901）；拖右下角到 1200×700 后尺寸标签与重裁图同步；就地画矩形后 Enter 复制得到 1200×700 成品且红框已烘焙；复制后自动回 Hidden。`cargo check --workspace` 0 warning，`cargo test --workspace` 全过。
+- 2026-12-07（框选→浮动编辑，padada 流程对齐）：框选松手即进入浮动编辑（不再需要双击/回车确认），画布就地贴在选区上（不再跳到屏幕中央放大），选区改为 padada 的绿色虚线 + 绿色圆手柄，尺寸标签与工具栏位置（默认贴选区下方，放不下才翻上方）；编辑态**不再**拖框重裁（2026-12-10 对齐 CapCap：编辑器只标注，绿框只作指示；改范围按 Esc 回框选态），框选态拖手柄仍走 `padada_core::geometry::resize_by_handle`（唯一实现，3 条单测）。修掉编辑器背景纯黑：egui 纹理 tint 传黑色会把整图乘成黑，改为原色画图 + 叠半透明黑。实测：1000×600 框选与拖拽坐标逐像素吻合（边框 299..1301 / 299..901）；拖右下角到 1200×700 后尺寸标签与重裁图同步；就地画矩形后 Enter 复制得到 1200×700 成品且红框已烘焙；复制后自动回 Hidden。`cargo check --workspace` 0 warning，`cargo test --workspace` 全过。
 
 - 2026-12-07（编辑器右侧动作栏，padada 布局）：底部工具条只保留「工具组 + 撤销/重做」，保存/钉图/取消/确认移到选区右侧竖栏（40pt 宽、286pt 高、7 个 38pt 槽位、上内边距 10pt；栏底锚在选区底上方 4pt、与选区留 8.5pt 间隙）。竖栏 7 项与 padada 一致：长截图 / 上传 / 保存 / 钉图 / 录屏 / 取消（红）/ 确认（绿）；未实现的三项置灰不报错。新增 `Icon::Scroll/Upload/Record` 与 `layout::editor` 常量。样式条（颜色/线宽）改到工具栏对侧（工具栏在下方时放选区上方），不再压住动作竖栏与选区底边。实测：点 × 关闭、点 ✓ 复制（剪贴板 1200×700）、点 Pin 生成 1000×600 贴图窗且截图态不退出、点保存弹出系统保存对话框；`cargo check --workspace` 0 warning，单测全过。
 
@@ -246,3 +246,27 @@ python3 tools/ui_check.py                                          # 含静态�
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 padada 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
 - 2026-12-05（工具栏页录制态）：真机实测录制态三件套 —— 格子外圈 **2px 绿描边**（色 (96,209,117)，画在格子内侧 x=288,289 / 320,321）、角标底换绿 (75,107,86)、角标内容换成**两个**点（x≈303/306，直径 2px，badge 中心 304.5）；不是三个点，也不是闪烁动画（两次间隔 0.4s 截图完全一致）。落地：`Palette::tool_rec_stroke` / `tool_rec_badge`（两套皮肤 + `set()` 都补齐），`tool_grid::show` 增 `recording: Option<ToolbarItem>`、`paint_tile` 增 `recording: bool`；录制态**不画 1px 灰描边**（否则绿框外漏灰线）。实测绿框 bbox 288..321 与真机逐像素一致，圆角起始差 ≤1px。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
 - 2026-12-05（截图与贴图页）：新增公共滑杆控件 `ui::slider`（全项目唯一滑杆实现，`Style::Tickmarks` 7 刻度 NSSlider 外观 / `Style::Plain` 蓝填充 SwiftUI 外观；`show_in(ui,id,rect,..)` 用 `ui.interact` 绝对定位，**不动父 Ui 光标**）；`theme` 新增 6 个滑杆色与 `text_dim` 校正到真机 secondaryLabel (170,171,174)；`Settings` 新增 `countdown_secs/window_shadow/shadow_size/pin_all_spaces`。页面纵向锚点逐行实测：卡片 94..207 / 220..504 / 517..577、间隙 13、分隔线 y=286、滑杆轨道中心 144.5 与 329.5、刻度点 7 个 x=347..688（间隔 56.83、起点=轨道左+59）、开关 42×21 胶囊把手（与通用页 34×20 圆把手**不同**，真机就是两种 controlSize）。预览插图 x288..690 y347..467、小窗口 210×63（标题栏 15px #F1F1F1 + 纯白内容区）、投影向下 8 层 alpha 40→5。拖滑杆/点开关实测：`shadow_size` 55、`countdown_secs` 20、`window_shadow` false 全部落盘。`cargo build` 0 error 0 warning，23+33 单测全过，`ui_check` 12 项全绿。
+- 2026-12-05（侧栏材质）：把侧栏从单色灰改为真机 vibrancy 的近似。实测暗色面板为**竖向渐变** (41,56,78)@y70 → (35,49,69)@y510；顶栏是**横向**渐变 (35,42,55) → (28,34,46)，且比窗口底暗一档；选中胶囊是**纯色** (84,124,218)（此前误用 (143,169,230)）；卡片描边独立成 `card_stroke` (63,64,73)（原来借用 stroke_subtle，暗 9）。公共实现：`widgets::paint_gradient`（竖/横共用的唯一 mesh 实现）+ `paint_corner_arcs` 削角 + `theme::mix` 插值；Palette 增 `panel_side_top/bottom`、`titlebar_bg/titlebar_bg_right`、`card_stroke`，换肤键 `panel_side` 兼容映射到上端。分组分隔线按实测重校：内缩 10→36px、纵向 -2px（真机 x65..188 / y212）。验收：9 个采样点 cap vs mine 全部 ≤1 差；12 页逐页截图侧栏无错位；`cargo test` 23+33 全过；`ui_check` 深浅两套全绿（顺带修了脚本把顶栏当窗口底导致的面板边界误判）。
+
+## 侧栏导航图标（✅ 已完成 2026-12-05）
+
+原版是 AppKit 应用，12 个导航图标全部为 SF Symbols。我方第一版按截图手绘近似，
+逐项 8~10 倍放大比对后有 3 个明显错形（齿轮、图床云、截图与贴图），且整体笔画偏粗一档。
+
+改法：`tools/gen_symbols.py` 在 macOS 上把符号预渲染成白色 alpha 蒙版 PNG
+（`crates/padada-ui/assets/symbols/`，15pt / regular / 30px=2x），运行时上传纹理 + tint 着色。
+位图与平台无关，Windows/Linux 共用。
+
+验收：
+- 齿轮 ink bbox 与真机完全重合（x47..59 vs 47..60，y67..80 一致）；
+- 9 个可见图标的形状逐项与真机一致（crop 交叉方向、云的箭头、键盘/时钟/文档/power）；
+- `cargo test --workspace` 23+33 全过；`tools/ui_check.py` 深/浅均 ✅；
+- 12 页侧栏无错位。
+## Z. 原生录制与声音
+
+| # | 功能 | 原版/目标行为 | 归属 | 状态 |
+|---|---|---|---|---|
+| 90a | Windows 原生无声区域录制 | 在 Windows 交互桌面用 `padada.exe --capture` 框选单屏区域，录制 3–5 秒，点击停止并回放 MP4，核对 H.264、尺寸及实际时长 | platform::win::record + app::recording | 🟡 当前工作树通过 Windows x64 MSVC 全目标交叉检查，成功链接 `padada.exe`。历史 Windows 会话的测试画面 H.264/MP4 封装通过，显示器采集曾返回 `0x80070005`，真实显示器采集待验收 |
+| 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用，画面包含鼠标光标 |
+| 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | 🟡 无声、系统声、麦克风和双路混音的 H.264/AAC MP4 已接，画面包含鼠标光标。GIF 未接。框选回放仍待验收（历史采集曾返回 `0x80070005`） |
+| 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | 🟡 Windows 系统声与麦克风已混成一条 AAC。macOS 麦克风和长录音画同步仍待接 |
