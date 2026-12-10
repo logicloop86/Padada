@@ -64,7 +64,7 @@ pub struct App {
     pub(crate) mode: Mode,
 
     // 框选态
-    pub(crate) frozen: Option<image::RgbaImage>,
+    pub(crate) frozen: Option<std::sync::Arc<image::RgbaImage>>,
     pub(crate) frozen_tex: Option<TextureHandle>,
     /// 冻结帧在桌面上的逻辑点外接矩形。
     pub(crate) screen_bounds: Rect,

@@ -75,7 +75,7 @@ impl App {
         } else {
             1.0
         };
-        self.frozen = Some(view_img);
+        self.frozen = Some(std::sync::Arc::new(view_img));
         self.window_list = platform_windows::list_top_windows();
         self.selection = None;
         self.selection_is_window = false;
@@ -95,8 +95,18 @@ impl App {
         // 原点就是图像左上角，所以 origin 必须传零。
         // 曾经传 `screen_bounds`（桌面逻辑点，可能还是负的副屏坐标），
         // 在 image_scale≠1 时会把裁剪框整体偏掉。
-        let Some(mut doc) = crop_to_doc(frozen, Pt::new(0.0, 0.0), sel) else {
-            return;
+        // 整帧选区直接共享冻结帧（Arc），不再复制一份 24MB 底图。
+        let full_frame = sel.x <= 0.5
+            && sel.y <= 0.5
+            && sel.w >= frozen.width() as f32 - 1.0
+            && sel.h >= frozen.height() as f32 - 1.0;
+        let mut doc = if full_frame {
+            Doc::from_arc(frozen.clone())
+        } else {
+            let Some(d) = crop_to_doc(frozen.as_ref(), Pt::new(0.0, 0.0), sel) else {
+                return;
+            };
+            d
         };
         // 点选窗口：圆角 + 投影是保存结果的一部分（不是编辑器里的装饰），
         // 所以必须在进入编辑态之前烘焙进底图，复制/保存/钉图才会一致。
@@ -428,7 +438,7 @@ impl App {
         else {
             return;
         };
-        let Some(new_doc) = crop_to_doc(frozen, Pt::new(0.0, 0.0), sel) else {
+        let Some(new_doc) = crop_to_doc(frozen.as_ref(), Pt::new(0.0, 0.0), sel) else {
             return;
         };
         let dx = old_min.x - sel.x;
