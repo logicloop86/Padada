@@ -88,6 +88,12 @@ impl Doc {
                 p.x = hf - y;
                 p.y = x;
             }
+            // 放大镜的取样点是画布坐标，必须跟着一起转，否则转完会去采样别处。
+            if let Some(s) = &mut a.source {
+                let (x, y) = (s.x, s.y);
+                s.x = hf - y;
+                s.y = x;
+            }
         }
     }
 
@@ -424,6 +430,22 @@ mod tests {
         // 镜片左边缘应被描边染红。
         let ring = out.get_pixel(16, 30);
         assert!(ring[0] > 100, "外圈应可见: {:?}", ring);
+    }
+
+    /// 旋转画布时放大镜的取样点必须一起转（它是画布坐标，不转就会去采样别处）。
+    #[test]
+    fn rotate_cw_moves_magnifier_source() {
+        let mut doc = Doc::new(image::RgbaImage::new(40, 20));
+        let mut a = Annotation::new(
+            1,
+            AnnotationKind::Magnifier,
+            vec![Pt::new(0.0, 0.0), Pt::new(10.0, 10.0)],
+        );
+        a.source = Some(Pt::new(10.0, 5.0));
+        doc.annotations.push(a);
+        doc.rotate_cw();
+        // (x, y) → (H − y, x)，H = 旋转前高度 20。
+        assert_eq!(doc.annotations[0].source, Some(Pt::new(15.0, 10.0)));
     }
 
     #[test]

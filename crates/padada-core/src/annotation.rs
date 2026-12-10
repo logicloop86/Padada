@@ -24,6 +24,28 @@ pub const MAGNIFIER_ZOOM_MIN: f32 = 1.5;
 pub const MAGNIFIER_ZOOM_MAX: f32 = 4.0;
 pub const MAGNIFIER_ZOOM_STEP: f32 = 0.5;
 
+/// 取样指示圈半径（图片像素）。
+///
+/// CapCap 用 12–24 pt；本项目标注一律按图片像素存（2x 屏 1 pt = 2 px），
+/// 所以换成 24–48 px，2x 屏上的视觉大小与原版一致。
+pub fn magnifier_source_radius(lens_radius: f32) -> f32 {
+    (lens_radius * 0.28).clamp(24.0, 48.0)
+}
+
+/// 放大镜的取样点与指示器几何（图片像素）。
+///
+/// 只有取样点被拖离镜片（距离 > 镜头半径 + 指示圈半径 + 2）时才存在：
+/// 画一条从镜片边缘指向取样点的连线，并在取样点画一个小圆圈。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MagnifierSource {
+    pub source: Pt,
+    /// 连线起点：镜片圆周上朝取样点的那一点。
+    pub start: Pt,
+    /// 连线终点：指示圈边缘。
+    pub end: Pt,
+    pub radius: f32,
+}
+
 /// 工具类型（工具栏上的按钮 = 一个工具）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tool {
@@ -194,6 +216,12 @@ pub struct Annotation {
     /// 放大镜倍率（只有 AnnotationKind::Magnifier 使用）。
     #[serde(default)]
     pub zoom: f32,
+    /// 放大镜取样中心（图片像素）；None = 经典放大镜，直接取样镜片圆心下方。
+    ///
+    /// 拖动镜片时钉住旧取样点（对齐 CapCap 的 translatedPreservingSourceFocus）：
+    /// 镜片挪走后仍在放大原来那块内容，并用连线 + 小圆圈标出取样位置。
+    #[serde(default)]
+    pub source: Option<Pt>,
     /// 曲线中点相对直线的垂直偏移（箭头/直线使用；0 = 直线）。
     #[serde(default)]
     pub bend: f32,
@@ -221,6 +249,7 @@ impl Annotation {
             font_size: 20.0,
             block: 10.0,
             zoom: 2.0,
+            source: None,
             bend: 0.0,
             image: None,
         }
@@ -426,11 +455,77 @@ impl Annotation {
         (self.font_size * 0.85).max(11.0)
     }
 
+    /// 坐标系平移（裁剪、画布原点变化）：所有几何一起走，放大镜的取样点也跟着走。
+    ///
+    /// 用户拖动标注请用 [`Self::move_by`]——那一条要钉住放大镜的取样点，
+    /// 两条语义不同，不能合并。
     pub fn translate(&mut self, dx: f32, dy: f32) {
         for p in &mut self.points {
             p.x += dx;
             p.y += dy;
         }
+        if let Some(s) = &mut self.source {
+            s.x += dx;
+            s.y += dy;
+        }
+    }
+
+    /// 用户拖动标注本体（鼠标拖拽 / 方向键微移）。
+    ///
+    /// 放大镜要钉住旧取样点（对齐 CapCap 的 `translatedPreservingSourceFocus`）：
+    /// 第一次拖动把取样点固定到当时的镜片圆心，之后镜片移走、取样点留在原处，
+    /// 画一条连线 + 小圆圈指出「放大的是哪块内容」。
+    pub fn move_by(&mut self, dx: f32, dy: f32) {
+        if matches!(self.kind, AnnotationKind::Magnifier) && self.source.is_none() {
+            self.source = self.magnifier_lens().map(|(c, _)| c);
+        }
+        for p in &mut self.points {
+            p.x += dx;
+            p.y += dy;
+        }
+    }
+
+    /// 放大镜镜头圆：(圆心, 半径)，图片像素。
+    pub fn magnifier_lens(&self) -> Option<(Pt, f32)> {
+        if !matches!(self.kind, AnnotationKind::Magnifier) || self.points.len() < 2 {
+            return None;
+        }
+        let r = Rect::from_points(self.points[0], self.points[1]);
+        let radius = r.w.min(r.h) / 2.0;
+        if radius <= 0.5 {
+            None
+        } else {
+            Some((r.center(), radius))
+        }
+    }
+
+    /// 镜片实际取样的画布点：指定了 `source` 就用它，否则取镜片圆心（经典放大镜）。
+    pub fn magnifier_sample_point(&self) -> Option<Pt> {
+        let (c, _) = self.magnifier_lens()?;
+        Some(self.source.unwrap_or(c))
+    }
+
+    /// 取样点被拖离镜片时的指示器几何；没离开（或没有 source）时为 None。
+    ///
+    /// 判据与 CapCap 一致：距离 > 镜头半径 + 指示圈半径 + 2 才算"脱开"，
+    /// 否则取样点还在镜片里，画连线只会糊成一团。
+    pub fn magnifier_source_geometry(&self) -> Option<MagnifierSource> {
+        let (center, radius) = self.magnifier_lens()?;
+        let source = self.source?;
+        let dx = source.x - center.x;
+        let dy = source.y - center.y;
+        let distance = dx.hypot(dy);
+        let ir = magnifier_source_radius(radius);
+        if distance <= radius + ir + 2.0 {
+            return None;
+        }
+        let (ux, uy) = (dx / distance, dy / distance);
+        Some(MagnifierSource {
+            source,
+            start: Pt::new(center.x + ux * radius, center.y + uy * radius),
+            end: Pt::new(source.x - ux * ir, source.y - uy * ir),
+            radius: ir,
+        })
     }
 
     /// 命中测试。`tolerance` 为额外容差（物理像素）。
@@ -441,8 +536,15 @@ impl Annotation {
             | AnnotationKind::Mosaic
             | AnnotationKind::Blur
             | AnnotationKind::Spotlight
-            | AnnotationKind::Image
-            | AnnotationKind::Magnifier => self.base_bounds().expand(tolerance).contains(p),
+            | AnnotationKind::Image => self.base_bounds().expand(tolerance).contains(p),
+            AnnotationKind::Magnifier => {
+                if self.base_bounds().expand(tolerance).contains(p) {
+                    return true;
+                }
+                // 取样指示圈也属于这条标注：点它 = 选中这颗镜片。
+                self.magnifier_source_geometry()
+                    .is_some_and(|g| p.distance(g.source) <= g.radius + tolerance)
+            }
             AnnotationKind::Ellipse => {
                 let b = self.base_bounds();
                 if b.w <= 0.0 || b.h <= 0.0 {
@@ -621,6 +723,68 @@ mod tests {
         assert!((one[0].x - 10.0).abs() <= 2.21);
         assert!((one[0].y - 10.0).abs() <= 2.21);
         assert!(one[1].x != 20.0 || one[1].y != 10.0);
+    }
+
+    fn lens() -> Annotation {
+        Annotation::new(
+            1,
+            AnnotationKind::Magnifier,
+            vec![Pt::new(40.0, 40.0), Pt::new(80.0, 80.0)],
+        )
+    }
+
+    /// 拖动镜片 = 钉住旧取样点（CapCap 的 translatedPreservingSourceFocus）：
+    /// 镜片圆心走了，取样点留在原处，于是出现连线 + 指示圈。
+    #[test]
+    fn dragging_lens_pins_sample_point() {
+        let mut a = lens();
+        assert_eq!(a.magnifier_sample_point(), Some(Pt::new(60.0, 60.0)));
+        a.move_by(60.0, 20.0);
+        assert_eq!(a.source, Some(Pt::new(60.0, 60.0)), "取样点必须钉在原处");
+        let (c, r) = a.magnifier_lens().expect("镜头圆");
+        assert!((c.x - 120.0).abs() < 0.01 && (c.y - 80.0).abs() < 0.01);
+        assert!((r - 20.0).abs() < 0.01);
+        assert_eq!(a.magnifier_sample_point(), Some(Pt::new(60.0, 60.0)));
+
+        let g = a.magnifier_source_geometry().expect("取样点已脱离镜片");
+        assert!((g.start.distance(c) - r).abs() < 0.01, "连线起点在镜片圆周上");
+        assert!((g.end.distance(Pt::new(60.0, 60.0)) - g.radius).abs() < 0.01);
+        assert!((g.radius - 24.0).abs() < 0.01, "小镜片的指示圈不小于 24px");
+    }
+
+    /// 取样点还在镜片里时不许画连线（那会糊成一团）。
+    #[test]
+    fn sample_near_center_has_no_indicator() {
+        let mut a = lens();
+        a.source = Some(Pt::new(65.0, 60.0));
+        assert!(a.magnifier_source_geometry().is_none());
+    }
+
+    /// 裁剪/画布原点变化走 translate：取样点跟着坐标一起走。
+    #[test]
+    fn canvas_translate_moves_sample_point() {
+        let mut a = lens();
+        a.source = Some(Pt::new(60.0, 60.0));
+        a.translate(-10.0, -5.0);
+        assert_eq!(a.source, Some(Pt::new(50.0, 55.0)));
+        assert_eq!(a.magnifier_lens().expect("镜头圆").0, Pt::new(50.0, 55.0));
+    }
+
+    /// 取样指示圈属于这条标注：点它要能选中镜片，不能当成空白画新标注。
+    #[test]
+    fn indicator_belongs_to_the_annotation_hit_area() {
+        let mut a = lens();
+        a.source = Some(Pt::new(0.0, 60.0));
+        assert!(a.hit_test(Pt::new(0.0, 60.0), 2.0), "点在取样圈上应命中");
+        assert!(!a.hit_test(Pt::new(0.0, 20.0), 2.0), "圈外的空白不该命中");
+    }
+
+    /// 指示圈半径随镜片大小走，2x 屏上的视觉大小与 CapCap 的 12–24pt 一致。
+    #[test]
+    fn source_indicator_radius_follows_lens_size() {
+        assert_eq!(magnifier_source_radius(20.0), 24.0);
+        assert!((magnifier_source_radius(100.0) - 28.0).abs() < 0.01);
+        assert_eq!(magnifier_source_radius(400.0), 48.0);
     }
 
     #[test]
