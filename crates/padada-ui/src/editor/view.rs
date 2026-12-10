@@ -28,13 +28,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut color_panel_opt: Option<ERect> = None;
 
     // ---------- 画布布局 ----------
-    let (image_rect, spx) = crate::editor::canvas_layout(
-        view.preferred_rect,
-        view.image_size,
-        view.zoom,
-        full,
-        view.canvas_offset,
-    );
+    // 画布布局只经 Viewport（缩放 + 平移一个入口），和 CapCap 的滚动视图对齐。
+    let vp = crate::editor::Viewport::new(view.zoom, view.canvas_offset);
+    let (image_rect, spx) = vp.canvas_rect(view.preferred_rect, view.image_size, full);
     // 拖选区时虚线框跟指针走，截图本身留在 image_rect。
     let selection_frame = view
         .frame_rect

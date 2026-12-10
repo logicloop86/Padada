@@ -184,6 +184,49 @@ pub fn frozen_rect_on_screen(
     (frozen, image_rect, spx)
 }
 
+
+/// 编辑器的视图变换：缩放 + 平移。
+///
+/// 等价于 CapCap 的 EditorScrollView + presentationScale：画布尺寸 = 图像尺寸 ×
+/// 比例，平移量由调用方给，二者合成一次静态布局。全项目只允许经这里把
+/// 「图像像素」和「屏幕点」互相换算——之前画布、命中、虚线框各算一遍，
+/// 缩放一介入就会互相打架（命中不到边框、框飞走、拖不动都是这么来的）。
+#[derive(Clone, Copy, Debug)]
+pub struct Viewport {
+    pub zoom: f32,
+    pub pan: egui::Vec2,
+}
+
+impl Viewport {
+    pub fn new(zoom: f32, pan: egui::Vec2) -> Self {
+        Self {
+            zoom: zoom.clamp(0.1, 8.0),
+            pan,
+        }
+    }
+
+    /// 画布在屏幕上的矩形，以及「每图像像素占几个点」。
+    pub fn canvas_rect(
+        &self,
+        preferred: Option<egui::Rect>,
+        image_size: (u32, u32),
+        full: egui::Rect,
+    ) -> (egui::Rect, f32) {
+        canvas_layout(preferred, image_size, self.zoom, full, self.pan)
+    }
+
+    /// 图像像素 → 屏幕点。
+    pub fn image_to_screen(&self, canvas: egui::Rect, spx: f32, x: f32, y: f32) -> egui::Pos2 {
+        egui::pos2(canvas.min.x + x * spx, canvas.min.y + y * spx)
+    }
+
+    /// 屏幕点 → 图像像素。
+    pub fn screen_to_image(&self, canvas: egui::Rect, spx: f32, p: egui::Pos2) -> (f32, f32) {
+        let s = if spx.abs() < 1e-6 { 1e-6 } else { spx };
+        ((p.x - canvas.min.x) / s, (p.y - canvas.min.y) / s)
+    }
+}
+
 /// 画布布局的唯一算式：view 与预览烘焙共用，避免两处比例尺不一致。
 pub fn canvas_layout(
     preferred: Option<egui::Rect>,
@@ -258,4 +301,25 @@ mod tests {
             }
         }
     }
+    /// 图像像素 ⇄ 屏幕点必须是严格的互逆变换，否则命中与绘制会各走一套。
+    #[test]
+    fn viewport_round_trips_at_any_zoom() {
+        let full = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1536.0, 960.0));
+        let preferred =
+            egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(800.0, 500.0));
+        let (iw, ih) = (1600u32, 1000u32);
+        for &zoom in &[0.1f32, 0.5, 1.0, 2.0, 8.0] {
+            for &pan in &[egui::Vec2::ZERO, egui::vec2(37.0, -21.0)] {
+                let vp = Viewport::new(zoom, pan);
+                let (canvas, spx) = vp.canvas_rect(Some(preferred), (iw, ih), full);
+                for &(x, y) in &[(0.0f32, 0.0f32), (800.0, 500.0), (1599.0, 999.0)] {
+                    let s = vp.image_to_screen(canvas, spx, x, y);
+                    let (bx, by) = vp.screen_to_image(canvas, spx, s);
+                    assert!((bx - x).abs() < 0.01, "zoom={zoom} pan={pan:?} x {bx} vs {x}");
+                    assert!((by - y).abs() < 0.01, "zoom={zoom} pan={pan:?} y {by} vs {y}");
+                }
+            }
+        }
+    }
+
 }
