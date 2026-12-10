@@ -48,14 +48,17 @@
 
 | 配置 | capture | 冻结帧这一帧构建完（total） |
 |---|---|---|
-| 默认（原生 GDI） | p50 58ms | p50 68 / p95 73 / max 79 |
+| 纯 GDI（PADADA_FAST_CAPTURE=0） | p50 58ms | p50 68 / p95 73 / max 79 |
+| **默认（DXGI + 过期帧复用）** | p50 25ms | p50 **34** / p95 37 / max 86（首次会话建立） |
 | PADADA_FAST_CAPTURE=1（DXGI + 过期帧复用） | p50 23ms | p50 32 / p95 34 / max 34 |
 | 旧版 FAST（超时就回退 GDI） | p50 87ms | p50 97 / p95 103 |
 
 - 拆解：BitBlt 5.9M 像素要 39-51ms（约 150MB/s，像软件合成），逐行交换只要 5.5ms；
   xcap 还会多付 10-15ms（新建 23.6MB 位图 + GetDIBits 到新 Vec + 逐像素转换）。
-- 快速抓屏模式下隐藏态保留复制会话与一帧缓存：空闲 private 从 29MB 涨到 103MB（+74MB）。
-  默认档不受影响（27MB 工作集 / 29MB private）。
+- 快速抓屏现在是**默认**：隐藏后保留复制会话与一帧缓存（private ~80MB），
+  空闲 `PADADA_CAPTURE_KEEP_SECS`（默认 300 秒）没有新抓屏就自动放掉会话、DIB 和 D3D 设备，
+  并 `trim_working_set`：实测隐藏 2s 时 private 80MB / ws 28MB，回收后 private 47MB / **ws 2MB**。
+- 想彻底省内存：`PADADA_FAST_CAPTURE=0` 退回纯 GDI（唤醒 ~68ms，待机 private ~29MB）。
 
 ## 已验证基线
 
