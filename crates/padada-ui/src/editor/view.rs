@@ -76,7 +76,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
         // 拖动选区时这套外观跟虚线框走，不跟停在原地的截图走。
         crate::widgets::paint_selection_border(&painter, selection_frame);
-        crate::widgets::paint_selection_handles(&painter, selection_frame);
+        // 编辑态不画手柄：CapCap 的编辑器里手柄只给「移动标注」，没有「拖框重裁」。
+        if view.frame_editable {
+            crate::widgets::paint_selection_handles(&painter, selection_frame);
+        }
         let text = format!("{} × {}", view.image_size.0, view.image_size.1);
         crate::widgets::paint_size_chip(
             &painter,

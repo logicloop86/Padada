@@ -2,10 +2,9 @@
 
 use padada_core::{aspect, crop_to_doc, geometry, Doc, Pt, Rect, Tool};
 use padada_platform::windows as platform_windows;
-use padada_ui::editor::EditorFrame;
 use padada_ui::map::ImageMap;
 use padada_ui::overlay::{self, OverlayView};
-use padada_ui::{tex, widgets};
+use padada_ui::tex;
 use egui::{Color32, Context, Key, Ui};
 
 use super::{App, Drag, Mode};
@@ -367,52 +366,6 @@ impl App {
         }
     }
 
-    /// 浮动编辑态里拖动绿框或 8 个手柄，从冻结帧重裁。
-    ///
-    /// 拖动只挪绿色虚线框，截图留在原地，用来换一块选区。
-    /// 松手才重裁：文档原点跟着新选区走，已有标注按差值平移，看起来仍钉在屏幕上。
-    /// 整张画布平移不走这里，只由工具栏上的手形按钮触发。
-    /// 手柄命中与框选态共用 `selection_handle_points`，
-    /// 平移算式是 `Rect::translate_within`，缩放算式是 `resize_by_handle`。
-    pub(crate) fn capture_resize_input(&mut self, ctx: &Context, frame: &EditorFrame, map: ImageMap) {
-        let Some(sel) = self.selection else {
-            return;
-        };
-        let (pressed, pointer) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos()));
-        let (true, Some(p)) = (pressed, pointer) else {
-            return;
-        };
-        if frame.over_action_controls(p) {
-            return;
-        }
-        let tol = padada_ui::layout::editor::SELECTION_HIT;
-        let handle_hit = widgets::selection_handle_points(frame.image_rect)
-            .iter()
-            .position(|h| h.distance(p) <= tol);
-        let on_edge_dbg = widgets::pointer_on_selection_edge(frame.image_rect, p, tol);
-        self.debug_log(&format!(
-            "press p=({:.0},{:.0}) image=({:.0},{:.0},{:.0},{:.0}) tol={:.0} handle={:?} edge={} inside={} zoom={:.3} sel=({:.0},{:.0},{:.0},{:.0})",
-            p.x, p.y,
-            frame.image_rect.min.x, frame.image_rect.min.y, frame.image_rect.max.x, frame.image_rect.max.y,
-            tol, handle_hit, on_edge_dbg, frame.image_rect.expand(tol).contains(p), self.canvas_zoom,
-            sel.x, sel.y, sel.w, sel.h,
-        ));
-        if let Some(handle) = handle_hit
-        {
-            self.drag = Drag::ResizingSelection { handle, original: sel };
-            return;
-        }
-        // 边沿，以及手形下的整个选区窗口：只移动虚线框。
-        // 截图留在原地，松手再从冻结帧重裁。其它工具的内区留给标注。
-        let on_edge = widgets::pointer_on_selection_edge(frame.image_rect, p, tol);
-        let inside = frame.image_rect.expand(tol).contains(p);
-        if on_edge || (self.hand_tool && inside) {
-            self.drag = Drag::MovingSelection {
-                grab: map.to_image(p),
-                original: sel,
-            };
-        }
-    }
 
     /// 拖动中只更新屏幕选区，原文档和预览纹理保留到鼠标释放。
     /// 返回拖拽开始时的选区，供这一帧用冻结帧 UV 预览，避免底图跟着框滑。

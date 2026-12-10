@@ -1432,6 +1432,8 @@ impl App {
 
         let view = EditorView {
             texture: &tex_handle,
+            // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
+            frame_editable: false,
             image_size,
             capture_drag: drag_preview,
             canvas_offset: self.canvas_offset,
@@ -1620,10 +1622,9 @@ impl App {
             }
         }
 
-        // 绿框边沿、手柄，以及手形下的选区窗口：只改虚线框，松手再重裁。
-        if let Some(map) = shifted_capture_map {
-            self.capture_resize_input(&ctx, &frame, map);
-        }
+        // 编辑态**不再**从绿框/手柄起拖选区：CapCap 的编辑器没有这个交互，
+        // 缩放一介入它就会和画布抢同一根边。要改截图范围按 Esc 回框选态。
+        // （capture_resize_input 仍留给框选态使用。）
 
         let (esc, enter, del) = ctx.input(|i| {
             (
