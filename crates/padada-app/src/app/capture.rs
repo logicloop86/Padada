@@ -386,9 +386,18 @@ impl App {
             return;
         }
         let tol = padada_ui::layout::editor::SELECTION_HIT;
-        if let Some(handle) = widgets::selection_handle_points(frame.image_rect)
+        let handle_hit = widgets::selection_handle_points(frame.image_rect)
             .iter()
-            .position(|h| h.distance(p) <= tol)
+            .position(|h| h.distance(p) <= tol);
+        let on_edge_dbg = widgets::pointer_on_selection_edge(frame.image_rect, p, tol);
+        self.debug_log(&format!(
+            "press p=({:.0},{:.0}) image=({:.0},{:.0},{:.0},{:.0}) tol={:.0} handle={:?} edge={} inside={} zoom={:.3} sel=({:.0},{:.0},{:.0},{:.0})",
+            p.x, p.y,
+            frame.image_rect.min.x, frame.image_rect.min.y, frame.image_rect.max.x, frame.image_rect.max.y,
+            tol, handle_hit, on_edge_dbg, frame.image_rect.expand(tol).contains(p), self.canvas_zoom,
+            sel.x, sel.y, sel.w, sel.h,
+        ));
+        if let Some(handle) = handle_hit
         {
             self.drag = Drag::ResizingSelection { handle, original: sel };
             return;

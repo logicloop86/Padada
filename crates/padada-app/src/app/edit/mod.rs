@@ -1252,6 +1252,7 @@ impl App {
         if wheel != 0.0 {
             self.canvas_zoom =
                 (self.canvas_zoom * (1.0 + wheel * 0.0015)).clamp(0.1, 8.0);
+            self.debug_log(&format!("zoom {:.3}", self.canvas_zoom));
         }
         let handling_capture_drag = self.drag.is_capture_adjustment();
         if matches!(self.drag, Drag::ResizingSelection { .. } | Drag::MovingSelection { .. })
@@ -1365,8 +1366,10 @@ impl App {
         let capture_rect = capture_map
             .zip(content_sel)
             .map(|(map, sel)| map.rect_to_screen(sel));
+        // 虚线框必须和画布同一坐标空间（含缩放/平移），否则缩小后一拖，
+        // 框会跳到未缩放时的位置上，看起来就是「边框飞走、拖不动」。
         let frame_rect = if dragging_frame {
-            capture_map
+            canvas_map
                 .zip(self.selection)
                 .map(|(map, sel)| map.rect_to_screen(sel))
         } else {
