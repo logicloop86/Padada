@@ -15,7 +15,7 @@
     拖回镜片圆心 8pt 内重置为经典放大镜；验收截图 `docs/magnifier-source-handle.png`。
   - **双击 Ctrl 真修好**（`283982f`）：左侧修饰键 Raw Input 报通用码（左 Ctrl=0x11），旧映射只认 0xA2；
     加上键盘 Raw Input 是"后注册覆盖先注册"、会被 winit 抢走 → 改成首帧启动 + 注册归属守卫。
-- 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip；本轮已更新，SHA256 `B70D2A2D…6421`，`--tray` 启动）。
+- 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip；本轮已更新，SHA256 `3400042C…D2D9`，`--tray` 启动）。
 - 排障开关：`PADADA_DEBUG_LOG=1`（app 日志）、`PADADA_DEBUG_HOTKEY=1`（原始按键 → `%TEMP%\padada-hotkey.log`）。
 
 ## 环境（2026-12-10 修好 Windows 权限）
