@@ -246,6 +246,20 @@ python3 tools/ui_check.py                                          # 含静态�
   预览 mesh 跟 source / 旋转随画布转）。`cargo test --workspace` 全过（core 100、ui 60），`cargo check --workspace` 0 warning。
   未做（下一步）：**拖动取样圈本身**（CapCap 的 source handle；拖到镜片中心 8px 内重置为 None），已列进 `docs/NEXT.md`。
 
+- 2026-12-10（放大镜取样圈可拖动）：CapCap 的 source handle 落地：
+  ① core 新增 `Annotation::drag_source(p, reset_distance)`（取样点移到指针处；离镜片圆心不足阈值时重置为 None，返回是否变化）
+     与 `magnifier_source_hit`（指示圈半径 + 容差，或距连线 ≤ max(容差, 6)），`hit_test` 复用后者。
+  ② 手势阈值按**屏幕点**给（8pt，CapCap 的 `sourceResetDistance`），app 用 `8.0 / map.scale` 折成图片像素再交给 core；
+     指针同时夹在文档范围内。
+  ③ app 新增 `Drag::MagnifierSource { id }`：Select 工具按下时，若命中这颗放大镜的取样圈/连线就进入它，否则才走「移动标注」。
+  ④ 预览与导出**不用改**：两者早就用 `magnifier_source_geometry` 画连线 + 指示圈、采样中心读 `source`。
+  验收：release、3072×1920@200%，造镜片（中心 1100,800）→ 拖到 (1550,1150)（取样点钉在原处）→ 再把指示圈从 (1100,800)
+  拖到 (1980,640)：镜片里显示 (1980,640) 处 "the toolbar outside still…" 的放大片段（`docs/magnifier-source-handle.png`）；
+  逐像素与「按 2 倍采样 (1980,640)」平均差 5.55，与「镜片正下方内容」平均差 20.45。
+  再把它拖回镜片中心释放 → 指示圈与连线消失、取样回到镜片下方。
+  新增 2 条单测（drag 移动 / 重置 / 无变化返回 false；取样圈命中含连线）。`cargo test --workspace` 全过（core 102、ui 60），
+  `cargo check --workspace` 0 warning。
+
 ## 已知差异待修（铁律六·12）
 
 | # | 位置 | 实测（我方） | 期望（原版） | 来源 | 状态 |

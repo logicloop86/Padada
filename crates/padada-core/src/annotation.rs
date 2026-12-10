@@ -47,7 +47,7 @@ pub struct MagnifierSource {
 }
 
 /// 工具类型（工具栏上的按钮 = 一个工具）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Tool {
     /// 选择/移动已有标注
     Select,
