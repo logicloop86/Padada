@@ -65,6 +65,22 @@ fn initial_scroll() -> Option<f32> {
     None
 }
 
+/// 解析 `--capture-rect=x,y,w,h`（冻结帧像素）：抓完屏直接按这块区域进编辑器。
+///
+/// 只给开发期验收用：合成鼠标事件会被 Windows 的前台窗口锁定挡住，
+/// 「框选 → 编辑」这条路径否则无法脚本化。
+fn initial_capture_rect() -> Option<padada_core::Rect> {
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--capture-rect=") {
+            let nums: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+            if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+                return Some(padada_core::Rect::new(nums[0], nums[1], nums[2], nums[3]));
+            }
+        }
+    }
+    None
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -202,6 +218,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let ctx = egui::Context::default();
-    let app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
+    let mut app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
+    app.set_dev_capture_rect(initial_capture_rect());
     padada_shell::run_with(ctx, app, options)
 }

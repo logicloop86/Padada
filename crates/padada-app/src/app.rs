@@ -80,6 +80,11 @@ pub struct App {
     pub(crate) window_list: Vec<padada_platform::windows::WindowInfo>,
     /// 框选开始时窗口枚举和抓屏并行。抓屏返回后若枚举还没完，下一帧再收。
     pub(crate) window_list_rx: Option<Receiver<Vec<padada_platform::windows::WindowInfo>>>,
+    /// 开发期用（`--capture-rect=x,y,w,h`）：抓完屏直接按这个矩形进编辑器。
+    ///
+    /// 存在的理由：合成鼠标事件会被 Windows 的前台窗口锁定挡住，
+    /// 「框选 → 编辑」这条路径没法脚本化验收。单位是**冻结帧像素**。
+    pub(crate) dev_capture_rect: Option<Rect>,
 
     // 编辑态
     pub(crate) doc: Option<Doc>,
@@ -244,6 +249,14 @@ pub struct App {
 }
 
 impl App {
+    /// 开发期入口：`--capture-rect=x,y,w,h`（冻结帧像素）。
+    ///
+    /// 合成鼠标事件会被 Windows 的前台窗口锁定挡住，故给一个参数直接进编辑器，
+    /// 让「框选 → 编辑」这条路径可以脚本化验收。不改变任何业务行为。
+    pub fn set_dev_capture_rect(&mut self, rect: Option<Rect>) {
+        self.dev_capture_rect = rect;
+    }
+
     pub fn new(
         ctx: &egui::Context,
         initial: Option<Mode>,
@@ -310,6 +323,7 @@ impl App {
             hover_window: None,
             window_list: Vec::new(),
             window_list_rx: None,
+            dev_capture_rect: None,
             doc: None,
             preview_tex: None,
             preview_dirty: false,
