@@ -38,7 +38,9 @@ impl WindowBackend for PortableWindow {
                 app,
             });
         }
-        // 面积小的排前面：更可能是用户真正想截的那个浮层
+        // 面积小的排前面：更可能是用户真正想截的那个浮层。
+        // xcap 在 macOS 上拿不到可靠的 z 序，只能这样近似（Windows 走
+        // `win::window` 的 z 序，不经过这里）。
         out.sort_by(|a, b| {
             a.rect
                 .area()

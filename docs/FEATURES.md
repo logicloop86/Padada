@@ -19,7 +19,7 @@
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
 | 7 | 区域拖拽 + 移动 + 8 向手柄 | 像素级精准 | app::capture + ui::overlay | ✅ |
-| 8 | 窗口悬停识别 + 单击贴合 | 含菜单/弹窗层 | platform::windows | ✅ |
+| 8 | 窗口悬停识别 + 单击贴合 | 含菜单/弹窗层 | platform::window | ✅ Windows 走原生 `EnumWindows`：DWM 未裁剪边界、Cloaked/最小化/本进程/桌面外壳过滤、按窗口 DPI 折逻辑点、按真实 z 序优先；macOS 继续 xcap（面积优先） |
 | 9 | 多显示器全覆盖 | 按物理分辨率输出 | platform::screen | ✅ 虚拟桌面拼接 |
 | 10 | 窗口真实圆角/投影 | DWM 圆角与阴影 | platform::screen | ⬜ |
 | 11 | 锁定宽高比 | 固定比例选区 | core::aspect + app::capture | ✅ 预设 自由/1:1/4:3/16:9，R 键循环，写进设置 |
@@ -190,6 +190,10 @@ python3 tools/ui_check.py                                          # 含静态�
 - 2026-12-07（文字输入浮层重做）：① 视觉与工具栏统一：外框底 `toolbar_bg`、1pt `toolbar_border`、圆角 8；聚焦时描边换 `accent`，删掉硬编码色 `#1C1C1E`；输入框去掉 egui 自带边框（外层统一底色），文字 14pt。② 输入框宽度随输入内容增长（150..340pt，常量进 `layout::editor::TEXT_FIELD_*`），「完成」改成强调色按钮（白字），浮层整体夹进屏幕四边，靠边放置不再被推出窗口。③ 修复系统剪贴板粘贴：workspace 的 eframe 只开了 `glow/default_fonts`，`clipboard` feature 关闭时 egui-winit 用的是进程内剪贴板，Ctrl+V 永远粘不出系统内容；补开该 feature。实测：粘贴「Paste Test 42」入框、框随文字变宽、Enter/完成提交、Esc 取消、双击重编辑均正常；`cargo test --workspace` 93 个单测全过。
 
 - 2026-12-07（文字交互改为就地编辑）：① **不再有第二个框**：输入层是透明 Area 里的无边框 TextEdit，字号/颜色/基准位置与标注本体一致，新建与双击重编辑都在原位置直接输入；没有「完成」按钮，点画布空白即提交（这次点击被吞掉，不会顺手新建标注），Esc 取消（新建丢弃、重编辑恢复原文）。② **单点选中 + 拖动**：文字工具点在已有文字上只选中并可拖动，不再叠加新标注；`doc.hit_test_text` 保证只命中文字。③ **四角手柄缩放字号**：`Drag::ResizingText` 按「当前距离/起始距离」比例缩放 10..200，对角固定，拖动期间逐帧重烘焙预览。④ **绿框与编辑底色**：编辑态绿框+四角手柄改在 `text_editor_ui` 的同一 Area 内、TextEdit 之前绘制（此前用上一帧浮层矩形，打字时框慢一个字、光标露在框外），框按 `field_w = text_w + 2×caret` 包住光标；框内叠一层 `theme::tile_hover()` 淡底以区分编辑区域。实测：输入 Hello 框随字增长、点空白提交、双击就地重编辑、输入 ! 后 Esc 恢复 Hello、全程文字不跳动；`cargo test --workspace` 94 个单测全过。
+
+
+- 2026-12-10（Windows 原生窗口枚举）：Windows 端不再用 xcap 枚举窗口（Chrome / 资源管理器 / 系统设置都拿不到），新增 `crates/padada-platform/src/win/window.rs`。① 过滤：`IsWindowVisible` + `IsIconic` + `DWMWA_CLOAKED`（UWP 挂起 / 别的虚拟桌面）+ 本进程 PID（贴图窗必须滤掉，否则吸附到自己）+ 桌面外壳类名（Progman / WorkerW / Shell_TrayWnd / Shell_SecondaryTrayWnd / MultitaskingViewFrame / ForegroundStaging）。② 几何：矩形取 `DWMWA_EXTENDED_FRAME_BOUNDS`（裸 `GetWindowRect` 每边多约 7px 不可见缩放边框，吸附框会比肉眼所见大一圈），失败回退 `GetWindowRect`；按 `GetDpiForWindow / 96` 折成逻辑点，与 `portable/screen.rs` 对显示器的折算同构，所以窗口矩形与该屏 `MonitorInfo::bounds` 可直接相减。③ 顺序：改用 `GetTopWindow` + `GW_HWNDNEXT` 的**真实 z 序**（最前优先）。两种直觉都实测不成立——按面积排会把被大窗盖住的资源管理器选成结果（系统设置压在 dist 资源管理器上，指针在重叠区，面积法选背后那个，`WindowFromPoint` 给的是设置窗）；`EnumWindows` 的枚举顺序也没有"按 z 序"的承诺（这台机器上第一个返回的窗口其实被 Chrome 压在下面）。`api::WindowBackend` 的契约随之写清"Windows 给 z 序、macOS 给面积升序"。④ 装配：`assembly::window_backend()` 按平台选实现，macOS / Linux 继续 `portable::window`（xcap），`portable/window.rs` 在 Windows 上不再编译。
+  真机验收（3072×1920 @200%，用独立 ctypes 枚举逐条对账）：Chrome `110.5,53.5 1281×820.5` / 资源管理器 `5.5,0 925.5×545.5` / 系统设置（UWP，ApplicationFrameWindow）`164,105 1026×801.5` 三个窗口的矩形与独立枚举**逐条一致**；重叠区悬停高亮框与三者期望矩形**逐边差 ≤2px**（2px 外描边 + 抗锯齿），Chrome→设置窗切换正确（改 z 序前同一坐标会选中背后的资源管理器）。新增 1 条窗口枚举冒烟单测；`cargo check --workspace` 0 warning，`cargo test --workspace` 全过，`cargo clippy` 对新文件 0 告警。
 
 ## 已知差异待修（铁律六·12）
 

@@ -85,8 +85,10 @@ pub fn monitor_at(monitors: &[MonitorInfo], p: padada_core::Pt) -> Option<&Monit
 
 /// 鼠标所在位置命中的窗口。
 ///
-/// 调用方需保证 `windows` 已按面积升序排列，此时第一个命中即为最小窗口
-/// （更可能是用户真正想截的那个浮层）。
+/// 调用方需保证 `windows` 已按优先级排好（见
+/// [`WindowBackend::list_top_windows`](crate::api::WindowBackend::list_top_windows)），
+/// 此时第一个命中就是该截的那个：Windows 上是 z 序最前的窗口，
+/// macOS 上是面积最小的窗口。
 pub fn window_at(windows: &[WindowInfo], p: padada_core::Pt) -> Option<&WindowInfo> {
     windows.iter().find(|w| w.rect.contains(p))
 }

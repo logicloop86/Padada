@@ -80,7 +80,15 @@ pub trait ScreenBackend: Send + Sync {
 
 /// 顶层窗口枚举，供悬停贴合使用。
 pub trait WindowBackend: Send + Sync {
-    /// 返回可见顶层窗口，须按面积升序（小面积在前）。
+    /// 返回可见顶层窗口，**按优先级从高到低**排列（`window_at` 取第一个命中）。
+    ///
+    /// 优先级的语义只有一个——"指针下面最该截的那个窗口"，但**排序依据随平台不同**：
+    ///
+    /// - Windows：`EnumWindows` 的原始顺序，就是 z 序（最前面的窗口在前）。
+    ///   面积小不等于在前面：被大窗口盖住的资源管理器面积更小，
+    ///   按面积排会把"盖在上面的那个"选丢（实测见 `win/window.rs`）。
+    /// - macOS / Linux（xcap）：拿不到可靠的 z 序，按面积升序排——
+    ///   浮层 / 弹窗通常比主窗口小，这个近似在 mac 上表现正常。
     fn list_top_windows(&self) -> Vec<WindowInfo>;
 }
 

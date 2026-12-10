@@ -27,8 +27,10 @@ use crate::api::{
     WindowBackend, WindowInfo, WindowPinBackend, DragBackend, InputBackend,
 };
 use crate::portable::{
-    PortableClipboard, PortableScreen, PortableTranslate, PortableUpload, PortableWindow,
+    PortableClipboard, PortableScreen, PortableTranslate, PortableUpload,
 };
+#[cfg(not(windows))]
+use crate::portable::PortableWindow;
 
 /// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
 struct Backend {
@@ -130,7 +132,7 @@ fn assemble() -> Backend {
 
     Backend {
         screen: Box::new(PortableScreen::new(screen_bounds_unit())),
-        window: Box::new(PortableWindow),
+        window: window_backend(),
         clipboard: Box::new(PortableClipboard),
         hotkey,
         autostart,
@@ -148,6 +150,22 @@ fn assemble() -> Backend {
         window_pin,
         drag,
         input,
+    }
+}
+
+/// 顶层窗口枚举后端。
+///
+/// Windows 必须用原生 `EnumWindows`：xcap 在这台机器上枚举不到 Chrome、
+/// 资源管理器与系统设置，悬停吸附等于没有。macOS（以及预留的 Linux）
+/// 继续用 `portable::window`，那份 xcap 实现是好的。
+fn window_backend() -> Box<dyn WindowBackend> {
+    #[cfg(windows)]
+    {
+        Box::new(crate::win::WinWindow)
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(PortableWindow)
     }
 }
 
