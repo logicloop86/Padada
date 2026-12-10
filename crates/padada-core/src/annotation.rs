@@ -528,6 +528,39 @@ impl Annotation {
         })
     }
 
+    /// 取样圈是否被点中：指示圈内（留 `tolerance`）或离连线足够近。
+    ///
+    /// 判据对齐 CapCap（指示圈半径 + 5、连线 6），容差由调用方按图片像素折算后传入。
+    pub fn magnifier_source_hit(&self, p: Pt, tolerance: f32) -> bool {
+        let Some(g) = self.magnifier_source_geometry() else {
+            return false;
+        };
+        if p.distance(g.source) <= g.radius + tolerance {
+            return true;
+        }
+        point_segment_distance(p, g.start, g.end) <= tolerance.max(6.0)
+    }
+
+    /// 拖动取样圈：把取样点移到 `p`；离镜片圆心不足 `reset_distance` 时重置为 `None`。
+    ///
+    /// `reset_distance` 由调用方按**屏幕点**折算后传入 —— 手势阈值是屏幕概念
+    /// （CapCap 用 8pt），core 里不写屏幕单位。返回是否真的变了。
+    pub fn drag_source(&mut self, p: Pt, reset_distance: f32) -> bool {
+        let Some((center, _)) = self.magnifier_lens() else {
+            return false;
+        };
+        let next = if p.distance(center) < reset_distance {
+            None
+        } else {
+            Some(p)
+        };
+        if self.source == next {
+            return false;
+        }
+        self.source = next;
+        true
+    }
+
     /// 命中测试。`tolerance` 为额外容差（物理像素）。
     pub fn hit_test(&self, p: Pt, tolerance: f32) -> bool {
         let p = self.unrotate_point(p);
@@ -541,9 +574,8 @@ impl Annotation {
                 if self.base_bounds().expand(tolerance).contains(p) {
                     return true;
                 }
-                // 取样指示圈也属于这条标注：点它 = 选中这颗镜片。
-                self.magnifier_source_geometry()
-                    .is_some_and(|g| p.distance(g.source) <= g.radius + tolerance)
+                // 取样指示圈 / 连线也属于这条标注：点它 = 选中这颗镜片。
+                self.magnifier_source_hit(p, tolerance)
             }
             AnnotationKind::Ellipse => {
                 let b = self.base_bounds();
@@ -768,6 +800,34 @@ mod tests {
         a.translate(-10.0, -5.0);
         assert_eq!(a.source, Some(Pt::new(50.0, 55.0)));
         assert_eq!(a.magnifier_lens().expect("镜头圆").0, Pt::new(50.0, 55.0));
+    }
+
+    /// 拖动取样圈：跟随指针移动；拖到镜片圆心附近重置为 None（恢复经典放大镜）。
+    #[test]
+    fn dragging_source_moves_and_resets_near_center() {
+        let mut a = lens();
+        a.source = Some(Pt::new(160.0, 60.0));
+        assert!(a.drag_source(Pt::new(200.0, 100.0), 8.0));
+        assert_eq!(a.source, Some(Pt::new(200.0, 100.0)));
+        // 停在原地不算变化（拖拽每帧都会调）。
+        assert!(!a.drag_source(Pt::new(200.0, 100.0), 8.0));
+        // 靠近镜片圆心（60,60）→ 重置。
+        assert!(a.drag_source(Pt::new(63.0, 62.0), 8.0));
+        assert_eq!(a.source, None);
+        assert!(a.magnifier_source_geometry().is_none());
+    }
+
+    /// 取样圈的命中区包含连线（原版：指示圈半径 + 5、连线 6）。
+    #[test]
+    fn source_hit_covers_connector_and_ring() {
+        let mut a = lens();
+        a.source = Some(Pt::new(160.0, 60.0));
+        let g = a.magnifier_source_geometry().expect("脱离");
+        assert!(a.magnifier_source_hit(g.source, 2.0), "指示圈中心");
+        assert!(a.magnifier_source_hit(g.start, 2.0), "连线起点");
+        let mid = Pt::new((g.start.x + g.end.x) / 2.0, (g.start.y + g.end.y) / 2.0);
+        assert!(a.magnifier_source_hit(mid, 2.0), "连线中点");
+        assert!(!a.magnifier_source_hit(Pt::new(60.0, 140.0), 2.0), "圈外空白");
     }
 
     /// 取样指示圈属于这条标注：点它要能选中镜片，不能当成空白画新标注。
