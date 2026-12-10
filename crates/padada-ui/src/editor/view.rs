@@ -98,14 +98,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let to_screen = |p: Pt| pos2(image_rect.min.x + p.x * spx, image_rect.min.y + p.y * spx);
 
     // ---------- 草稿标注 ----------
+    // 放大镜的实时镜片采样这张画布纹理；其余标注忽略它。
+    let canvas = view.canvas_texture;
     for a in view.pending {
-        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
+        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect, canvas);
     }
     if let Some(a) = view
         .drafting
         .filter(|draft| !view.pending.iter().any(|pending| pending.id == draft.id))
     {
-        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
+        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect, canvas);
     }
 
     // ---------- 裁剪框 ----------

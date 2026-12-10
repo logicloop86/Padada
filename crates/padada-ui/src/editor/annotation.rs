@@ -1,6 +1,7 @@
 //! 标注绘制：工具名、单条标注光栅化、选中态高亮框。
 
 use padada_core::i18n::tr;
+use padada_core::annotation::magnifier_ring_width_px;
 use padada_core::{Annotation, AnnotationKind, Lang, Pt, Rect, Tool, SPOTLIGHT_DIM_ALPHA};
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect as ERect, Shape, Stroke};
 
@@ -96,6 +97,17 @@ fn paint_dashed(
     }
 }
 
+/// 画布纹理：编辑区实际显示的那张图（预览纹理）。
+///
+/// 实时镜片从这里采样 —— 镜片不烘进预览纹理也能看到内容，
+/// 拖动过程中不再是"一个空圆圈"。
+#[derive(Clone, Copy, Debug)]
+pub struct CanvasTexture {
+    pub id: egui::TextureId,
+    /// 整张画布在该纹理里的 UV 矩形（整图纹理就是 0..1；预缩放纹理仍按比例铺满）。
+    pub uv: ERect,
+}
+
 pub fn paint_annotation(
     painter: &egui::Painter,
     a: &Annotation,
@@ -103,6 +115,7 @@ pub fn paint_annotation(
     spx: f32,
     color_hint: Color32,
     image_rect: ERect,
+    canvas: Option<CanvasTexture>,
 ) {
     let color = theme::to_color(a.color);
     let _ = color_hint;
@@ -343,12 +356,30 @@ pub fn paint_annotation(
             if a.points.len() >= 2 {
                 let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
                 let radius = r.width().min(r.height()) / 2.0;
-                painter.circle_filled(
-                    r.center(),
-                    radius,
-                    Color32::from_white_alpha(12),
-                );
-                painter.circle_stroke(r.center(), radius, Stroke::new(width, color));
+                let center = r.center();
+                // 镜片内容：有画布纹理就实时采样（与导出同一「以中心为轴放大」），
+                // 没有纹理（历史图尚未烘焙 / 拖动选区中）退回半透明底，绝不画成黑洞。
+                match canvas {
+                    Some(canvas) => {
+                        paint_magnifier_lens(painter, center, radius, a.zoom, image_rect, canvas)
+                    }
+                    None => {
+                        painter.circle_filled(center, radius, Color32::from_white_alpha(12));
+                    }
+                }
+                // 环宽与导出同源（图片像素线宽 × 每像素点数），再按半径夹一次，
+                // 保证小镜片的环不会把内容全吃掉、大镜片的环也不会细到看不见。
+                let ring = magnifier_ring_width(a.width, spx, radius);
+                // 环贴圆内沿：导出把 [radius-ring, radius] 的像素涂成环色，预览必须同区间。
+                // 注意 egui 的 circle_stroke 画在**圆外**（PathStroke::outside），
+                // 所以圆心半径要传 radius-ring，而不是 radius-ring/2；否则环会一半长在镜片外，
+                // 外圈 hairline（radius 起画）反而落在环内部（实测就是白线夹在红环中间）。
+                let ring = ring.min(radius);
+                if ring > 0.0 {
+                    painter.circle_stroke(center, radius - ring, Stroke::new(ring, color));
+                }
+                // 外圈反色 hairline：镜片落在深色/浅色背景上都能看出边界。
+                painter.circle_stroke(center, radius, Stroke::new(1.0, lens_hairline(color)));
                 // 倍率角标：不标出来，用户不知道当前多少倍（+/- 可调）。
                 painter.text(
                     r.center_top() + egui::vec2(0.0, -6.0),
@@ -473,6 +504,83 @@ pub fn paint_annotation(
     let b = a.bounds();
     let br = ERect::from_min_max(to_screen(Pt::new(b.x, b.y)), to_screen(Pt::new(b.right(), b.bottom())));
     let _ = br;
+}
+
+/// 镜片环宽（屏幕点）。
+///
+/// 与导出同一算式：导出把最大线宽（至少 2）个**图片像素**涂成环；
+/// 上屏乘 spx 后夹在 [1, radius/4]——1px 以下看不见，
+/// 超过半径 1/4 就会把镜片内容盖掉。
+pub(crate) fn magnifier_ring_width(width_px: f32, spx: f32, radius: f32) -> f32 {
+    let want = (magnifier_ring_width_px(width_px) * spx).max(1.0);
+    let cap = (radius * 0.25).max(1.0);
+    want.min(cap)
+}
+
+/// 外圈 hairline 取环色的反色（亮环压深线、暗环提亮线），
+/// 保证镜片边界在深色与浅色底图上都能被看见。
+fn lens_hairline(ring: Color32) -> Color32 {
+    let luma = 299 * ring.r() as u32 + 587 * ring.g() as u32 + 114 * ring.b() as u32;
+    if luma >= 128 * 1000 {
+        Color32::from_black_alpha(150)
+    } else {
+        Color32::from_white_alpha(200)
+    }
+}
+
+/// 实时镜片：以圆心为轴采样画布纹理并放大 zoom 倍（48 段圆 mesh）。
+///
+/// 采样算式与 core::export::shapes::draw_magnifier 完全一致：
+/// 源点 = 圆心 + (屏幕点 − 圆心) / zoom。画布纹理铺满 image_rect，
+/// 所以 UV 直接由源点映射，不需要第二套坐标换算。
+fn paint_magnifier_lens(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    zoom: f32,
+    image_rect: ERect,
+    canvas: CanvasTexture,
+) {
+    if radius <= 0.5 || image_rect.width() <= 0.0 || image_rect.height() <= 0.0 {
+        return;
+    }
+    // 导出侧同样把倍率下限钉在 1.2：更小的倍率与「不放大」看不出区别。
+    let zoom = zoom.max(1.2);
+    const SEG: usize = 48;
+    let size = image_rect.size();
+    let uv_of = |p: egui::Pos2| {
+        let src = center + (p - center) / zoom;
+        // 夹到画布内：镜片贴边时源点会跑出图外，不夹会采样到相邻纹理内容。
+        let t = egui::vec2(
+            ((src.x - image_rect.min.x) / size.x).clamp(0.0, 1.0),
+            ((src.y - image_rect.min.y) / size.y).clamp(0.0, 1.0),
+        );
+        egui::pos2(
+            canvas.uv.min.x + t.x * canvas.uv.width(),
+            canvas.uv.min.y + t.y * canvas.uv.height(),
+        )
+    };
+    let mut mesh = egui::Mesh::with_texture(canvas.id);
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: center,
+        uv: uv_of(center),
+        color: Color32::WHITE,
+    });
+    for i in 0..SEG {
+        let t = i as f32 / SEG as f32 * std::f32::consts::TAU;
+        let p = center + egui::vec2(radius * t.cos(), radius * t.sin());
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: p,
+            uv: uv_of(p),
+            color: Color32::WHITE,
+        });
+    }
+    for i in 0..SEG {
+        let a = 1 + i as u32;
+        let b = 1 + ((i + 1) % SEG) as u32;
+        mesh.add_triangle(0, a, b);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// 选中框四角手柄的中心（屏幕坐标）。
@@ -650,6 +758,7 @@ mod tests {
                     1.0,
                     Color32::WHITE,
                     screen,
+                    None,
                 );
             },
         );
@@ -755,6 +864,7 @@ mod miter_tests {
                     1.0,
                     Color32::WHITE,
                     screen,
+                    None,
                 );
             },
         );
@@ -803,5 +913,216 @@ mod miter_tests {
         let c = a.rotate_point(Pt::new(100.0, 100.0));
         let reach = max_reach_from_corner(&a, pos2(c.x, c.y));
         assert!(reach < 16.0, "矩形角外扩 {reach:.1}px");
+    }
+}
+#[cfg(test)]
+mod lens_tests {
+    use super::*;
+    use padada_core::{Annotation, AnnotationKind, Pt};
+
+    const LENS_TEX: egui::TextureId = egui::TextureId::User(7);
+
+    /// 画一条放大镜，把这一帧的形状取回来。
+    fn painted(a: &Annotation, image: ERect, canvas: Option<CanvasTexture>) -> Vec<egui::Shape> {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(image),
+                ..Default::default()
+            },
+            |ctx| {
+                let p = egui::Painter::new(
+                    ctx.clone(),
+                    egui::LayerId::new(egui::Order::Middle, egui::Id::unique("lens")),
+                    image,
+                );
+                paint_annotation(
+                    &p,
+                    a,
+                    &|pt: Pt| egui::pos2(pt.x, pt.y),
+                    1.0,
+                    Color32::WHITE,
+                    image,
+                    canvas,
+                );
+            },
+        );
+        out.textures_delta.clear();
+        out.shapes.into_iter().map(|c| c.shape).collect()
+    }
+
+    fn lens(zoom: f32, a: (f32, f32), b: (f32, f32)) -> Annotation {
+        let mut ann = Annotation::new(
+            1,
+            AnnotationKind::Magnifier,
+            vec![Pt::new(a.0, a.1), Pt::new(b.0, b.1)],
+        );
+        ann.zoom = zoom;
+        ann.width = 2.0;
+        ann
+    }
+
+    fn lens_mesh(shapes: &[egui::Shape], id: egui::TextureId) -> &egui::Mesh {
+        shapes
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Mesh(m) if m.texture_id == id => Some(&**m as &egui::Mesh),
+                _ => None,
+            })
+            .expect("没有找到镜片 mesh")
+    }
+
+    fn full_uv() -> ERect {
+        ERect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0))
+    }
+
+    /// 镜片必须真的采样画布纹理，并且以圆心为轴放大：
+    /// 圆心 UV = 圆心像素、右侧边缘 UV = 圆心 + 半径/zoom 的像素。
+    #[test]
+    fn lens_mesh_samples_canvas_magnified_about_center() {
+        let image = ERect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 200.0));
+        let a = lens(2.0, (40.0, 40.0), (80.0, 80.0));
+        let shapes = painted(
+            &a,
+            image,
+            Some(CanvasTexture {
+                id: LENS_TEX,
+                uv: full_uv(),
+            }),
+        );
+        let mesh = lens_mesh(&shapes, LENS_TEX);
+        assert_eq!(mesh.vertices.len(), 49, "圆心 + 48 段");
+        assert_eq!(mesh.indices.len(), 48 * 3, "三角形扇：48 个三角");
+        // UV 是归一化坐标：纹理正好铺满 200×200 的画布。
+        let center = mesh.vertices[0];
+        assert!((center.pos - egui::pos2(60.0, 60.0)).length() < 0.01);
+        assert!(
+            (center.uv - egui::pos2(0.3, 0.3)).length() < 0.001,
+            "圆心采样错位：{:?}",
+            center.uv
+        );
+        // 圆最右点 = (80,60)；zoom=2 时源点 = 圆心 + (20,0)/2 = (70,60) → UV 0.35。
+        // 若忘了除以 zoom（直接把屏幕点当源点），这里会是 0.4。
+        let right = mesh
+            .vertices
+            .iter()
+            .max_by(|l, r| l.pos.x.total_cmp(&r.pos.x))
+            .expect("至少有一个顶点");
+        assert!((right.pos - egui::pos2(80.0, 60.0)).length() < 0.01);
+        assert!(
+            (right.uv.x - 0.35).abs() < 0.001,
+            "没有放大 2 倍：{:?}",
+            right.uv
+        );
+    }
+
+    /// 镜片贴画布边缘时，源点会跑出图外：UV 必须夹在画布内，不许采样到纹理外的内容。
+    #[test]
+    fn lens_uv_is_clamped_to_canvas() {
+        let image = ERect::from_min_max(egui::pos2(10.0, 10.0), egui::pos2(210.0, 210.0));
+        let a = lens(4.0, (0.0, 0.0), (20.0, 20.0));
+        let shapes = painted(
+            &a,
+            image,
+            Some(CanvasTexture {
+                id: LENS_TEX,
+                uv: full_uv(),
+            }),
+        );
+        let mesh = lens_mesh(&shapes, LENS_TEX);
+        for v in &mesh.vertices {
+            assert!(
+                (0.0..=1.0).contains(&v.uv.x) && (0.0..=1.0).contains(&v.uv.y),
+                "UV 跑出画布：{:?}",
+                v.uv
+            );
+        }
+    }
+
+    /// 没有画布纹理时不许画黑块：退回原来的半透明底 + 环。
+    #[test]
+    fn lens_without_canvas_falls_back_to_tint() {
+        let image = ERect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 200.0));
+        let shapes = painted(&lens(2.0, (40.0, 40.0), (80.0, 80.0)), image, None);
+        assert!(
+            shapes.iter().all(|s| !matches!(s, egui::Shape::Mesh(_))),
+            "没有纹理时不该出现 mesh"
+        );
+        assert!(
+            shapes.iter().any(|s| matches!(s, egui::Shape::Circle(_))),
+            "至少要有半透明底圆"
+        );
+    }
+
+    /// 环必须贴圆**内沿**、hairline 必须在圆外。
+    ///
+    /// egui 的 circle_stroke 画在圆外（PathStroke::outside）：传错半径会让环一半长在镜片外，
+    /// 而外圈 hairline 反而落在环内部（2026-12-10 实测：白线夹在红环中间）。
+    #[test]
+    fn ring_sits_inside_lens_and_hairline_outside() {
+        let image = ERect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 200.0));
+        let mut a = lens(2.0, (40.0, 40.0), (140.0, 140.0));
+        a.width = 4.0;
+        let shapes = painted(
+            &a,
+            image,
+            Some(CanvasTexture {
+                id: LENS_TEX,
+                uv: full_uv(),
+            }),
+        );
+        // 半径 50、线宽 4 → 环宽 4（spx=1）。环 = 半径 [46,50]，hairline = [50,51]。
+        let circles: Vec<&egui::epaint::CircleShape> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Circle(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        let ring = circles
+            .iter()
+            .find(|c| (c.stroke.width - 4.0).abs() < 0.01)
+            .expect("没有找到环");
+        assert!(
+            (ring.radius - 46.0).abs() < 0.01,
+            "环应从 radius-ring 起画（egui 向外扩），实际 {}",
+            ring.radius
+        );
+        assert!(
+            ring.radius + ring.stroke.width <= 50.01,
+            "环长到镜片外面去了：{} + {}",
+            ring.radius,
+            ring.stroke.width
+        );
+        let hairline = circles
+            .iter()
+            .find(|c| (c.stroke.width - 1.0).abs() < 0.01)
+            .expect("没有找到 hairline");
+        assert!(
+            (hairline.radius - 50.0).abs() < 0.01,
+            "hairline 应贴在圆外沿，实际 {}",
+            hairline.radius
+        );
+    }
+
+    /// 环宽：正常随线宽与 spx 走；小镜片夹到半径 1/4；无论如何不低于 1px。
+    #[test]
+    fn ring_width_is_bounded() {
+        assert_eq!(magnifier_ring_width(4.0, 1.0, 100.0), 4.0);
+        assert_eq!(magnifier_ring_width(0.1, 1.0, 100.0), 2.0, "至少 2 个图片像素");
+        assert_eq!(magnifier_ring_width(40.0, 1.0, 20.0), 5.0, "上限 = 半径 1/4");
+        assert!(
+            magnifier_ring_width(0.01, 0.01, 2.0) >= 1.0,
+            "永远不低于 1px"
+        );
+    }
+
+    /// 外圈 hairline 必须与环色反差：亮环压深线、暗环提亮线。
+    #[test]
+    fn hairline_contrasts_with_ring() {
+        let dark_line = lens_hairline(Color32::from_rgb(0xF0, 0xF0, 0xF0));
+        assert!(dark_line.r() < 60, "亮环应配深色 hairline：{dark_line:?}");
+        let light_line = lens_hairline(Color32::from_rgb(20, 20, 20));
+        assert!(light_line.r() > 180, "暗环应配亮色 hairline：{light_line:?}");
     }
 }
