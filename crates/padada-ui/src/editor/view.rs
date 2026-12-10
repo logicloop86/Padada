@@ -4,11 +4,12 @@ use padada_core::i18n::tr;
 use padada_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use padada_core::toolbar::ToolbarItem;
 use padada_core::{Pt, Tool};
-use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui, Vec2};
 
 use crate::icons::{self, Icon};
 use crate::theme::{self, cr};
 
+use super::bars::{layout_bars, BarSizes};
 use super::{paint_annotation, EditorAction, EditorFrame, EditorView};
 
 // 尺寸只认 `layout::editor`。比真机 32pt 大一档，方便点，也方便认图标。
@@ -16,7 +17,6 @@ const TILE: f32 = crate::layout::editor::TOOL_TILE;
 const GAP: f32 = crate::layout::editor::TOOL_GAP;
 const PAD: f32 = crate::layout::editor::TOOL_PAD;
 const TOOL_ICON: f32 = crate::layout::editor::TOOL_ICON;
-const BAR_GAP: f32 = crate::layout::editor::TOOL_BAR_GAP;
 const ROW_GAP: f32 = crate::layout::editor::TOOL_ROW_GAP;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
@@ -24,7 +24,6 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let painter = ui.painter_at(full);
     let mut actions = Vec::new();
     let toolbar_rect;
-    let mut style_rect_opt: Option<ERect> = None;
     let mut color_panel_opt: Option<ERect> = None;
 
     // ---------- 画布布局 ----------
@@ -128,29 +127,74 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // 比"少占地方"重要）。正常屏幕一行即可，窄屏才会看到两行。
     let primary = &view.toolbar.primary;
     let n = primary.len();
-    let margin = 8.0;
+    let margin = crate::layout::editor::SCREEN_MARGIN;
     let max_w = (full.width() - margin * 2.0).max(TILE + PAD * 2.0);
     let (per_row, rows) = toolbar_rows(n, max_w);
     let bar_w = PAD * 2.0 + per_row as f32 * TILE + per_row.saturating_sub(1) as f32 * GAP;
     let bar_h = PAD * 2.0 + rows as f32 * TILE + rows.saturating_sub(1) as f32 * ROW_GAP;
 
-    // 拖虚线框时工具栏跟着框走，不留在原地的截图上。
-    let anchor = selection_frame;
-    let above_y = anchor.min.y - bar_h - BAR_GAP;
-    let below_y = anchor.max.y + BAR_GAP;
-    // padada 的浮动工具栏默认贴在选区**下方**，下方放不下才翻到上方。
-    let bar_y = if below_y + bar_h < full.max.y - 8.0 {
-        below_y
-    } else if above_y > full.min.y + 8.0 {
-        above_y
+    // 样式条的内容由当前工具决定：宽度先在这里算出，位置与其余三条一起排。
+    let effective_tool = if view.hand_tool {
+        Tool::Select
+    } else if view.tool == Tool::Select {
+        view.selected_tool.unwrap_or(Tool::Select)
     } else {
-        (full.max.y - bar_h - 8.0).max(full.min.y + 8.0)
+        view.tool
     };
-    let placed_above = bar_y < anchor.min.y;
-    // 贴着选区水平居中，再夹回屏幕。不要钉在屏幕中央，否则选区在边上时还得先找工具栏。
-    let bar_x = (anchor.center().x - bar_w / 2.0)
-        .clamp(full.min.x + margin, (full.max.x - bar_w - margin).max(full.min.x + margin));
-    let bar = ERect::from_min_size(pos2(bar_x, bar_y), vec2(bar_w, bar_h));
+    let style_h = 36.0;
+    const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
+    let emoji_mode = effective_tool == Tool::Emoji;
+    let fillable = matches!(effective_tool, Tool::Rect | Tool::Ellipse);
+    let boldable = effective_tool == Tool::Text;
+    let roundable = effective_tool == Tool::Rect;
+    let outlineable = effective_tool == Tool::Text;
+    let sketchable = effective_tool == Tool::Pen;
+    let dashable = matches!(
+        effective_tool,
+        Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
+    );
+    // 虚线按钮比普通 24×24 开关宽（48），按两格给它留位置。
+    let extra = fillable as u8
+        + boldable as u8
+        + roundable as u8
+        + outlineable as u8
+        + sketchable as u8
+        + dashable as u8 * 3;
+    let style_w = if emoji_mode {
+        EMOJIS.len() as f32 * 28.0 + PAD * 2.0
+    } else {
+        9.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
+    };
+    // 调色盘尺寸（展开时才有）：位置同样交给浮动条布局统一避让。
+    let palette_size = if view.color_panel && !emoji_mode {
+        let cols = 8usize;
+        let cell = 24.0;
+        let gap = 2.0;
+        let palette_rows = theme::PALETTE.len().div_ceil(cols);
+        Some(vec2(
+            cols as f32 * (cell + gap) + gap,
+            palette_rows as f32 * (cell + gap) + gap,
+        ))
+    } else {
+        None
+    };
+
+    // 与选区锚定的四条（工具栏/动作栏/竖栏/样式条）一起排：
+    // 横竖屏切换后选区会变成窄高，各条单独贴边必然互相压住，必须统一避让。
+    let anchor = selection_frame;
+    let bars = layout_bars(
+        full,
+        anchor,
+        &BarSizes {
+            toolbar: vec2(bar_w, bar_h),
+            style: (effective_tool != Tool::Select).then_some(vec2(style_w, style_h)),
+            action: action_bar_size(full, view.toolbar.side.len()),
+            side: vec2(TILE + PAD * 2.0, 2.0 * (TILE + GAP) + PAD * 2.0),
+            palette: palette_size,
+        },
+    );
+    let bar = bars.toolbar;
+    let placed_above = bar.max.y <= anchor.min.y + 0.5;
     toolbar_rect = Some(bar);
 
     painter.rect_filled(bar, cr(8), theme::toolbar_bg());
@@ -190,75 +234,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     // ---------- 样式条 ----------
     // 选中标注时也显示样式条：用标注对应的工具决定填充/字号/圆角等控件。
-    let effective_tool = if view.hand_tool {
-        Tool::Select
-    } else if view.tool == Tool::Select {
-        view.selected_tool.unwrap_or(Tool::Select)
-    } else {
-        view.tool
-    };
-    if effective_tool != Tool::Select {
-        let style_h = 36.0;
-        const EMOJIS: [&str; 8] = ["😀", "😂", "😍", "😎", "😭", "😡", "👍", "❤️"];
-        let emoji_mode = effective_tool == Tool::Emoji;
-        let fillable = matches!(effective_tool, Tool::Rect | Tool::Ellipse);
-        let boldable = effective_tool == Tool::Text;
-        let roundable = effective_tool == Tool::Rect;
-        let outlineable = effective_tool == Tool::Text;
-        let sketchable = effective_tool == Tool::Pen;
-        let dashable = matches!(
-            effective_tool,
-            Tool::Rect | Tool::Ellipse | Tool::Line | Tool::Arrow
-        );
-        // 虚线按钮比普通 24×24 开关宽（48），按两格给它留位置。
-        let extra = fillable as u8
-            + boldable as u8
-            + roundable as u8
-            + outlineable as u8
-            + sketchable as u8
-            + dashable as u8 * 3;
-        let style_w = if emoji_mode {
-            EMOJIS.len() as f32 * 28.0 + PAD * 2.0
-        } else {
-            9.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
-        };
-        // 样式条放在「工具栏的对侧」：工具栏在选区下方就放选区上方，
-        // 否则右下角会和右侧动作竖栏、选区底边叠在一起。
-        let style_top = if bar_y >= anchor.max.y {
-            (anchor.min.y - style_h - 6.0).max(full.min.y + 6.0)
-        } else {
-            (anchor.max.y + 6.0).min(full.max.y - style_h - 6.0)
-        };
-        let mut style_bar = ERect::from_min_size(
-            pos2(bar.center().x - style_w / 2.0, style_top),
-            vec2(style_w, style_h),
-        );
-        // 全屏选区时工具栏贴在屏幕底边，样式条按 anchor 会落在同一位置：
-        // 样式条（以及展开的调色盘）会压住工具栏，整条上移到工具栏上方。
-        if style_bar.intersects(bar) {
-            let y = (bar.min.y - style_h - 6.0).max(full.min.y + 6.0);
-            style_bar = ERect::from_min_size(pos2(style_bar.min.x, y), style_bar.size());
-        }
-        style_rect_opt = Some(style_bar);
+    if let Some(style_bar) = bars.style {
         painter.rect_filled(style_bar, cr(10), theme::toolbar_bg());
         painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
-        // 展开的调色盘：贴在样式条上方，放不下就翻到下方。
-        if view.color_panel && !emoji_mode {
+        // 展开的调色盘：位置由浮动条布局统一避让（不许压住任何一条）。
+        if let Some(panel) = bars.palette {
+            color_panel_opt = Some(panel);
             let cols = 8usize;
             let cell = 24.0;
             let gap = 2.0;
-            let rows = theme::PALETTE.len().div_ceil(cols);
-            let pw = cols as f32 * (cell + gap) + gap;
-            let ph = rows as f32 * (cell + gap) + gap;
-            let mut px = style_bar.center().x - pw / 2.0;
-            let mut py = style_bar.min.y - ph - 6.0;
-            if py < full.min.y + 4.0 {
-                py = style_bar.max.y + 6.0;
-            }
-            px = px.clamp(full.min.x + 4.0, (full.max.x - pw - 4.0).max(full.min.x + 4.0));
-            let panel = ERect::from_min_size(pos2(px, py), vec2(pw, ph));
-            color_panel_opt = Some(panel);
             painter.rect_filled(panel, cr(10), theme::toolbar_bg());
             painter.rect_stroke(
                 panel,
@@ -591,13 +576,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     // ---------- 右侧动作竖栏（padada：长截图/上传/保存/钉图/录屏/取消/确认） ----------
-    let action_bar = paint_action_bar(ui, &painter, view, anchor, full, &mut actions);
+    let action_bar = paint_action_bar(ui, &painter, view, bars.action, &mut actions);
 
     // ---------- 左侧竖栏（padada 没有这一条；我方保留「选择/设置」两个功能入口） ----------
-    let side_w = TILE + PAD * 2.0;
-    let side_h = 2.0 * (TILE + GAP) + PAD * 2.0;
-    let side_x = (anchor.min.x - side_w - 12.0).max(full.min.x + 8.0);
-    let side = ERect::from_min_size(pos2(side_x, anchor.min.y), vec2(side_w, side_h));
+    let side = bars.side;
     painter.rect_filled(side, cr(9), theme::toolbar_bg());
     painter.rect_stroke(side, cr(9), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
@@ -635,10 +617,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // 正好被工具栏压住。与工具栏相交时整体上移到工具栏上方。
     let hint_x = full.center().x - galley.size().x / 2.0;
     let hint_h = galley.size().y;
-    let blockers: Vec<ERect> = [toolbar_rect, style_rect_opt, color_panel_opt]
-        .into_iter()
-        .flatten()
-        .collect();
+    // 避让对象 = 工具栏 + 其余所有已落位的条（动作栏可能已被挪到页面上方）。
+    let blockers: Vec<ERect> = std::iter::once(bar).chain(bars.others()).collect();
     let mut hint_y = full.max.y - 28.0;
     // 逐个避让：抬到工具栏上方后可能又压到样式条，必须重新检查，
     // 直到不再和任何遮挡物相交（最多几层）。
@@ -712,32 +692,37 @@ fn paint_crop_draft(painter: &egui::Painter, rect: ERect, full: ERect) {
     }
 }
 
+/// 动作竖栏的尺寸：侧栏过高（用户把很多工具拖进来）时压缩槽高，保证整条可见。
+fn action_bar_size(full: ERect, count: usize) -> Option<Vec2> {
+    use crate::layout::editor as L;
+    if count == 0 {
+        return None;
+    }
+    let slot = L::ACTION_SLOT
+        .min((full.height() - 16.0 - L::ACTION_PAD * 2.0) / count as f32)
+        .max(8.0);
+    Some(vec2(
+        L::ACTION_W,
+        L::ACTION_PAD * 2.0 + count as f32 * slot,
+    ))
+}
+
 /// 右侧动作竖栏：渲染用户配置的 side 列表（默认 7 项，与 padada 一致）。
 ///
 /// 未实现的动作置灰（铁律五·4：能力缺失降级，不报错）；
-/// 竖栏底沿锚在选区底上方 4pt，右侧与选区留 8.5pt 间隙。
+/// 位置由 `layout_bars` 算好（底沿锚在选区底上方、与其余浮动条互相避让）。
 fn paint_action_bar(
     ui: &mut Ui,
     painter: &egui::Painter,
     view: &EditorView,
-    image_rect: ERect,
-    full: ERect,
+    rect: Option<ERect>,
     actions: &mut Vec<EditorAction>,
 ) -> Option<ERect> {
     use crate::layout::editor as L;
 
     let side = &view.toolbar.side;
-    if side.is_empty() {
-        return None;
-    }
-    // 侧栏过高（用户把很多工具拖进来）时压缩槽高，保证整条可见。
-    let slot = L::ACTION_SLOT
-        .min((full.height() - 16.0 - L::ACTION_PAD * 2.0) / side.len() as f32)
-        .max(8.0);
-    let bar_h = L::ACTION_PAD * 2.0 + side.len() as f32 * slot;
-    let ax = (image_rect.max.x + L::ACTION_GAP).min(full.max.x - L::ACTION_W - 8.0);
-    let ay = (image_rect.max.y - L::ACTION_BOTTOM_INSET - bar_h).max(full.min.y + 8.0);
-    let bar = ERect::from_min_size(pos2(ax, ay), vec2(L::ACTION_W, bar_h));
+    let bar = rect?;
+    let slot = (bar.height() - L::ACTION_PAD * 2.0) / side.len() as f32;
     painter.rect_filled(bar, cr(L::ACTION_RADIUS), theme::toolbar_bg());
     painter.rect_stroke(
         bar,
