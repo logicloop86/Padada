@@ -172,7 +172,8 @@ pub fn paint_annotation(
                     // 居中描边的多边形，语义和导出完全一致，也不依赖 egui 内部实现。
                     let c = r.center();
                     let rad = r.size() / 2.0;
-                    let n = (((rad.x.max(rad.y) / 3.0) as usize).clamp(48, 128)).max(48);
+                    // 段数按半径加密：大圆也保持亚像素级圆滑，和导出的贝塞尔几乎无差。
+                    let n = (((rad.x.max(rad.y) / 1.5) as usize).clamp(64, 256)).max(64);
                     let pts = (0..n)
                         .map(|i| {
                             let t = i as f32 / n as f32 * std::f32::consts::TAU;
