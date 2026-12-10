@@ -66,7 +66,9 @@ impl Renderer {
         &self.pixels
     }
 
-    /// 渲染一帧；返回本帧统计。
+    /// 渲染一帧到自己的缓冲；返回本帧统计。
+    ///
+    /// 测试与工具用这个入口；shell 走 render_into，把像素直接画进窗口缓冲。
     pub fn render(
         &mut self,
         textures: &TextureStore,
@@ -75,11 +77,42 @@ impl Renderer {
         pixels_per_point: f32,
         clear: Color32,
     ) -> FrameStats {
-        if size != self.size || self.pixels.len() != (size[0] * size[1]) as usize {
+        let need = (size[0] * size[1]) as usize;
+        if self.pixels.len() != need {
+            self.pixels.resize(need, 0);
+            self.force_full = true;
+            self.prev.clear();
+        }
+        // 借用冲突：先把缓冲拿出来，渲染完再放回去。
+        let mut pixels = std::mem::take(&mut self.pixels);
+        let stats = self.render_into(
+            &mut pixels,
+            true,
+            textures,
+            primitives,
+            size,
+            pixels_per_point,
+            clear,
+        );
+        self.pixels = pixels;
+        stats
+    }
+
+    /// 渲染一帧到**外部缓冲**（shell 直接给 softbuffer 的缓冲），省掉自己的 24MB 和一次整块拷贝。
+    ///
+    /// reuse=false 表示外部缓冲里没有上一帧的有效内容（首帧 / 刚 resize），必须整帧重画。
+    pub fn render_into(
+        &mut self,
+        out: &mut [u32],
+        reuse: bool,
+        textures: &TextureStore,
+        primitives: &[ClippedPrimitive],
+        size: [u32; 2],
+        pixels_per_point: f32,
+        clear: Color32,
+    ) -> FrameStats {
+        if size != self.size || out.len() != (size[0] * size[1]) as usize || !reuse {
             self.size = size;
-            self.pixels
-                .resize((size[0] * size[1]) as usize, 0);
-            self.pixels.fill(0);
             self.force_full = true;
             self.prev.clear();
         }
@@ -142,7 +175,7 @@ impl Renderer {
                         pixels_per_point,
                         clear,
                         *r,
-                        &mut self.pixels,
+                        out,
                         &mut stats,
                     );
                 }
@@ -170,7 +203,7 @@ impl Renderer {
             size,
             pixels_per_point,
             clear,
-            &mut self.pixels,
+            out,
         );
         self.prev = keys;
         self.force_full = false;
