@@ -11,6 +11,8 @@ mod text;
 
 pub use fonts::{font_bytes, init_fonts};
 pub use render::render;
+pub use shapes::stroke_outline;
+pub use tiny_skia::{LineJoin, PathSegment};
 
 /// 把一段文本渲染成白底卡片（用于钉起剪贴板文本）。
 ///

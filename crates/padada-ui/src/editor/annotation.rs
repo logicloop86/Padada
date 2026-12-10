@@ -277,7 +277,6 @@ pub fn paint_annotation(
                     a.points.clone()
                 };
                 let pts: Vec<egui::Pos2> = src.iter().map(|p| rp(*p)).collect();
-                // 落笔轨迹点密、拐角多：必须过 miter limit，否则每个小转弯都呲毛刺。
                 let w = if matches!(a.kind, AnnotationKind::Highlighter) {
                     width * 4.0
                 } else {

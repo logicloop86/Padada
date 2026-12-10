@@ -45,8 +45,7 @@ fn stroke_dashes(pixmap: &mut Pixmap, pts: &[crate::geometry::Pt], closed: bool,
     }
 }
 
-/// 按图元类型给描边：实线一律圆头圆角（预览侧的 ribbon 就是这套几何），
-/// 矩形轮廓尖角连接。**规则必须与预览一致**，否则画完提交后线头会"长"半格。
+/// 按图元类型配置实线。线头保持圆形，矩形轮廓使用尖角。
 pub(super) fn stroke_for(kind: &AnnotationKind, width: f32) -> Stroke {
     let mut s = stroke_of(width);
     if matches!(kind, AnnotationKind::Rect) {
@@ -71,6 +70,20 @@ pub(super) fn stroke_of(width: f32) -> Stroke {
         line_join: LineJoin::Round,
         ..Default::default()
     }
+}
+
+/// 生成可按非零环绕规则填充的描边轮廓，与导出共用圆头与连接规则。
+pub fn stroke_outline(
+    points: &[crate::geometry::Pt],
+    closed: bool,
+    width: f32,
+    join: LineJoin,
+) -> Option<tiny_skia::Path> {
+    let mut stroke = stroke_of(width);
+    // 预览坐标已经随画布缩放，保留缩放后不足一屏幕点的描边。
+    stroke.width = width;
+    stroke.line_join = join;
+    polyline_path(points, closed)?.stroke(&stroke, 1.0)
 }
 
 
@@ -381,8 +394,6 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                     } else {
                         a.width
                     };
-                    // 圆头圆角，与预览的 ribbon 同形：预览改真圆角之后，
-                    // 平头/尖角反而会让"画完提交"时线头缩进半格。
                     let stroke = stroke_of(width);
                     pixmap.stroke_path(
                         &path,

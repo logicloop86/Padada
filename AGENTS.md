@@ -54,6 +54,7 @@
   | 标注模型、命中测试 | `padada-core::annotation` |
   | 文档 + 撤销快照 | `padada-core::document` |
   | 导出光栅化（文字、马赛克、模糊、聚光灯） | `padada-core::export` |
+  | 折线描边（预览、导出共用 tiny-skia 描边规则） | `padada-core::export::stroke_outline` 与导出共用描边参数，`padada-ui::widgets::stroke` 将轮廓转为预览网格 |
   | 中英文案 | `padada-core::i18n` |
   | 设置模型与边界钳制 | `padada-core::settings` |
   | 快捷键动作表、绑定序列化、默认绑定 | `padada-core::shortcut` |

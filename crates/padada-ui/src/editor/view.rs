@@ -102,7 +102,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     for a in view.pending {
         paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
     }
-    if let Some(a) = view.drafting {
+    if let Some(a) = view
+        .drafting
+        .filter(|draft| !view.pending.iter().any(|pending| pending.id == draft.id))
+    {
         paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
     }
 
