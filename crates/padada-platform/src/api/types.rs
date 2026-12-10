@@ -53,6 +53,77 @@ pub enum BoundsUnit {
     Pixels,
 }
 
+/// 这一帧像素实际走的抓屏路径（诊断用，不参与任何判断）。
+///
+/// 为什么记在 Snapshot 上而不是靠日志：轨迹要能回答「这次慢是不是因为回退了」，
+/// 而日志行只按时间顺序写，与某一次截图对不上号。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CapturePath {
+    /// 未知（旧代码路径 / 未接后端）。
+    #[default]
+    Unknown,
+    /// Windows：DXGI Desktop Duplication。
+    DesktopDuplication,
+    /// Windows：本进程的 GDI 快路径（常驻 DIB + BitBlt）。
+    Gdi,
+    /// 可移植路径：xcap / GDI 的通用抓屏。
+    Xcap,
+    /// 虚拟桌面拼接（多屏合成，逐屏各走各的后端）。
+    Composite,
+}
+
+impl CapturePath {
+    /// 机器可读名（写进轨迹文件，改名会破坏历史可比性）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CapturePath::Unknown => "unknown",
+            CapturePath::DesktopDuplication => "dxgi",
+            CapturePath::Gdi => "gdi",
+            CapturePath::Xcap => "xcap",
+            CapturePath::Composite => "virtual",
+        }
+    }
+}
+
+/// 首选抓屏路径这次为什么没走通（只记第一条）。
+///
+/// 这些都不是错误：桌面复制在安全桌面、HDR、别的程序占用时会失败，
+/// 上层看到的仍是同一张截图，只是慢一点。记录原因是为了让基线能解释尾延迟。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureFallback {
+    /// 显式关闭（PADADA_FAST_CAPTURE=0）。
+    Disabled,
+    /// 建 D3D 设备失败（驱动 / 会话问题），本进程不再尝试。
+    DeviceUnavailable,
+    /// DuplicateOutput 打不开（被别的程序占用 / 权限 / 显示器刚变）。
+    OpenFailed,
+    /// 拿到全黑帧：桌面还没被合成进复制表面（冷启动立刻抓屏）。
+    BlackFrame,
+    /// 桌面静止，AcquireNextFrame 超时，这一帧还没来。
+    StaleFrame,
+    /// ACCESS_LOST 之类：复制对象已废。
+    Fatal,
+    /// 连续失败到阈值，本进程安静走 GDI。
+    TooManyFailures,
+    /// 本进程状态锁不可用（互斥量中毒）：与回退无关，只是这一路读写不了了。
+    Internal,
+}
+
+impl CaptureFallback {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CaptureFallback::Disabled => "disabled",
+            CaptureFallback::DeviceUnavailable => "device-unavailable",
+            CaptureFallback::OpenFailed => "open-failed",
+            CaptureFallback::BlackFrame => "black-frame",
+            CaptureFallback::StaleFrame => "stale-frame",
+            CaptureFallback::Fatal => "access-lost",
+            CaptureFallback::TooManyFailures => "too-many-failures",
+            CaptureFallback::Internal => "internal",
+        }
+    }
+}
+
 /// 一次「全屏冻结帧」的结果。
 pub struct Snapshot {
     /// 覆盖整个虚拟桌面的图像，像素 (0,0) 对应 `bounds.x, bounds.y`
@@ -68,6 +139,10 @@ pub struct Snapshot {
     /// 上层不要自己算，直接用 `image 像素尺寸 / bounds 逻辑尺寸`，
     /// `padada_ui::map::ImageMap::from_rect` 已经是这么做的。
     pub image_scale: f32,
+    /// 这一帧像素实际走的抓屏路径（诊断用，不参与任何判断）。
+    pub path: CapturePath,
+    /// 首选路径这次为什么回退（诊断用，只记第一条）。
+    pub fallback: Option<CaptureFallback>,
 }
 
 /// 顶层窗口，供「悬停自动贴合窗口」使用。

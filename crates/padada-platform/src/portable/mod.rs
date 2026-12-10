@@ -22,6 +22,7 @@ mod window;
 pub use clock::unix_local_now;
 pub use clipboard::PortableClipboard;
 pub use screen::PortableScreen;
+pub(crate) use screen::GrabbedFrame;
 pub use translate::PortableTranslate;
 pub use upload::PortableUpload;
 #[cfg(not(windows))]

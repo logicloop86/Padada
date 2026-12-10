@@ -62,6 +62,11 @@ pub trait App {
 
     /// 主窗口被激活（点任务栏按钮、Alt-Tab）。窗口在屏幕外时可以用它把 UI 拉回来。
     fn on_activate(&mut self, _ctx: &Context) {}
+
+    /// 一帧已经交给合成器（softbuffer 的 present 返回）。
+    ///
+    /// 只给「从触发到画面可见」这类尾延迟统计用；默认空实现，每帧调用一次。
+    fn on_present(&mut self) {}
 }
 
 pub fn run<A: App + 'static>(app: A) -> Result<(), Box<dyn std::error::Error>> {
@@ -505,6 +510,7 @@ impl<A: App> Shell<A> {
         }
         let t = Instant::now();
         let stats = render_and_present(&mut root.surface, &self.textures, &prims, ppp, clear);
+        self.app.on_present();
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!(
                 "[shell] root {}x{} tris={} meshes={} verts={} idx={} big={} px={} dirty={} full={} raster={:.2}ms",

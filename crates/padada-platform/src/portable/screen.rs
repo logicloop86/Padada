@@ -30,7 +30,9 @@ use anyhow::anyhow;
 use padada_core::Rect;
 use image::RgbaImage;
 
-use crate::api::{BoundsUnit, MonitorInfo, PlatformError, ScreenBackend, Snapshot};
+use crate::api::{
+    BoundsUnit, CaptureFallback, CapturePath, MonitorInfo, PlatformError, ScreenBackend, Snapshot,
+};
 
 /// 跨平台屏幕采集后端。
 ///
@@ -44,14 +46,17 @@ impl PortableScreen {
         Self { bounds_unit }
     }
 
-    /// 抓一块屏，像素由 `grab` 提供；显示器匹配、快照组装、倍率计算只此一份。
+    /// 抓一块屏，像素由 grab 提供；显示器匹配、快照组装、倍率计算只此一份。
     ///
-    /// Windows 的桌面复制后端（`win::screen`）与这里的 GDI 实现共用它，
-    /// 免得"逻辑点 → 显示器 → Snapshot"这套换算在两边各写一遍。
+    /// Windows 的桌面复制后端（win::screen）与这里的 GDI 实现共用它，
+    /// 免得「逻辑点 → 显示器 → Snapshot」这套换算在两边各写一遍。
+    ///
+    /// 闭包返回 GrabbedFrame 而不只是图像：这样「这一帧走的是哪条路、
+    /// 首选路为什么回退」跟着像素一起回到 Snapshot，轨迹里才解释得清尾延迟。
     pub fn capture_monitor_grab(
         &self,
         bounds: Rect,
-        grab: impl Fn(&MonitorInfo) -> Option<RgbaImage>,
+        grab: impl Fn(&MonitorInfo) -> Option<GrabbedFrame>,
     ) -> Result<Snapshot, PlatformError> {
         let monitors = self.monitors();
         let m = monitors
@@ -59,17 +64,19 @@ impl PortableScreen {
             .find(|m| (m.bounds.x - bounds.x).abs() < 1.0 && (m.bounds.y - bounds.y).abs() < 1.0)
             .cloned()
             .ok_or_else(|| PlatformError::Failed(anyhow!("显示器已失效")))?;
-        let image = grab(&m).ok_or_else(|| PlatformError::Failed(anyhow!("抓屏失败")))?;
+        let frame = grab(&m).ok_or_else(|| PlatformError::Failed(anyhow!("抓屏失败")))?;
         let image_scale = if m.bounds.w > 0.0 {
-            image.width() as f32 / m.bounds.w
+            frame.image.width() as f32 / m.bounds.w
         } else {
             m.scale
         };
         Ok(Snapshot {
-            image,
+            image: frame.image,
             bounds: m.bounds,
             monitors: vec![m],
             image_scale,
+            path: frame.path,
+            fallback: frame.fallback,
         })
     }
 
@@ -125,7 +132,10 @@ impl ScreenBackend for PortableScreen {
     }
 
     fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError> {
-        self.capture_monitor_grab(bounds, |m| self.grab_monitor(m))
+        self.capture_monitor_grab(bounds, |m| {
+            self.grab_monitor(m)
+                .map(|image| GrabbedFrame::new(image, CapturePath::Xcap))
+        })
     }
 
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError> {
@@ -179,7 +189,42 @@ impl ScreenBackend for PortableScreen {
             bounds,
             monitors,
             image_scale,
+            // 多屏各走各的后端，这一层只知道自己拼了一张图。
+            path: CapturePath::Composite,
+            fallback: None,
         })
+    }
+}
+
+/// 一次抓屏的像素 + 它是谁给的。
+///
+/// 只在本文件的 capture_monitor_grab 与 win::screen 之间传递；
+/// 上层看到的是 Snapshot 上的 path / fallback 两个只读字段。
+pub(crate) struct GrabbedFrame {
+    pub(crate) image: RgbaImage,
+    pub(crate) path: CapturePath,
+    pub(crate) fallback: Option<CaptureFallback>,
+}
+
+impl GrabbedFrame {
+    pub(crate) fn new(image: RgbaImage, path: CapturePath) -> Self {
+        Self {
+            image,
+            path,
+            fallback: None,
+        }
+    }
+
+    pub(crate) fn with_fallback(
+        image: RgbaImage,
+        path: CapturePath,
+        fallback: CaptureFallback,
+    ) -> Self {
+        Self {
+            image,
+            path,
+            fallback: Some(fallback),
+        }
     }
 }
 

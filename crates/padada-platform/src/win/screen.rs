@@ -54,8 +54,10 @@ use windows_sys::Win32::Graphics::Gdi::{
     SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
 };
 
-use crate::api::{BoundsUnit, MonitorInfo, PlatformError, ScreenBackend, Snapshot};
-use crate::portable::PortableScreen;
+use crate::api::{
+    BoundsUnit, CaptureFallback, CapturePath, MonitorInfo, PlatformError, ScreenBackend, Snapshot,
+};
+use crate::portable::{GrabbedFrame, PortableScreen};
 use crate::win::d3d;
 
 /// 连续失败多少次之后不再尝试桌面复制。
@@ -254,15 +256,21 @@ impl WinScreen {
     }
 
     /// 抓一块屏的像素：先桌面复制，失败回退 GDI。
-    fn grab(&self, monitor: &MonitorInfo) -> Option<RgbaImage> {
+    ///
+    /// 失败时返回**原因**而不是光秃秃的 None：轨迹要把「这次慢是不是因为
+    /// 回退了」说清楚，否则只能翻日志里的自由文本。
+    fn grab(&self, monitor: &MonitorInfo) -> Result<RgbaImage, CaptureFallback> {
         if !fast_capture() {
-            return None;
+            return Err(CaptureFallback::Disabled);
         }
         let started = std::time::Instant::now();
         let (key, alt) = desktop_keys(monitor);
-        let mut st = self.state.lock().ok()?;
+        let mut st = self
+            .state
+            .lock()
+            .map_err(|_| CaptureFallback::Internal)?;
         if st.failures >= MAX_FAILURES {
-            return None;
+            return Err(CaptureFallback::TooManyFailures);
         }
         // 换屏了：先丢掉旧对象再建新的（同一输出上挂两个复制对象会被系统拒绝）。
         if st.duplication.as_ref().map(|d| d.key != key).unwrap_or(true) {
@@ -276,24 +284,28 @@ impl WinScreen {
                         // 建设备失败是环境问题（驱动/会话），本进程就别再试了。
                         st.failures = MAX_FAILURES;
                         debug(format_args!("Direct3D 设备不可用，改用 GDI：{e}"));
-                        return None;
+                        return Err(CaptureFallback::DeviceUnavailable);
                     }
                 }
             }
-            let (device, context) = st.device.as_ref()?;
+            let (device, context) = st.device.as_ref().ok_or(CaptureFallback::Internal)?;
             match Duplication::open(key, alt, device, context) {
                 Ok(dup) => st.duplication = Some(dup),
                 Err(e) => {
                     st.failures += 1;
                     if st.failures >= MAX_FAILURES {
                         debug(format_args!("桌面复制不可用，本进程改用 GDI：{e}"));
+                        return Err(CaptureFallback::TooManyFailures);
                     }
-                    return None;
+                    return Err(CaptureFallback::OpenFailed);
                 }
             }
         }
 
-        match st.duplication.as_mut()?.frame() {
+        let Some(dup) = st.duplication.as_mut() else {
+            return Err(CaptureFallback::Internal);
+        };
+        match dup.frame() {
             // 黑帧：桌面还没被合成进复制表面时拿到的就是纯黑（实测：冷启动立刻抓屏）。
             // 这次回退 GDI；**对象留着**——桌面下一次更新后它就能交付真画面。
             Ok(image) if blank_frame(&image) => {
@@ -301,7 +313,7 @@ impl WinScreen {
                     "拿到全黑帧（{:.2}ms），本次回退 GDI",
                     started.elapsed().as_secs_f64() * 1000.0
                 ));
-                None
+                Err(CaptureFallback::BlackFrame)
             }
             Ok(image) => {
                 st.failures = 0;
@@ -309,7 +321,7 @@ impl WinScreen {
                     "DXGI 抓屏 {:.2}ms",
                     started.elapsed().as_secs_f64() * 1000.0
                 ));
-                Some(image)
+                Ok(image)
             }
             // 桌面静止：这一帧还没来，等用户下一次操作就会有；本次走 GDI。
             Err(FrameError::Stale(e)) => {
@@ -317,13 +329,13 @@ impl WinScreen {
                     "没有新帧（{:.2}ms）：{e}",
                     started.elapsed().as_secs_f64() * 1000.0
                 ));
-                None
+                Err(CaptureFallback::StaleFrame)
             }
             // ACCESS_LOST 之类：对象已经废了，丢掉，下次重建。
             Err(FrameError::Fatal(e)) => {
                 debug(format_args!("取帧失败：{e}"));
                 st.duplication = None;
-                None
+                Err(CaptureFallback::Fatal)
             }
         }
     }
@@ -336,9 +348,22 @@ impl ScreenBackend for WinScreen {
 
     fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError> {
         let image = self.fallback.capture_monitor_grab(bounds, |monitor| {
-            self.grab(monitor)
-                .or_else(|| self.grab_gdi(monitor))
-                .or_else(|| self.fallback.grab_monitor(monitor))
+            match self.grab(monitor) {
+                Ok(image) => Some(GrabbedFrame::new(image, CapturePath::DesktopDuplication)),
+                // 桌面复制没成：GDI 快路径接住；它也不成再回退可移植路径。
+                // 回退原因跟着像素走，轨迹里才能把「这次为什么慢」对上号。
+                Err(reason) => match self.grab_gdi(monitor) {
+                    // 极速抓屏被显式关掉时，GDI 就是主路，不算回退。
+                    Some(image) if reason == CaptureFallback::Disabled => {
+                        Some(GrabbedFrame::new(image, CapturePath::Gdi))
+                    }
+                    Some(image) => Some(GrabbedFrame::with_fallback(image, CapturePath::Gdi, reason)),
+                    None => self
+                        .fallback
+                        .grab_monitor(monitor)
+                        .map(|image| GrabbedFrame::with_fallback(image, CapturePath::Xcap, reason)),
+                },
+            }
         });
         if let Ok(mut st) = self.state.lock() {
             st.last_use = std::time::Instant::now();

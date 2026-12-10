@@ -18,16 +18,18 @@ mod history_popup;
 mod image_picker;
 mod mode;
 mod output;
+mod perf_probe;
 mod pin;
 mod recording;
 mod settings_mode;
-mod timing;
+pub(crate) mod timing;
 mod toast;
 mod tray;
 mod window;
 
 pub use mode::{Drag, Mode};
 use output::SaveDone;
+use perf_probe::PerfProbe;
 use pin::{PinCommand, PinWindow};
 
 use std::collections::{BTreeSet, HashMap};
@@ -258,6 +260,9 @@ pub struct App {
 
     /// `show-settings.req` 上次看到的时间戳。后台线程发现它变了才叫醒界面。
     show_req_seen: Option<std::time::SystemTime>,
+
+    /// 开发期唤起延迟探针（`--perf-probe=<n>`）。正常启动是 None。
+    pub(crate) perf_probe: Option<PerfProbe>,
 }
 
 impl App {
@@ -296,8 +301,10 @@ impl App {
         let hotkey_wake: std::sync::Arc<dyn Fn() + Send + Sync> = {
             let inner = wake.clone();
             std::sync::Arc::new(move || {
-                timing::mark_wake();
+                // 先记触发点与事件入队，再叫醒界面：两笔都是"这一声之前"的事。
+                timing::on_hotkey();
                 inner();
+                timing::on_enqueued();
             })
         };
         // 剪贴板、托盘、热键、第二个实例都在自己的线程里等系统消息，
@@ -393,6 +400,7 @@ impl App {
             toolbar_menu: None,
             scroll_init,
             show_req_seen: show_request_mtime(),
+            perf_probe: None,
             naming_target: 0,
             last_capture_size: None,
             countdown_until: None,
@@ -500,12 +508,22 @@ impl padada_shell::App for App {
         false
     }
 
+    /// 一帧已交给合成器：唤起延迟轨迹的最后一笔在这里。
+    ///
+    /// 放在外壳里而不是 egui 的帧回调里：只有 softbuffer present 返回，
+    /// 才意味着「用户马上能看见」；在此之前都还只是本进程内部的构建。
+    fn on_present(&mut self) {
+        timing::on_present();
+    }
+
     /// 根视口每帧入口。传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形。
     fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t_frame = Instant::now();
         // 唤醒之后的第一个帧：记下"热键 → 开始跑帧"这一段。
-        timing::begin_frame();
+        timing::on_frame_start();
+        // 开发期探针（--perf-probe）：按真实时序自己触发截图，见 perf_probe.rs。
+        self.run_perf_probe(&ctx);
         // 调试入口：首帧消费一次，之后完全走正常流程。
         if let Some(initial) = self.pending_initial.take() {
             match initial {

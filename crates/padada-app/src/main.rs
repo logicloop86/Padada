@@ -18,6 +18,8 @@
 //! padada --settings            直接打开设置窗口
 //! padada --settings --tab=shortcuts   打开设置并定位到指定页
 //! padada --capture             直接进入框选态
+//! padada --tray --perf-probe=100  自动触发 100 次截图（唤起延迟采样，见 app/perf_probe.rs）
+//! padada --perf-report=<file>  离线汇总轨迹（分布 + 最慢 5 次），不建窗口
 //! ```
 //!
 //! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
@@ -81,6 +83,35 @@ fn initial_capture_rect() -> Option<padada_core::Rect> {
     None
 }
 
+/// 解析 `--perf-report[=<file>]`：把上次采样写下的轨迹汇总成分布 + 最慢 5 次。
+///
+/// 这是 P0 基线的"看结果"入口：采样本身只在 `PADADA_PERF=1` 时进行，
+/// 汇总则是一次性离线读文件，不在 UI 帧里做任何统计。
+fn perf_report_path() -> Option<std::path::PathBuf> {
+    for arg in std::env::args().skip(1) {
+        if arg == "--perf-report" {
+            return Some(app::timing::default_trace_path());
+        }
+        if let Some(path) = arg.strip_prefix("--perf-report=") {
+            return Some(std::path::PathBuf::from(path));
+        }
+    }
+    None
+}
+
+/// 解析 `--perf-probe=<n>`：开发期自动触发 n 次截图（见 app/perf_probe.rs）。
+///
+/// 双击 Ctrl 走 Raw Input，脚本注入的按键进不了 Raw Input，所以 100 次触发
+/// 只能由进程自己按时序触发。正常启动不带这个参数，代码路径完全不生效。
+fn perf_probe_count() -> Option<usize> {
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--perf-probe=") {
+            return v.parse::<usize>().ok().filter(|n| *n > 0);
+        }
+    }
+    None
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -117,6 +148,13 @@ fn install_crash_log() {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     install_crash_log();
+    // 离线汇总：不建窗口、不抢单实例锁，读完文件就退出。
+    if let Some(path) = perf_report_path() {
+        if app::timing::print_report(&path) {
+            return Ok(());
+        }
+        return Err(format!("读不到性能轨迹文件：{}", path.display()).into());
+    }
     // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
@@ -217,8 +255,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         padada_platform::prewarm_capture();
     }
 
+    // 探针默认打开采样；但显式设了 PADADA_PERF=0 就按关闭跑（用于开销对照）。
+    let probe = perf_probe_count();
+    if probe.is_some() && std::env::var_os("PADADA_PERF").is_none() {
+        std::env::set_var("PADADA_PERF", "1");
+    }
+
     let ctx = egui::Context::default();
     let mut app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
     app.set_dev_capture_rect(initial_capture_rect());
+    if let Some(count) = probe {
+        app.set_perf_probe(count);
+    }
     padada_shell::run_with(ctx, app, options)
 }
