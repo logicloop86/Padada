@@ -64,18 +64,32 @@ impl App {
     }
 }
 
+/// 平移量夹取：对齐 CapCap 的滚动视图——**画布边缘不许离开视口边缘**。
+///
+/// * 画面比视口大：可以滚到两端，但不能滚出空白（放大后查看细节就是这么用的）；
+/// * 画面比视口小：可以挪动，但不能挪出窗口。
+///
+/// 两种情况其实是同一个区间（只是端点顺序相反），所以一个 min/max 就够，
+/// 不再用旧实现那套「至少留 PAN_VISIBLE_EDGE 可抓」的经验值。
 fn clamp_pan(image: Rect, viewport: Rect, delta: Vec2) -> Vec2 {
-    let edge = padada_ui::layout::editor::PAN_VISIBLE_EDGE;
-    let x = edge.min(image.width()).min(viewport.width());
-    let y = edge.min(image.height()).min(viewport.height());
+    let axis = |d: f32, a: f32, b: f32, lo: f32, hi: f32| {
+        let (l, h) = ((lo - a).min(hi - b), (lo - a).max(hi - b));
+        d.clamp(l, h)
+    };
     vec2(
-        delta.x.clamp(
-            viewport.left() + x - image.right(),
-            viewport.right() - x - image.left(),
+        axis(
+            delta.x,
+            image.left(),
+            image.right(),
+            viewport.left(),
+            viewport.right(),
         ),
-        delta.y.clamp(
-            viewport.top() + y - image.bottom(),
-            viewport.bottom() - y - image.top(),
+        axis(
+            delta.y,
+            image.top(),
+            image.bottom(),
+            viewport.top(),
+            viewport.bottom(),
         ),
     )
 }
@@ -86,15 +100,23 @@ mod tests {
     use egui::pos2;
 
     #[test]
-    fn pan_moves_a_fullscreen_canvas_and_keeps_a_grabbable_edge() {
+    fn pan_cannot_expose_blank_edges() {
         let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
-        assert_eq!(
-            clamp_pan(viewport, viewport, vec2(110.0, 75.0)),
-            vec2(110.0, 75.0)
-        );
-        let moved = viewport.translate(clamp_pan(viewport, viewport, vec2(2000.0, -2000.0)));
-        let visible = moved.intersect(viewport);
-        let edge = padada_ui::layout::editor::PAN_VISIBLE_EDGE;
-        assert_eq!(visible.size(), vec2(edge, edge));
+        // 画面和视口一样大：没有可藏的内容，不许移动。
+        assert_eq!(clamp_pan(viewport, viewport, vec2(110.0, 75.0)), vec2(0.0, 0.0));
+        // 画面比视口大 400×300：最多滚到两端，滚过头会被夹住。
+        let image = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 900.0));
+        let p = clamp_pan(image, viewport, vec2(-9999.0, -9999.0));
+        let moved = image.translate(p);
+        // 滚到最左：画面右边缘贴住视口右边缘，左边多出的 400 留在窗口外。
+        assert!((moved.right() - viewport.right()).abs() < 0.01);
+        assert!((moved.left() + 400.0).abs() < 0.01);
+        assert!((moved.bottom() - viewport.bottom()).abs() < 0.01);
+        // 画面比视口小：可以挪，但不许挪出窗口。
+        let small = Rect::from_min_size(pos2(100.0, 100.0), vec2(200.0, 150.0));
+        let p = clamp_pan(small, viewport, vec2(9999.0, 9999.0));
+        let moved = small.translate(p);
+        assert!(moved.right() <= viewport.right() + 0.01);
+        assert!(moved.bottom() <= viewport.bottom() + 0.01);
     }
 }
