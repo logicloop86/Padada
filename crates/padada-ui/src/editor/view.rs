@@ -735,11 +735,13 @@ fn paint_action_bar(
 
     for (i, item) in side.iter().enumerate() {
         let cy = bar.min.y + L::ACTION_PAD + slot * (i as f32 + 0.5);
-        let hit = ERect::from_center_size(pos2(bar.center().x, cy), vec2(slot, slot));
+        // 热区与图标分两套几何：图标按槽位居中（视觉不变），热区铺满整栏，
+        // 见 action_hit_rect。最后一项就是「确认」（✓），热区一直铺到栏底。
+        let hit = action_hit_rect(bar, slot, i, side.len());
         let resp = ui.interact(hit, Id::unique(("action-bar", i)), Sense::click());
         let enabled = item_enabled(*item, view);
         if enabled && resp.hovered() {
-            painter.rect_filled(hit, cr(8), theme::tile_hover());
+            painter.rect_filled(hit.shrink2(vec2(1.0, 0.0)), cr(8), theme::tile_hover());
         }
         let color = if !enabled {
             disabled_color
@@ -764,6 +766,23 @@ fn paint_action_bar(
         }
     }
     Some(bar)
+}
+
+/// 动作竖栏里第 index 项的**热区**（视觉仍按槽位画，不改外观）。
+///
+/// 真机（padada）的动作格是 38pt 的方块，图标只有 17pt。按 Fitts 定律那等于要
+/// 瞄准，Windows 上鼠标擦边就点不中。这里把热区与视觉解耦：
+/// - 横向铺满整条竖栏（40pt），不再留 1pt 死边；
+/// - 纵向铺满整槽，首项与末项**吃掉竖栏的上下内边距**（各多 10pt）。
+///   末项是确认键（✓），于是它一直铺到栏底，鼠标压在栏底也能点到；
+/// - 项与项之间严丝合缝、不重叠（相邻项共用边界），由单测钉死。
+fn action_hit_rect(bar: ERect, slot: f32, index: usize, count: usize) -> ERect {
+    use crate::layout::editor as L;
+    let top = bar.min.y + L::ACTION_PAD + slot * index as f32;
+    let bottom = top + slot;
+    let y0 = if index == 0 { bar.min.y } else { top };
+    let y1 = if index + 1 == count { bar.max.y } else { bottom };
+    ERect::from_min_max(pos2(bar.min.x, y0), pos2(bar.max.x, y1))
 }
 
 /// ToolbarItem → 标注工具；尚未实现的返回 None（图标置灰）。
@@ -1079,6 +1098,41 @@ mod tests {
         assert_eq!(toolbar_rows(23, 300.0), (5, 5));
         // 极窄也要至少每行 1 个，不许除零。
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
+    }
+
+    /// 动作竖栏的热区：铺满整栏、首尾吃掉内边距、项与项之间不重叠也不留缝。
+    ///
+    /// 期望值全部由几何推导（栏高 = PAD×2 + 槽×个数），不是从实现里抄常量。
+    #[test]
+    fn action_hit_rects_tile_the_bar_and_the_confirm_reaches_the_bottom() {
+        let pad = crate::layout::editor::ACTION_PAD;
+        let count = 7;
+        let slot = 38.0_f32;
+        let bar = ERect::from_min_size(
+            pos2(100.0, 200.0),
+            vec2(crate::layout::editor::ACTION_W, pad * 2.0 + slot * count as f32),
+        );
+        let bands: Vec<ERect> = (0..count).map(|i| action_hit_rect(bar, slot, i, count)).collect();
+
+        // 1) 横向铺满整栏（不再比视觉矩形窄 1pt）。
+        for b in &bands {
+            assert_eq!(b.min.x, bar.min.x);
+            assert_eq!(b.max.x, bar.max.x);
+        }
+        // 2) 首尾吃掉上下内边距：上沿贴栏顶，确认键贴栏底。
+        assert!((bands[0].min.y - bar.min.y).abs() < 0.01);
+        assert!((bands[count - 1].max.y - bar.max.y).abs() < 0.01);
+        // 3) 相邻项共用边界：不留缝，也不重叠（重叠会让命中跑到邻居身上）。
+        for pair in bands.windows(2) {
+            assert!((pair[0].max.y - pair[1].min.y).abs() < 0.01);
+        }
+        // 4) 确认键（最后一项）比视觉槽多出 PAD 的高度，正好等于栏底内边距。
+        assert!((bands[count - 1].height() - (slot + pad)).abs() < 0.01);
+        assert!((bands[0].height() - (slot + pad)).abs() < 0.01);
+        // 5) 中间项仍是整槽高，不许被首尾挤小。
+        for b in &bands[1..count - 1] {
+            assert!((b.height() - slot).abs() < 0.01);
+        }
     }
 }
 
