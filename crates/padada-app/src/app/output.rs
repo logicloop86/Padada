@@ -39,7 +39,7 @@ impl App {
     pub(crate) fn rebuild_preview(&mut self, ctx: &Context) {
         let Some(doc) = &self.doc else { return };
         let img = if doc.annotations.is_empty() {
-            Cow::Borrowed(&doc.image)
+            Cow::Borrowed(doc.image.as_ref())
         } else {
             Cow::Owned(export::render(doc))
         };

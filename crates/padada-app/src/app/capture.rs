@@ -433,7 +433,7 @@ impl App {
         };
         let dx = old_min.x - sel.x;
         let dy = old_min.y - sel.y;
-        doc.replace_image(new_doc.image);
+        doc.replace_image((*new_doc.image).clone());
         for a in &mut doc.annotations {
             a.translate(dx, dy);
         }
