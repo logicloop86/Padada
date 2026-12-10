@@ -71,7 +71,12 @@ impl App {
             }
             _ => tex::fit_width(&img, preview_max_w()),
         };
-        self.preview_tex = Some(tex::upload(ctx, "preview", fitted.as_ref()));
+        // 烘焙产物本来就是「预乘/不透明」的 image（export::render 出自 tiny-skia），
+        // 走 upload_owned 把像素缓冲直接交给 egui，省掉一次整图拷贝和转换（5-10ms）。
+        self.preview_tex = Some(match fitted {
+            Cow::Owned(img) => tex::upload_owned(ctx, "preview", img, egui::TextureOptions::LINEAR),
+            Cow::Borrowed(img) => tex::upload(ctx, "preview", img),
+        });
         self.baked = n_ann;
         self.preview_dirty = false;
     }
