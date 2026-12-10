@@ -15,6 +15,11 @@ impl App {
         self.settings.default_width = self.width;
         self.settings.default_font_size = self.font_size;
         self.settings.default_color = theme::to_rgba(self.color);
+        self.settings.tool_colors = self
+            .tool_colors
+            .iter()
+            .map(|(tool, color)| (*tool, theme::to_rgba(*color)))
+            .collect();
         self.settings.clamp();
         // 快捷键是"注册到系统"的状态：变了才重新注册，滑块拖动不动它。
         if self.hotkey_bound != self.settings.shortcuts {

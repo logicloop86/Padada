@@ -149,6 +149,8 @@ impl App {
         self.selected = None;
         // 底下仍记着矩形，关掉手形后可以画框；打开时的当前工具是手形。
         self.tool = Tool::Rect;
+        // 进编辑器默认是矩形工具，颜色取矩形自己记住的那份（不是上一次别的工具的）。
+        self.color = self.tool_color(Tool::Rect);
         self.mode = Mode::Edit;
         self.rebuild_preview(ctx);
         // 这次截图的像素已经在 doc 里了：抓屏会话（复制表面 + 缓存帧 + D3D 设备）

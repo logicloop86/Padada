@@ -72,6 +72,26 @@ pub enum Tool {
 }
 
 impl Tool {
+    /// 全部工具。用于首次运行时给每种工具建立独立的颜色记忆。
+    pub const ALL: [Tool; 16] = [
+        Tool::Select,
+        Tool::Rect,
+        Tool::Ellipse,
+        Tool::Arrow,
+        Tool::Line,
+        Tool::Pen,
+        Tool::Highlighter,
+        Tool::Mosaic,
+        Tool::Blur,
+        Tool::Spotlight,
+        Tool::Text,
+        Tool::Number,
+        Tool::Eraser,
+        Tool::Crop,
+        Tool::Magnifier,
+        Tool::Emoji,
+    ];
+
     /// 需要「拖拽两点之间」定义几何的工具。
     pub fn is_drag_shape(self) -> bool {
         matches!(
