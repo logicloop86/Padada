@@ -5,7 +5,9 @@
 //!
 //! 图标线程自己跑消息循环，主线程只发「显示 / 隐藏」。
 
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 use std::thread;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -19,14 +21,14 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DispatchMessageW, GetCursorPos, PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
+    DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
     TrackPopupMenu, TranslateMessage, GetSystemMetrics, HMENU, ICONINFO, MF_SEPARATOR, MF_STRING,
-    MSG, PM_REMOVE, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    MSG, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
     WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 
 use crate::api::tray::{
-    connected_tray, TrayAction, TrayBackend, TrayCommand, TrayControl, TrayLabels,
+    connected_tray_with_kick, TrayAction, TrayBackend, TrayCommand, TrayControl, TrayLabels,
 };
 
 const ID_SHOT: usize = 1;
@@ -40,6 +42,8 @@ const ID_HISTORY: usize = 8;
 const ID_SETTINGS: usize = 9;
 const ID_QUIT: usize = 10;
 const CALLBACK_MSG: u32 = 0x8000;
+/// 主线程发来显隐指令时，用这条消息把阻塞的 `GetMessage` 叫醒。
+const WM_TRAY_CMD: u32 = 0x8001;
 static CLASS_NAME: [u16; 11] = utf16(b"PadadaTray");
 
 /// 把 ASCII 类名编成 UTF-16，含结尾 0。编译期写死，避免运行时再分配。
@@ -60,15 +64,39 @@ impl TrayBackend for WinTray {
         true
     }
 
-    fn spawn(&self) -> (TrayControl, Receiver<TrayAction>) {
+    fn spawn(
+        &self,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> (TrayControl, Receiver<TrayAction>) {
         let (cmd_tx, cmd_rx) = channel::<TrayCommand>();
         let (ev_tx, ev_rx) = channel::<TrayAction>();
-        thread::spawn(move || tray_thread(cmd_rx, ev_tx));
-        (connected_tray(cmd_tx), ev_rx)
+        let slot = Arc::new(AtomicIsize::new(0));
+        let posted = slot.clone();
+        let kick = Arc::new(move || {
+            let h = posted.load(Ordering::Acquire);
+            if h != 0 {
+                unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
+            }
+        });
+        thread::Builder::new()
+            .name("padada-tray".into())
+            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot))
+            .ok();
+        (connected_tray_with_kick(cmd_tx, kick), ev_rx)
     }
 }
 
-fn tray_thread(cmd_rx: Receiver<TrayCommand>, ev_tx: std::sync::mpsc::Sender<TrayAction>) {
+struct TraySlot {
+    tx: std::sync::mpsc::Sender<TrayAction>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+fn tray_thread(
+    cmd_rx: Receiver<TrayCommand>,
+    ev_tx: std::sync::mpsc::Sender<TrayAction>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    hwnd_slot: Arc<AtomicIsize>,
+) {
     let hwnd = unsafe { create_message_window() };
     if hwnd.is_null() {
         return;
@@ -78,21 +106,43 @@ fn tray_thread(cmd_rx: Receiver<TrayCommand>, ev_tx: std::sync::mpsc::Sender<Tra
         windows_sys::Win32::UI::WindowsAndMessaging::SetWindowLongPtrW(
             hwnd,
             windows_sys::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
-            Box::into_raw(Box::new(ev_tx)) as isize,
+            Box::into_raw(Box::new(TraySlot { tx: ev_tx, wake })) as isize,
         );
     }
+    hwnd_slot.store(hwnd as isize, Ordering::Release);
     let icon = unsafe { brand_icon() };
     let mut menu: HMENU = std::ptr::null_mut();
     let mut added = false;
+    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added);
+    let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
-        while let Ok(cmd) = cmd_rx.try_recv() {
-            let TrayCommand::SetVisible { visible, labels } = cmd;
-            menu = rebuild_menu(menu, &labels);
-            MENU.with(|slot| *slot.borrow_mut() = menu);
-            added = set_icon(hwnd, icon, visible, added);
+        let got = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
+        if got == 0 || got == -1 {
+            break;
         }
-        unsafe { pump_messages(hwnd) };
-        thread::sleep(std::time::Duration::from_millis(30));
+        if msg.message == WM_TRAY_CMD {
+            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added);
+            continue;
+        }
+        unsafe {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+fn apply_commands(
+    cmd_rx: &Receiver<TrayCommand>,
+    hwnd: HWND,
+    icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+    menu: &mut HMENU,
+    added: &mut bool,
+) {
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        let TrayCommand::SetVisible { visible, labels } = cmd;
+        *menu = rebuild_menu(*menu, &labels);
+        MENU.with(|slot| *slot.borrow_mut() = *menu);
+        *added = set_icon(hwnd, icon, visible, *added);
     }
 }
 
@@ -120,14 +170,6 @@ unsafe fn create_message_window() -> HWND {
         instance,
         std::ptr::null(),
     )
-}
-
-unsafe fn pump_messages(hwnd: HWND) {
-    let mut msg: MSG = std::mem::zeroed();
-    while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
 }
 
 fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
@@ -285,8 +327,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 windows_sys::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
             );
             if raw != 0 {
-                let tx = &*(raw as *const std::sync::mpsc::Sender<TrayAction>);
-                let _ = tx.send(action);
+                let slot = &*(raw as *const TraySlot);
+                let _ = slot.tx.send(action);
+                (slot.wake)();
             }
         }
         return 0;

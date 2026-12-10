@@ -96,8 +96,8 @@ impl super::App {
 
     /// 回到隐藏态：挪到屏幕外并清空所有临时状态。
     ///
-    /// 注意不能用 `Visible(false)`：Windows 下窗口不可见后重绘回调会停，
-    /// 双击 Ctrl 的轮询和剪贴板事件都会睡死。
+    /// 注意不能用 `Visible(false)`：Windows 下窗口不可见后，这扇窗的重绘回调会停。
+    /// 热键和剪贴板改由自己的消息循环叫醒事件循环，但窗口本身仍要留着。
     pub(crate) fn go_hidden(&mut self, ctx: &Context) {
         // 录制中退出编辑：先把录制收尾（后台线程保存），再隐藏窗口。
         if self.recorder.is_some() {
@@ -125,6 +125,8 @@ impl super::App {
         // 下一次框选会重新抓屏，历史/贴图走各自的加载路径，不依赖这里的残留。
         self.frozen = None;
         self.frozen_tex = None;
+        self.window_list.clear();
+        self.window_list_rx = None;
         self.preview_tex = None;
         self.preview_dirty = false;
         // 大块缓冲刚释放，主动把工作集还给系统（Windows 下 RSS 会立刻回落）。

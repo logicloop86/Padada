@@ -1,26 +1,51 @@
-//! 全局快捷键（Windows）：RegisterHotKey + 修饰键双击轮询。
+//! 全局快捷键（Windows）：`RegisterHotKey` + 修饰键的 Raw Input。
 //!
-//! 为什么不是低层键盘钩子：RegisterHotKey 由系统分发 WM_HOTKEY，不进内核钩子链，
-//! 杀软误报率低、进程退出即自动注销。双击修饰键（默认双击 Ctrl）没有对应的
-//! 系统消息，只能用 GetAsyncKeyState 轮询 15ms，两者跑在同一个线程里。
+//! 普通快捷键由系统投递 `WM_HOTKEY`。双击 Ctrl 没有对应的系统热键，
+//! 以前用 `GetAsyncKeyState` 每 15ms 轮询，空闲时线程无法睡眠。
+//! 现在键盘事件经 `WM_INPUT` 进来，线程阻塞在 `GetMessage` 上，没按键就不醒。
+//!
+//! 不用低层键盘钩子：Raw Input 带 `RIDEV_INPUTSINK`、不带 `NOLEGACY`，
+//! 只旁路观察，按键照常送给前台程序。注册失败时退回 15ms 轮询，双击不会丢。
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use padada_core::shortcut::{Action, Key, Trigger, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_ALT as W_MOD_ALT,
-    MOD_CONTROL as W_MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT as W_MOD_SHIFT, VK_CONTROL, VK_LWIN,
-    VK_MENU, VK_RWIN, VK_SHIFT,
+use padada_core::shortcut::{Action, Trigger};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
+use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_INPUTSINK};
+
+mod keys;
+use keys::{alt_down, logical_mod, mod_down, vk_for, win_mods, ModBits};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PeekMessageW, PostMessageW,
+    RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, PM_REMOVE, WM_HOTKEY, WM_INPUT, WNDCLASSW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY};
 
 use crate::api::{HotkeyBackend, HotkeyControl, HotkeyEvent, HotkeyService};
 
 const DOUBLE_TAP_MS: u128 = 420;
 const POLL_MS: u64 = 15;
+/// 设置页改完绑定后，踢醒阻塞的消息循环。
+const WM_RELOAD: u32 = 0x8002;
+const RI_KEY_BREAK: u16 = 1;
+
+static CLASS_NAME: [u16; 13] = utf16(b"PadadaHotkey");
+
+const fn utf16(bytes: &[u8]) -> [u16; 13] {
+    let mut out = [0u16; 13];
+    let mut i = 0;
+    while i < bytes.len() {
+        out[i] = bytes[i] as u16;
+        i += 1;
+    }
+    out
+}
 
 /// Windows 全局按键后端。
 pub struct WinHotkey;
@@ -33,14 +58,25 @@ impl HotkeyBackend for WinHotkey {
     fn spawn(
         &self,
         bindings: &BTreeMap<String, String>,
-        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+        wake: Arc<dyn Fn() + Send + Sync>,
     ) -> HotkeyService {
         let (events_tx, events) = channel::<HotkeyEvent>();
         let (updates_tx, updates) = channel::<BTreeMap<String, String>>();
+        let slot = Arc::new(AtomicIsize::new(0));
+        let posted = slot.clone();
+        let kick = Arc::new(move || {
+            let h = posted.load(Ordering::Acquire);
+            if h != 0 {
+                unsafe { PostMessageW(h as HWND, WM_RELOAD, 0, 0) };
+            }
+        });
         let initial = bindings.clone();
-        thread::spawn(move || run(initial, updates, events_tx, wake));
+        thread::Builder::new()
+            .name("padada-hotkey".into())
+            .spawn(move || run(initial, updates, events_tx, wake, slot))
+            .ok();
         HotkeyService {
-            control: HotkeyControl::new(updates_tx),
+            control: HotkeyControl::with_kick(updates_tx, kick),
             events,
         }
     }
@@ -66,28 +102,134 @@ fn run(
     initial: BTreeMap<String, String>,
     updates: Receiver<BTreeMap<String, String>>,
     events: Sender<HotkeyEvent>,
-    wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    slot: Arc<AtomicIsize>,
+) {
+    let hwnd = unsafe { create_window() };
+    if hwnd.is_null() || !register_raw_input(hwnd) {
+        run_polling(initial, updates, events, wake);
+        return;
+    }
+    slot.store(hwnd as isize, Ordering::Release);
+    let mut bound = parse_bindings(&initial);
+    let mut registered = register(hwnd, &bound);
+    let mut taps = [Tap::default(); 4];
+    let mut mods = ModBits::default();
+    // 窗口句柄公布之前到达的重绑定，在进入阻塞之前先消化掉。
+    apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps);
+
+    let mut msg: MSG = unsafe { std::mem::zeroed() };
+    loop {
+        let got = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
+        if got == 0 || got == -1 {
+            break;
+        }
+        if msg.message == WM_RELOAD {
+            apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps);
+            continue;
+        }
+        if msg.message == WM_HOTKEY {
+            dispatch_hotkey(msg.wParam as i32, &registered, mods.down(1), &events, &wake);
+            continue;
+        }
+        if msg.message == WM_INPUT {
+            if let Some(edge) = mods.on_input(msg.lParam) {
+                on_mod_edge(edge, &bound, &mut taps, mods.down(1), &events, &wake);
+            }
+            continue;
+        }
+        unsafe {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    unregister(hwnd, &registered);
+}
+
+fn apply_updates(
+    hwnd: HWND,
+    updates: &Receiver<BTreeMap<String, String>>,
+    bound: &mut Vec<Bound>,
+    registered: &mut Vec<(i32, Action)>,
+    taps: &mut [Tap; 4],
+) {
+    let mut latest = None;
+    while let Ok(next) = updates.try_recv() {
+        latest = Some(next);
+    }
+    let Some(next) = latest else {
+        return;
+    };
+    unregister(hwnd, registered);
+    *bound = parse_bindings(&next);
+    *registered = register(hwnd, bound);
+    *taps = [Tap::default(); 4];
+}
+
+fn register_raw_input(hwnd: HWND) -> bool {
+    let device = RAWINPUTDEVICE {
+        usUsagePage: 0x01,
+        usUsage: 0x06,
+        dwFlags: RIDEV_INPUTSINK,
+        hwndTarget: hwnd,
+    };
+    unsafe { RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+}
+
+unsafe fn create_window() -> HWND {
+    let instance = GetModuleHandleW(std::ptr::null());
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(wnd_proc),
+        hInstance: instance,
+        lpszClassName: CLASS_NAME.as_ptr(),
+        ..std::mem::zeroed()
+    };
+    RegisterClassW(&class);
+    CreateWindowExW(
+        0,
+        CLASS_NAME.as_ptr(),
+        std::ptr::null(),
+        0,
+        0,
+        0,
+        0,
+        0,
+        HWND_MESSAGE,
+        std::ptr::null_mut(),
+        instance,
+        std::ptr::null(),
+    )
+}
+
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// Raw Input 不可用时的旧路径：15ms 轮询。功能保持，只是空闲 CPU 退回到改之前。
+fn run_polling(
+    initial: BTreeMap<String, String>,
+    updates: Receiver<BTreeMap<String, String>>,
+    events: Sender<HotkeyEvent>,
+    wake: Arc<dyn Fn() + Send + Sync>,
 ) {
     let mut bound = parse_bindings(&initial);
-    let mut registered = register(&bound);
+    let mut registered = register(std::ptr::null_mut(), &bound);
     let mut taps = [Tap::default(); 4];
-
     loop {
-        while let Ok(next) = updates.try_recv() {
-            unregister(&registered);
-            bound = parse_bindings(&next);
-            registered = register(&bound);
-            taps = [Tap::default(); 4];
+        apply_updates(std::ptr::null_mut(), &updates, &mut bound, &mut registered, &mut taps);
+        drain_hotkeys(&registered, &events, &wake);
+        let downs = [mod_down(0), mod_down(1), mod_down(2), mod_down(3)];
+        for i in 0..4 {
+            if downs[i] && !taps[i].was_down {
+                note_press(i, &bound, &mut taps, alt_down(), &events, &wake);
+            }
+            taps[i].was_down = downs[i];
         }
-
-        drain_messages(&registered, &events, &wake);
-        poll_double_taps(&bound, &mut taps, &events, &wake);
-
         thread::sleep(Duration::from_millis(POLL_MS));
     }
 }
 
-fn register(bound: &[Bound]) -> Vec<(i32, Action)> {
+fn register(hwnd: HWND, bound: &[Bound]) -> Vec<(i32, Action)> {
     let mut out = Vec::new();
     for (i, b) in bound.iter().enumerate() {
         if !b.action.is_global() {
@@ -99,9 +241,8 @@ fn register(bound: &[Bound]) -> Vec<(i32, Action)> {
         let Some(vk) = vk_for(key) else {
             continue;
         };
-        // id 必须非零且进程内唯一；用 1 起的序号。
         let id = (i + 1) as i32;
-        let ok = unsafe { RegisterHotKey(std::ptr::null_mut(), id, win_mods(mods), vk) };
+        let ok = unsafe { RegisterHotKey(hwnd, id, win_mods(mods), vk) };
         if ok != 0 {
             out.push((id, b.action));
         }
@@ -109,18 +250,18 @@ fn register(bound: &[Bound]) -> Vec<(i32, Action)> {
     out
 }
 
-fn unregister(registered: &[(i32, Action)]) {
+fn unregister(hwnd: HWND, registered: &[(i32, Action)]) {
     for (id, _) in registered {
         unsafe {
-            UnregisterHotKey(std::ptr::null_mut(), *id);
+            UnregisterHotKey(hwnd, *id);
         }
     }
 }
 
-fn drain_messages(
+fn drain_hotkeys(
     registered: &[(i32, Action)],
     events: &Sender<HotkeyEvent>,
-    wake: &std::sync::Arc<dyn Fn() + Send + Sync>,
+    wake: &Arc<dyn Fn() + Send + Sync>,
 ) {
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
@@ -128,21 +269,28 @@ fn drain_messages(
         if has == 0 {
             break;
         }
-        if msg.message != WM_HOTKEY {
-            continue;
+        if msg.message == WM_HOTKEY {
+            dispatch_hotkey(msg.wParam as i32, registered, alt_down(), events, wake);
         }
-        let id = msg.wParam as i32;
-        if let Some((_, action)) = registered.iter().find(|(i, _)| *i == id) {
-            if events
-                .send(HotkeyEvent {
-                    action: *action,
-                    countdown: *action == Action::Capture && alt_down(),
-                })
-                .is_ok()
-            {
-                wake();
-            }
-        }
+    }
+}
+
+fn dispatch_hotkey(
+    id: i32,
+    registered: &[(i32, Action)],
+    countdown: bool,
+    events: &Sender<HotkeyEvent>,
+    wake: &Arc<dyn Fn() + Send + Sync>,
+) {
+    let Some((_, action)) = registered.iter().find(|(i, _)| *i == id) else {
+        return;
+    };
+    emit(*action, countdown && *action == Action::Capture, events, wake);
+}
+
+fn emit(action: Action, countdown: bool, events: &Sender<HotkeyEvent>, wake: &Arc<dyn Fn() + Send + Sync>) {
+    if events.send(HotkeyEvent { action, countdown }).is_ok() {
+        wake();
     }
 }
 
@@ -152,128 +300,45 @@ struct Tap {
     last_press: Option<Instant>,
 }
 
-/// 四个逻辑修饰键：Ctrl / Alt / Shift / Win。Windows 上把 ⌘ 当作 Ctrl，
-/// 因为 core 的 MOD_META 在 macOS 是 ⌘、在本项目所有平台语义里都指"主修饰键"。
-fn poll_double_taps(
+fn on_mod_edge(
+    index: usize,
     bound: &[Bound],
     taps: &mut [Tap; 4],
+    alt_held: bool,
     events: &Sender<HotkeyEvent>,
-    wake: &std::sync::Arc<dyn Fn() + Send + Sync>,
+    wake: &Arc<dyn Fn() + Send + Sync>,
 ) {
-    let downs = [mod_down(0), mod_down(1), mod_down(2), mod_down(3)];
+    note_press(index, bound, taps, alt_held, events, wake);
+    taps[index].was_down = true;
+}
+
+fn note_press(
+    index: usize,
+    bound: &[Bound],
+    taps: &mut [Tap; 4],
+    alt_held: bool,
+    events: &Sender<HotkeyEvent>,
+    wake: &Arc<dyn Fn() + Send + Sync>,
+) {
+    let tap = &mut taps[index];
     let now = Instant::now();
-    for (i, tap) in taps.iter_mut().enumerate() {
-        let down = downs[i];
-        if down && !tap.was_down {
-            if let Some(prev) = tap.last_press {
-                if now.duration_since(prev).as_millis() <= DOUBLE_TAP_MS {
-                    tap.last_press = None;
-                    for b in bound {
-                        if let Trigger::DoubleMod(m) = b.trigger {
-                            if logical_mod(m) == i {
-                                if events
-                                    .send(HotkeyEvent {
-                                        action: b.action,
-                                        countdown: b.action == Action::Capture && alt_down(),
-                                    })
-                                    .is_ok()
-                                {
-                                    wake();
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    tap.last_press = Some(now);
+    let fire = tap.last_press.is_some_and(|prev| now.duration_since(prev).as_millis() <= DOUBLE_TAP_MS);
+    if fire {
+        tap.last_press = None;
+        for b in bound {
+            if let Trigger::DoubleMod(m) = b.trigger {
+                if logical_mod(m) == index {
+                    emit(
+                        b.action,
+                        b.action == Action::Capture && alt_held,
+                        events,
+                        wake,
+                    );
                 }
-            } else {
-                tap.last_press = Some(now);
             }
         }
-        tap.was_down = down;
-    }
-}
-
-fn logical_mod(m: u8) -> usize {
-    if m & MOD_META != 0 {
-        0
-    } else if m & MOD_ALT != 0 {
-        1
-    } else if m & MOD_SHIFT != 0 {
-        2
     } else {
-        0
+        tap.last_press = Some(now);
     }
 }
 
-fn mod_down(i: usize) -> bool {
-    let vk = match i {
-        0 => VK_CONTROL,
-        1 => VK_MENU,
-        2 => VK_SHIFT,
-        _ => VK_LWIN,
-    };
-    if unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 } {
-        return true;
-    }
-    i == 3 && unsafe { (GetAsyncKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0 }
-}
-
-fn alt_down() -> bool {
-    unsafe { (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 }
-}
-
-fn win_mods(mods: u8) -> u32 {
-    let mut out = MOD_NOREPEAT;
-    if mods & MOD_ALT != 0 {
-        out |= W_MOD_ALT;
-    }
-    if mods & MOD_CTRL != 0 {
-        out |= W_MOD_CONTROL;
-    }
-    if mods & MOD_SHIFT != 0 {
-        out |= W_MOD_SHIFT;
-    }
-    // MOD_META 在 macOS 是 ⌘；Windows 没有 ⌘，映射成 Ctrl，
-    // 否则默认的「⌘S」会被注册成 Win+S，与系统搜索冲突。
-    if mods & MOD_META != 0 {
-        out |= W_MOD_CONTROL;
-    }
-    out
-}
-
-fn vk_for(key: Key) -> Option<u32> {
-    Some(match key {
-        Key::Char(c) => match c.to_ascii_uppercase() {
-            'A'..='Z' | '0'..='9' => c.to_ascii_uppercase() as u32,
-            ',' => 0xBC,
-            '.' => 0xBE,
-            '/' => 0xBF,
-            ';' => 0xBA,
-            '\'' => 0xDE,
-            '[' => 0xDB,
-            ']' => 0xDD,
-            '\\' => 0xDC,
-            '-' => 0xBD,
-            '=' => 0xBB,
-            '`' => 0xC0,
-            _ => return None,
-        },
-        Key::F(n) if (1..=12).contains(&n) => 0x70 + (n as u32 - 1),
-        Key::Left => 0x25,
-        Key::Up => 0x26,
-        Key::Right => 0x27,
-        Key::Down => 0x28,
-        Key::Space => 0x20,
-        Key::Enter => 0x0D,
-        Key::Escape => 0x1B,
-        Key::Tab => 0x09,
-        Key::Backspace => 0x08,
-        Key::Delete => 0x2E,
-        Key::Home => 0x24,
-        Key::End => 0x23,
-        Key::PageUp => 0x21,
-        Key::PageDown => 0x22,
-        _ => return None,
-    })
-}

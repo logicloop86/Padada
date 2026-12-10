@@ -4,6 +4,7 @@
 //! 「用户点了哪一项」，不关心图标画在哪。
 
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 
 /// 用户从托盘菜单点到的动作。
 ///
@@ -61,12 +62,17 @@ pub enum TrayCommand {
 /// 控制已经在跑的托盘线程。不支持的平台上发送会被丢掉。
 pub struct TrayControl {
     tx: Option<Sender<TrayCommand>>,
+    /// 指令进通道后叫醒阻塞的托盘消息循环。
+    kick: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl TrayControl {
     pub fn set_visible(&self, visible: bool, labels: TrayLabels) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(TrayCommand::SetVisible { visible, labels });
+        }
+        if let Some(kick) = &self.kick {
+            kick();
         }
     }
 }
@@ -77,7 +83,12 @@ pub trait TrayBackend: Send + Sync {
 
     /// 拉起托盘线程。图标默认不显示，等 `set_visible(true)`。
     /// 不支持时返回一个发不出去的控制器和一条已经关闭的通道。
-    fn spawn(&self) -> (TrayControl, Receiver<TrayAction>);
+    ///
+    /// `wake` 在用户点了菜单之后调用，让主线程去收 `TrayAction`。
+    fn spawn(
+        &self,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> (TrayControl, Receiver<TrayAction>);
 }
 
 /// macOS 占位与 Linux 预留共用这一份：没有第二套「空通道」写法。
@@ -86,12 +97,30 @@ pub trait TrayBackend: Send + Sync {
 #[allow(dead_code)]
 pub fn unsupported_tray() -> (TrayControl, Receiver<TrayAction>) {
     let (_tx, rx) = channel();
-    (TrayControl { tx: None }, rx)
+    (
+        TrayControl {
+            tx: None,
+            kick: None,
+        },
+        rx,
+    )
 }
 
 /// 由**有真实托盘实现**的平台后端调用（当前是 Windows）。
 /// macOS 走 `unsupported_tray()`，所以这里在 macOS 构建中是 dead_code。
 #[allow(dead_code)]
 pub(crate) fn connected_tray(tx: Sender<TrayCommand>) -> TrayControl {
-    TrayControl { tx: Some(tx) }
+    TrayControl { tx: Some(tx), kick: None }
+}
+
+/// Windows 托盘线程阻塞在 `GetMessage` 上，发指令之后还要 `PostMessage` 才醒得来。
+#[allow(dead_code)]
+pub(crate) fn connected_tray_with_kick(
+    tx: Sender<TrayCommand>,
+    kick: Arc<dyn Fn() + Send + Sync>,
+) -> TrayControl {
+    TrayControl {
+        tx: Some(tx),
+        kick: Some(kick),
+    }
 }

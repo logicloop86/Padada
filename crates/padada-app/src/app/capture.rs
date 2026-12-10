@@ -58,10 +58,19 @@ impl App {
 
     /// 抓指定的一块屏并进入框选态（倒计时结束后走这条，避免指针移动换了屏）。
     pub(crate) fn begin_capture_on(&mut self, ctx: &Context, bounds: Rect) {
+        // 窗口枚举和抓屏互不依赖。枚举放后台，抓屏在主线程，两边重叠。
+        // 抓屏通常更慢，等它返回时窗口列表多半已经在通道里。
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(platform_windows::list_top_windows());
+        });
+        self.window_list.clear();
+        self.window_list_rx = Some(rx);
         // 只抓这一块屏，拿它的**原分辨率**图像。
         // 不走"拼整张虚拟桌面"：那样多屏异倍率时会被统一采样，
         // 副屏（2x）的图会被压成 1x，截出来是模糊的。
         let Ok(snapshot) = padada_platform::capture_screen(bounds) else {
+            self.window_list_rx = None;
             self.toast("抓屏失败");
             return;
         };
@@ -76,7 +85,7 @@ impl App {
             1.0
         };
         self.frozen = Some(std::sync::Arc::new(view_img));
-        self.window_list = platform_windows::list_top_windows();
+        self.poll_window_list();
         self.selection = None;
         self.selection_is_window = false;
         self.hover_window = None;
@@ -464,7 +473,22 @@ impl App {
     // 视图
     // ------------------------------------------------------------------
 
+    pub(crate) fn poll_window_list(&mut self) {
+        let Some(rx) = self.window_list_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(list) => {
+                self.window_list = list;
+                self.window_list_rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.window_list_rx = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
     pub(crate) fn view_capture(&mut self, ui: &mut Ui) {
+        self.poll_window_list();
         let ctx = ui.ctx().clone();
         let (Some(tex_handle), Some(frozen)) = (self.frozen_tex.clone(), self.frozen.as_ref())
         else {

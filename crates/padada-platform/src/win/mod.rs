@@ -12,6 +12,7 @@
 
 mod audio;
 mod autostart;
+mod clipboard_watch;
 mod clock;
 mod d3d;
 mod fonts;
@@ -31,6 +32,7 @@ mod tray;
 
 pub use audio::WinAudio;
 pub use autostart::WinAutoStart;
+pub use clipboard_watch::spawn as spawn_clipboard_watch;
 pub use clock::WinClock;
 pub use fonts::WinFonts;
 pub use hotkey::WinHotkey;
