@@ -124,7 +124,7 @@ pub struct EditorView<'a> {
     /// 展开的调色盘是否打开。
     pub color_panel: bool,
     pub toast: Option<&'a str>,
-    pub scale_hint: Option<&'a str>,
+    pub scale_hint: Option<String>,
 }
 
 pub struct CaptureDragPreview<'a> {
@@ -185,6 +185,11 @@ pub fn frozen_rect_on_screen(
 }
 
 
+/// 画布缩放的范围。0.25 以下没有可读性，4.0 以上早就变成马赛克；
+/// 与 CapCap「适应窗口 ↔ 必要时放大」的定位一致，不再给 0.1–8.0。
+pub const ZOOM_MIN: f32 = 0.25;
+pub const ZOOM_MAX: f32 = 4.0;
+
 /// 编辑器的视图变换：缩放 + 平移。
 ///
 /// 等价于 CapCap 的 EditorScrollView + presentationScale：画布尺寸 = 图像尺寸 ×
@@ -200,7 +205,7 @@ pub struct Viewport {
 impl Viewport {
     pub fn new(zoom: f32, pan: egui::Vec2) -> Self {
         Self {
-            zoom: zoom.clamp(0.1, 8.0),
+            zoom: zoom.clamp(ZOOM_MIN, ZOOM_MAX),
             pan,
         }
     }
@@ -236,7 +241,7 @@ pub fn canvas_layout(
     offset: egui::Vec2,
 ) -> (egui::Rect, f32) {
     let (iw, ih) = (image_size.0.max(1) as f32, image_size.1.max(1) as f32);
-    let zoom = zoom.clamp(0.1, 8.0);
+    let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     let (rect, spx) = match preferred {
         Some(r) => {
             let base = (r.width() / iw).min(r.height() / ih).max(0.0001);

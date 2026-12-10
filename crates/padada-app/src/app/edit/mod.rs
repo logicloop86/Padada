@@ -1236,23 +1236,25 @@ impl App {
                 cmd && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)),
                 cmd && i.key_pressed(Key::Minus),
                 cmd && i.key_pressed(Key::Num0),
-                // 滚轮直接缩放（不需要按 Ctrl）；Ctrl+滚轮同样生效。
-                i.smooth_scroll_delta.y,
+                // 只有 Ctrl+滚轮才缩放：裸滚轮留给「滚动画布」，
+                // 两件事抢同一个手势就会互相打架（对齐 CapCap 的滚动视图语义）。
+                if cmd { i.smooth_scroll_delta.y } else { 0.0 },
             )
         });
         if zoom_reset {
             self.canvas_zoom = 1.0;
         }
         if zoom_in {
-            self.canvas_zoom = (self.canvas_zoom * 1.2).min(8.0);
+            self.canvas_zoom =
+                (self.canvas_zoom * 1.2).min(padada_ui::editor::ZOOM_MAX);
         }
         if zoom_out {
-            self.canvas_zoom = (self.canvas_zoom / 1.2).max(0.1);
+            self.canvas_zoom =
+                (self.canvas_zoom / 1.2).max(padada_ui::editor::ZOOM_MIN);
         }
         if wheel != 0.0 {
-            self.canvas_zoom =
-                (self.canvas_zoom * (1.0 + wheel * 0.0015)).clamp(0.1, 8.0);
-            self.debug_log(&format!("zoom {:.3}", self.canvas_zoom));
+            self.canvas_zoom = (self.canvas_zoom * (1.0 + wheel * 0.0015))
+                .clamp(padada_ui::editor::ZOOM_MIN, padada_ui::editor::ZOOM_MAX);
         }
         let handling_capture_drag = self.drag.is_capture_adjustment();
         if matches!(self.drag, Drag::ResizingSelection { .. } | Drag::MovingSelection { .. })
@@ -1430,6 +1432,21 @@ impl App {
             painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_rgb(0x0B, 0x0B, 0x0C));
         }
 
+        // 非 100% 时底部提示换成倍率，并说明怎么复位（Ctrl+0）。
+        // i18n::tr 只接受 'static 文案，倍率是动态数字，所以这里按语言分支。
+        let zoom_hint: Option<String> = if (self.canvas_zoom - 1.0).abs() > 0.001 {
+            let pct = self.canvas_zoom * 100.0;
+            Some(match self.settings.lang {
+                padada_core::i18n::Lang::Zh => {
+                    format!("缩放 {pct:.0}% · Ctrl+0 复位 · Esc 取消")
+                }
+                padada_core::i18n::Lang::En => {
+                    format!("Zoom {pct:.0}% · Ctrl+0 to reset · Esc to cancel")
+                }
+            })
+        } else {
+            None
+        };
         let view = EditorView {
             texture: &tex_handle,
             // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
@@ -1474,7 +1491,7 @@ impl App {
             eyedropper: self.eyedropper,
             color_panel: self.color_panel,
             toast: self.toast_text(),
-            scale_hint: None,
+            scale_hint: zoom_hint,
         };
         let frame = editor::show(ui, &view);
         {
