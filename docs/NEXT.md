@@ -2,7 +2,7 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 当前状态（2026-12-10 23:10，master @ 73a6cc9 之后）
+## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 
 - 已修复：
   - 抓屏 DXGI（默认关，`PADADA_FAST_CAPTURE=1`）、窗口枚举原生实现、空闲事件化、拖拽局部重画、
@@ -11,6 +11,8 @@
     外圈反色 hairline；验收截图 `docs/magnifier-live-lens.png`。
   - **放大镜取样点脱离镜片**（`ca001c4`）：拖动镜片钉住旧取样点（CapCap 的 `translatedPreservingSourceFocus`），
     镜片保留原处内容 + 连线/小圆圈指示取样位置；验收截图 `docs/magnifier-source-focus.png`。
+  - **放大镜取样圈可拖动**（`bc1fd15`）：`Drag::MagnifierSource` 拖动指示圈/连线改地址，
+    拖回镜片圆心 8pt 内重置为经典放大镜；验收截图 `docs/magnifier-source-handle.png`。
   - **双击 Ctrl 真修好**（`283982f`）：左侧修饰键 Raw Input 报通用码（左 Ctrl=0x11），旧映射只认 0xA2；
     加上键盘 Raw Input 是"后注册覆盖先注册"、会被 winit 抢走 → 改成首帧启动 + 注册归属守卫。
 - 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip；本轮已更新，SHA256 `B70D2A2D…6421`，`--tray` 启动）。
@@ -27,6 +29,15 @@
   校验 `writeDac=true` / `writeOwner=true`；备份与回滚脚本在 `D:\AiProjects\padada-acl-recovery\`。
 - 另清掉 `.git\objects` 下 1544 个只读属性文件（会影响 gc/repack 与部分工具的写探测）。
 - git 本身写入正常（建分支/提交实测通过）；"另一个 AI 合不进来"是它的沙箱挡的 + 改动压根没提交。
+## 并发协作注意（2026-12-10 23:40）
+
+- 同一份 checkout 上同时有另一个 agent 在工作（分支 `feat/editor-per-tool-color`，提交 `fec3124`）。
+  主干的 `edit/mod.rs` 一度被误提交了它的半成品切片（`7758b45`），已由 `01b634a` 撤回，功能保留在该分支。
+- 同一个工作区并发操作会互相覆盖**未提交**改动：本轮「取样圈」的实现被覆盖过一次，已补回 `bc1fd15`。
+  多 agent 必须用独立 worktree（当前 `D:\AiProjects\padada-master-repair` 是 master 的 worktree），或约定只在一个会话里提交。
+- 当前 master（`4fa273a`）= 放大镜三件套（实时镜片 / 取样点脱离 / 取样圈拖动），**不含**「每工具独立颜色」；
+  那份在 `feat/editor-per-tool-color`，尚未合并。
+
 ## 1. 编辑态内存 170MB → ~120MB（下一步）
 
 - 非整屏选区时 `frozen`(23.6MB) 与 `frozen_tex`(23.6MB) 都留着，其实文档已持有底图；
@@ -69,7 +80,18 @@
 - 空闲隐藏 5.9MB / 0.156% CPU；设置窗 38MB；框选 135MB；编辑 170MB（4K@200%，release）。
 - 抓屏 GDI 66.7ms；`PADADA_FAST_CAPTURE=1` 时 DXGI 8.9–11.3ms（+49MB）。
 - 窗口枚举、单测（186 条）、`cargo check --workspace` 0 warning。
-## 交接（2026-12-10 22:25，master @ 33ac5a3）
+## 交接（2026-12-10 23:40，master @ 4fa273a）
+
+最新已完成（放大镜取样圈可拖动，`bc1fd15` → merge `4fa273a`）：
+
+- core 新增 `Annotation::drag_source(p, reset_distance)`（取样点跟指针走；离镜片圆心不足阈值则重置为 None）
+  与 `magnifier_source_hit`（指示圈半径 + 容差，或距连线 ≤ max(容差, 6)），`hit_test` 复用后者。
+- app 新增 `Drag::MagnifierSource { id }`：Select 工具按下时，命中这颗放大镜的取样圈/连线就进它，否则才走「移动标注」；
+  手势阈值 8pt（CapCap 的 `sourceResetDistance`）用 `8.0 / map.scale` 折成图片像素。
+- 预览/导出不用改：两者早就用 `magnifier_source_geometry` 画连线 + 指示圈、采样读 `source`。
+- 验收：release，造镜片（1100,800）→ 拖到 (1550,1150) → 把指示圈拖到 (1980,640)：镜片显示该处 "the toolbar outside still…"
+  的放大片段（`docs/magnifier-source-handle.png`）；逐像素与「2 倍采样 (1980,640)」平均差 5.55、与「镜片下方」差 20.45；
+  拖回镜片中心释放 → 指示圈与连线消失。core 103 / ui 60 条单测全过。
 
 本轮已完成（放大镜实时镜片，`5b7235e` → merge `33ac5a3`）：
 
@@ -119,14 +141,8 @@
 
 下一步（按顺序，每条单开分支、`--no-ff` 合回 master、未验收不许合）：
 
-1. `feat/magnifier-source-handle`：**拖动取样圈本身**（现在只能靠拖镜片产生取样点，没法再改地址）。
-   CapCap 的行为（`capcap/Editor/Annotations.swift` + `EditCanvasView.swift`，已核对源码）：
-   指示圈半径 `max(12,min(24,radius*0.14))`（pt）、命中区 = 指示圈半径 + 5 或距连线 ≤ 6；
-   拖动时 `source = 指针下的画布点`，距镜片圆心 < `sourceResetDistance=8` 时重置为 `None`；
-   几何已就绪（`hit_test` 已含指示圈、`magnifier_source_geometry` 给出 start/end/radius），
-   只需新增 `Drag::MagnifierSource { id }` 与指针 → 画布点写回。
-2. `feat/editor-opt`（可选）：无标注时不烘预览纹理，画布直接借冻结帧纹理 + UV（省一张整屏纹理 + 一次烘焙）。
-3. 更早的清单仍在（见上）：编辑态内存 170MB→120MB、整行 SIMD 打包铺屏、`debug_log` 门控、
+1. `feat/editor-opt`（可选）：无标注时不烘预览纹理，画布直接借冻结帧纹理 + UV（省一张整屏纹理 + 一次烘焙）。
+2. 更早的清单仍在（见上）：编辑态内存 170MB→120MB、整行 SIMD 打包铺屏、`debug_log` 门控、
    吸附改 `WindowFromPoint`。
 
 自测工具（别靠肉眼猜）：
