@@ -103,6 +103,8 @@ pub struct EditorView<'a> {
     pub can_undo: bool,
     pub can_redo: bool,
     pub drafting: Option<&'a Annotation>,
+    /// 还没烘焙进预览纹理的标注：先矢量画上去，不等导出。
+    pub pending: &'a [Annotation],
     pub selected: Option<u64>,
     /// 选中标注对应的样式工具；Select 工具下据此显示样式条。
     pub selected_tool: Option<Tool>,
