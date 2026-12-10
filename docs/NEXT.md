@@ -2,13 +2,15 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 当前状态（2026-12-10 22:30，master @ 8b5209f 之后）
+## 当前状态（2026-12-10 23:05，master @ db0eb3f 之后）
 
 - 已修复：
   - 抓屏 DXGI（默认关，`PADADA_FAST_CAPTURE=1`）、窗口枚举原生实现、空闲事件化、拖拽局部重画、
     折线 miter limit、**预览描边改真圆角连接 + 圆头收笔（与导出同形）**。
   - **放大镜实时镜片**（`5b7235e`）：编辑器里拖动即采样画布纹理（48 段圆 mesh），环宽与导出共用一条规则，
     外圈反色 hairline；验收截图 `docs/magnifier-live-lens.png`。
+  - **放大镜取样点脱离镜片**（`ca001c4`）：拖动镜片钉住旧取样点（CapCap 的 `translatedPreservingSourceFocus`），
+    镜片保留原处内容 + 连线/小圆圈指示取样位置；验收截图 `docs/magnifier-source-focus.png`。
   - **双击 Ctrl 真修好**（`283982f`）：左侧修饰键 Raw Input 报通用码（左 Ctrl=0x11），旧映射只认 0xA2；
     加上键盘 Raw Input 是"后注册覆盖先注册"、会被 winit 抢走 → 改成首帧启动 + 注册归属守卫。
 - 本地部署：`dist/padada-0.1.0-win64/padada.exe`（不打 zip；本轮已更新，SHA256 `9BD5A055…32DB`，`--tray` 启动）。
@@ -84,6 +86,22 @@
   hairline x=898..899；拖动中 vs 提交后的烘焙成品逐点平均差 7.0（三通道和，115,781 px）。
 - 测试：ui 53→59 条；`cargo test --workspace` 全过、`cargo check --workspace` 0 warning。
 
+本轮上一篇已完成（放大镜取样点脱离镜片，`ca001c4` → merge `db0eb3f`）：
+
+- `Annotation` 新增 `source: Option<Pt>`（图片像素，serde default）：放大镜取样的画布点；
+  None = 经典放大镜（取镜片圆心），旧文档/旧撤销快照自动兼容。
+- 拖动镜片本体走 `move_by`（鼠标拖拽 / 方向键微调）：第一次拖动把取样点钉在当时的镜片圆心，
+  之后镜片移走、取样点留在原处（CapCap 的 `translatedPreservingSourceFocus`）；
+  裁剪 / 画布原点变化仍走 `translate`（取样点跟着一起走）。**两条语义不能合并**。
+- 导出按取样点开「取样窗口」再以取样点为轴放大（取样点夹在画布内）；脱离镜片时画连线 + 指示圈。
+  几何只在 `core::annotation::magnifier_source_geometry` 一份，预览与导出共用。
+  指示圈半径 `(半径×0.28).clamp(24,48)` 图片像素 = CapCap 12–24pt 在 2x 屏上的像素值。
+- 命中测试把指示圈算进这条标注（点它 = 选中镜片）。
+- 验收：release、`--capture --capture-rect=553,346,1966,1075`，造镜片（中心 1100,800）后切「选择」拖到 (1550,1150)：
+  `docs/magnifier-source-focus.png`。镜片移动后内容 = 移动前同位置内容（平均差 2.56 / 111,009 px），
+  与新位置下方画面差 29.29（10,687 px 差 >60）→ 保留的是取样点内容。
+- 测试：core 100 / ui 60 条，`cargo test --workspace` 全过、`cargo check --workspace` 0 warning。
+
 上一轮已完成（编辑器坐标模型 + 放大镜松绑，保留备查）：
 
 - **编辑器只留一个坐标模型**：`padada_ui::editor::Viewport { zoom, pan }` + 唯一一对
@@ -101,9 +119,12 @@
 
 下一步（按顺序，每条单开分支、`--no-ff` 合回 master、未验收不许合）：
 
-1. `feat/magnifier-source-focus`：`Annotation` 加 `source: Option<Pt>`，导出按 source 采样
-   （对齐 CapCap 的 `translatedPreservingSourceFocus`），并画源区域指示框。
-   注意预览侧 `paint_magnifier_lens` 必须跟着改采样中心（现在是镜片圆心），否则预览与导出又分叉。
+1. `feat/magnifier-source-handle`：**拖动取样圈本身**（现在只能靠拖镜片产生取样点，没法再改地址）。
+   CapCap 的行为（`capcap/Editor/Annotations.swift` + `EditCanvasView.swift`，已核对源码）：
+   指示圈半径 `max(12,min(24,radius*0.14))`（pt）、命中区 = 指示圈半径 + 5 或距连线 ≤ 6；
+   拖动时 `source = 指针下的画布点`，距镜片圆心 < `sourceResetDistance=8` 时重置为 `None`；
+   几何已就绪（`hit_test` 已含指示圈、`magnifier_source_geometry` 给出 start/end/radius），
+   只需新增 `Drag::MagnifierSource { id }` 与指针 → 画布点写回。
 2. `feat/editor-opt`（可选）：无标注时不烘预览纹理，画布直接借冻结帧纹理 + UV（省一张整屏纹理 + 一次烘焙）。
 3. 更早的清单仍在（见上）：编辑态内存 170MB→120MB、整行 SIMD 打包铺屏、`debug_log` 门控、
    吸附改 `WindowFromPoint`。
@@ -117,6 +138,9 @@
 - 合成鼠标（本机实测可用）：脚本里先 `SetProcessDpiAwarenessContext(-4)`，再用
   `SetCursorPos` + `mouse_event(0x0002/0x0004)`；按住不放时直接截图 = "拖动中"的证据。
   脚本文件被执行策略拦住时用 `powershell -NoProfile -ExecutionPolicy Bypass -File`。
+- 本机工具条几何（1536×960 窗口、23 格）：bar 左 336px、首格中心 392px、格距 104px，
+  第 i 格中心 = `392 + 104·i`（放大镜 i=15 → 1952）；条体 y 1436..1546。点之前用 `GetPixel` 确认落点颜色是条底/图标，
+  否则会点在画布上（本轮就因为 y 差 30px 白跑一轮）。
 - 构建若遇到 cargo 谎报 Fresh（`target/` 指纹损坏时的老毛病），改用 `CARGO_TARGET_DIR=D:\padada-build`。
 
 环境注意：部署时先 `Remove-Item` 目标 exe 再拷（运行中的 exe 会让 `Copy-Item -Force` 静默失败），拷完比对哈希；
