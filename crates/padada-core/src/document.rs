@@ -16,13 +16,13 @@ const UNDO_LIMIT: usize = 120;
 /// 普通标注操作 image = None（不复制底图）；裁剪/旋转/美化这类整图操作
 /// 才把旧图移进快照，撤销时再换回来。这样 99% 的操作仍然很轻。
 struct Snapshot {
-    image: Option<RgbaImage>,
+    image: Option<std::sync::Arc<RgbaImage>>,
     annotations: Vec<Annotation>,
 }
 
 pub struct Doc {
     /// 底图（已裁到选区），坐标原点 = 图片左上角。
-    pub image: RgbaImage,
+    pub image: std::sync::Arc<RgbaImage>,
     pub annotations: Vec<Annotation>,
     next_id: u64,
     undo: Vec<Snapshot>,
@@ -31,6 +31,11 @@ pub struct Doc {
 
 impl Doc {
     pub fn new(image: RgbaImage) -> Self {
+        Self::from_arc(std::sync::Arc::new(image))
+    }
+
+    /// 已有共享底图时用这个：零拷贝。
+    pub fn from_arc(image: std::sync::Arc<RgbaImage>) -> Self {
         Self {
             image,
             annotations: Vec::new(),
@@ -47,7 +52,7 @@ impl Doc {
     /// 换底图（浮动编辑里改选区时用）：标注坐标由调用方平移。
     /// 撤销栈存的是旧坐标空间里的标注，换图后直接清空，避免撤销把标注拉回错位。
     pub fn replace_image(&mut self, image: RgbaImage) {
-        self.image = image;
+        self.image = std::sync::Arc::new(image);
         self.undo.clear();
         self.redo.clear();
     }
@@ -61,7 +66,7 @@ impl Doc {
     pub fn rotate_cw(&mut self) {
         let (_, h) = self.image.dimensions();
         let hf = h as f32;
-        let rotated = image::imageops::rotate90(&self.image);
+        let rotated = image::imageops::rotate90(&*self.image);
         // 先记录旧图 + 旧标注，再替换；这样旋转可以撤销/重做。
         self.commit_image(rotated);
         for a in &mut self.annotations {
@@ -85,7 +90,7 @@ impl Doc {
         if x1 <= x0 || y1 <= y0 {
             return false;
         }
-        let cropped = image::imageops::crop_imm(&self.image, x0, y0, x1 - x0, y1 - y0).to_image();
+        let cropped = image::imageops::crop_imm(&*self.image, x0, y0, x1 - x0, y1 - y0).to_image();
         self.commit_image(cropped);
         for a in &mut self.annotations {
             a.translate(-(x0 as f32), -(y0 as f32));
@@ -95,13 +100,13 @@ impl Doc {
 
     /// 美化：加留白、圆角与投影，铺在浅色渐变底上（可撤销）。
     pub fn beautify(&mut self) {
-        let beautified = crate::beautify::beautify(&self.image);
+        let beautified = crate::beautify::beautify(&*self.image);
         self.commit_image(beautified);
     }
 
     /// 把旧图移进撤销栈、换上新图（唯一入口）。
     fn commit_image(&mut self, new_image: RgbaImage) {
-        let old = std::mem::replace(&mut self.image, new_image);
+        let old = std::mem::replace(&mut self.image, std::sync::Arc::new(new_image));
         self.undo.push(Snapshot {
             image: Some(old),
             annotations: self.annotations.clone(),
@@ -163,7 +168,7 @@ impl Doc {
     /// 普通标注撤销不应复制/搬动那张几 MB 的底图。
     fn take_state(&mut self, include_image: bool) -> Snapshot {
         let image = if include_image {
-            Some(std::mem::replace(&mut self.image, RgbaImage::new(1, 1)))
+            Some(std::mem::replace(&mut self.image, std::sync::Arc::new(RgbaImage::new(1, 1))))
         } else {
             None
         };
