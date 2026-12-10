@@ -10,8 +10,7 @@ use windows::Graphics::Capture::{
     Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat};
-use windows::Win32::Foundation::{E_POINTER, HMODULE, POINT};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Foundation::{E_POINTER, POINT};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGIDevice};
 use windows::Win32::Graphics::Gdi::{
@@ -80,23 +79,8 @@ impl Capture {
             bottom: top + height,
             back: 1,
         };
-        let mut device = None;
-        let mut context = None;
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )?;
-        }
-        let device = device.context("Direct3D device unavailable")?;
-        let context = context.context("Direct3D context unavailable")?;
+        // 设备创建与抓屏后端共用一份（win::d3d），不在这里再写一遍。
+        let (device, context) = super::super::d3d::create_device()?;
         let dxgi_device: IDXGIDevice = device.cast()?;
         let runtime_device: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi_device)? }.cast()?;

@@ -70,6 +70,19 @@ pub trait ScreenBackend: Send + Sync {
     /// 也不会因为把多块异倍率的屏拼进同一张画布而丢掉 Retina 清晰度。
     fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError>;
 
+    /// 后台预热：把第一次抓屏要付的一次性开销提前付掉。
+    ///
+    /// 桌面复制第一次要建设备（本机实测 66–72ms）并拿首帧，如果等到用户按下
+    /// 快捷键才做，第一次截图反而比 GDI 还慢。app 启动时调一次，预热在后台线程里跑。
+    /// 默认什么都不做。
+    fn prewarm(&self) {}
+
+    /// 放掉为了提速而缓存的大块资源（staging 纹理、复制会话）。
+    ///
+    /// app 在退出编辑 / 回到隐藏态时调用，空闲内存就不会一直挂着几十 MB。
+    /// 默认什么都不做：GDI 路径本来就没有缓存。
+    fn flush_cache(&self) {}
+
     /// 抓整个虚拟桌面并拼成一张图。
     ///
     /// 语义是"跨屏一张图"，多屏不同倍率时按主屏倍率统一采样，

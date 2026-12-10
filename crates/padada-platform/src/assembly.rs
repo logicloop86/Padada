@@ -26,11 +26,11 @@ use crate::api::{
     ShellBackend, Snapshot, TranslateBackend, TranslateRequest, UploadBackend, UploadRequest,
     WindowBackend, WindowInfo, WindowPinBackend, DragBackend, InputBackend,
 };
-use crate::portable::{
-    PortableClipboard, PortableScreen, PortableTranslate, PortableUpload,
-};
+use crate::portable::{PortableClipboard, PortableTranslate, PortableUpload};
+// Windows 上屏幕采集与窗口枚举都换成了原生实现，这两份 portable 只服务
+// macOS / Linux；因此按平台条件引入，避免 Windows 构建里的 unused 警告。
 #[cfg(not(windows))]
-use crate::portable::PortableWindow;
+use crate::portable::{PortableScreen, PortableWindow};
 
 /// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
 struct Backend {
@@ -131,7 +131,7 @@ fn assemble() -> Backend {
     let drag = Box::new(crate::stub::StubDrag) as Box<dyn DragBackend>;
 
     Backend {
-        screen: Box::new(PortableScreen::new(screen_bounds_unit())),
+        screen: screen_backend(),
         window: window_backend(),
         clipboard: Box::new(PortableClipboard),
         hotkey,
@@ -150,6 +150,21 @@ fn assemble() -> Backend {
         window_pin,
         drag,
         input,
+    }
+}
+
+/// 屏幕采集后端。
+///
+/// Windows 走 DXGI 桌面复制（本机 3072×1920 实测 66.7ms → 个位数毫秒），
+/// 复制不可用时由 `win::screen` 自己回退 GDI；macOS / Linux 继续 xcap。
+fn screen_backend() -> Box<dyn ScreenBackend> {
+    #[cfg(windows)]
+    {
+        Box::new(crate::win::WinScreen::new(screen_bounds_unit()))
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(PortableScreen::new(screen_bounds_unit()))
     }
 }
 
@@ -301,6 +316,13 @@ pub fn monitors() -> Vec<MonitorInfo> {
 
 pub fn capture_virtual_screen() -> Result<Snapshot, PlatformError> {
     backend().screen.capture_virtual()
+}
+
+/// 后台预热抓屏后端（桌面复制第一次要建设备，几十毫秒）。
+///
+/// 只花一次，且在主屏上预热；调用方不必等它完成。
+pub fn prewarm_capture() {
+    std::thread::spawn(|| backend().screen.prewarm());
 }
 
 /// 抓一块屏（原分辨率）。框选窗口只铺一块屏，正常路径走这里。
@@ -557,6 +579,8 @@ pub fn permission_states() -> [PermissionState; PermissionKind::ALL.len()] {
 /// 把已释放的页还给系统（Windows）。隐藏/退出编辑后调用，RSS 会立刻回落。
 #[cfg(windows)]
 pub fn trim_working_set() {
+    // 先把抓屏后端缓存的大块资源放掉，再把已释放的页还给系统。
+    backend().screen.flush_cache();
     #[link(name = "kernel32")]
     extern "system" {
         fn GetCurrentProcess() -> isize;

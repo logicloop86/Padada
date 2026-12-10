@@ -197,6 +197,15 @@ python3 tools/ui_check.py                                          # 含静态�
 
 - 2026-12-10（旋转后的虚线）：预览侧 `paint_annotation` 的旋转分支（矩形 / 椭圆）过去只画 `closed_line`，勾了虚线再旋转就退回实线；导出侧 `core::export::shapes` 早就是"先按旋转后的点切段"，于是预览与成品不一致（铁律："预览 = 导出"）。现在旋转分支也走 `paint_dashed`，椭圆虚线采样 48→64 与不旋转的虚线分支对齐。验收改成**可量化的断言**而不是看图：`editor/annotation.rs` 新增 2 条测试，用 `Context::run_pass` 取回这一帧的 `Shape` —— 实线必须是 1 个闭合路径、虚线必须 >30 个 `LineSegment`，且每个虚线端点都落在**旋转后**的四条边上（容差 1.5px；旋转 0.3 弧度时四角离轴对齐包围盒约 15px，画成未旋转的框会被抓住）。反向验证：把虚线分支临时改回实线，测试立刻以「虚线矩形应当切成很多段，实际 1」失败，恢复后通过。`cargo test --workspace` 全过（ui 40→42），`cargo check --workspace` 0 warning。
 
+- 2026-12-10（Windows 抓屏换 DXGI 桌面复制）：`portable/screen.rs` 的 xcap/GDI 路径在 3072×1920 上实测**中位数 66.7ms**（min 65.4 / max 69.0，release，5 次），换成本机 `win/screen.rs` 的 DXGI Desktop Duplication 后**热路径 8.9ms**（同一台机器、同一块屏、release）。落地要点：
+  ① 复用而不是重写：显示器枚举、快照组装、GDI 回退全部走 `PortableScreen::capture_monitor_grab` / `grab_monitor`（新增在 portable 层，Windows 与 macOS 共用同一份 Snapshot 组装）；D3D11 设备创建抽到 `win/d3d.rs`，录屏（WGC）与抓屏共用，不再各建一次设备。
+  ② **黑帧**：新建的复制对象在桌面被合成进来之前会交付一张**全黑帧**（实测：`--capture` 冷启动抓到纯黑，框选背景整片黑）。处理 = 采样 32×32 判黑（<2% 亮点）→ 这次回退 GDI、**对象留着**；`prewarm` 在后台循环取帧直到拿到非黑帧，把这张黑帧消化在用户按快捷键之前。
+  ③ **预热**：第一次建设备实测 66–94ms、首帧另算，所以启动时后台跑 `prewarm_capture()`（**不持锁**建设备/复制对象，最后只做一次赋值 —— 第一版把整个 grab 放进预热线程，用户抓屏时主线程在锁上等了 199ms，比不预热还慢）。
+  ④ 降级：换屏、安全桌面、HDR/10bit、ACCESS_LOST、连续失败 3 次 → 一律静默回退 GDI，不弹错、不中断截图；`PADADA_DEBUG_CAPTURE=1` 打印走了哪条路与耗时。
+  ⑤ 内存：staging 纹理（24MB）与复制会话按会话缓存，回到隐藏态时 `go_hidden → trim_working_set → flush_cache` 一起放掉。实测 RSS：设置窗 87.8MB → 单屏 4K 框选态 166.4MB → 按 Esc 回隐藏 **28.5MB**。
+  验收：release 包常驻启动 → 移动鼠标 → 双击 Ctrl，日志 `DXGI 抓屏 8.91ms`，框选背景是真实桌面（截图确认）；`--capture` 冷启动走"黑帧→GDI 回退"，背景同样正确（截图确认）；新增 5 条单测（双候选矩形/分数缩放/坏 scale/黑帧判定/BGRA→RGBA 字节序）。`cargo test --workspace` 全过，`cargo check --workspace` 0 warning，`cargo clippy` 对新文件 0 告警。
+  未做：macOS 端仍走 xcap，ScreenCaptureKit 抓屏未接（本机无法验收），已在 `docs/NEXT.md` 单列一条。
+
 ## 已知差异待修（铁律六·12）
 
 | # | 位置 | 实测（我方） | 期望（原版） | 来源 | 状态 |

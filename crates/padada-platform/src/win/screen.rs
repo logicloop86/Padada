@@ -1,0 +1,570 @@
+//! 屏幕抓取（Windows 原生实现）：DXGI Desktop Duplication。
+//!
+//! # 为什么换掉 xcap/GDI
+//!
+//! xcap 在 Windows 上走 GDI（`BitBlt`）+ 逐像素 BGRA→RGBA。本机实测
+//! （3072×1920 @200%）：**中位数 66.7ms**（min 65.4 / max 69.0，5 次）。
+//! 桌面复制把"整屏拷贝"交给 GPU，CPU 只读一次 staging。
+//!
+//! # 失败必须降级，不许报错
+//!
+//! 桌面复制有一串"随时可能不成立"的前提：别的程序（录屏、远程桌面）已经在复制
+//! 这块屏、切到了安全桌面、HDR / 10bit 格式、显示器旋转、分辨率刚变。
+//! 任何一种都**不是错误**，只是这次走不通：一律回退到 `portable::screen` 的
+//! GDI 路径，用户看到的还是同一张截图，只是慢一点。
+//!
+//! 但"回退"不能变成"每次都先失败一次"：建 D3D 设备和 DXGI 工厂本身要几十毫秒，
+//! 实测失败回退整体从 66ms 涨到 117ms。所以连续失败 `MAX_FAILURES` 次后，
+//! 本进程内不再尝试桌面复制，安静走 GDI。
+//!
+//! # 静态桌面的坑
+//!
+//! `AcquireNextFrame` 只在该屏**发生更新**时给帧；桌面静止时会超时。
+//! 超时的那一刻把复制对象丢掉重建：新建对象的第一帧必定是当前画面。
+//! 设备本身缓存复用，重建只重做 `DuplicateOutput`。
+//!
+//! # 坐标
+//!
+//! 复用 `portable::screen` 的显示器枚举与快照组装（`capture_monitor_grab`），
+//! 本文件只负责"抓这一块屏的像素"。
+//!
+//! DXGI 的 `DesktopCoordinates` 用的是**调用进程的 DPI 上下文**：
+//! per-monitor-v2 的进程（padada 自己，winit 设的）给物理像素，
+//! DPI-unaware 的进程（诊断小工具）给虚拟化后的逻辑点。
+//! 所以匹配时两个矩形都认，不依赖调用方的 DPI 感知设置。
+
+use std::sync::Mutex;
+
+use anyhow::{anyhow, Context, Result};
+use image::RgbaImage;
+use padada_core::Rect;
+use windows::core::Interface;
+use windows::Win32::Graphics::Direct3D11::{
+    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
+    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
+};
+
+use crate::api::{BoundsUnit, MonitorInfo, PlatformError, ScreenBackend, Snapshot};
+use crate::portable::PortableScreen;
+use crate::win::d3d;
+
+/// 连续失败多少次之后不再尝试桌面复制。
+///
+/// 失败原因多半是环境性的（HDR / 远程桌面 / 别的程序占着复制会话），
+/// 但每次尝试都要建工厂、枚举输出，比 GDI 还亏，所以失败到阈值就安静回退。
+const MAX_FAILURES: u32 = 3;
+
+/// 抓屏后端（Windows）：桌面复制优先，任何前提不满足都回退 GDI。
+pub struct WinScreen {
+    /// 显示器枚举、快照组装、GDI 回退都在这一份里（铁律二：不写第二份）。
+    fallback: PortableScreen,
+    state: Mutex<State>,
+}
+
+struct State {
+    /// D3D 设备跨"重建复制对象"复用：建一次几十毫秒，不能每次都建。
+    device: Option<(ID3D11Device, ID3D11DeviceContext)>,
+    duplication: Option<Duplication>,
+    failures: u32,
+}
+
+impl WinScreen {
+    pub fn new(bounds_unit: BoundsUnit) -> Self {
+        Self {
+            fallback: PortableScreen::new(bounds_unit),
+            state: Mutex::new(State {
+                device: None,
+                duplication: None,
+                failures: 0,
+            }),
+        }
+    }
+
+    /// 抓一块屏的像素：先桌面复制，失败回退 GDI。
+    fn grab(&self, monitor: &MonitorInfo) -> Option<RgbaImage> {
+        let started = std::time::Instant::now();
+        let (key, alt) = desktop_keys(monitor);
+        let mut st = self.state.lock().ok()?;
+        if st.failures >= MAX_FAILURES {
+            return None;
+        }
+        // 换屏了：先丢掉旧对象再建新的（同一输出上挂两个复制对象会被系统拒绝）。
+        if st.duplication.as_ref().map(|d| d.key != key).unwrap_or(true) {
+            st.duplication = None;
+        }
+        if st.duplication.is_none() {
+            if st.device.is_none() {
+                match d3d::create_device() {
+                    Ok(device) => st.device = Some(device),
+                    Err(e) => {
+                        // 建设备失败是环境问题（驱动/会话），本进程就别再试了。
+                        st.failures = MAX_FAILURES;
+                        debug(format_args!("Direct3D 设备不可用，改用 GDI：{e}"));
+                        return None;
+                    }
+                }
+            }
+            let (device, context) = st.device.as_ref()?;
+            match Duplication::open(key, alt, device, context) {
+                Ok(dup) => st.duplication = Some(dup),
+                Err(e) => {
+                    st.failures += 1;
+                    if st.failures >= MAX_FAILURES {
+                        debug(format_args!("桌面复制不可用，本进程改用 GDI：{e}"));
+                    }
+                    return None;
+                }
+            }
+        }
+
+        match st.duplication.as_mut()?.frame() {
+            // 黑帧：桌面还没被合成进复制表面时拿到的就是纯黑（实测：冷启动立刻抓屏）。
+            // 这次回退 GDI；**对象留着**——桌面下一次更新后它就能交付真画面。
+            Ok(image) if blank_frame(&image) => {
+                debug(format_args!(
+                    "拿到全黑帧（{:.2}ms），本次回退 GDI",
+                    started.elapsed().as_secs_f64() * 1000.0
+                ));
+                None
+            }
+            Ok(image) => {
+                st.failures = 0;
+                debug(format_args!(
+                    "DXGI 抓屏 {:.2}ms",
+                    started.elapsed().as_secs_f64() * 1000.0
+                ));
+                Some(image)
+            }
+            // 桌面静止：这一帧还没来，等用户下一次操作就会有；本次走 GDI。
+            Err(FrameError::Stale(e)) => {
+                debug(format_args!(
+                    "没有新帧（{:.2}ms）：{e}",
+                    started.elapsed().as_secs_f64() * 1000.0
+                ));
+                None
+            }
+            // ACCESS_LOST 之类：对象已经废了，丢掉，下次重建。
+            Err(FrameError::Fatal(e)) => {
+                debug(format_args!("取帧失败：{e}"));
+                st.duplication = None;
+                None
+            }
+        }
+    }
+}
+
+impl ScreenBackend for WinScreen {
+    fn monitors(&self) -> Vec<MonitorInfo> {
+        self.fallback.monitors()
+    }
+
+    fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError> {
+        self.fallback
+            .capture_monitor_grab(bounds, |monitor| {
+                self.grab(monitor)
+                    .or_else(|| self.fallback.grab_monitor(monitor))
+            })
+    }
+
+    fn capture_virtual(&self) -> Result<Snapshot, PlatformError> {
+        // 跨屏拼一张图要处理多屏异倍率，桌面复制只给单屏；这一路保持原实现。
+        self.fallback.capture_virtual()
+    }
+
+    fn prewarm(&self) {
+        // 关键：**不持锁**做重活。
+        //
+        // 第一版把整个 grab 放进预热线程，结果用户按下快捷键时主线程卡在锁上
+        // 等了 199ms（实测），比不预热还慢。这里把"建设备 / 建复制对象 / 首帧"
+        // 全在锁外做完，只在最后把现成对象装进状态里，持锁时间就是一次赋值。
+        if self.state.lock().map(|s| s.device.is_some()).unwrap_or(false) {
+            return;
+        }
+        let Ok((device, context)) = d3d::create_device() else {
+            return;
+        };
+        let monitors = self.fallback.monitors();
+        let Some(monitor) = monitors
+            .iter()
+            .find(|m| m.primary)
+            .or_else(|| monitors.first())
+        else {
+            return;
+        };
+        let (key, alt) = desktop_keys(monitor);
+        let Ok(mut dup) = Duplication::open(key, alt, &device, &context) else {
+            return;
+        };
+        // 首帧：把"第一次 AcquireNextFrame"的代价提前付掉，并**等到真画面**。
+        //
+        // 复制对象刚建立时交付的常常是一张全黑帧（桌面还没合成进去）。预热的价值
+        // 就在于把这张黑帧消化在后台：等它给出非黑帧，用户那次抓屏就直接命中。
+        for _ in 0..12 {
+            match dup.frame() {
+                Ok(image) if !blank_frame(&image) => break,
+                _ => std::thread::sleep(std::time::Duration::from_millis(50)),
+            }
+        }
+        let Ok(mut st) = self.state.lock() else {
+            return;
+        };
+        if st.device.is_none() {
+            st.device = Some((device, context));
+        }
+        if st.duplication.is_none() {
+            st.duplication = Some(dup);
+        }
+    }
+
+    fn flush_cache(&self) {
+        // 会话结束（app 调 trim_working_set）时把 24MB 的 staging 与复制会话放掉；
+        // 设备留着——它只有几 MB，重建却要几十毫秒。
+        if let Ok(mut st) = self.state.lock() {
+            st.duplication = None;
+        }
+    }
+}
+
+/// `PADADA_DEBUG_CAPTURE=1` 时打印抓屏路径与失败原因。
+fn debug(msg: std::fmt::Arguments<'_>) {
+    if std::env::var_os("PADADA_DEBUG_CAPTURE").is_some() {
+        eprintln!("[capture] {msg}");
+    }
+}
+
+/// 桌面坐标系里的矩形（left, top, right, bottom），物理像素或逻辑点皆可。
+type DesktopRect = (i32, i32, i32, i32);
+
+/// 显示器在桌面坐标系里的两个候选矩形：物理像素 + 逻辑点。
+///
+/// DXGI 的 `DesktopCoordinates` 跟着**调用进程的 DPI 上下文**走：
+/// 感知 DPI 的进程拿到物理像素，不感知的拿到虚拟化后的逻辑点。
+/// 两个都算出来一起匹配，平台层就不必假设调用方是谁。
+fn desktop_keys(monitor: &MonitorInfo) -> (DesktopRect, DesktopRect) {
+    let b = monitor.bounds;
+    let s = if monitor.scale > 0.0 && monitor.scale.is_finite() {
+        monitor.scale
+    } else {
+        1.0
+    };
+    let physical = (
+        (b.x * s).round() as i32,
+        (b.y * s).round() as i32,
+        ((b.x + b.w) * s).round() as i32,
+        ((b.y + b.h) * s).round() as i32,
+    );
+    let logical = (
+        b.x.round() as i32,
+        b.y.round() as i32,
+        (b.x + b.w).round() as i32,
+        (b.y + b.h).round() as i32,
+    );
+    (physical, logical)
+}
+
+/// 取帧失败的两种性质：等不到新帧（可以留着重试）vs 对象已废（必须重建）。
+enum FrameError {
+    Stale(anyhow::Error),
+    Fatal(anyhow::Error),
+}
+
+/// 一块屏的复制对象（不含缓冲：帧数据只活在一次抓取里）。
+struct Duplication {
+    key: DesktopRect,
+    duplication: IDXGIOutputDuplication,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    /// 复用的 staging 纹理（尺寸变了就重建）。
+    ///
+    /// 不复用的话每抓一次要新建一张 24MB 的 staging：实测 ~4ms，
+    /// 比真正拷像素还贵。会话结束由 `flush_cache` 释放，空闲态不留这块内存。
+    staging: Option<(u32, u32, ID3D11Texture2D)>,
+}
+
+impl Duplication {
+    fn open(
+        key: DesktopRect,
+        alt: DesktopRect,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+    ) -> Result<Self> {
+        // SAFETY: 只枚举输出并建立复制会话；对象由本结构体持有到 drop。
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().context("DXGI factory")?;
+            let mut adapter_index = 0u32;
+            while let Ok(adapter) = factory.EnumAdapters1(adapter_index) {
+                adapter_index += 1;
+                let mut output_index = 0u32;
+                while let Ok(output) = adapter.EnumOutputs(output_index) {
+                    output_index += 1;
+                    let Ok(desc) = output.GetDesc() else {
+                        continue;
+                    };
+                    let r = desc.DesktopCoordinates;
+                    let rect = (r.left, r.top, r.right, r.bottom);
+                    if rect != key && rect != alt {
+                        continue;
+                    }
+                    let output1: IDXGIOutput1 = output.cast().context("IDXGIOutput1")?;
+                    let duplication =
+                        output1.DuplicateOutput(device).context("DuplicateOutput")?;
+                    return Ok(Self {
+                        key,
+                        duplication,
+                        device: device.clone(),
+                        context: context.clone(),
+                        staging: None,
+                    });
+                }
+            }
+        }
+        Err(anyhow!("没有与目标矩形匹配的 DXGI 输出"))
+    }
+
+    /// 取一帧并转成 RGBA。失败统一当成"这次不可用"：调用方重建、回退 GDI。
+    fn frame(&mut self) -> Result<RgbaImage, FrameError> {
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut resource: Option<IDXGIResource> = None;
+        // SAFETY: 帧必须在 ReleaseFrame 之前用完；下面保证任何路径都会释放。
+        unsafe {
+            match self
+                .duplication
+                .AcquireNextFrame(8, &mut info, &mut resource)
+            {
+                Ok(()) => {}
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                    return Err(FrameError::Stale(anyhow!("桌面静止，没有新帧")))
+                }
+                Err(e) => return Err(FrameError::Fatal(anyhow!("AcquireNextFrame: {e}"))),
+            }
+        }
+        let result = self.copy_resource(&resource);
+        // SAFETY: 与上面的 AcquireNextFrame 成对；重复释放只会返回错误，不影响结果。
+        unsafe {
+            let _ = self.duplication.ReleaseFrame();
+        }
+        result.map_err(FrameError::Fatal)
+    }
+
+    fn copy_resource(&mut self, resource: &Option<IDXGIResource>) -> Result<RgbaImage> {
+        let resource = resource.as_ref().ok_or_else(|| anyhow!("没有拿到桌面帧"))?;
+        let texture: ID3D11Texture2D = resource.cast().context("ID3D11Texture2D")?;
+        // SAFETY: 只读一次纹理描述；staging 由本函数创建并持有到拷贝完成。
+        unsafe {
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            texture.GetDesc(&mut desc);
+            if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                // HDR / 10bit 桌面：格式不是 8bit BGRA，交给 GDI 处理，别硬转。
+                return Err(anyhow!("不支持的桌面格式 {:?}", desc.Format));
+            }
+            let (w, h) = (desc.Width, desc.Height);
+            if w == 0 || h == 0 {
+                return Err(anyhow!("桌面帧尺寸为 0"));
+            }
+
+            let need_new = self
+                .staging
+                .as_ref()
+                .map(|(sw, sh, _)| (*sw, *sh) != (w, h))
+                .unwrap_or(true);
+            if need_new {
+                let staging_desc = D3D11_TEXTURE2D_DESC {
+                    Width: w,
+                    Height: h,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_STAGING,
+                    BindFlags: 0,
+                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                    MiscFlags: 0,
+                };
+                let mut created: Option<ID3D11Texture2D> = None;
+                self.device
+                    .CreateTexture2D(&staging_desc, None, Some(&mut created))
+                    .context("staging texture")?;
+                let created = created.context("staging texture")?;
+                self.staging = Some((w, h, created));
+            }
+            let staging = self
+                .staging
+                .as_ref()
+                .map(|(_, _, tex)| tex.clone())
+                .context("staging texture")?;
+
+            self.context.CopyResource(&staging, &texture);
+
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                .context("Map staging")?;
+            let image = copy_rows(mapped.pData, mapped.RowPitch, w, h);
+            self.context.Unmap(&staging, 0);
+            image
+        }
+    }
+}
+
+/// BGRA（桌面像素）→ RGBA。
+///
+/// 逐行 `chunks_exact` 而不是逐点算索引：让编译器把四个字节的搬移合并成一次
+/// 32 位读写，5.9M 像素（3072×1920）只要几毫秒，这是整条链路的主要 CPU 开销。
+///
+/// # Safety
+///
+/// `ptr` 必须指向至少 `pitch × height` 字节的可读映射内存（来自 `Map`）。
+unsafe fn copy_rows(ptr: *const core::ffi::c_void, pitch: u32, w: u32, h: u32) -> Result<RgbaImage> {
+    let row_bytes = w as usize * 4;
+    let mut buf = vec![0u8; row_bytes * h as usize];
+    let base = ptr as *const u8;
+    for y in 0..h as usize {
+        // SAFETY: 调用方保证映射长度覆盖 pitch×height；这里只读到本行末尾，
+        // 目标缓冲由上面按同一行宽分配。
+        unsafe {
+            swap_row(base.add(y * pitch as usize), buf.as_mut_ptr().add(y * row_bytes), row_bytes);
+        }
+    }
+    RgbaImage::from_raw(w, h, buf).ok_or_else(|| anyhow!("帧缓冲尺寸不符"))
+}
+
+/// 一行 BGRA → RGBA：一次处理 64 位（两个像素）。
+///
+/// 逐字节赋值实测 5.9M 像素要 8ms；改成 64 位读改写后是个位数倍数的下降，
+/// 而且不依赖编译器自动向量化（SSE2 基线里没有 byte shuffle，向量化不了）。
+///
+/// # Safety
+///
+/// 两个指针各自可读/可写 ~bytes~ 字节，且允许未对齐访问。
+unsafe fn swap_row(src: *const u8, dst: *mut u8, bytes: usize) {
+    let mut i = 0usize;
+    while i + 8 <= bytes {
+        // SAFETY: 由调用方保证区间有效；u64 只做位运算，不涉及对齐要求。
+        let x = unsafe { (src.add(i) as *const u64).read_unaligned() };
+        unsafe { (dst.add(i) as *mut u64).write_unaligned(swap_bgra_word(x)) };
+        i += 8;
+    }
+    while i + 4 <= bytes {
+        let x = unsafe { (src.add(i) as *const u32).read_unaligned() };
+        let y = (x & 0x0000_FF00)
+            | ((x & 0x0000_00FF) << 16)
+            | ((x & 0x00FF_0000) >> 16)
+            | 0xFF00_0000;
+        unsafe { (dst.add(i) as *mut u32).write_unaligned(y) };
+        i += 4;
+    }
+}
+
+/// 两个像素（8 字节）的 BGRA→RGBA：每组把 byte0 与 byte2 对调，并把 alpha 置 255。
+///
+/// 桌面复制的 alpha 恒为 0（不是"透明"的意思），截图语义上就是不透明。
+fn swap_bgra_word(x: u64) -> u64 {
+    let lo = (x & 0x0000_0000_0000_FF00)
+        | ((x & 0x0000_0000_0000_00FF) << 16)
+        | ((x & 0x0000_0000_00FF_0000) >> 16)
+        | 0x0000_0000_FF00_0000;
+    let hi = (x & 0x0000_FF00_0000_0000)
+        | ((x & 0x0000_00FF_0000_0000) << 16)
+        | ((x & 0x00FF_0000_0000_0000) >> 16)
+        | 0xFF00_0000_0000_0000;
+    lo | hi
+}
+
+/// 整帧是否基本全黑（采样即可，不逐像素）。
+///
+/// 桌面复制刚建立时可能交付一张还没合成内容的黑帧，用它当截图会让整个框选背景变黑。
+/// 采样 32×32 点，全部接近纯黑就判定为黑帧。
+fn blank_frame(image: &RgbaImage) -> bool {
+    let (w, h) = (image.width(), image.height());
+    if w == 0 || h == 0 {
+        return true;
+    }
+    let mut lit = 0usize;
+    for iy in 0..32u32 {
+        for ix in 0..32u32 {
+            let x = (ix * w / 32).min(w - 1);
+            let y = (iy * h / 32).min(h - 1);
+            let p = image.get_pixel(x, y);
+            if p[0] as u32 + p[1] as u32 + p[2] as u32 > 6 {
+                lit += 1;
+            }
+        }
+    }
+    lit * 100 < 1024 * 2 // 少于 2% 的点有亮度 → 当作黑帧
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitor(bounds: Rect, scale: f32) -> MonitorInfo {
+        MonitorInfo {
+            bounds,
+            scale,
+            primary: true,
+            name: "test".into(),
+        }
+    }
+
+    /// 逻辑点 × scale → 物理像素矩形；两个候选都要给对，DXGI 才匹配得上。
+    #[test]
+    fn desktop_keys_cover_physical_and_logical() {
+        let (physical, logical) =
+            desktop_keys(&monitor(Rect::new(0.0, 0.0, 1536.0, 960.0), 2.0));
+        assert_eq!(physical, (0, 0, 3072, 1920));
+        assert_eq!(logical, (0, 0, 1536, 960));
+
+        // 副屏在主屏左侧时原点是负的，DXGI 也给负坐标。
+        let (physical, _) = desktop_keys(&monitor(Rect::new(-1440.0, 0.0, 1440.0, 900.0), 1.0));
+        assert_eq!(physical, (-1440, 0, 0, 900));
+    }
+
+    /// 125% 缩放：768×480 逻辑 → 960×600 物理。
+    #[test]
+    fn desktop_keys_handle_fractional_scale() {
+        let (physical, _) = desktop_keys(&monitor(Rect::new(0.0, 0.0, 768.0, 480.0), 1.25));
+        assert_eq!(physical, (0, 0, 960, 600));
+    }
+
+    /// 黑帧判定：纯黑整帧必须被识别（桌面复制冷启动会交付这种帧）。
+    #[test]
+    fn blank_frame_detects_black_capture() {
+        let black = RgbaImage::from_pixel(64, 64, image::Rgba([0, 0, 0, 255]));
+        assert!(blank_frame(&black));
+        let white = RgbaImage::from_pixel(64, 64, image::Rgba([250, 250, 250, 255]));
+        assert!(!blank_frame(&white));
+        // 极暗但确有内容的帧不能误判（比如深色壁纸 + 几个小亮点）
+        let mut dark = RgbaImage::from_pixel(64, 64, image::Rgba([2, 3, 4, 255]));
+        for x in 0..20 {
+            dark.put_pixel(x, 5, image::Rgba([120, 120, 120, 255]));
+        }
+        assert!(!blank_frame(&dark), "有点亮的像素就不是黑帧");
+    }
+
+    /// 8 字节（两个像素）的 BGRA→RGBA：字节 0/2 对调、alpha 置 255。
+    #[test]
+    fn bgra_word_swaps_channels_and_sets_alpha() {
+        // 两个像素：B=1,G=2,R=3,A=4 / B=5,G=6,R=7,A=8
+        let x = u64::from_le_bytes([1, 2, 3, 4, 5, 6, 7, 8]);
+        let y = swap_bgra_word(x);
+        assert_eq!(y.to_le_bytes(), [3, 2, 1, 255, 7, 6, 5, 255]);
+    }
+
+    /// scale 异常时按 1.0 处理，不能给出 NaN / 0 宽高。
+    #[test]
+    fn desktop_keys_survive_bad_scale() {
+        for bad in [0.0, -2.0, f32::NAN] {
+            let (physical, logical) = desktop_keys(&monitor(Rect::new(0.0, 0.0, 100.0, 50.0), bad));
+            assert_eq!(physical, (0, 0, 100, 50));
+            assert_eq!(logical, (0, 0, 100, 50));
+        }
+    }
+}

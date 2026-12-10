@@ -194,6 +194,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         padada_platform::cjk_bold_font().map(|(b, _)| b),
     );
 
+    // 抓屏后端预热（Windows 桌面复制第一次要建设备，实测 66–94ms）。
+    // 放后台线程，不挡启动；等到用户按快捷键时设备已就绪。
+    // 直接用 `--capture` 启动时跳过：那一帧马上就要抓，预热只会来抢 GPU 和锁。
+    if !matches!(initial, Some(app::Mode::Capture)) {
+        padada_platform::prewarm_capture();
+    }
+
     let ctx = egui::Context::default();
     let app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
     padada_shell::run_with(ctx, app, options)

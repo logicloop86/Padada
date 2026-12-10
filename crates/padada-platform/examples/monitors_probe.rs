@@ -52,6 +52,43 @@ fn main() {
                 ),
                 Err(e) => println!("该屏抓图失败: {e}"),
             }
+            // 性能基线：`--bench` 量的是帧时间，抓屏本身的耗时只能在这里量。
+            // 连续抓 5 次取中位数，避免第一次的设备/会话初始化混进来。
+            let mut ms = Vec::new();
+            let gap = if std::env::var_os("PADADA_PROBE_STATIC").is_some() {
+                std::time::Duration::from_secs(2)
+            } else {
+                std::time::Duration::ZERO
+            };
+            for _ in 0..5 {
+                // 让桌面静止一会儿，复现"用户触发截图前没动过鼠标"的情形。
+                if !gap.is_zero() {
+                    std::thread::sleep(gap);
+                }
+                let t = std::time::Instant::now();
+                let ok = padada_platform::capture_screen(m.bounds).is_ok();
+                if ok {
+                    ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            // 需要肉眼核对通道顺序（BGRA vs RGBA）时：PADADA_PROBE_SAVE=1 存一张 PNG。
+            if std::env::var_os("PADADA_PROBE_SAVE").is_some() {
+                if let Ok(s) = padada_platform::capture_screen(m.bounds) {
+                    let _ = std::fs::create_dir_all("target");
+                    let _ = s.image.save("target/probe_capture.png");
+                    println!("已保存 target/probe_capture.png");
+                }
+            }
+            if !ms.is_empty() {
+                ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                println!(
+                    "该屏抓图耗时（{} 次）：min {:.2} / median {:.2} / max {:.2} ms",
+                    ms.len(),
+                    ms[0],
+                    ms[ms.len() / 2],
+                    ms[ms.len() - 1]
+                );
+            }
         }
         None => println!("pointer 所在屏: 未知"),
     }
