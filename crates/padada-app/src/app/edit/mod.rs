@@ -1191,7 +1191,9 @@ impl App {
         // CPU 光栅找不到纹理会把整块选区画成白色（用户看到的“全屏一闪”）。
         // 兜底：指针已经抬起但 active_id 还挂着，说明松开帧的收尾被跳过
         // （快速连画时偶发），下一笔会被当成"还在拖拽"吞掉。这里强制清掉。
-        if self.active_id.is_some() && !ctx.input(|i| i.pointer.primary_down()) {
+        if self.active_id.is_some()
+            && !ctx.input(|i| i.pointer.primary_down() || i.pointer.primary_released())
+        {
             self.active_id = None;
             self.preview_dirty = true;
         }
