@@ -44,6 +44,19 @@
 - 抓屏时全量 `EnumWindows`（每窗口 DWM×2 + OpenProcess + z 序）→ 改为按下时查指针下那一个窗口；
   需给 `WindowBackend` 加点查询方法（Windows 原生、macOS 回退列表扫描）。
 
+## 唤起延迟基线（2026-12-10，PADADA_TIMING=1，30 次连续唤起 1536×960）
+
+| 配置 | capture | 冻结帧这一帧构建完（total） |
+|---|---|---|
+| 默认（原生 GDI） | p50 58ms | p50 68 / p95 73 / max 79 |
+| PADADA_FAST_CAPTURE=1（DXGI + 过期帧复用） | p50 23ms | p50 32 / p95 34 / max 34 |
+| 旧版 FAST（超时就回退 GDI） | p50 87ms | p50 97 / p95 103 |
+
+- 拆解：BitBlt 5.9M 像素要 39-51ms（约 150MB/s，像软件合成），逐行交换只要 5.5ms；
+  xcap 还会多付 10-15ms（新建 23.6MB 位图 + GetDIBits 到新 Vec + 逐像素转换）。
+- 快速抓屏模式下隐藏态保留复制会话与一帧缓存：空闲 private 从 29MB 涨到 103MB（+74MB）。
+  默认档不受影响（27MB 工作集 / 29MB private）。
+
 ## 已验证基线
 
 - 空闲隐藏 5.9MB / 0.156% CPU；设置窗 38MB；框选 135MB；编辑 170MB（4K@200%，release）。

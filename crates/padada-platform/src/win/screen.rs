@@ -389,11 +389,18 @@ impl ScreenBackend for WinScreen {
     }
 
     fn flush_cache(&self) {
-        // 会话结束（app 调 trim_working_set）时把复制会话放掉；
-        // 设备留着——重建要几十毫秒，而它只有几 MB。
+        // 隐藏态（app 调 trim_working_set）默认把复制会话和常驻 DIB 都放掉，
+        // 待机只留几 MB。
+        //
+        // 但 PADADA_FAST_CAPTURE=1 是用户**显式**选的「用内存换速度」档：
+        // 这时保留复制会话和它缓存的那一帧（约 47MB），下一次唤起才能命中
+        // 「桌面没变 → 直接复用上一帧」，把 80-100ms 压到 10-20ms。
+        // 会话一旦重建，缓存就不可信（中间可能换过画面），所以跟着对象一起丢。
         if let Ok(mut st) = self.state.lock() {
-            st.duplication = None;
-            // 常驻 DIB 也是 23.6MB；隐藏态不需要它，下次唤起重建只要几毫秒。
+            if !fast_capture() {
+                st.duplication = None;
+            }
+            // 常驻 DIB 只在 GDI 回退时用；隐藏态不需要它。
             st.gdi = None;
         }
     }
@@ -442,12 +449,18 @@ enum FrameError {
     Fatal(anyhow::Error),
 }
 
-/// 一块屏的复制对象（不含缓冲：帧数据只活在一次抓取里）。
+/// 一块屏的复制对象，外加「最近交付的那一帧」。
+///
+/// 缓存帧存在的理由：桌面静止时 AcquireNextFrame 只会超时，但**桌面没变**，
+/// 上一帧就是当前画面。以前这里把超时当失败、回退 GDI（再多付 40ms），
+/// 于是「开了快抓屏反而更慢」。只有**同一个复制会话**里的缓存才可信——
+/// 会话重建过就说明中间可能换过画面，那时宁可回退 GDI。
 struct Duplication {
     key: DesktopRect,
     duplication: IDXGIOutputDuplication,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
+    last: Option<RgbaImage>,
 }
 
 impl Duplication {
@@ -482,6 +495,7 @@ impl Duplication {
                         duplication,
                         device: device.clone(),
                         context: context.clone(),
+                        last: None,
                     });
                 }
             }
@@ -501,7 +515,11 @@ impl Duplication {
             {
                 Ok(()) => {}
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                    return Err(FrameError::Stale(anyhow!("桌面静止，没有新帧")))
+                    // 桌面静止：本会话上一帧就是当前画面，直接复用。
+                    return match self.last.as_ref() {
+                        Some(image) => Ok(image.clone()),
+                        None => Err(FrameError::Stale(anyhow!("桌面静止，且还没有可用帧"))),
+                    };
                 }
                 Err(e) => return Err(FrameError::Fatal(anyhow!("AcquireNextFrame: {e}"))),
             }
@@ -511,7 +529,13 @@ impl Duplication {
         unsafe {
             let _ = self.duplication.ReleaseFrame();
         }
-        result.map_err(FrameError::Fatal)
+        let image = result.map_err(FrameError::Fatal)?;
+        // 留一份给「下一个静止帧」用；克隆 24MB 约 2-3ms，比回退 GDI 便宜一个数量级。
+        // 黑帧（刚建复制对象、桌面还没合成进来）不能进缓存，否则下次静止会把它当桌面。
+        if !blank_frame(&image) {
+            self.last = Some(image.clone());
+        }
+        Ok(image)
     }
 
     fn copy_resource(&mut self, resource: &Option<IDXGIResource>) -> Result<RgbaImage> {
