@@ -373,6 +373,16 @@ impl ScreenBackend for WinScreen {
         }
     }
 
+    fn drop_session(&self) {
+        // 像素已经交给文档了：复制会话、缓存帧、常驻 DIB、D3D 设备全部放掉。
+        // 下一次抓屏重建约 10-50ms，但编辑态能立刻少背 ~47MB。
+        if let Ok(mut st) = self.state.lock() {
+            st.duplication = None;
+            st.gdi = None;
+            st.device = None;
+        }
+    }
+
     fn flush_cache(&self) {
         // 隐藏态（app 调 trim_working_set）：GDI 位图立刻放掉，几毫秒就能重建。
         //

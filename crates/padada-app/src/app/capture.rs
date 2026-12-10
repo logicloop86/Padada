@@ -146,6 +146,10 @@ impl App {
         self.tool = Tool::Rect;
         self.mode = Mode::Edit;
         self.rebuild_preview(ctx);
+        // 这次截图的像素已经在 doc 里了：抓屏会话（复制表面 + 缓存帧 + D3D 设备）
+        // 在编辑态用不到，立刻放掉——4K 下这一笔就是 ~47MB，正是编辑态最挤的时候。
+        // 下一次唤起会重建会话（~10ms），比一直背着它划算。
+        padada_platform::drop_capture_session();
         // 整屏选区时底图完全覆盖屏幕，冻结帧纹理不再需要（编辑器会跳过背景），
         // 立刻释放这 ~24MB；之后若缩小选区，背景走纯黑兜底。
         if let (Some(sel), Some(frozen)) = (self.selection, self.frozen.as_ref()) {

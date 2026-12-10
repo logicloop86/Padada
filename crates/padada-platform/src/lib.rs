@@ -46,6 +46,7 @@ pub use api::{
 };
 pub use assembly::{
     auto_start_supported, capability_available, capture_screen, capture_virtual_screen, cjk_bold_font,
+    drop_capture_session,
     cjk_font, data_dir, emoji_font, hotkey_supported, input_devices, list_top_windows, local_now,
     monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager, prewarm_capture,
     reveal_in_file_manager, save_dir, set_auto_start, spawn_hotkeys, symbol_font,

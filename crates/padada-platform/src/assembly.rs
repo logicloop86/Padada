@@ -330,6 +330,11 @@ pub fn capture_screen(bounds: Rect) -> Result<Snapshot, PlatformError> {
     backend().screen.capture_monitor(bounds)
 }
 
+/// 进入编辑态后调用：这一次截图的像素已经在手，抓屏会话可以先放掉。
+pub fn drop_capture_session() {
+    backend().screen.drop_session();
+}
+
 /// 输入音频设备名（录制页「麦克风输入设备」下拉用）。
 pub fn input_devices() -> Vec<String> {
     backend().audio.input_devices()
