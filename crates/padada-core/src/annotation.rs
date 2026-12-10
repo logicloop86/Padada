@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Pt, Rect};
 
+/// 放大镜倍率：默认 2.0，可用 +/- 在 1.5–4.0 之间以 0.5 步长调整。
+/// 低于 1.5 看不出放大，高于 4.0 只剩马赛克。
+pub const MAGNIFIER_ZOOM_MIN: f32 = 1.5;
+pub const MAGNIFIER_ZOOM_MAX: f32 = 4.0;
+pub const MAGNIFIER_ZOOM_STEP: f32 = 0.5;
+
 /// 工具类型（工具栏上的按钮 = 一个工具）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tool {
@@ -206,7 +212,7 @@ impl Annotation {
             rotation: 0.0,
             font_size: 20.0,
             block: 10.0,
-            zoom: 2.5,
+            zoom: 2.0,
             bend: 0.0,
             image: None,
         }

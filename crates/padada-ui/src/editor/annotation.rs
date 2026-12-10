@@ -349,6 +349,14 @@ pub fn paint_annotation(
                     Color32::from_white_alpha(12),
                 );
                 painter.circle_stroke(r.center(), radius, Stroke::new(width, color));
+                // 倍率角标：不标出来，用户不知道当前多少倍（+/- 可调）。
+                painter.text(
+                    r.center_top() + egui::vec2(0.0, -6.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    format!("{:.1}×", a.zoom),
+                    egui::FontId::proportional(11.0),
+                    color,
+                );
             }
         }
         AnnotationKind::Image => {

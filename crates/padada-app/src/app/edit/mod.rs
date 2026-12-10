@@ -1663,6 +1663,39 @@ impl App {
             if del {
                 actions.push(EditorAction::DeleteSelected);
             }
+            // 选中放大镜后 +/- 调倍率（CapCap 同款：选中即调，步长 0.5，范围 1.5–4.0）。
+            // 倍率是标注自己的属性，改完立刻重烘预览，镜片里的大小当场可见。
+            if let Some(id) = self.selected {
+                let (plus, minus) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
+                        i.key_pressed(Key::Minus),
+                    )
+                });
+                let is_magnifier = self
+                    .doc
+                    .as_ref()
+                    .and_then(|d| d.get(id))
+                    .map(|a| matches!(a.kind, padada_core::annotation::AnnotationKind::Magnifier))
+                    .unwrap_or(false);
+                if (plus || minus) && is_magnifier {
+                    use padada_core::annotation::{
+                        MAGNIFIER_ZOOM_MAX, MAGNIFIER_ZOOM_MIN, MAGNIFIER_ZOOM_STEP,
+                    };
+                    let step = if plus {
+                        MAGNIFIER_ZOOM_STEP
+                    } else {
+                        -MAGNIFIER_ZOOM_STEP
+                    };
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.snapshot();
+                        if let Some(a) = doc.get_mut(id) {
+                            a.zoom = (a.zoom + step).clamp(MAGNIFIER_ZOOM_MIN, MAGNIFIER_ZOOM_MAX);
+                        }
+                    }
+                    self.preview_dirty = true;
+                }
+            }
 
             // 工具栏工具快捷键：与设置页「工具栏」格子上的角标是同一份绑定
             // （effective_shortcut：覆盖表优先、缺项回落默认、空串表示显式清除）。
