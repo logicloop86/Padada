@@ -202,7 +202,7 @@ impl App {
         let img = snapshot.image;
         let (w, h) = (img.width() as f32, img.height() as f32);
         self.frozen_tex = Some(tex::upload(ctx, "frozen", &img));
-        self.frozen = Some(img.clone());
+        self.frozen = Some(std::sync::Arc::new(img.clone()));
         self.screen_bounds = snapshot.bounds;
         self.screen_scale = if snapshot.bounds.w > 0.0 {
             img.width() as f32 / snapshot.bounds.w
