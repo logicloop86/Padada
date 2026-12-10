@@ -25,7 +25,7 @@ use egui::epaint::Vertex;
 
 /// 斜接长度上限（相对半宽）。1.5 ≈ SVG 的 miterlimit 1.5：
 /// 转角超过约 48° 就倒角，直角（需要 1.414）仍然保留尖角。
-const MITER_LIMIT: f32 = 1.5;
+const MITER_LIMIT: f32 = 1.0;
 
 /// 画一条描边折线：预览侧折线/画笔/闭合轮廓的唯一入口。
 pub fn paint_polyline(

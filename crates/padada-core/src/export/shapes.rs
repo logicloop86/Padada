@@ -50,7 +50,9 @@ fn stroke_dashes(pixmap: &mut Pixmap, pts: &[crate::geometry::Pt], closed: bool,
 pub(super) fn stroke_for(kind: &AnnotationKind, width: f32) -> Stroke {
     let mut s = stroke_of(width);
     match kind {
-        AnnotationKind::Line | AnnotationKind::Arrow => {
+        // 预览侧是平头（ribbon 不画 cap），这里必须一致，否则画完提交后
+        // 笔画两端会各"长"出半个线宽 —— 用户看到的就是"线挪了一下"。
+        AnnotationKind::Line | AnnotationKind::Arrow | AnnotationKind::Pen | AnnotationKind::Highlighter => {
             s.line_cap = LineCap::Butt;
         }
         AnnotationKind::Rect => {
