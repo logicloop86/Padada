@@ -96,6 +96,12 @@ impl App {
         // 单屏尺寸，AppKit 不会再把它拽走。
         self.fill_screen(ctx, bounds);
         crate::app::timing::phase("fill");
+        // 开发期：跳过框选，直接按给定矩形进编辑器（验收用）。
+        if let Some(rect) = self.dev_capture_rect.take() {
+            self.selection = Some(rect);
+            self.selection_is_window = false;
+            self.confirm_selection(ctx);
+        }
     }
 
     /// 确认选区 → 裁剪成文档 → 进入编辑态。
