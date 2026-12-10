@@ -450,7 +450,10 @@ impl App {
                         Drag::MovingAnnotations { ids, last } => {
                             for id in &ids {
                                 if let Some(a) = doc.get_mut(*id) {
-                                    a.translate(ip.x - last.x, ip.y - last.y);
+                                    // move_by 而不是 translate：放大镜要钉住旧取样点
+                                    // （CapCap 的 translatedPreservingSourceFocus），
+                                    // 用 translate 会把取样点一起搬走，连线永远不出现。
+                                    a.move_by(ip.x - last.x, ip.y - last.y);
                                 }
                             }
                             self.drag = Drag::MovingAnnotations { ids, last: ip };
@@ -918,7 +921,8 @@ impl App {
         let mut changed = false;
         for id in ids {
             if let Some(a) = doc.get_mut(id) {
-                a.translate(dx, dy);
+                // 方向键微移与鼠标拖动同语义（放大镜钉住取样点）。
+                a.move_by(dx, dy);
                 changed = true;
             }
         }

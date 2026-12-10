@@ -191,39 +191,55 @@ fn draw_image_rotated(
     }
 }
 
-/// 放大镜贴片：把区域内容以中心为轴放大，画成圆形镜片并加一圈描边。
+/// 放大镜贴片：把镜片覆盖的内容放大，画成圆形镜片并加一圈描边。
+///
+/// 取样中心默认是镜片圆心；`Annotation::source` 有值时取那里（取样点脱离镜片），
+/// 并画一条连线 + 一个小圆圈指出取样位置（对齐 CapCap 的 MagnifierAnnotation）。
 fn draw_magnifier(pixmap: &mut Pixmap, a: &Annotation, rect: crate::geometry::Rect) {
     let x0 = rect.x.round() as i64;
     let y0 = rect.y.round() as i64;
     let w = rect.w.round().max(2.0) as i64;
     let h = rect.h.round().max(2.0) as i64;
     let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
-    let sx0 = x0.clamp(0, pw);
-    let sy0 = y0.clamp(0, ph);
-    let sx1 = (x0 + w).clamp(0, pw);
-    let sy1 = (y0 + h).clamp(0, ph);
-    if sx1 <= sx0 || sy1 <= sy0 {
-        return;
-    }
-    // 先把源区域拷出来：放大后的写入会覆盖同一块像素，不能边读边写。
-    let sw = (sx1 - sx0) as usize;
-    let sh = (sy1 - sy0) as usize;
-    let mut src = Vec::with_capacity(sw * sh * 4);
-    for y in sy0..sy1 {
-        for x in sx0..sx1 {
-            let idx = ((y * pw + x) * 4) as usize;
-            src.extend_from_slice(&pixmap.data()[idx..idx + 4]);
-        }
-    }
-
     let zoom = a.zoom.max(1.2);
     let cx = x0 as f32 + w as f32 / 2.0;
     let cy = y0 as f32 + h as f32 / 2.0;
     let radius = (w.min(h) as f32) / 2.0;
     let ring = crate::annotation::magnifier_ring_width_px(a.width);
     let color = a.color;
-    let data = pixmap.data_mut();
+    // 取样点可能被拖到画布外（例如裁剪之后）：夹回画布内，保证总有像素可采。
+    let sample = a
+        .magnifier_sample_point()
+        .map(|p| {
+            crate::geometry::Pt::new(
+                p.x.clamp(0.0, (pw - 1) as f32),
+                p.y.clamp(0.0, (ph - 1) as f32),
+            )
+        })
+        .unwrap_or(crate::geometry::Pt::new(cx, cy));
 
+    // 取样窗口：镜片覆盖的源区域边长 = 2·radius/zoom，中心在 sample，四周多留 2px。
+    // 取样点脱离镜片时它可能在远处，必须按它开窗——旧的"先拷镜片矩形再在里面采样"
+    // 永远只能取到镜片自己那块像素。
+    let half = radius / zoom + 2.0;
+    let wx0 = ((sample.x - half).floor() as i64).clamp(0, pw);
+    let wy0 = ((sample.y - half).floor() as i64).clamp(0, ph);
+    let wx1 = ((sample.x + half).ceil() as i64).clamp(0, pw);
+    let wy1 = ((sample.y + half).ceil() as i64).clamp(0, ph);
+    if wx1 <= wx0 || wy1 <= wy0 {
+        return;
+    }
+    let sw = (wx1 - wx0) as usize;
+    let sh = (wy1 - wy0) as usize;
+    let mut src = Vec::with_capacity(sw * sh * 4);
+    for y in wy0..wy1 {
+        for x in wx0..wx1 {
+            let idx = ((y * pw + x) * 4) as usize;
+            src.extend_from_slice(&pixmap.data()[idx..idx + 4]);
+        }
+    }
+
+    let data = pixmap.data_mut();
     for dy in 0..h {
         for dx in 0..w {
             let px = x0 + dx;
@@ -246,13 +262,26 @@ fn draw_magnifier(pixmap: &mut Pixmap, a: &Annotation, rect: crate::geometry::Re
                 data[idx + 3] = 255;
                 continue;
             }
-            // 以镜片中心为轴放大：源坐标 = 中心 + 偏移 / zoom。
-            let src_x = (cx + vx / zoom).round() as i64;
-            let src_y = (cy + vy / zoom).round() as i64;
-            let sx = (src_x - sx0).clamp(0, sw as i64 - 1) as usize;
-            let sy = (src_y - sy0).clamp(0, sh as i64 - 1) as usize;
+            // 以取样点为轴放大：源坐标 = 取样点 + 偏移 / zoom。
+            let src_x = (sample.x + vx / zoom).round() as i64;
+            let src_y = (sample.y + vy / zoom).round() as i64;
+            let sx = (src_x - wx0).clamp(0, sw as i64 - 1) as usize;
+            let sy = (src_y - wy0).clamp(0, sh as i64 - 1) as usize;
             let si = (sy * sw + sx) * 4;
             data[idx..idx + 4].copy_from_slice(&src[si..si + 4]);
+        }
+    }
+
+    // 取样点脱离镜片：连线 + 小圆圈，几何与编辑器预览共用 core 的唯一实现。
+    if let Some(g) = a.magnifier_source_geometry() {
+        let paint = paint_of(color);
+        let mut line = stroke_of(a.width);
+        line.line_cap = LineCap::Butt;
+        if let Some(path) = polyline_path(&[g.start, g.end], false) {
+            pixmap.stroke_path(&path, &paint, &line, Transform::identity(), None);
+        }
+        if let Some(path) = ellipse_path(g.source.x, g.source.y, g.radius, g.radius) {
+            pixmap.stroke_path(&path, &paint, &stroke_of(a.width), Transform::identity(), None);
         }
     }
 }
@@ -922,8 +951,15 @@ mod tests {
 #[cfg(test)]
 mod magnifier_tests {
     use super::*;
+
+    /// 取一个像素（tiny-skia 只有 data slice，没有 get_pixel）。
+    fn px(pm: &Pixmap, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * pm.width() + x) * 4) as usize;
+        let d = &pm.data()[i..i + 4];
+        [d[0], d[1], d[2], d[3]]
+    }
     use crate::annotation::{Annotation, AnnotationKind};
-    use crate::geometry::{Pt, Rect};
+    use crate::geometry::Pt;
 
     /// 镜片必须做到三件事，缺一就是「放大镜看起来有问题」：
     /// 1) 圆外像素一个都不动；
@@ -967,6 +1003,54 @@ mod magnifier_tests {
         // 2) 圆心像素与原图圆心一致
         let i = (cy * w as usize + cx) * 4;
         assert_eq!(before[i..i + 4], after[i..i + 4], "圆心采样错位");
+    }
+
+    /// 取样点脱离镜片后：镜片里必须是取样点周围的像素，且要画连线 + 指示圈；
+    /// 默认（source = None）仍然取样镜片下方。
+    #[test]
+    fn detached_source_samples_elsewhere_and_draws_indicator() {
+        let (w, h) = (160u32, 80u32);
+        let checker = || {
+            let mut pm = Pixmap::new(w, h).expect("pixmap");
+            for y in 0..h {
+                for x in 0..w {
+                    let c = if x < 80 { 0u8 } else { 255u8 };
+                    pm.data_mut()[((y * w + x) * 4) as usize..][..4]
+                        .copy_from_slice(&[c, c, c, 255]);
+                }
+            }
+            pm
+        };
+        let mut ann = Annotation::new(
+            1,
+            AnnotationKind::Magnifier,
+            vec![Pt::new(10.0, 20.0), Pt::new(50.0, 60.0)],
+        );
+        ann.color = [255, 0, 0, 255];
+        ann.width = 2.0;
+        ann.zoom = 2.0;
+        let r = ann.bounds_rect().expect("rect");
+
+        // 默认：镜片压在黑色区域，采样结果仍是黑的。
+        let mut pm = checker();
+        draw_magnifier(&mut pm, &ann, r);
+        let inside = px(&pm, 30, 40);
+        assert!(inside[0] < 30, "默认应取样镜片下方（黑）：{inside:?}");
+
+        // 取样点挪到白色区域（距离 90 > 半径 20 + 指示圈 24 + 2）：镜片里必须是白的。
+        let mut pm = checker();
+        ann.source = Some(Pt::new(120.0, 40.0));
+        draw_magnifier(&mut pm, &ann, r);
+        let inside = px(&pm, 30, 40);
+        assert!(inside[0] > 200, "应取样 source 处的白色：{inside:?}");
+        // 连线（镜片右沿 50 → 指示圈左沿 96）与指示圈（圆心 120,40 半径 24）。
+        let link = px(&pm, 70, 40);
+        assert!(link[0] > 150 && link[1] < 90, "连线应可见：{link:?}");
+        let ring = px(&pm, 120, 16);
+        assert!(ring[0] > 150 && ring[1] < 90, "指示圈应可见：{ring:?}");
+        // 远离镜片与指示圈的地方不许被改。
+        let far = px(&pm, 30, 10);
+        assert!(far[0] < 30, "镜片外不应被改写：{far:?}");
     }
 }
 

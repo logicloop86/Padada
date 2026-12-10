@@ -357,12 +357,15 @@ pub fn paint_annotation(
                 let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
                 let radius = r.width().min(r.height()) / 2.0;
                 let center = r.center();
-                // 镜片内容：有画布纹理就实时采样（与导出同一「以中心为轴放大」），
+                // 取样点默认是镜片圆心；拖动过镜片后取样点被钉在原地（脱离镜片），
+                // 镜片仍放大那块内容，由连线 + 小圆圈指出位置。
+                let sample = a.source.map(to_screen).unwrap_or(center);
+                // 镜片内容：有画布纹理就实时采样（与导出同一「以取样点为轴放大」），
                 // 没有纹理（历史图尚未烘焙 / 拖动选区中）退回半透明底，绝不画成黑洞。
                 match canvas {
-                    Some(canvas) => {
-                        paint_magnifier_lens(painter, center, radius, a.zoom, image_rect, canvas)
-                    }
+                    Some(canvas) => paint_magnifier_lens(
+                        painter, center, sample, radius, a.zoom, image_rect, canvas,
+                    ),
                     None => {
                         painter.circle_filled(center, radius, Color32::from_white_alpha(12));
                     }
@@ -380,6 +383,20 @@ pub fn paint_annotation(
                 }
                 // 外圈反色 hairline：镜片落在深色/浅色背景上都能看出边界。
                 painter.circle_stroke(center, radius, Stroke::new(1.0, lens_hairline(color)));
+                // 取样点脱离镜片：连线 + 小圆圈。几何来自 core 的唯一实现，
+                // 导出用的是同一份（否则预览有连线、成品没有）。
+                if let Some(g) = a.magnifier_source_geometry() {
+                    let w = (a.width * spx).max(1.0);
+                    painter.line_segment(
+                        [to_screen(g.start), to_screen(g.end)],
+                        Stroke::new(w, color),
+                    );
+                    painter.circle_stroke(
+                        to_screen(g.source),
+                        (g.radius * spx).max(4.0),
+                        Stroke::new(w, color),
+                    );
+                }
                 // 倍率角标：不标出来，用户不知道当前多少倍（+/- 可调）。
                 painter.text(
                     r.center_top() + egui::vec2(0.0, -6.0),
@@ -528,14 +545,16 @@ fn lens_hairline(ring: Color32) -> Color32 {
     }
 }
 
-/// 实时镜片：以圆心为轴采样画布纹理并放大 zoom 倍（48 段圆 mesh）。
+/// 实时镜片：以取样点为轴采样画布纹理并放大 zoom 倍（48 段圆 mesh）。
 ///
 /// 采样算式与 core::export::shapes::draw_magnifier 完全一致：
-/// 源点 = 圆心 + (屏幕点 − 圆心) / zoom。画布纹理铺满 image_rect，
+/// 源点 = 取样点 + (屏幕点 − 镜片圆心) / zoom。取样点默认就是镜片圆心，
+/// 拖动镜片后它被钉在原地（脱离镜片）。画布纹理铺满 image_rect，
 /// 所以 UV 直接由源点映射，不需要第二套坐标换算。
 fn paint_magnifier_lens(
     painter: &egui::Painter,
     center: egui::Pos2,
+    sample: egui::Pos2,
     radius: f32,
     zoom: f32,
     image_rect: ERect,
@@ -549,7 +568,7 @@ fn paint_magnifier_lens(
     const SEG: usize = 48;
     let size = image_rect.size();
     let uv_of = |p: egui::Pos2| {
-        let src = center + (p - center) / zoom;
+        let src = sample + (p - center) / zoom;
         // 夹到画布内：镜片贴边时源点会跑出图外，不夹会采样到相邻纹理内容。
         let t = egui::vec2(
             ((src.x - image_rect.min.x) / size.x).clamp(0.0, 1.0),
@@ -1013,6 +1032,45 @@ mod lens_tests {
             (right.uv.x - 0.35).abs() < 0.001,
             "没有放大 2 倍：{:?}",
             right.uv
+        );
+    }
+
+    /// 取样点脱离镜片后，镜片 mesh 必须按 source 采样（预览与导出同一算式）。
+    #[test]
+    fn lens_mesh_follows_detached_source() {
+        let image = ERect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 200.0));
+        let mut a = lens(2.0, (40.0, 40.0), (80.0, 80.0));
+        a.source = Some(Pt::new(140.0, 60.0));
+        let shapes = painted(
+            &a,
+            image,
+            Some(CanvasTexture {
+                id: LENS_TEX,
+                uv: full_uv(),
+            }),
+        );
+        let mesh = lens_mesh(&shapes, LENS_TEX);
+        let center = mesh.vertices[0];
+        assert!(
+            (center.uv - egui::pos2(0.7, 0.3)).length() < 0.001,
+            "应按 source 采样：{:?}",
+            center.uv
+        );
+        // 圆最右点 (80,60)：源点 = source + (20,0)/2 = (150,60) → UV 0.75。
+        let right = mesh
+            .vertices
+            .iter()
+            .max_by(|l, r| l.pos.x.total_cmp(&r.pos.x))
+            .expect("至少有一个顶点");
+        assert!((right.uv.x - 0.75).abs() < 0.001, "取样点没跟着走：{:?}", right.uv);
+        // 脱离镜片时目标必须画出连线（line_segment）与指示圈（circle）。
+        assert!(
+            shapes.iter().any(|s| matches!(s, egui::Shape::LineSegment { .. })),
+            "缺少取样连线"
+        );
+        assert!(
+            shapes.iter().filter(|s| matches!(s, egui::Shape::Circle(_))).count() >= 3,
+            "缺少取样指示圈（镜片环 + hairline + 指示圈）"
         );
     }
 
