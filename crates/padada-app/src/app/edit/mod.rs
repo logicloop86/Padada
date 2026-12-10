@@ -715,10 +715,25 @@ impl App {
             match action {
                 EditorAction::SetTool(t) => {
                     self.debug_log(&format!("set_tool {:?}", t));
+                    // 切工具 = 先记住离开的工具的颜色，再取新工具自己的颜色。
+                    // 只在离开一个真正在用的绘制工具时记：选择工具里 `self.color`
+                    // 可能只是选中标注的旧颜色，写回去会改掉该工具的默认色。
+                    // 选择状态必须一起清掉：只清 `selected` 而留着 `multi`，
+                    // 下一帧 sync_multi 会把旧标注又选回来，调色时就会连它一起染。
+                    if !self.hand_tool && self.tool != Tool::Select {
+                        let leaving = self.tool;
+                        self.remember_tool_color(leaving);
+                    }
                     self.tool = t;
                     self.hand_tool = false;
                     self.selected = None;
+                    self.multi.clear();
+                    self.active_id = None;
+                    self.hover = None;
                     self.eyedropper = false;
+                    if t != Tool::Select {
+                        self.color = self.tool_color(t);
+                    }
                 }
                 EditorAction::ToggleHandTool => {
                     self.commit_text_buffer();
@@ -745,8 +760,10 @@ impl App {
                 EditorAction::Cancel => self.go_hidden(ctx),
                 EditorAction::Color(c) => {
                     self.color = c;
+                    // 颜色按工具分别记：矩形选红、椭圆选绿互不覆盖。
                     // 调色盘保持展开，方便连续试色；颜色立即落盘，下次启动沿用。
-                    self.settings.default_color = theme::to_rgba(c);
+                    let tool = self.style_tool();
+                    self.remember_tool_color(tool);
                     self.persist_settings();
                     self.restyle_selected(|a| a.color = theme::to_rgba(c));
                 }
@@ -988,6 +1005,35 @@ impl App {
                     self.multi.clear();
                 }
             }
+        }
+    }
+
+    /// 样式条当前对应的工具：选择工具时跟随选中标注，否则就是正在使用的工具。
+    fn style_tool(&self) -> Tool {
+        if self.hand_tool {
+            return Tool::Select;
+        }
+        if self.tool != Tool::Select {
+            return self.tool;
+        }
+        self.selected
+            .and_then(|id| self.doc.as_ref().and_then(|doc| doc.get(id)))
+            .and_then(|a| a.kind.tool())
+            .unwrap_or(Tool::Select)
+    }
+
+    /// 取某工具记住的颜色；从未单独选过色就回落到默认色。
+    pub(crate) fn tool_color(&self, tool: Tool) -> Color32 {
+        self.tool_colors
+            .get(&tool)
+            .copied()
+            .unwrap_or_else(|| theme::to_color(self.settings.default_color))
+    }
+
+    /// 把当前颜色记到某工具名下。选择工具本身没有颜色，跳过。
+    fn remember_tool_color(&mut self, tool: Tool) {
+        if tool != Tool::Select {
+            self.tool_colors.insert(tool, self.color);
         }
     }
 

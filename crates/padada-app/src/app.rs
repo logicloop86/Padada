@@ -95,7 +95,11 @@ pub struct App {
     pub(crate) canvas_zoom: f32,
     pub(crate) hand_tool: bool,
     pub(crate) tool: Tool,
+    /// 当前样式条生效的颜色（始终等于 `tool_colors[当前工具]`，除非正在预览选中标注的样式）。
     pub(crate) color: Color32,
+    /// 每种工具各自记住的颜色；切工具时读它，选色时写它，
+    /// 这样「矩形红、椭圆绿」互不影响。
+    pub(crate) tool_colors: HashMap<Tool, Color32>,
     pub(crate) width: f32,
     pub(crate) font_size: f32,
     /// 新画的矩形/椭圆是否填充（样式条按钮控制）。
@@ -294,6 +298,18 @@ impl App {
         spawn_show_request_watch(wake.clone());
         let (tray, tray_events) = padada_platform::tray::spawn_tray(wake.clone());
         let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
+        // 每种工具的颜色从设置恢复；没记过的工具先种成默认色。
+        // 这样切到椭圆调绿之后，从没调过的箭头仍是默认红，不会继承椭圆的绿。
+        let default_color = theme::to_color(settings.default_color);
+        let mut tool_colors: HashMap<Tool, Color32> = settings
+            .tool_colors
+            .iter()
+            .map(|(tool, rgba)| (*tool, theme::to_color(*rgba)))
+            .collect();
+        for tool in Tool::ALL {
+            tool_colors.entry(tool).or_insert(default_color);
+        }
+        let color = tool_colors.get(&Tool::Rect).copied().unwrap_or(default_color);
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -302,7 +318,8 @@ impl App {
             tray,
             tray_events,
             tool: Tool::Rect,
-            color: theme::to_color(settings.default_color),
+            color,
+            tool_colors,
             width: settings.default_width,
             font_size: settings.default_font_size,
             filled: false,

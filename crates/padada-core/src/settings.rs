@@ -141,8 +141,14 @@ pub struct Settings {
     pub auto_start: bool,
     /// 默认线宽
     pub default_width: f32,
-    /// 默认颜色 RGBA
+    /// 默认颜色 RGBA（也是尚未单独选过色的工具的回落值）
     pub default_color: [u8; 4],
+    /// 每种工具各自记住的上次选色（缺项回落到 `default_color`）。
+    ///
+    /// 工具栏切到椭圆时只应改变椭圆的新标注颜色，不能把矩形已经选好的红色顶掉；
+    /// 颜色因此按工具分别保存，而不是全编辑器一个全局值。
+    #[serde(default)]
+    pub tool_colors: std::collections::HashMap<crate::annotation::Tool, [u8; 4]>,
     /// 默认字号
     pub default_font_size: f32,
     /// 编辑器工具栏布局（主 / 侧 / 隐藏），缺失时用出厂布局
@@ -225,6 +231,7 @@ impl Default for Settings {
             auto_start: false,
             default_width: 4.0,
             default_color: [255, 59, 48, 255],
+            tool_colors: std::collections::HashMap::new(),
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
             toolbar_rev: 1,
@@ -421,6 +428,24 @@ mod tests {
     fn settings_without_toolbar_rev_count_as_unmigrated() {
         let s: Settings = serde_json::from_str(r#"{"lang":"Zh"}"#).unwrap();
         assert_eq!(s.toolbar_rev, 0);
+    }
+
+    #[test]
+    fn per_tool_colors_survive_round_trip_and_old_config_still_loads() {
+        use crate::annotation::Tool;
+
+        let mut s = Settings::default();
+        s.tool_colors.insert(Tool::Rect, [255, 0, 0, 255]);
+        s.tool_colors.insert(Tool::Ellipse, [0, 255, 0, 255]);
+        let text = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.tool_colors.get(&Tool::Rect), Some(&[255, 0, 0, 255]));
+        assert_eq!(back.tool_colors.get(&Tool::Ellipse), Some(&[0, 255, 0, 255]));
+
+        // 旧配置没有 tool_colors：整份设置仍要能解析，颜色回落到 default_color。
+        let old: Settings = serde_json::from_str(r#"{"lang":"Zh","default_color":[1,2,3,255]}"#).unwrap();
+        assert!(old.tool_colors.is_empty());
+        assert_eq!(old.default_color, [1, 2, 3, 255]);
     }
 
     #[test]
