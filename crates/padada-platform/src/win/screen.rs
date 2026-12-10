@@ -59,6 +59,20 @@ use crate::win::d3d;
 /// 但每次尝试都要建工厂、枚举输出，比 GDI 还亏，所以失败到阈值就安静回退。
 const MAX_FAILURES: u32 = 3;
 
+/// 是否启用"极速抓屏"（DXGI 桌面复制）。
+///
+/// **默认关**：桌面复制要常驻一个 D3D11 设备 + 一份复制会话，实测在
+/// 3072×1920 上让框选态从 113.5MB 涨到 162.4MB（+49MB），而这份内存
+/// 在设备存活期间 drop 也退不掉（只有 `SetProcessWorkingSetSize` 能刷走）。
+/// 默认走 GDI（66.7ms）；想用 8.9ms 那条路就设 `PADADA_FAST_CAPTURE=1`。
+///
+/// 做成环境变量而不是设置页开关：原版 padada 的界面里没有这一项，
+/// 加一行会破坏「设置页与原版逐像素一致」（铁律六）。
+fn fast_capture() -> bool {
+    static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FAST.get_or_init(|| std::env::var_os("PADADA_FAST_CAPTURE").is_some())
+}
+
 /// 抓屏后端（Windows）：桌面复制优先，任何前提不满足都回退 GDI。
 pub struct WinScreen {
     /// 显示器枚举、快照组装、GDI 回退都在这一份里（铁律二：不写第二份）。
@@ -87,6 +101,9 @@ impl WinScreen {
 
     /// 抓一块屏的像素：先桌面复制，失败回退 GDI。
     fn grab(&self, monitor: &MonitorInfo) -> Option<RgbaImage> {
+        if !fast_capture() {
+            return None;
+        }
         let started = std::time::Instant::now();
         let (key, alt) = desktop_keys(monitor);
         let mut st = self.state.lock().ok()?;
@@ -177,6 +194,10 @@ impl ScreenBackend for WinScreen {
     }
 
     fn prewarm(&self) {
+        // 省内存模式（默认）下不预热：预热会建设备，等于白白背上那 49MB。
+        if !fast_capture() {
+            return;
+        }
         // 关键：**不持锁**做重活。
         //
         // 第一版把整个 grab 放进预热线程，结果用户按下快捷键时主线程卡在锁上
@@ -222,8 +243,8 @@ impl ScreenBackend for WinScreen {
     }
 
     fn flush_cache(&self) {
-        // 会话结束（app 调 trim_working_set）时把 24MB 的 staging 与复制会话放掉；
-        // 设备留着——它只有几 MB，重建却要几十毫秒。
+        // 会话结束（app 调 trim_working_set）时把复制会话放掉；
+        // 设备留着——重建要几十毫秒，而它只有几 MB。
         if let Ok(mut st) = self.state.lock() {
             st.duplication = None;
         }
@@ -279,11 +300,6 @@ struct Duplication {
     duplication: IDXGIOutputDuplication,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
-    /// 复用的 staging 纹理（尺寸变了就重建）。
-    ///
-    /// 不复用的话每抓一次要新建一张 24MB 的 staging：实测 ~4ms，
-    /// 比真正拷像素还贵。会话结束由 `flush_cache` 释放，空闲态不留这块内存。
-    staging: Option<(u32, u32, ID3D11Texture2D)>,
 }
 
 impl Duplication {
@@ -318,7 +334,6 @@ impl Duplication {
                         duplication,
                         device: device.clone(),
                         context: context.clone(),
-                        staging: None,
                     });
                 }
             }
@@ -367,39 +382,29 @@ impl Duplication {
                 return Err(anyhow!("桌面帧尺寸为 0"));
             }
 
-            let need_new = self
-                .staging
-                .as_ref()
-                .map(|(sw, sh, _)| (*sw, *sh) != (w, h))
-                .unwrap_or(true);
-            if need_new {
-                let staging_desc = D3D11_TEXTURE2D_DESC {
-                    Width: w,
-                    Height: h,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC {
-                        Count: 1,
-                        Quality: 0,
-                    },
-                    Usage: D3D11_USAGE_STAGING,
-                    BindFlags: 0,
-                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                    MiscFlags: 0,
-                };
-                let mut created: Option<ID3D11Texture2D> = None;
-                self.device
-                    .CreateTexture2D(&staging_desc, None, Some(&mut created))
-                    .context("staging texture")?;
-                let created = created.context("staging texture")?;
-                self.staging = Some((w, h, created));
-            }
-            let staging = self
-                .staging
-                .as_ref()
-                .map(|(_, _, tex)| tex.clone())
+            // staging **用完即弃**：4K 下一张就是 22MB，缓存着会让框选/编辑态
+            // 常驻多 22MB。代价是每次重建约 4ms（8.9ms → 13ms 量级），
+            // 换来的是「只有抓屏那一瞬间占内存」。
+            let staging_desc = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                MiscFlags: 0,
+            };
+            let mut created: Option<ID3D11Texture2D> = None;
+            self.device
+                .CreateTexture2D(&staging_desc, None, Some(&mut created))
                 .context("staging texture")?;
+            let staging = created.context("staging texture")?;
 
             self.context.CopyResource(&staging, &texture);
 

@@ -206,6 +206,12 @@ python3 tools/ui_check.py                                          # 含静态�
   验收：release 包常驻启动 → 移动鼠标 → 双击 Ctrl，日志 `DXGI 抓屏 8.91ms`，框选背景是真实桌面（截图确认）；`--capture` 冷启动走"黑帧→GDI 回退"，背景同样正确（截图确认）；新增 5 条单测（双候选矩形/分数缩放/坏 scale/黑帧判定/BGRA→RGBA 字节序）。`cargo test --workspace` 全过，`cargo check --workspace` 0 warning，`cargo clippy` 对新文件 0 告警。
   未做：macOS 端仍走 xcap，ScreenCaptureKit 抓屏未接（本机无法验收），已在 `docs/NEXT.md` 单列一条。
 
+- 2026-12-10（抓屏默认改回省内存）：DXGI 桌面复制虽然把热路径压到 8.9ms，但它要常驻一个 D3D11 设备 + 一份复制会话：同一台机器实测框选态 **113.5MB → 162.4MB（+49MB）**，而且这份内存在设备存活期间 `drop` 也退不掉（实测：丢掉复制对象 162.4 不变、连设备一起丢仍是 162.4，只有 `SetProcessWorkingSetSize` 能刷走）。所以：
+  ① **默认走 GDI**（113.7MB / 66.7ms），桌面复制改为 `PADADA_FAST_CAPTURE=1` **显式开**（162.0MB / 8.9–11.3ms，staging 改成用完即弃后每次多花 ~4ms）；
+  ② 省内存模式下 `prewarm` 直接返回，不会在启动时偷偷把设备建出来；复制对象/设备只在开了开关时才存在，回隐藏态照样 `flush_cache`；
+  ③ 没做成设置页开关：原版 padada 的界面里没有这一项，加一行会破坏「设置页与原版逐像素一致」（铁律六），所以走环境变量。
+  验收：同一份 release 包，不设变量 `capture` 工作集 113.7MB（与改 DXGI 前的 113.5MB 一致）、设 `PADADA_FAST_CAPTURE=1` 为 162.0MB 且日志 `DXGI 抓屏 11.25ms`；两种模式框选背景都是真实桌面（截图确认）。`cargo check --workspace` 0 warning，`cargo test --workspace` 全过。
+
 ## 已知差异待修（铁律六·12）
 
 | # | 位置 | 实测（我方） | 期望（原版） | 来源 | 状态 |
