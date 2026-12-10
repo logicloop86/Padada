@@ -8,6 +8,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use egui::epaint::ClippedPrimitive;
 use egui::{
     Color32, Context, DeferredViewportUiCallback, ViewportBuilder, ViewportCommand, ViewportId,
     ViewportIdMap, ViewportInfo, ViewportOutput,
@@ -148,59 +149,51 @@ struct Shell<A> {
     last_redraw: Instant,
 }
 
-fn present_surface(surface: &mut Surface, stats: FrameStats) {
+/// 渲染 + 呈现：像素**直接画进 softbuffer 的缓冲**。
+///
+/// 以前是「渲染进自己的 Vec（24MB）→ 再整块/按条拷到 softbuffer」，
+/// 那 24MB 和那次拷贝都是白花的：softbuffer 的缓冲本来就是上一帧的画面，
+/// 脏矩形重画可以直接在它上面做。
+///
+/// Age::Fresh（首帧 / 刚 resize）时缓冲内容不可信，强制整帧重画。
+fn render_and_present(
+    surface: &mut Surface,
+    textures: &TextureStore,
+    primitives: &[ClippedPrimitive],
+    pixels_per_point: f32,
+    clear: Color32,
+) -> FrameStats {
     let size = surface.window.inner_size();
     let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
-        return;
+        return FrameStats::default();
     };
-    // 脏矩形命中、且没有新像素时，softbuffer 里的内容仍然有效，直接跳过整块拷贝。
-    // 4K 下这一步是 7-14ms，窗口拖动/悬停时每帧都做一次非常浪费。
-    let unchanged = stats.pixels == 0 && !stats.full;
-    if unchanged && surface.presented_size == Some((w.get(), h.get())) {
-        return;
-    }
-    if surface.presented_size != Some((w.get(), h.get())) {
-        if surface.surface.resize(w, h).is_err() {
-            return;
-        }
+    let target = (w.get(), h.get());
+    if surface.presented_size != Some(target) && surface.surface.resize(w, h).is_err() {
+        return FrameStats::default();
     }
     let Ok(mut buffer) = surface.surface.buffer_mut() else {
-        return;
+        return FrameStats::default();
     };
-    let src = surface.renderer.pixels();
-    // 整帧重画才整块拷。拖矩形时脏区只是几条边，按条拷，避免 4K 下每帧 7–14ms。
-    if stats.full || stats.damage.is_empty() {
-        buffer.copy_from_slice(src);
-    } else {
-        copy_damage(&mut buffer, src, w.get() as usize, &stats.damage);
+    // Win32 后端：age()==1 表示这块缓冲就是上一帧呈现过的画面（单缓冲，无双缓冲错位）。
+    let reuse = surface.presented_size == Some(target) && buffer.age() == 1;
+    let stats = surface.renderer.render_into(
+        &mut buffer,
+        reuse,
+        textures,
+        primitives,
+        [w.get(), h.get()],
+        pixels_per_point,
+        clear,
+    );
+    // 画面没变：缓冲里已经是这一帧，不必再提交一次。
+    if stats.pixels == 0 && !stats.full && surface.presented_size == Some(target) {
+        return stats;
     }
     let _ = buffer.present();
-    surface.presented_size = Some((w.get(), h.get()));
+    surface.presented_size = Some(target);
+    stats
 }
 
-fn copy_damage(buffer: &mut [u32], src: &[u32], width: usize, damage: &[[i32; 4]]) {
-    if width == 0 {
-        return;
-    }
-    let n = buffer.len().min(src.len());
-    let height = n / width;
-    for r in damage {
-        let x0 = r[0].max(0) as usize;
-        let y0 = r[1].max(0) as usize;
-        let x1 = (r[2].max(0) as usize).min(width);
-        let y1 = (r[3].max(0) as usize).min(height);
-        if x1 <= x0 || y1 <= y0 {
-            continue;
-        }
-        for y in y0..y1 {
-            let row = y * width;
-            if row + x1 > n {
-                break;
-            }
-            buffer[row + x0..row + x1].copy_from_slice(&src[row + x0..row + x1]);
-        }
-    }
-}
 
 fn level_to_winit(level: egui::viewport::WindowLevel) -> winit::window::WindowLevel {
     match level {
@@ -511,10 +504,7 @@ impl<A: App> Shell<A> {
             }
         }
         let t = Instant::now();
-        let stats = root
-            .surface
-            .renderer
-            .render(&self.textures, &prims, [size.width, size.height], ppp, clear);
+        let stats = render_and_present(&mut root.surface, &self.textures, &prims, ppp, clear);
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!(
                 "[shell] root {}x{} tris={} meshes={} verts={} idx={} big={} px={} dirty={} full={} raster={:.2}ms",
@@ -531,9 +521,7 @@ impl<A: App> Shell<A> {
                 t.elapsed().as_secs_f64() * 1000.0
             );
         }
-        let t_present = Instant::now();
-        present_surface(&mut root.surface, stats);
-        let present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
+        let present_ms = t.elapsed().as_secs_f64() * 1000.0;
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!("[shell] timing root tess={tess_ms:.2}ms present={present_ms:.2}ms");
         }
@@ -588,17 +576,13 @@ impl<A: App> Shell<A> {
         let ppp = full.pixels_per_point;
         let size = window.inner_size();
         let prims = ctx.tessellate(full.shapes, ppp);
-        let stats = vp
-            .surface
-            .renderer
-            .render(&self.textures, &prims, [size.width, size.height], ppp, clear);
+        let stats = render_and_present(&mut vp.surface, &self.textures, &prims, ppp, clear);
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!(
                 "[shell] viewport {:?} {}x{} tris={} dirty={} full={}",
                 id, size.width, size.height, stats.triangles, stats.dirty_area, stats.full
             );
         }
-        present_surface(&mut vp.surface, stats);
 
         let mut cmds = Vec::new();
         let mut delay = None;
