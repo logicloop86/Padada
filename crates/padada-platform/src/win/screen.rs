@@ -49,6 +49,11 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
 };
 
+use windows_sys::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
+    SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+};
+
 use crate::api::{BoundsUnit, MonitorInfo, PlatformError, ScreenBackend, Snapshot};
 use crate::portable::PortableScreen;
 use crate::win::d3d;
@@ -73,6 +78,34 @@ fn fast_capture() -> bool {
     *FAST.get_or_init(|| std::env::var_os("PADADA_FAST_CAPTURE").is_some())
 }
 
+impl WinScreen {
+    /// 原生 GDI 快路径：物理像素矩形直接 BitBlt 到常驻 DIB。
+    ///
+    /// 失败就返回 None，由调用方回退 portable（xcap）那条路——宁可慢，
+    /// 也不能因为 GDI 某个环境问题让截图彻底失败。
+    fn grab_gdi(&self, monitor: &MonitorInfo) -> Option<RgbaImage> {
+        // MonitorInfo.bounds 是逻辑点；BitBlt 用屏幕 DC，要物理像素。
+        let s = if monitor.scale > 0.0 && monitor.scale.is_finite() {
+            monitor.scale
+        } else {
+            1.0
+        };
+        let x = (monitor.bounds.x * s).round() as i32;
+        let y = (monitor.bounds.y * s).round() as i32;
+        let w = (monitor.bounds.w * s).round() as i32;
+        let h = (monitor.bounds.h * s).round() as i32;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let mut st = self.state.lock().ok()?;
+        let fits = st.gdi.as_ref().map(|g| g.w == w && g.h == h).unwrap_or(false);
+        if !fits {
+            st.gdi = GdiSurface::new(w, h);
+        }
+        st.gdi.as_ref()?.grab(x, y)
+    }
+}
+
 /// 抓屏后端（Windows）：桌面复制优先，任何前提不满足都回退 GDI。
 pub struct WinScreen {
     /// 显示器枚举、快照组装、GDI 回退都在这一份里（铁律二：不写第二份）。
@@ -85,6 +118,117 @@ struct State {
     device: Option<(ID3D11Device, ID3D11DeviceContext)>,
     duplication: Option<Duplication>,
     failures: u32,
+    /// GDI 快路径的常驻位图（见 GdiSurface）。
+    gdi: Option<GdiSurface>,
+}
+
+/// GDI 快路径：常驻一块 DIB，每次只做 BitBlt + 按行交换。
+///
+/// xcap 的 capture_image() 每次都会 CreateCompatibleBitmap（23.6MB）+
+/// GetDIBits 到一块新 Vec，再逐像素 BGRA→RGBA。本机 3072×1920 实测
+/// 57–70ms，其中大头是这三份可省的工作。这里把位图和内存 DC 缓存住，
+/// 真正每次必付的只剩 BitBlt（GPU 拷）和按行交换（本文件的 swap_row）。
+struct GdiSurface {
+    mem: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+    bits: *mut u8,
+    w: i32,
+    h: i32,
+}
+
+// 句柄本身不参与多线程共享，只在 State 的互斥锁里用。
+unsafe impl Send for GdiSurface {}
+
+impl GdiSurface {
+    fn new(w: i32, h: i32) -> Option<Self> {
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            if screen.is_null() {
+                return None;
+            }
+            let mem = CreateCompatibleDC(screen);
+            if mem.is_null() {
+                ReleaseDC(std::ptr::null_mut(), screen);
+                return None;
+            }
+            let mut bmi: BITMAPINFO = std::mem::zeroed();
+            bmi.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                // 负高度 = 自上而下，和 RgbaImage 的行序一致，省一次翻转。
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0, // BI_RGB
+                ..std::mem::zeroed()
+            };
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(
+                mem,
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
+            ReleaseDC(std::ptr::null_mut(), screen);
+            if bitmap.is_null() || bits.is_null() {
+                if !bitmap.is_null() {
+                    DeleteObject(bitmap);
+                }
+                DeleteDC(mem);
+                return None;
+            }
+            let previous = SelectObject(mem, bitmap);
+            Some(Self {
+                mem,
+                bitmap,
+                previous,
+                bits: bits.cast(),
+                w,
+                h,
+            })
+        }
+    }
+
+    /// 把屏幕矩形 (x, y, w, h) 拷进常驻位图，再交换成 RGBA。
+    fn grab(&self, x: i32, y: i32) -> Option<RgbaImage> {
+        if self.w <= 0 || self.h <= 0 {
+            return None;
+        }
+        unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            if screen.is_null() {
+                return None;
+            }
+            let ok = BitBlt(self.mem, 0, 0, self.w, self.h, screen, x, y, SRCCOPY);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            if ok == 0 {
+                return None;
+            }
+            copy_rows(
+                self.bits.cast(),
+                (self.w * 4) as u32,
+                self.w as u32,
+                self.h as u32,
+            )
+            .ok()
+        }
+    }
+}
+
+impl Drop for GdiSurface {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.mem, self.previous);
+            DeleteObject(self.bitmap);
+            DeleteDC(self.mem);
+        }
+    }
 }
 
 impl WinScreen {
@@ -95,6 +239,7 @@ impl WinScreen {
                 device: None,
                 duplication: None,
                 failures: 0,
+                gdi: None,
             }),
         }
     }
@@ -184,6 +329,7 @@ impl ScreenBackend for WinScreen {
         self.fallback
             .capture_monitor_grab(bounds, |monitor| {
                 self.grab(monitor)
+                    .or_else(|| self.grab_gdi(monitor))
                     .or_else(|| self.fallback.grab_monitor(monitor))
             })
     }
@@ -247,6 +393,8 @@ impl ScreenBackend for WinScreen {
         // 设备留着——重建要几十毫秒，而它只有几 MB。
         if let Ok(mut st) = self.state.lock() {
             st.duplication = None;
+            // 常驻 DIB 也是 23.6MB；隐藏态不需要它，下次唤起重建只要几毫秒。
+            st.gdi = None;
         }
     }
 }
