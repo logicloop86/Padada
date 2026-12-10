@@ -156,6 +156,11 @@ impl App {
         self.width = style.width;
         self.font_size = style.font_size;
         self.filled = style.filled;
+        self.dash = style.dash;
+        self.bold = style.bold;
+        self.rounded = style.rounded;
+        self.outline = style.outline;
+        self.sketch = style.sketch;
         self.mode = Mode::Edit;
         self.rebuild_preview(ctx);
         // 这次截图的像素已经在 doc 里了：抓屏会话（复制表面 + 缓存帧 + D3D 设备）

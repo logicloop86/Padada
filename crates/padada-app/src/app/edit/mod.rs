@@ -762,6 +762,11 @@ impl App {
                         self.width = style.width;
                         self.font_size = style.font_size;
                         self.filled = style.filled;
+                        self.dash = style.dash;
+                        self.bold = style.bold;
+                        self.rounded = style.rounded;
+                        self.outline = style.outline;
+                        self.sketch = style.sketch;
                     }
                 }
                 EditorAction::ToggleHandTool => {
@@ -833,14 +838,21 @@ impl App {
                 }
                 EditorAction::Dash(d) => {
                     self.dash = d;
+                    // 虚线也按工具记：矩形画虚线、椭圆要实线，互不干扰。
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.dash = d);
                     self.restyle_selected(|a| a.dash = d);
                 }
                 EditorAction::Bold(b) => {
                     self.bold = b;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.bold = b);
                     self.restyle_selected(|a| a.bold = b);
                 }
                 EditorAction::Rounded(r) => {
                     self.rounded = r;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.rounded = r);
                     let corner = if r { 12.0 } else { 0.0 };
                     self.restyle_selected(|a| {
                         if matches!(a.kind, AnnotationKind::Rect) {
@@ -850,10 +862,14 @@ impl App {
                 }
                 EditorAction::Outline(o) => {
                     self.outline = o;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.outline = o);
                     self.restyle_selected(|a| a.outline = o);
                 }
                 EditorAction::Sketch(s) => {
                     self.sketch = s;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |st| st.sketch = s);
                     self.restyle_selected(|a| a.sketch = s);
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
@@ -1088,8 +1104,32 @@ impl App {
                     width: self.width,
                     filled: self.filled,
                     font_size: self.font_size,
+                    dash: self.dash,
+                    bold: self.bold,
+                    rounded: self.rounded,
+                    outline: self.outline,
+                    sketch: self.sketch,
                 },
             );
+        }
+    }
+
+    /// 记住某个开关的新值：只改这一项，不覆盖同工具的颜色/线宽/字号。
+    /// 值没变就不落盘（开关每帧都可能被回调）。
+    fn remember_style_toggle(
+        &mut self,
+        tool: Tool,
+        set: impl FnOnce(&mut padada_core::settings::ToolStyle),
+    ) {
+        if tool == Tool::Select {
+            return;
+        }
+        let before = self.tool_style(tool);
+        let mut after = before;
+        set(&mut after);
+        if after != before {
+            self.tool_styles.insert(tool, after);
+            self.persist_settings();
         }
     }
 

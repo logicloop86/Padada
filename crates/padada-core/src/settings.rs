@@ -89,7 +89,7 @@ impl NamePreset {
     }
 }
 
-/// 单个工具记忆的样式：颜色 + 线宽 + 填充 + 字号。
+/// 单个工具记忆的样式：颜色 + 线宽 + 填充 + 字号 + 五个开关。
 ///
 /// 「按工具独立」是刻意的：矩形用 2px 红线、箭头用 6px 蓝线时，
 /// 两者互不覆盖；没单独调过的工具回落到 default_color/default_width/default_font_size。
@@ -103,16 +103,31 @@ pub struct ToolStyle {
     pub filled: bool,
     /// 新文字的字号（图像像素）
     pub font_size: f32,
+    /// 虚线（矩形/椭圆/直线/箭头）
+    pub dash: bool,
+    /// 文字加粗
+    pub bold: bool,
+    /// 矩形圆角
+    pub rounded: bool,
+    /// 文字描边
+    pub outline: bool,
+    /// 手绘笔触
+    pub sketch: bool,
 }
 
 impl ToolStyle {
-    /// 缺项时的回落样式：默认红 + 默认线宽 + 不填充 + 默认字号。
+    /// 缺项时的回落样式：默认红 + 默认线宽 + 不填充 + 默认字号 + 开关全关。
     pub fn fallback(settings: &Settings) -> Self {
         Self {
             color: settings.default_color,
             width: settings.default_width,
             filled: false,
             font_size: settings.default_font_size,
+            dash: false,
+            bold: false,
+            rounded: false,
+            outline: false,
+            sketch: false,
         }
     }
 }
@@ -467,8 +482,8 @@ mod tests {
         use crate::annotation::Tool;
 
         let mut s = Settings::default();
-        let rect = ToolStyle { color: [255, 0, 0, 255], width: 2.0, filled: true, font_size: 18.0 };
-        let arrow = ToolStyle { color: [0, 122, 255, 255], width: 6.0, filled: false, font_size: 24.0 };
+        let rect = ToolStyle { color: [255, 0, 0, 255], width: 2.0, filled: true, font_size: 18.0, dash: true, bold: false, rounded: true, outline: false, sketch: false };
+        let arrow = ToolStyle { color: [0, 122, 255, 255], width: 6.0, filled: false, font_size: 24.0, dash: false, bold: true, rounded: false, outline: true, sketch: true };
         s.tool_styles.insert(Tool::Rect, rect);
         s.tool_styles.insert(Tool::Arrow, arrow);
         let text = serde_json::to_string(&s).unwrap();
@@ -493,7 +508,7 @@ mod tests {
         let mut s = Settings::default();
         s.tool_styles.insert(
             Tool::Line,
-            ToolStyle { color: [0, 0, 0, 255], width: 99.0, filled: false, font_size: 5.0 },
+            ToolStyle { color: [0, 0, 0, 255], width: 99.0, filled: false, font_size: 5.0, dash: false, bold: false, rounded: false, outline: false, sketch: false },
         );
         s.clamp();
         assert_eq!(s.tool_styles[&Tool::Line].width, 16.0);
