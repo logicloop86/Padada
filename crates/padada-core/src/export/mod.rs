@@ -10,7 +10,7 @@ mod shapes;
 mod text;
 
 pub use fonts::{font_bytes, init_fonts};
-pub use render::render;
+pub use render::{render, render_excluding};
 pub use shapes::stroke_outline;
 pub use tiny_skia::{LineJoin, PathSegment};
 

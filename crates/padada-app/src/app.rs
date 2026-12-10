@@ -90,6 +90,14 @@ pub struct App {
     pub(crate) doc: Option<Doc>,
     pub(crate) preview_tex: Option<TextureHandle>,
     pub(crate) preview_dirty: bool,
+    /// 正在拖动/变换、由矢量叠加实时绘制的标注 id。
+    ///
+    /// 非空期间预览纹理**不逐帧重烘**（一帧要整图光栅 + 整图重采样 + 24MB 上传，
+    /// 鼠标一动就是百毫秒级），只在进入/退出拖动时各烘一次。
+    /// 这些标注同时从烘焙纹理里排除，否则拖动会留下旧位置的残影。
+    pub(crate) live_annotations: Vec<u64>,
+    /// 需要按最新的 live_annotations 重烘一次（进入拖动 / 松手收尾各一次）。
+    pub(crate) live_bake_pending: bool,
     pub(crate) canvas_offset: egui::Vec2,
     /// 预览图缩放倍数（1.0 = 适应窗口）。Ctrl+滚轮 / Ctrl+± / Ctrl+0 控制。
     pub(crate) canvas_zoom: f32,
@@ -344,6 +352,8 @@ impl App {
             doc: None,
             preview_tex: None,
             preview_dirty: false,
+            live_annotations: Vec::new(),
+            live_bake_pending: false,
             canvas_offset: egui::Vec2::ZERO,
         canvas_zoom: 1.0,
             hand_tool: false,
