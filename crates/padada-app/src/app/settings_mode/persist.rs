@@ -4,7 +4,6 @@ use std::sync::mpsc::TryRecvError;
 
 use padada_platform::storage;
 use padada_ui::tex;
-use padada_ui::theme;
 use egui::Context;
 
 use crate::app::App;
@@ -12,13 +11,14 @@ use crate::app::App;
 impl App {
     /// 把当前编辑态默认值回写进设置并落盘。
     pub(crate) fn persist_settings(&mut self) {
-        self.settings.default_width = self.width;
-        self.settings.default_font_size = self.font_size;
-        self.settings.default_color = theme::to_rgba(self.color);
-        self.settings.tool_colors = self
-            .tool_colors
+        // default_* 只作「没单独调过的工具」的回落基线，不再跟着当前工具漂移：
+        // 否则选了蓝色之后，所有没调过的工具都会跟着变蓝（默认应当始终是红的）。
+        let fallback = padada_core::settings::ToolStyle::fallback(&self.settings);
+        self.settings.tool_styles = self
+            .tool_styles
             .iter()
-            .map(|(tool, color)| (*tool, theme::to_rgba(*color)))
+            .filter(|(_, style)| **style != fallback)
+            .map(|(tool, style)| (*tool, *style))
             .collect();
         self.settings.clamp();
         // 快捷键是"注册到系统"的状态：变了才重新注册，滑块拖动不动它。

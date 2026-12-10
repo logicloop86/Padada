@@ -95,11 +95,11 @@ pub struct App {
     pub(crate) canvas_zoom: f32,
     pub(crate) hand_tool: bool,
     pub(crate) tool: Tool,
-    /// 当前样式条生效的颜色（始终等于 `tool_colors[当前工具]`，除非正在预览选中标注的样式）。
+    /// 当前样式条生效的颜色（始终等于当前工具那份 `tool_styles`，除非正在预览选中标注的样式）。
     pub(crate) color: Color32,
-    /// 每种工具各自记住的颜色；切工具时读它，选色时写它，
-    /// 这样「矩形红、椭圆绿」互不影响。
-    pub(crate) tool_colors: HashMap<Tool, Color32>,
+    /// 每种工具各自记住的样式（颜色 + 线宽 + 填充 + 字号）；切工具时读它，调样式时写它，
+    /// 这样「矩形 2px 红、箭头 6px 蓝」互不影响。
+    pub(crate) tool_styles: HashMap<Tool, padada_core::settings::ToolStyle>,
     pub(crate) width: f32,
     pub(crate) font_size: f32,
     /// 新画的矩形/椭圆是否填充（样式条按钮控制）。
@@ -298,18 +298,19 @@ impl App {
         spawn_show_request_watch(wake.clone());
         let (tray, tray_events) = padada_platform::tray::spawn_tray(wake.clone());
         let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
-        // 每种工具的颜色从设置恢复；没记过的工具先种成默认色。
-        // 这样切到椭圆调绿之后，从没调过的箭头仍是默认红，不会继承椭圆的绿。
-        let default_color = theme::to_color(settings.default_color);
-        let mut tool_colors: HashMap<Tool, Color32> = settings
-            .tool_colors
-            .iter()
-            .map(|(tool, rgba)| (*tool, theme::to_color(*rgba)))
-            .collect();
+        // 每种工具的样式从设置恢复；没记过的工具先种成默认样式（红 + 默认线宽）。
+        // 这样切到椭圆调绿/调粗之后，从没调过的箭头仍是默认红，不会继承椭圆的样式。
+        let default_style = padada_core::settings::ToolStyle::fallback(&settings);
+        let mut tool_styles: HashMap<Tool, padada_core::settings::ToolStyle> =
+            settings.tool_styles.clone();
         for tool in Tool::ALL {
-            tool_colors.entry(tool).or_insert(default_color);
+            tool_styles.entry(tool).or_insert(default_style);
         }
-        let color = tool_colors.get(&Tool::Rect).copied().unwrap_or(default_color);
+        let rect_style = tool_styles
+            .get(&Tool::Rect)
+            .copied()
+            .unwrap_or(default_style);
+        let color = theme::to_color(rect_style.color);
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -319,10 +320,10 @@ impl App {
             tray_events,
             tool: Tool::Rect,
             color,
-            tool_colors,
-            width: settings.default_width,
-            font_size: settings.default_font_size,
-            filled: false,
+            tool_styles,
+            width: rect_style.width,
+            font_size: rect_style.font_size,
+            filled: rect_style.filled,
         dash: false,
             bold: false,
             rounded: false,
