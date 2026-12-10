@@ -27,6 +27,9 @@ fn in_tri(a: Pos2, b: Pos2, c: Pos2, p: Pos2) -> bool {
     let d1 = side(p, a, b);
     let d2 = side(p, b, c);
     let d3 = side(p, c, a);
+    if side(a, b, c).abs() <= f32::EPSILON {
+        return false;
+    }
     (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0) || (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0)
 }
 
@@ -130,7 +133,7 @@ fn miter_outline_keeps_square_corners() {
         true,
         10.0,
         BLACK,
-        Join::Miter,
+        LineJoin::Miter,
     );
     let sharp = pos2(16.0, 16.0); // 距角点 5.66px，圆弧(5px)够不到，尖角覆盖得到
     assert!(covered(&painter_mesh, sharp), "尖角 {sharp:?} 应被覆盖");
@@ -153,6 +156,36 @@ fn round_join_never_exceeds_half_width() {
             .fold(f32::MAX, f32::min);
         assert!(d <= half + 0.05, "顶点 {:?} 距折线 {d}，超过半宽 {half}", v.pos);
     }
+}
+
+/// 半透明笔迹交叉时，每个位置只接受一次填色。
+#[test]
+fn self_crossing_stroke_covers_the_crossing_once() {
+    let mesh = stroke_mesh(
+        &[
+            pos2(30.0, 30.0),
+            pos2(70.0, 70.0),
+            pos2(30.0, 70.0),
+            pos2(70.0, 30.0),
+        ],
+        false,
+        10.0,
+        BLACK,
+    );
+    let sample = pos2(50.31, 50.49);
+    let count = mesh
+        .indices
+        .chunks_exact(3)
+        .filter(|tri| {
+            in_tri(
+                mesh.vertices[tri[0] as usize].pos,
+                mesh.vertices[tri[1] as usize].pos,
+                mesh.vertices[tri[2] as usize].pos,
+                sample,
+            )
+        })
+        .count();
+    assert_eq!(count, 1);
 }
 
 fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {
@@ -240,11 +273,17 @@ fn preview_matches_export_ink() {
     const W: u32 = 240;
     const H: u32 = 240;
     let width = 10.0;
-    let cases: [&[[f32; 2]]; 2] = [
+    let cases: &[&[[f32; 2]]] = &[
         // 90° 拐角
         &[[30.0, 60.0], [120.0, 60.0], [120.0, 150.0]],
         // 30° 锐角
         &[[40.0, 180.0], [120.0, 100.0], [200.0, 175.0]],
+        // 密集采样下的急折返和连续换向。
+        &[[100.0, 100.0], [102.0, 100.0], [100.0, 100.5]],
+        &[[100.0, 100.0], [102.0, 100.0], [100.0, 100.0]],
+        &[[40.0, 100.0], [102.0, 100.0], [100.0, 100.5]],
+        &[[80.0, 80.0], [82.0, 80.0], [82.0, 82.0], [84.0, 82.0]],
+        &[[40.0, 70.0], [80.0, 70.0], [80.0, 110.0], [120.0, 110.0]],
     ];
     for pts in cases {
         let mesh = stroke_mesh(

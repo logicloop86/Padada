@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 padada-core = { workspace = true }
 egui = { workspace = true }
+lyon_tessellation = "1.0"
 image = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
