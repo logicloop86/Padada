@@ -75,7 +75,12 @@ const MAX_FAILURES: u32 = 3;
 /// 加一行会破坏「设置页与原版逐像素一致」（铁律六）。
 fn fast_capture() -> bool {
     static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FAST.get_or_init(|| std::env::var_os("PADADA_FAST_CAPTURE").is_some())
+    *FAST.get_or_init(|| match std::env::var("PADADA_FAST_CAPTURE") {
+        // 默认开：DXGI + 过期帧复用把唤起从 ~68ms 压到 ~32ms。
+        // 显式设 0/false/off 才退回纯 GDI（省下那 ~74MB）。
+        Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"),
+        Err(_) => true,
+    })
 }
 
 impl WinScreen {
@@ -110,7 +115,8 @@ impl WinScreen {
 pub struct WinScreen {
     /// 显示器枚举、快照组装、GDI 回退都在这一份里（铁律二：不写第二份）。
     fallback: PortableScreen,
-    state: Mutex<State>,
+    /// 用 Arc 是为了让「空闲回收」线程能在后台拿到同一份状态。
+    state: std::sync::Arc<Mutex<State>>,
 }
 
 struct State {
@@ -120,6 +126,8 @@ struct State {
     failures: u32,
     /// GDI 快路径的常驻位图（见 GdiSurface）。
     gdi: Option<GdiSurface>,
+    /// 上次真正抓屏的时间：空闲回收线程据此判断要不要把会话放掉。
+    last_use: std::time::Instant,
 }
 
 /// GDI 快路径：常驻一块 DIB，每次只做 BitBlt + 按行交换。
@@ -235,12 +243,13 @@ impl WinScreen {
     pub fn new(bounds_unit: BoundsUnit) -> Self {
         Self {
             fallback: PortableScreen::new(bounds_unit),
-            state: Mutex::new(State {
+            state: std::sync::Arc::new(Mutex::new(State {
                 device: None,
                 duplication: None,
                 failures: 0,
                 gdi: None,
-            }),
+                last_use: std::time::Instant::now(),
+            })),
         }
     }
 
@@ -326,12 +335,15 @@ impl ScreenBackend for WinScreen {
     }
 
     fn capture_monitor(&self, bounds: Rect) -> Result<Snapshot, PlatformError> {
-        self.fallback
-            .capture_monitor_grab(bounds, |monitor| {
-                self.grab(monitor)
-                    .or_else(|| self.grab_gdi(monitor))
-                    .or_else(|| self.fallback.grab_monitor(monitor))
-            })
+        let image = self.fallback.capture_monitor_grab(bounds, |monitor| {
+            self.grab(monitor)
+                .or_else(|| self.grab_gdi(monitor))
+                .or_else(|| self.fallback.grab_monitor(monitor))
+        });
+        if let Ok(mut st) = self.state.lock() {
+            st.last_use = std::time::Instant::now();
+        }
+        image
     }
 
     fn capture_virtual(&self) -> Result<Snapshot, PlatformError> {
@@ -340,72 +352,97 @@ impl ScreenBackend for WinScreen {
     }
 
     fn prewarm(&self) {
-        // 省内存模式（默认）下不预热：预热会建设备，等于白白背上那 49MB。
+        // 只把 D3D 设备建好（几 MB），**不**建复制会话。
+        //
+        // 会话 + 缓存帧要 ~74MB，待机常驻不值得；而现建一次只要 ~10ms，
+        // 建好之后整个会话周期都复用（空闲回收才放）。
         if !fast_capture() {
             return;
         }
-        // 关键：**不持锁**做重活。
-        //
-        // 第一版把整个 grab 放进预热线程，结果用户按下快捷键时主线程卡在锁上
-        // 等了 199ms（实测），比不预热还慢。这里把"建设备 / 建复制对象 / 首帧"
-        // 全在锁外做完，只在最后把现成对象装进状态里，持锁时间就是一次赋值。
         if self.state.lock().map(|s| s.device.is_some()).unwrap_or(false) {
             return;
         }
         let Ok((device, context)) = d3d::create_device() else {
             return;
         };
-        let monitors = self.fallback.monitors();
-        let Some(monitor) = monitors
-            .iter()
-            .find(|m| m.primary)
-            .or_else(|| monitors.first())
-        else {
-            return;
-        };
-        let (key, alt) = desktop_keys(monitor);
-        let Ok(mut dup) = Duplication::open(key, alt, &device, &context) else {
-            return;
-        };
-        // 首帧：把"第一次 AcquireNextFrame"的代价提前付掉，并**等到真画面**。
-        //
-        // 复制对象刚建立时交付的常常是一张全黑帧（桌面还没合成进去）。预热的价值
-        // 就在于把这张黑帧消化在后台：等它给出非黑帧，用户那次抓屏就直接命中。
-        for _ in 0..12 {
-            match dup.frame() {
-                Ok(image) if !blank_frame(&image) => break,
-                _ => std::thread::sleep(std::time::Duration::from_millis(50)),
-            }
-        }
         let Ok(mut st) = self.state.lock() else {
             return;
         };
         if st.device.is_none() {
             st.device = Some((device, context));
         }
-        if st.duplication.is_none() {
-            st.duplication = Some(dup);
-        }
     }
 
     fn flush_cache(&self) {
-        // 隐藏态（app 调 trim_working_set）默认把复制会话和常驻 DIB 都放掉，
-        // 待机只留几 MB。
+        // 隐藏态（app 调 trim_working_set）：GDI 位图立刻放掉，几毫秒就能重建。
         //
-        // 但 PADADA_FAST_CAPTURE=1 是用户**显式**选的「用内存换速度」档：
-        // 这时保留复制会话和它缓存的那一帧（约 47MB），下一次唤起才能命中
-        // 「桌面没变 → 直接复用上一帧」，把 80-100ms 压到 10-20ms。
-        // 会话一旦重建，缓存就不可信（中间可能换过画面），所以跟着对象一起丢。
+        // 复制会话 + 它缓存的那一帧先留着——下一次唤起要靠「桌面没变就复用上一帧」
+        // 才能从 ~68ms 压到 ~32ms。但它俩加起来 ~74MB，不能一直占着：
+        // 隐藏之后交给空闲回收线程，超过 PADADA_CAPTURE_KEEP_SECS（默认 300 秒）
+        // 没有新的抓屏就放掉并把工作集还给系统。
         if let Ok(mut st) = self.state.lock() {
+            st.gdi = None;
             if !fast_capture() {
                 st.duplication = None;
             }
-            // 常驻 DIB 只在 GDI 回退时用；隐藏态不需要它。
-            st.gdi = None;
+        }
+        if fast_capture() {
+            spawn_idle_release(self.state.clone());
         }
     }
 }
 
+
+/// 空闲多久之后把复制会话放掉（秒）。测试时可以调小，例如 PADADA_CAPTURE_KEEP_SECS=5。
+fn keep_secs() -> u64 {
+    std::env::var("PADADA_CAPTURE_KEEP_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(|v| v.max(5))
+        .unwrap_or(300)
+}
+
+/// 至多一个回收线程；每次隐藏都会调一次，先到先得。
+static IDLE_REAPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 隐藏之后起一个后台线程，空闲超过 keep_secs 就把复制会话放掉并归还工作集。
+fn spawn_idle_release(state: std::sync::Arc<Mutex<State>>) {
+    use std::sync::atomic::Ordering;
+    if IDLE_REAPER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("padada-capture-idle".into())
+        .spawn(move || {
+            let keep = keep_secs();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                let released = {
+                    let Ok(mut st) = state.lock() else {
+                        break;
+                    };
+                    if st.last_use.elapsed().as_secs() >= keep {
+                        st.duplication = None;
+                        st.gdi = None;
+                        // 设备一起放：D3D11 的私有内存在设备活着时退不掉，
+                        // 而重建只要几十毫秒，空闲 5 分钟之后这点代价完全值得。
+                        st.device = None;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if released {
+                    crate::trim_working_set();
+                    break;
+                }
+            }
+            IDLE_REAPER.store(false, Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        IDLE_REAPER.store(false, Ordering::SeqCst);
+    }
+}
 /// `PADADA_DEBUG_CAPTURE=1` 时打印抓屏路径与失败原因。
 fn debug(msg: std::fmt::Arguments<'_>) {
     if std::env::var_os("PADADA_DEBUG_CAPTURE").is_some() {
