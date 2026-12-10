@@ -1274,7 +1274,17 @@ impl App {
         // 画布实际画在哪：与 UI 用同一个 canvas_layout 算式（缩放、平移都在里面）。
         // 指针 → 冻结帧像素必须走这张图，否则缩放之后画面缩了、虚线框的命中区
         // 还停在原处，表现就是「缩小后鼠标定位不到边框、也拖不大」。
-        let canvas_map = match (capture_pixels, self.selection, self.doc.as_ref()) {
+        // 拖动/缩放选区时，画面必须钉在**按下那一刻**的选区上：
+        // 否则选区每帧变大→画布按 canvas_layout 重新居中/缩放→边框被画面越推越远，
+        // 手感就是「缩小之后拖不动」。
+        let drag_anchor = match self.drag {
+            Drag::ResizingSelection { original, .. } | Drag::MovingSelection { original, .. } => {
+                Some(original)
+            }
+            _ => None,
+        };
+        let canvas_sel = drag_anchor.or(self.selection);
+        let canvas_map = match (capture_pixels, canvas_sel, self.doc.as_ref()) {
             (Some(pixels), Some(sel), Some(doc)) => {
                 let (dw, dh) = doc.size();
                 let preferred = ImageMap::from_rect(full, pixels).rect_to_screen(sel);
@@ -1343,8 +1353,11 @@ impl App {
         // 浮动编辑（padada 流程）：画布就地贴在选区上；历史图再编辑没有冻结帧，
         // 走原来的居中自适应布局。
         // 拖动虚线框时，截图停在按下时的位置；只有绿框跟指针走。
-        let moving_frame = matches!(self.drag, Drag::MovingSelection { .. });
-        let content_sel = if moving_frame {
+        let dragging_frame = matches!(
+            self.drag,
+            Drag::MovingSelection { .. } | Drag::ResizingSelection { .. }
+        );
+        let content_sel = if dragging_frame {
             drag_original.or(self.selection)
         } else {
             self.selection
@@ -1352,14 +1365,14 @@ impl App {
         let capture_rect = capture_map
             .zip(content_sel)
             .map(|(map, sel)| map.rect_to_screen(sel));
-        let frame_rect = if moving_frame {
+        let frame_rect = if dragging_frame {
             capture_map
                 .zip(self.selection)
                 .map(|(map, sel)| map.rect_to_screen(sel))
         } else {
             None
         };
-        let drag_preview = if moving_frame {
+        let drag_preview = if dragging_frame {
             None
         } else {
             (|| {
@@ -1378,7 +1391,7 @@ impl App {
             Some(editor::CaptureDragPreview { frozen, uv, original_preview_rect })
         })()
         };
-        let image_size = if moving_frame {
+        let image_size = if dragging_frame {
             (w, h)
         } else if let (Some(_), Some(sel)) = (&drag_preview, self.selection) {
             (sel.w.round() as u32, sel.h.round() as u32)
