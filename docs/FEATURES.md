@@ -212,6 +212,13 @@ python3 tools/ui_check.py                                          # 含静态�
   ③ 没做成设置页开关：原版 padada 的界面里没有这一项，加一行会破坏「设置页与原版逐像素一致」（铁律六），所以走环境变量。
   验收：同一份 release 包，不设变量 `capture` 工作集 113.7MB（与改 DXGI 前的 113.5MB 一致）、设 `PADADA_FAST_CAPTURE=1` 为 162.0MB 且日志 `DXGI 抓屏 11.25ms`；两种模式框选背景都是真实桌面（截图确认）。`cargo check --workspace` 0 warning，`cargo test --workspace` 全过。
 
+- 2026-12-10（双击 Ctrl 真修好）：用户三次反馈"快捷键没用"。定位到两个叠加的真因，都不是"热键没注册"：
+  ① **左侧修饰键在 Raw Input 里报通用码**（左 Ctrl=0x11、左 Shift=0x10、左 Alt=0x12），具体码 0xA2/0xA0/0xA4 只有右侧带 E0 前缀才出现；`mod_bit` 只认具体码，所以默认的「双击左 Ctrl」一个边沿都收不到。现在通用码映射到左位（右位仍用具体码的另一个 bit），左右共用"是否按下"。
+  ② **键盘 Raw Input 是进程级注册、后注册覆盖先注册**：热键线程原先在 `App::new` 起，与 winit 的 `EventLoop::build()` 抢时序，winit 会把键盘注册到自己那个隐藏窗口（它只用鼠标/设备事件）。现在热键线程改到**首帧**启动（一定在 `run_app` 之后），并用 `GetRegisteredRawInputDevices` 做归属守卫：每 4s 确认一次，被抢走立刻再抢回来。
+  验收：`SendInput` 注入双击左 Ctrl → 日志 `hotkey Capture mode=Settings/Hidden` + 抓屏窗口出现（截图确认）；`Ctrl+Shift+4`（走 RegisterHotKey）本来正常，用它排除"热键线程挂了"。新增 5 条单测（通用码/右码/左右共用一位/注册表只认键盘项/无项）。排障开关 `PADADA_DEBUG_HOTKEY=1` 把每个原始按键写进 `%TEMP%\padada-hotkey.log`。`cargo test --workspace` 全过，`cargo check --workspace` 0 warning。
+- 2026-12-10（预览描边与导出同形）：预览原来是"倒角 + 平头"（miter 上限砍到 1.0、不画线头），导出是 Round join / Round cap，画完一提交线头与拐角就变样。`ui::widgets::stroke` 现在按 tiny-skia 的几何拼：拐点内侧取两偏移线交点（前后段共用）、外侧补半径=半宽的圆弧扇面、开放路径两端加半圆；闭合轮廓另留 `paint_outline`（Miter，旋转矩形四角仍是尖角）。导出侧同步：实线一律圆头圆角，虚线仍平头（预览虚线是 `line_segment`）。
+  验收（`crates/padada-ui/src/widgets/stroke/tests.rs`，5 条）：圆头两端各多出半宽；90° 拐角的圆弧被填满（倒角会在距角点 4.5px 处漏墨）；任意顶点不超出半宽；尖角轮廓仍是尖角；**预览 vs 导出**（90°/30° 折线 + 圆头）包围盒每边差 ≤1.5px、双向墨迹都在对方 1px 内、重心差 ≤0.5px。`cargo test --workspace` 186 条全过，`cargo check --workspace` 0 warning。
+
 ## 已知差异待修（铁律六·12）
 
 | # | 位置 | 实测（我方） | 期望（原版） | 来源 | 状态 |
@@ -231,6 +238,7 @@ python3 tools/ui_check.py                                          # 含静态�
 | D13 | 编辑工具栏工具集 | 底部工具栏改为渲染 `settings.toolbar.primary`（默认 23 项，顺序与 padada 一致）；已接行为：矩形/椭圆/直线/箭头/画笔/荧光笔/聚光灯/马赛克/橡皮/序号/文字/取色/撤销/重做/旋转/保存/钉图/取消/确认/移动选区；置灰：表情/插入图片/放大镜/美化/裁剪/文字识别/翻译；侧栏渲染 `side`（默认滚动截图/上传/保存/钉图/录制/取消/确认） | padada 同一份布局 | padada `images/editor.png` + 设置页工具栏模型 | 🟡 布局已对齐；7 个工具行为待实现 |
 | D14 | 通用页侧栏第 7 行回归锚点 | 深浅两套实测 y=446..459 | `ui_check.py` 基准 y=462..472 | `/tmp/padada_check_general_dark.png`、`/tmp/padada_check_general_light.png` | ⬜ 原始 `master` 也有此差异，待对照原版判断是布局还是量测口径 |
 | D14 | 旋转后再拖选区手柄 | 会把底图重新从冻结帧裁切，旋转结果丢失 | 旋转应作为画布编辑保留 | 本轮实现 | ✅ 旋转已纳入文档撤销栈；拖手柄重裁仍会以冻结帧为准，属已知交互取舍 |
+| D16 | 预览描边 vs 导出 | 倒角 + 平头，与导出的 Round/Round 差半格 | 同形（圆角连接 + 圆头） | 本轮 | ✅ 已对齐（7ba1fc7→27869b4，含 5 条回归测试） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
