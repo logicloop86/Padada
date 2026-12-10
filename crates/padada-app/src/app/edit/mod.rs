@@ -313,8 +313,18 @@ impl App {
                                         }
                                         if !additive {
                                             doc.snapshot();
-                                            let ids: Vec<u64> = self.multi.iter().copied().collect();
-                                            self.drag = Drag::MovingAnnotations { ids, last: ip };
+                                            // 放大镜取样圈优先：点它 = 拖取样点，不移动镜片。
+                                            let on_source = doc.get(id).is_some_and(|a| {
+                                                a.magnifier_source_hit(ip, 4.0 / map.scale)
+                                            });
+                                            if on_source {
+                                                self.drag = Drag::MagnifierSource { id };
+                                            } else {
+                                                let ids: Vec<u64> =
+                                                    self.multi.iter().copied().collect();
+                                                self.drag =
+                                                    Drag::MovingAnnotations { ids, last: ip };
+                                            }
                                         }
                                     } else {
                                         self.drag = Drag::Marquee {
@@ -447,6 +457,21 @@ impl App {
                 if let Some(p) = pointer {
                     let ip = map.to_image(p);
                     match self.drag.clone() {
+                        Drag::MagnifierSource { id } => {
+                            // 8pt 是屏幕上的手势阈值（CapCap 的 sourceResetDistance），
+                            // 折成图片像素再交给 core。
+                            let reset = 8.0 / map.scale.max(0.001);
+                            let bounds = doc.bounds();
+                            let p = Pt::new(
+                                ip.x.clamp(bounds.x, bounds.right()),
+                                ip.y.clamp(bounds.y, bounds.bottom()),
+                            );
+                            if let Some(a) = doc.get_mut(id) {
+                                if a.drag_source(p, reset) {
+                                    dirty = true;
+                                }
+                            }
+                        }
                         Drag::MovingAnnotations { ids, last } => {
                             for id in &ids {
                                 if let Some(a) = doc.get_mut(*id) {

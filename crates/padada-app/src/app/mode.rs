@@ -71,6 +71,10 @@ pub enum Drag {
         ids: Vec<u64>,
         last: Pt,
     },
+    /// 拖放大镜的取样圈：把取样点挪到指针下；靠近镜片圆心则重置为 None。
+    MagnifierSource {
+        id: u64,
+    },
     /// 拖文字标注的选中框手柄：以对角为定点缩放手柄（字号随距离等比变化）。
     ResizingText {
         id: u64,
