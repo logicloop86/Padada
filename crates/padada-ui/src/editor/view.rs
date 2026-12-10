@@ -620,6 +620,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 底部快捷键提示 ----------
     let hint = view
         .scale_hint
+        .as_deref()
         .unwrap_or_else(|| {
             tr(
                 view.lang,
