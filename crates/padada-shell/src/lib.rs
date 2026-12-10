@@ -167,9 +167,39 @@ fn present_surface(surface: &mut Surface, stats: FrameStats) {
     let Ok(mut buffer) = surface.surface.buffer_mut() else {
         return;
     };
-    buffer.copy_from_slice(surface.renderer.pixels());
+    let src = surface.renderer.pixels();
+    // 整帧重画才整块拷。拖矩形时脏区只是几条边，按条拷，避免 4K 下每帧 7–14ms。
+    if stats.full || stats.damage.is_empty() {
+        buffer.copy_from_slice(src);
+    } else {
+        copy_damage(&mut buffer, src, w.get() as usize, &stats.damage);
+    }
     let _ = buffer.present();
     surface.presented_size = Some((w.get(), h.get()));
+}
+
+fn copy_damage(buffer: &mut [u32], src: &[u32], width: usize, damage: &[[i32; 4]]) {
+    if width == 0 {
+        return;
+    }
+    let n = buffer.len().min(src.len());
+    let height = n / width;
+    for r in damage {
+        let x0 = r[0].max(0) as usize;
+        let y0 = r[1].max(0) as usize;
+        let x1 = (r[2].max(0) as usize).min(width);
+        let y1 = (r[3].max(0) as usize).min(height);
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        for y in y0..y1 {
+            let row = y * width;
+            if row + x1 > n {
+                break;
+            }
+            buffer[row + x0..row + x1].copy_from_slice(&src[row + x0..row + x1]);
+        }
+    }
 }
 
 fn level_to_winit(level: egui::viewport::WindowLevel) -> winit::window::WindowLevel {
@@ -562,13 +592,13 @@ impl<A: App> Shell<A> {
             .surface
             .renderer
             .render(&self.textures, &prims, [size.width, size.height], ppp, clear);
-        present_surface(&mut vp.surface, stats);
         if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
             eprintln!(
                 "[shell] viewport {:?} {}x{} tris={} dirty={} full={}",
                 id, size.width, size.height, stats.triangles, stats.dirty_area, stats.full
             );
         }
+        present_surface(&mut vp.surface, stats);
 
         let mut cmds = Vec::new();
         let mut delay = None;
