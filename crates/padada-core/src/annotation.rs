@@ -10,6 +10,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Pt, Rect};
 
+/// 镜片环宽（图片像素）：线宽太细时环看不见，至少 2px。
+///
+/// 导出（把环色涂到像素上）与编辑器预览（描边宽度）共用这一条，
+/// 保证「预览看到的环 = 导出得到的环」。
+pub fn magnifier_ring_width_px(stroke_width: f32) -> f32 {
+    stroke_width.max(2.0)
+}
+
 /// 放大镜倍率：默认 2.0，可用 +/- 在 1.5–4.0 之间以 0.5 步长调整。
 /// 低于 1.5 看不出放大，高于 4.0 只剩马赛克。
 pub const MAGNIFIER_ZOOM_MIN: f32 = 1.5;

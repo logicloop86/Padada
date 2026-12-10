@@ -1449,6 +1449,16 @@ impl App {
         };
         let view = EditorView {
             texture: &tex_handle,
+            // 实时镜片采样预览纹理。拖动选区时画布换成冻结帧（capture_drag），
+            // 两者不是同一张图，此时宁可让镜片退回半透明底，也不采样错的内容。
+            canvas_texture: if drag_preview.is_some() {
+                None
+            } else {
+                Some(editor::CanvasTexture {
+                    id: tex_handle.id(),
+                    uv: egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                })
+            },
             // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
             frame_editable: false,
             image_size,

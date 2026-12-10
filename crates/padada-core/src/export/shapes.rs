@@ -220,7 +220,7 @@ fn draw_magnifier(pixmap: &mut Pixmap, a: &Annotation, rect: crate::geometry::Re
     let cx = x0 as f32 + w as f32 / 2.0;
     let cy = y0 as f32 + h as f32 / 2.0;
     let radius = (w.min(h) as f32) / 2.0;
-    let ring = a.width.max(2.0);
+    let ring = crate::annotation::magnifier_ring_width_px(a.width);
     let color = a.color;
     let data = pixmap.data_mut();
 

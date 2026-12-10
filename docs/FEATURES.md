@@ -32,7 +32,7 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 16 | 工具集（15 项） | 矩形/椭圆/圆角矩形/直线/箭头/画笔/高亮/马赛克/模糊/聚光灯/序号/文字/放大镜贴片/橡皮/Emoji 图片 | core::annotation | ✅ 矩形/椭圆/线/箭头/画笔/高亮/马赛克/模糊/聚光/序号/文字/Emoji/插入图片/放大镜/橡皮；圆角矩形用矩形+样式条圆角开关实现 |
+| 16 | 工具集（15 项） | 矩形/椭圆/圆角矩形/直线/箭头/画笔/高亮/马赛克/模糊/聚光灯/序号/文字/放大镜贴片/橡皮/Emoji 图片 | core::annotation | ✅ 矩形/椭圆/线/箭头/画笔/高亮/马赛克/模糊/聚光/序号/文字/Emoji/插入图片/放大镜（实时镜片，拖动中即采样画布）/橡皮；圆角矩形用矩形+样式条圆角开关实现 |
 | 17 | 标注二次编辑 | 拖动/缩放/旋转/弯曲箭头/双击改字/删除 | core::document + app::edit | ✅ 拖动/缩放/弯曲箭头/双击改字/删除/多选整体缩放/多选整体旋转有；形状/线条/画笔/高亮/文字/图片/马赛克/模糊/聚光灯可绕中心自由旋转（放大镜为圆形镜片，不参与旋转） |
 | 18 | 样式控制 | 颜色/线宽 1-16/填充/字号 10-200/字体/描边/手绘笔触 | core + ui::editor | 🟡 颜色/线宽/字号、矩形椭圆填充、文字加粗/描边、画笔手绘笔触、选中标注直接改样式有；字体族选择仍无（字号上限 200，原版 100，用户 2026-12-07 确认） |
 | 19 | 交互细节 | Shift 等比/方向键微移/多选/复制粘贴/悬停高亮 | app::capture + app::edit | ✅ Shift 等比、方向键微移、Ctrl+C/V（单条/整组）、Shift 多选、空白框选、多选包围盒整体缩放、悬停淡框高亮、Ctrl+] / Ctrl+[ 调整标注层级均实现 |
@@ -218,6 +218,14 @@ python3 tools/ui_check.py                                          # 含静态�
   验收：`SendInput` 注入双击左 Ctrl → 日志 `hotkey Capture mode=Settings/Hidden` + 抓屏窗口出现（截图确认）；`Ctrl+Shift+4`（走 RegisterHotKey）本来正常，用它排除"热键线程挂了"。新增 5 条单测（通用码/右码/左右共用一位/注册表只认键盘项/无项）。排障开关 `PADADA_DEBUG_HOTKEY=1` 把每个原始按键写进 `%TEMP%\padada-hotkey.log`。`cargo test --workspace` 全过，`cargo check --workspace` 0 warning。
 - 2026-12-10（预览描边与导出同形）：预览原来是"倒角 + 平头"（miter 上限砍到 1.0、不画线头），导出是 Round join / Round cap，画完一提交线头与拐角就变样。`ui::widgets::stroke` 现在按 tiny-skia 的几何拼：拐点内侧取两偏移线交点（前后段共用）、外侧补半径=半宽的圆弧扇面、开放路径两端加半圆；闭合轮廓另留 `paint_outline`（Miter，旋转矩形四角仍是尖角）。导出侧同步：实线一律圆头圆角，虚线仍平头（预览虚线是 `line_segment`）。
   验收（`crates/padada-ui/src/widgets/stroke/tests.rs`，5 条）：圆头两端各多出半宽；90° 拐角的圆弧被填满（倒角会在距角点 4.5px 处漏墨）；任意顶点不超出半宽；尖角轮廓仍是尖角；**预览 vs 导出**（90°/30° 折线 + 圆头）包围盒每边差 ≤1.5px、双向墨迹都在对方 1px 内、重心差 ≤0.5px。`cargo test --workspace` 186 条全过，`cargo check --workspace` 0 warning。
+
+- 2026-12-10（放大镜实时镜片）：编辑器里的放大镜过去只是一个半透明圆 + 描边，拖动过程中看不见任何内容；导出侧却早就是"以圆心为轴放大"（`core::export::shapes::draw_magnifier`）。现在预览与导出同一条算式：
+  ① `paint_annotation` 增加画布纹理参数 `Option<CanvasTexture>`（纹理 id + UV 矩形），`EditorView` 由 app 注入当前预览纹理；拖动选区（画布换成冻结帧）时为 None，镜片退回原半透明底，**不采样错的内容**。
+  ② 镜片用 48 段圆 mesh 采样：`源点 = 圆心 + (屏幕点 − 圆心) / zoom`（zoom 下限 1.2，与导出一致），UV 由源点映射到 `image_rect`；贴边时 UV 夹在画布内，不串纹理。
+  ③ 环宽规则收口到 core：新增 `core::annotation::magnifier_ring_width_px`（线宽 ≥2 图片像素），导出与预览共用；预览再按 `[1, radius/4]` 夹一次，避免小镜片被环盖死。
+  ④ 环贴**圆内沿**、外圈反色 hairline：egui 的 `circle_stroke` 画在圆外（`PathStroke::outside`），圆心半径必须传 `radius-ring`、hairline 从 `radius` 起画。第一版按"居中描边"写成 `radius-ring/2`，实测环一半长在镜片外、白 hairline 夹在红环中间（截图可见），已修并加断言 `ring_sits_inside_lens_and_hairline_outside` 钉死。
+  ⑤ 反色 hairline：环色亮 → 深线（黑 α150），环色暗 → 亮线（白 α200）。
+  验收（release，3072×1920@200%，`--capture --capture-rect=553,346,1966,1075` 直接进编辑器，SendInput 合成拖拽）：**按住不放**截图为 `docs/magnifier-live-lens.png`（镜片内已是放大的画布内容，不再是空圈）；物理像素量测：镜片中心 (1100,800)、半径 200px、环带 x=900..915（= `[radius-ring, radius]`，16px = 8pt）、外圈 hairline 在 x=898..899；镜片内 115,781 个像素与"下方原图按 2 倍缩放"逐点比较平均差 29.8（三通道和，主要来自整数采样在字形边缘的 1px 位移），与**烘焙后的成品**逐点比较平均差 7.0 —— 拖动中的实时镜片与提交后的烘焙结果基本一致。新增 6 条单测（圆心采样 / 2 倍放大 / UV 夹取 / 无纹理回退 / 环宽夹取 / 环与 hairline 内外位置）+ core 的环宽函数。`cargo test --workspace` 全过（ui 53→59），`cargo check --workspace` 0 warning。
 
 ## 已知差异待修（铁律六·12）
 

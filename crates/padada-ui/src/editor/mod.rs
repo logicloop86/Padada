@@ -14,7 +14,7 @@ mod view;
 
 pub use annotation::{
     paint_annotation, paint_hover_frame, paint_selection_box, paint_selection_frame,
-    rotation_handle_geometry, selection_handles, tool_name,
+    rotation_handle_geometry, selection_handles, tool_name, CanvasTexture,
 };
 pub use view::{show, toolbar_action};
 
@@ -69,6 +69,9 @@ pub enum EditorAction {
 
 pub struct EditorView<'a> {
     pub texture: &'a egui::TextureHandle,
+    /// 画布纹理（就是上面这张预览纹理的 id + UV）：放大镜实时镜片从它采样。
+    /// 拖动选区时画布换成冻结帧，此时为 None，镜片退回半透明底。
+    pub canvas_texture: Option<CanvasTexture>,
     pub image_size: (u32, u32),
     /// 选区边框是否可拖（框选态 true；编辑态 false —— 对齐 CapCap：编辑器里
     /// 只标注，不重新裁剪截图；要改范围按 Esc 回框选态）。
