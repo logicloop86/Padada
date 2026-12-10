@@ -65,3 +65,37 @@
 - 空闲隐藏 5.9MB / 0.156% CPU；设置窗 38MB；框选 135MB；编辑 170MB（4K@200%，release）。
 - 抓屏 GDI 66.7ms；`PADADA_FAST_CAPTURE=1` 时 DXGI 8.9–11.3ms（+49MB）。
 - 窗口枚举、单测（186 条）、`cargo check --workspace` 0 warning。
+## 交接（2026-12-10 22:05，master @ ce78c11）
+
+本轮已完成（编辑器坐标模型 + 放大镜松绑）：
+
+- **编辑器只留一个坐标模型**：`padada_ui::editor::Viewport { zoom, pan }` + 唯一一对
+  `image_to_screen / screen_to_image`；单测 `viewport_round_trips_at_any_zoom` 覆盖 0.1–8 倍与平移。
+- **编辑态不再拖框重裁**（对齐 CapCap：它的编辑器里 handle 只移动标注）：删掉 `capture_resize_input`
+  与手柄绘制，绿框只作指示；要改截图范围按 Esc 回框选态。
+- **缩放收口**：只认 `Ctrl+滚轮 / Ctrl+= / Ctrl+-`，范围 `ZOOM_MIN=0.25 … ZOOM_MAX=4.0`（常量在 `padada_ui::editor`），
+  非 100% 时底部显示 `缩放 78% · Ctrl+0 复位`。
+- **平移按滚动视图语义**：画布边缘不许离开视口边缘（大于/小于视口两态同一区间），旧的 `PAN_VISIBLE_EDGE` 已删。
+- **放大镜倍率可调**：选中后 `+` / `=` / `-`，步长 0.5，范围 1.5–4.0（`core::annotation::MAGNIFIER_ZOOM_*`），
+  默认 2.5 → 2.0，镜片左上角显示 `2.0×` 角标。
+- **放大镜导出路径有三条不变量测试**（`export/shapes.rs`）：圆外像素不动 / 圆心采样正确 / 描边正确。
+- 热键诊断：`PADADA_DEBUG_HOTKEY=1` 现在会打每条 `reg ok/FAIL` 与 `wm_hotkey id=`；实测 10 条全局绑定全部注册成功、
+  `Ctrl+Shift+3` 能唤起整屏框选（此前「快捷键不能用」的结论是错的）。
+
+下一步（按顺序，每条单开分支、`--no-ff` 合回 master、未验收不许合）：
+
+1. `feat/magnifier-live-lens`：`padada_ui::editor::annotation::paint_annotation` 增加画布纹理参数，
+   Magnifier 分支用圆形 mesh（48 段）采样画布纹理做**实时镜片**；环宽 `clamp(1, radius*0.25)` + 外圈反色 hairline。
+   验收：`--capture-rect` 进编辑器 → 合成拖一个镜片 → 截图确认「拖动中已有内容」。
+2. `feat/magnifier-source-focus`：`Annotation` 加 `source: Option<Pt>`，导出按 source 采样
+   （对齐 CapCap 的 `translatedPreservingSourceFocus`），并画源区域指示框。
+3. `feat/editor-opt`（可选）：无标注时不烘预览纹理，画布直接借冻结帧纹理 + UV（省一张整屏纹理 + 一次烘焙）。
+
+自测工具（别靠肉眼猜）：
+
+- `padada --capture --capture-rect=x,y,w,h`（冻结帧像素）直接进编辑器，绕开 Windows 前台窗口锁定；
+- `PADADA_DEBUG_LOG=1` 编辑器调试日志；`PADADA_DEBUG_HOTKEY=1` 热键注册/投递日志；
+- `PADADA_TIMING=1` 唤起延迟探针（`%TEMP%` 下的 `padada-timing.log`）；
+- 构建若遇到 cargo 谎报 Fresh（`target/` 指纹损坏时的老毛病），改用 `CARGO_TARGET_DIR=D:\padada-build`。
+
+环境注意：部署时先 `Remove-Item` 目标 exe 再拷（运行中的 exe 会让 `Copy-Item -Force` 静默失败），拷完比对哈希。
