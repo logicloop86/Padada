@@ -56,12 +56,17 @@ impl App {
                     h = ((h as u64 * max_w as u64) / w as u64).max(1) as u32;
                     w = max_w;
                 }
-                std::borrow::Cow::Owned(image::imageops::resize(
-                    img.as_ref(),
-                    w,
-                    h,
-                    image::imageops::FilterType::Triangle,
-                ))
+                // 目标尺寸与来源一致时直接复用，省一次整图拷贝（4K 24MB）。
+                if w == img.width() && h == img.height() {
+                    img
+                } else {
+                    std::borrow::Cow::Owned(image::imageops::resize(
+                        img.as_ref(),
+                        w,
+                        h,
+                        image::imageops::FilterType::Triangle,
+                    ))
+                }
             }
             _ => tex::fit_width(&img, preview_max_w()),
         };
