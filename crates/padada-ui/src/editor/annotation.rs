@@ -5,6 +5,7 @@ use padada_core::{Annotation, AnnotationKind, Lang, Pt, Rect, Tool, SPOTLIGHT_DI
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect as ERect, Shape, Stroke};
 
 use crate::theme::{self, cr};
+use crate::widgets;
 
 pub fn tool_name(tool: Tool, lang: Lang) -> &'static str {
     match tool {
@@ -125,7 +126,8 @@ pub fn paint_annotation(
                         // 结果旋转一下虚线就消失了，和导出对不上。
                         paint_dashed(painter, &pts, true, width, color, (width * 3.0).max(3.0));
                     } else {
-                        painter.add(egui::Shape::closed_line(pts, Stroke::new(width, color)));
+                        // 直角/锐角交给 miter limit 削平，避免四角"尖出去"。
+                        widgets::paint_polyline(painter, &pts, true, width, color);
                     }
                 } else {
                     let r = ERect::from_two_pos(to_screen(a.points[0]), to_screen(a.points[1]));
@@ -202,7 +204,7 @@ pub fn paint_annotation(
                         .filter_map(|i| a.curve_point(i as f32 / 24.0))
                         .map(|p| rp(p))
                         .collect();
-                    painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
+                    widgets::paint_polyline(painter, &pts, false, width, color);
                 } else if a.dash {
                     paint_dashed(
                         painter,
@@ -240,7 +242,7 @@ pub fn paint_annotation(
                         .filter_map(|i| a.curve_point(i as f32 / 24.0))
                         .map(|p| rp(p))
                         .collect();
-                    painter.add(egui::Shape::line(pts, Stroke::new(width, color)));
+                    widgets::paint_polyline(painter, &pts, false, width, color);
                 } else if a.dash {
                     paint_dashed(
                         painter,
@@ -269,6 +271,7 @@ pub fn paint_annotation(
                     a.points.clone()
                 };
                 let pts: Vec<egui::Pos2> = src.iter().map(|p| rp(*p)).collect();
+                // 落笔轨迹点密、拐角多：必须过 miter limit，否则每个小转弯都呲毛刺。
                 let w = if matches!(a.kind, AnnotationKind::Highlighter) {
                     width * 4.0
                 } else {
@@ -279,7 +282,7 @@ pub fn paint_annotation(
                 } else {
                     color
                 };
-                painter.add(egui::Shape::line(pts, Stroke::new(w, c)));
+                widgets::paint_polyline(painter, &pts, false, w, c);
             }
         }
         AnnotationKind::Mosaic | AnnotationKind::Blur => {
@@ -708,5 +711,84 @@ mod tests {
         assert_eq!(solid.len(), 1, "实线椭圆应当是一个闭合路径，实际 {}", solid.len());
         let dashed = painted_shapes(&rotated(AnnotationKind::Ellipse, true));
         assert!(dashed.len() > 30, "虚线椭圆应当切成很多段，实际 {}", dashed.len());
+    }
+}
+#[cfg(test)]
+mod miter_tests {
+    use super::*;
+    use egui::{Color32, Pos2};
+    use egui::pos2;
+
+    /// 90° 折角、线宽 20：epaint 原生 miter 的尖端在半宽 10 的 2 倍处（=20），
+    /// 正确 miter 是 14.1。miter limit 之后必须明显小于 20。
+    fn max_reach_from_corner(a: &Annotation, corner: Pos2) -> f32 {
+        let ctx = egui::Context::default();
+        let screen = ERect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 400.0));
+        let mut out = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ctx| {
+                let p = egui::Painter::new(
+                    ctx.clone(),
+                    egui::LayerId::new(egui::Order::Middle, egui::Id::unique("miter")),
+                    screen,
+                );
+                paint_annotation(
+                    &p,
+                    a,
+                    &|pt: Pt| egui::pos2(pt.x, pt.y),
+                    1.0,
+                    Color32::WHITE,
+                    screen,
+                );
+            },
+        );
+        out.textures_delta.clear();
+        let prims = ctx.tessellate(out.shapes, 1.0);
+        let mut max: f32 = 0.0;
+        for prim in &prims {
+            if let egui::epaint::Primitive::Mesh(mesh) = &prim.primitive {
+                for v in &mesh.vertices {
+                    let d = v.pos.distance(corner);
+                    // 只看拐角附近的顶点：远端线段端点离得远，会把"最大距离"带偏。
+                    if d < 40.0 {
+                        max = max.max(d);
+                    }
+                }
+            }
+        }
+        max
+    }
+
+    fn bent_line(kind: AnnotationKind) -> Annotation {
+        let mut a = Annotation::new(
+            1,
+            kind,
+            vec![Pt::new(100.0, 200.0), Pt::new(200.0, 100.0), Pt::new(300.0, 200.0)],
+        );
+        a.width = 20.0;
+        a
+    }
+
+    /// 画笔折线的尖角不能被 epaint 的 miter 放大到 2× 半宽。
+    #[test]
+    fn pen_corner_is_limited() {
+        let reach = max_reach_from_corner(&bent_line(AnnotationKind::Pen), pos2(200.0, 100.0));
+        assert!(reach < 16.0, "拐角外扩 {reach:.1}px（半宽 10）");
+        assert!(reach >= 9.0, "削过头了，只有 {reach:.1}px");
+    }
+
+    /// 旋转矩形的四个直角同理（闭合路径 epaint 不削角，直接 miter）。
+    #[test]
+    fn rotated_rect_corner_is_limited() {
+        let mut a = Annotation::new(1, AnnotationKind::Rect, vec![Pt::new(100.0, 100.0), Pt::new(300.0, 250.0)]);
+        a.width = 20.0;
+        a.rotation = 0.3;
+        // 角点本身也要跟着旋转，否则量的是别的点。
+        let c = a.rotate_point(Pt::new(100.0, 100.0));
+        let reach = max_reach_from_corner(&a, pos2(c.x, c.y));
+        assert!(reach < 16.0, "矩形角外扩 {reach:.1}px");
     }
 }
