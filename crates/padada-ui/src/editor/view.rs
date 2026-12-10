@@ -99,6 +99,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let to_screen = |p: Pt| pos2(image_rect.min.x + p.x * spx, image_rect.min.y + p.y * spx);
 
     // ---------- 草稿标注 ----------
+    for a in view.pending {
+        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
+    }
     if let Some(a) = view.drafting {
         paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect);
     }

@@ -1398,6 +1398,11 @@ impl App {
             can_undo,
             can_redo,
             drafting: drafting.as_ref(),
+            pending: self
+                .doc
+                .as_ref()
+                .map(|d| &d.annotations[self.baked.min(d.annotations.len())..])
+                .unwrap_or(&[]),
             selected: self.selected,
             selected_tool: self
                 .doc

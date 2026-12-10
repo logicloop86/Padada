@@ -38,6 +38,7 @@ impl App {
     /// 标注变更后重建预览纹理。
     pub(crate) fn rebuild_preview(&mut self, ctx: &Context) {
         let Some(doc) = &self.doc else { return };
+        let n_ann = doc.annotations.len();
         let img = if doc.annotations.is_empty() {
             Cow::Borrowed(doc.image.as_ref())
         } else {
@@ -71,6 +72,7 @@ impl App {
             _ => tex::fit_width(&img, preview_max_w()),
         };
         self.preview_tex = Some(tex::upload(ctx, "preview", fitted.as_ref()));
+        self.baked = n_ann;
         self.preview_dirty = false;
     }
 
