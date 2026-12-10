@@ -19,6 +19,7 @@ pub mod i18n;
 pub mod ocr;
 pub mod translate;
 pub mod naming;
+pub mod perf;
 pub mod permission;
 pub mod settings;
 pub mod shortcut;

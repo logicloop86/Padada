@@ -40,8 +40,8 @@ pub use drag::DragBackend;
 pub use shell::ShellBackend;
 pub use tray::{TrayAction, TrayBackend, TrayControl, TrayLabels};
 pub use types::{
-    monitor_at, window_at, BoundsUnit, CivilTime, MonitorInfo, PermissionKind, PermissionState,
-    Snapshot, WindowInfo,
+    monitor_at, window_at, BoundsUnit, CaptureFallback, CapturePath, CivilTime, MonitorInfo,
+    PermissionKind, PermissionState, Snapshot, WindowInfo,
 };
 
 use padada_core::Rect;

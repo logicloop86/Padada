@@ -50,6 +50,7 @@ impl App {
     pub(crate) fn begin_capture(&mut self, ctx: &Context) {
         // 这一次要铺在哪块屏。读不到指针就回退主屏（平台层已兜底）。
         let Some(target) = padada_platform::monitor_under_pointer() else {
+            crate::app::timing::on_capture_failed("monitor");
             self.toast("抓屏失败");
             return;
         };
@@ -69,16 +70,23 @@ impl App {
         // 只抓这一块屏，拿它的**原分辨率**图像。
         // 不走"拼整张虚拟桌面"：那样多屏异倍率时会被统一采样，
         // 副屏（2x）的图会被压成 1x，截出来是模糊的。
+        // 抓屏是唤起路径上最大的一段：开始与返回各打一笔，慢的时候才分得清是
+        // 抓屏本身慢、还是回退到了另一条后端。
+        crate::app::timing::on_capture_start();
         let Ok(snapshot) = padada_platform::capture_screen(bounds) else {
             self.window_list_rx = None;
+            crate::app::timing::on_capture_failed("capture");
             self.toast("抓屏失败");
             return;
         };
-        crate::app::timing::phase("capture");
+        crate::app::timing::on_capture_end(
+            Some(snapshot.path.as_str()),
+            snapshot.fallback.map(|f| f.as_str()),
+        );
         let view_img = snapshot.image;
 
         self.frozen_tex = Some(tex::upload(ctx, "frozen", &view_img));
-        crate::app::timing::phase("upload");
+        crate::app::timing::on_texture_ready();
         self.screen_bounds = snapshot.bounds;
         // 冻结帧像素 / 桌面逻辑点。Retina 上是 2.0，普通屏是 1.0。
         self.screen_scale = if snapshot.bounds.w > 0.0 {
@@ -95,7 +103,7 @@ impl App {
         self.mode = Mode::Capture;
         // 单屏尺寸，AppKit 不会再把它拽走。
         self.fill_screen(ctx, bounds);
-        crate::app::timing::phase("fill");
+        crate::app::timing::on_window_fill();
         // 开发期：跳过框选，直接按给定矩形进编辑器（验收用）。
         if let Some(rect) = self.dev_capture_rect.take() {
             self.selection = Some(rect);
@@ -519,7 +527,7 @@ impl App {
         };
         let _ = overlay::draw(ui, &view);
         // 冻结画面这一帧的内容已经构建完，交给 shell 合成；唤醒延迟分段到此为止。
-        crate::app::timing::first_frame();
+        crate::app::timing::on_first_frame();
 
         // R 键循环切换锁定比例（自由 → 1:1 → 4:3 → 16:9），并记住到设置
         if ctx.input(|i| i.key_pressed(Key::R)) {
