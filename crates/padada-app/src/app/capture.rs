@@ -5,6 +5,7 @@ use padada_platform::windows as platform_windows;
 use padada_ui::map::ImageMap;
 use padada_ui::overlay::{self, OverlayView};
 use padada_ui::tex;
+use padada_ui::theme;
 use egui::{Color32, Context, Key, Ui};
 
 use super::{App, Drag, Mode};
@@ -149,8 +150,17 @@ impl App {
         self.selected = None;
         // 底下仍记着矩形，关掉手形后可以画框；打开时的当前工具是手形。
         self.tool = Tool::Rect;
-        // 进编辑器默认是矩形工具，颜色取矩形自己记住的那份（不是上一次别的工具的）。
-        self.color = self.tool_color(Tool::Rect);
+        // 进编辑器默认是矩形工具，样式取矩形自己记住的那份（不是上一次别的工具的）。
+        let style = self.tool_style(Tool::Rect);
+        self.color = theme::to_color(style.color);
+        self.width = style.width;
+        self.font_size = style.font_size;
+        self.filled = style.filled;
+        self.dash = style.dash;
+        self.bold = style.bold;
+        self.rounded = style.rounded;
+        self.outline = style.outline;
+        self.sketch = style.sketch;
         self.mode = Mode::Edit;
         self.rebuild_preview(ctx);
         // 这次截图的像素已经在 doc 里了：抓屏会话（复制表面 + 缓存帧 + D3D 设备）

@@ -89,6 +89,49 @@ impl NamePreset {
     }
 }
 
+/// 单个工具记忆的样式：颜色 + 线宽 + 填充 + 字号 + 五个开关。
+///
+/// 「按工具独立」是刻意的：矩形用 2px 红线、箭头用 6px 蓝线时，
+/// 两者互不覆盖；没单独调过的工具回落到 default_color/default_width/default_font_size。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolStyle {
+    /// 颜色 RGBA
+    pub color: [u8; 4],
+    /// 线宽（图像像素）
+    pub width: f32,
+    /// 新画的矩形/椭圆是否填充
+    pub filled: bool,
+    /// 新文字的字号（图像像素）
+    pub font_size: f32,
+    /// 虚线（矩形/椭圆/直线/箭头）
+    pub dash: bool,
+    /// 文字加粗
+    pub bold: bool,
+    /// 矩形圆角
+    pub rounded: bool,
+    /// 文字描边
+    pub outline: bool,
+    /// 手绘笔触
+    pub sketch: bool,
+}
+
+impl ToolStyle {
+    /// 缺项时的回落样式：默认红 + 默认线宽 + 不填充 + 默认字号 + 开关全关。
+    pub fn fallback(settings: &Settings) -> Self {
+        Self {
+            color: settings.default_color,
+            width: settings.default_width,
+            filled: false,
+            font_size: settings.default_font_size,
+            dash: false,
+            bold: false,
+            rounded: false,
+            outline: false,
+            sketch: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -143,12 +186,12 @@ pub struct Settings {
     pub default_width: f32,
     /// 默认颜色 RGBA（也是尚未单独选过色的工具的回落值）
     pub default_color: [u8; 4],
-    /// 每种工具各自记住的上次选色（缺项回落到 `default_color`）。
+    /// 每种工具各自记住的样式（颜色 + 线宽 + 填充 + 字号，缺项回落到默认值）。
     ///
-    /// 工具栏切到椭圆时只应改变椭圆的新标注颜色，不能把矩形已经选好的红色顶掉；
-    /// 颜色因此按工具分别保存，而不是全编辑器一个全局值。
+    /// 工具栏切到椭圆时只应改变椭圆的新标注样式，不能把矩形已经调好的红色/粗线顶掉；
+    /// 样式因此按工具分别保存，而不是全编辑器一套全局值。
     #[serde(default)]
-    pub tool_colors: std::collections::HashMap<crate::annotation::Tool, [u8; 4]>,
+    pub tool_styles: std::collections::HashMap<crate::annotation::Tool, ToolStyle>,
     /// 默认字号
     pub default_font_size: f32,
     /// 编辑器工具栏布局（主 / 侧 / 隐藏），缺失时用出厂布局
@@ -231,7 +274,7 @@ impl Default for Settings {
             auto_start: false,
             default_width: 4.0,
             default_color: [255, 59, 48, 255],
-            tool_colors: std::collections::HashMap::new(),
+            tool_styles: std::collections::HashMap::new(),
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
             toolbar_rev: 1,
@@ -279,6 +322,10 @@ impl Settings {
         self.history_text_limit = self.history_text_limit.clamp(10, 800);
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
         self.default_width = self.default_width.clamp(1.0, 16.0);
+        for style in self.tool_styles.values_mut() {
+            style.width = style.width.clamp(1.0, 16.0);
+            style.font_size = style.font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+        }
         self.default_font_size = self.default_font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
         // 只迁一次：仍是「手型在末尾」的旧出厂顺序时挪到主栏最前。
         // 之后用户再把工具拖走，不会被下一次启动拽回来。
@@ -431,21 +478,48 @@ mod tests {
     }
 
     #[test]
-    fn per_tool_colors_survive_round_trip_and_old_config_still_loads() {
+    fn per_tool_styles_survive_round_trip_and_old_config_still_loads() {
         use crate::annotation::Tool;
 
         let mut s = Settings::default();
-        s.tool_colors.insert(Tool::Rect, [255, 0, 0, 255]);
-        s.tool_colors.insert(Tool::Ellipse, [0, 255, 0, 255]);
+        let rect = ToolStyle { color: [255, 0, 0, 255], width: 2.0, filled: true, font_size: 18.0, dash: true, bold: false, rounded: true, outline: false, sketch: false };
+        let arrow = ToolStyle { color: [0, 122, 255, 255], width: 6.0, filled: false, font_size: 24.0, dash: false, bold: true, rounded: false, outline: true, sketch: true };
+        s.tool_styles.insert(Tool::Rect, rect);
+        s.tool_styles.insert(Tool::Arrow, arrow);
         let text = serde_json::to_string(&s).unwrap();
         let back: Settings = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.tool_colors.get(&Tool::Rect), Some(&[255, 0, 0, 255]));
-        assert_eq!(back.tool_colors.get(&Tool::Ellipse), Some(&[0, 255, 0, 255]));
+        assert_eq!(back.tool_styles.get(&Tool::Rect), Some(&rect));
+        assert_eq!(back.tool_styles.get(&Tool::Arrow), Some(&arrow));
 
-        // 旧配置没有 tool_colors：整份设置仍要能解析，颜色回落到 default_color。
-        let old: Settings = serde_json::from_str(r#"{"lang":"Zh","default_color":[1,2,3,255]}"#).unwrap();
-        assert!(old.tool_colors.is_empty());
+        // 旧配置（含已废弃的 tool_colors）仍要能解析：未知字段忽略，
+        // 按工具样式为空 → 所有工具回落到默认色/默认线宽。
+        let old: Settings = serde_json::from_str(
+            r#"{"lang":"Zh","default_color":[1,2,3,255],"tool_colors":{"Rect":[9,9,9,255]}}"#,
+        )
+        .unwrap();
+        assert!(old.tool_styles.is_empty());
         assert_eq!(old.default_color, [1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn per_tool_width_is_clamped_and_falls_back_to_red_default() {
+        use crate::annotation::Tool;
+
+        let mut s = Settings::default();
+        s.tool_styles.insert(
+            Tool::Line,
+            ToolStyle { color: [0, 0, 0, 255], width: 99.0, filled: false, font_size: 5.0, dash: false, bold: false, rounded: false, outline: false, sketch: false },
+        );
+        s.clamp();
+        assert_eq!(s.tool_styles[&Tool::Line].width, 16.0);
+        assert_eq!(s.tool_styles[&Tool::Line].font_size, FONT_SIZE_MIN);
+
+        // 没有单独调过的工具：默认就是调色板第一格的红。
+        let fallback = ToolStyle::fallback(&Settings::default());
+        assert_eq!(fallback.color, [255, 59, 48, 255]);
+        assert_eq!(fallback.width, Settings::default().default_width);
+        assert!(!fallback.filled);
+        assert_eq!(fallback.font_size, Settings::default().default_font_size);
     }
 
     #[test]

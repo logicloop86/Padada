@@ -785,14 +785,14 @@ impl App {
             match action {
                 EditorAction::SetTool(t) => {
                     self.debug_log(&format!("set_tool {:?}", t));
-                    // 切工具 = 先记住离开的工具的颜色，再取新工具自己的颜色。
+                    // 切工具 = 先记住离开的工具的样式（颜色 + 线宽 + 填充 + 字号），再取新工具自己的。
                     // 只在离开一个真正在用的绘制工具时记：选择工具里 `self.color`
                     // 可能只是选中标注的旧颜色，写回去会改掉该工具的默认色。
                     // 选择状态必须一起清掉：只清 `selected` 而留着 `multi`，
                     // 下一帧 sync_multi 会把旧标注又选回来，调色时就会连它一起染。
                     if !self.hand_tool && self.tool != Tool::Select {
                         let leaving = self.tool;
-                        self.remember_tool_color(leaving);
+                        self.remember_tool_style(leaving);
                     }
                     self.tool = t;
                     self.hand_tool = false;
@@ -802,7 +802,16 @@ impl App {
                     self.hover = None;
                     self.eyedropper = false;
                     if t != Tool::Select {
-                        self.color = self.tool_color(t);
+                        let style = self.tool_style(t);
+                        self.color = theme::to_color(style.color);
+                        self.width = style.width;
+                        self.font_size = style.font_size;
+                        self.filled = style.filled;
+                        self.dash = style.dash;
+                        self.bold = style.bold;
+                        self.rounded = style.rounded;
+                        self.outline = style.outline;
+                        self.sketch = style.sketch;
                     }
                 }
                 EditorAction::ToggleHandTool => {
@@ -830,10 +839,10 @@ impl App {
                 EditorAction::Cancel => self.go_hidden(ctx),
                 EditorAction::Color(c) => {
                     self.color = c;
-                    // 颜色按工具分别记：矩形选红、椭圆选绿互不覆盖。
+                    // 样式按工具分别记：矩形选红、椭圆选绿互不覆盖。
                     // 调色盘保持展开，方便连续试色；颜色立即落盘，下次启动沿用。
                     let tool = self.style_tool();
-                    self.remember_tool_color(tool);
+                    self.remember_tool_style(tool);
                     self.persist_settings();
                     self.restyle_selected(|a| a.color = theme::to_rgba(c));
                 }
@@ -843,26 +852,52 @@ impl App {
                 }
                 EditorAction::Width(w) => {
                     self.width = w;
+                    // 线宽同样按工具分别记：切到箭头仍是箭头自己的粗线，
+                    // 不会把矩形的细线顶掉；值真的变了才落盘（滑块每帧都会回调）。
+                    let tool = self.style_tool();
+                    if (self.tool_style(tool).width - w).abs() > 0.01 {
+                        self.remember_tool_style(tool);
+                        self.persist_settings();
+                    }
                     self.restyle_selected(|a| a.width = w);
                 }
                 EditorAction::FontSize(f) => {
                     self.font_size = f;
+                    // 字号也按工具记：文字/序号各用各的字号。
+                    let tool = self.style_tool();
+                    if (self.tool_style(tool).font_size - f).abs() > 0.01 {
+                        self.remember_tool_style(tool);
+                        self.persist_settings();
+                    }
                     self.restyle_selected(|a| a.font_size = f);
                 }
                 EditorAction::Filled(f) => {
                     self.filled = f;
+                    // 填充同理：矩形填充不影响椭圆。
+                    let tool = self.style_tool();
+                    if self.tool_style(tool).filled != f {
+                        self.remember_tool_style(tool);
+                        self.persist_settings();
+                    }
                     self.restyle_selected(|a| a.filled = f);
                 }
                 EditorAction::Dash(d) => {
                     self.dash = d;
+                    // 虚线也按工具记：矩形画虚线、椭圆要实线，互不干扰。
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.dash = d);
                     self.restyle_selected(|a| a.dash = d);
                 }
                 EditorAction::Bold(b) => {
                     self.bold = b;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.bold = b);
                     self.restyle_selected(|a| a.bold = b);
                 }
                 EditorAction::Rounded(r) => {
                     self.rounded = r;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.rounded = r);
                     let corner = if r { 12.0 } else { 0.0 };
                     self.restyle_selected(|a| {
                         if matches!(a.kind, AnnotationKind::Rect) {
@@ -872,10 +907,14 @@ impl App {
                 }
                 EditorAction::Outline(o) => {
                     self.outline = o;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.outline = o);
                     self.restyle_selected(|a| a.outline = o);
                 }
                 EditorAction::Sketch(s) => {
                     self.sketch = s;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |st| st.sketch = s);
                     self.restyle_selected(|a| a.sketch = s);
                 }
                 EditorAction::Ocr => self.start_ocr(ctx),
@@ -1092,18 +1131,50 @@ impl App {
             .unwrap_or(Tool::Select)
     }
 
-    /// 取某工具记住的颜色；从未单独选过色就回落到默认色。
-    pub(crate) fn tool_color(&self, tool: Tool) -> Color32 {
-        self.tool_colors
+    /// 取某工具记住的样式（颜色 + 线宽 + 填充 + 字号）；从未单独调过就回落到默认样式。
+    pub(crate) fn tool_style(&self, tool: Tool) -> padada_core::settings::ToolStyle {
+        self.tool_styles
             .get(&tool)
             .copied()
-            .unwrap_or_else(|| theme::to_color(self.settings.default_color))
+            .unwrap_or_else(|| padada_core::settings::ToolStyle::fallback(&self.settings))
     }
 
-    /// 把当前颜色记到某工具名下。选择工具本身没有颜色，跳过。
-    fn remember_tool_color(&mut self, tool: Tool) {
+    /// 把当前样式记到某工具名下。选择工具本身没有样式，跳过。
+    fn remember_tool_style(&mut self, tool: Tool) {
         if tool != Tool::Select {
-            self.tool_colors.insert(tool, self.color);
+            self.tool_styles.insert(
+                tool,
+                padada_core::settings::ToolStyle {
+                    color: theme::to_rgba(self.color),
+                    width: self.width,
+                    filled: self.filled,
+                    font_size: self.font_size,
+                    dash: self.dash,
+                    bold: self.bold,
+                    rounded: self.rounded,
+                    outline: self.outline,
+                    sketch: self.sketch,
+                },
+            );
+        }
+    }
+
+    /// 记住某个开关的新值：只改这一项，不覆盖同工具的颜色/线宽/字号。
+    /// 值没变就不落盘（开关每帧都可能被回调）。
+    fn remember_style_toggle(
+        &mut self,
+        tool: Tool,
+        set: impl FnOnce(&mut padada_core::settings::ToolStyle),
+    ) {
+        if tool == Tool::Select {
+            return;
+        }
+        let before = self.tool_style(tool);
+        let mut after = before;
+        set(&mut after);
+        if after != before {
+            self.tool_styles.insert(tool, after);
+            self.persist_settings();
         }
     }
 
