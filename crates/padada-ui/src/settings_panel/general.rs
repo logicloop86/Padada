@@ -73,34 +73,5 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         ) {
             actions.push(SettingsAction::CopyToast(view.settings.copy_toast));
         }
-
-        // Windows 专属：UIPI 会挡住非提权进程对提权前台窗口的按键观察，
-        // 「任务管理器上双击 Ctrl 没反应」只能靠以管理员身份运行解决。
-        // 默认不自动提权（避免每次启动弹 UAC），这里给一个手动入口。
-        if view.elevation_supported {
-            widgets::sep(ui);
-            let mut on = view.elevated;
-            let subtitle = if view.elevated {
-                tr(
-                    lang,
-                    "已提权：任务管理器等窗口在前台时，快捷键也能生效",
-                    "Elevated: shortcuts work while Task Manager is in front",
-                )
-            } else {
-                tr(
-                    lang,
-                    "前台是管理员窗口时，全局快捷键需要管理员权限",
-                    "Needed for shortcuts while Task Manager is in front",
-                )
-            };
-            if widgets::row_toggle(
-                ui,
-                tr(lang, "以管理员身份运行", "Run as administrator"),
-                Some(subtitle),
-                &mut on,
-            ) {
-                actions.push(SettingsAction::RelaunchElevated);
-            }
-        }
     });
 }

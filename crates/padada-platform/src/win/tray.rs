@@ -41,7 +41,6 @@ const ID_CLIP: usize = 7;
 const ID_HISTORY: usize = 8;
 const ID_SETTINGS: usize = 9;
 const ID_QUIT: usize = 10;
-const ID_ADMIN: usize = 11;
 const CALLBACK_MSG: u32 = 0x8000;
 /// 主线程发来显隐指令时，用这条消息把阻塞的 `GetMessage` 叫醒。
 const WM_TRAY_CMD: u32 = 0x8001;
@@ -192,7 +191,6 @@ fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
         append(menu, ID_CLIP, &labels.clipboard_image);
         append(menu, ID_HISTORY, &labels.history);
         append(menu, ID_SETTINGS, &labels.settings);
-        append(menu, ID_ADMIN, &labels.relaunch_admin);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_QUIT, &labels.quit);
         menu
@@ -335,7 +333,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             ID_CLIP => Some(TrayAction::ClipboardImage),
             ID_HISTORY => Some(TrayAction::History),
             ID_SETTINGS => Some(TrayAction::Settings),
-            ID_ADMIN => Some(TrayAction::RelaunchAsAdmin),
             ID_QUIT => Some(TrayAction::Quit),
             _ => None,
         };

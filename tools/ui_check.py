@@ -77,7 +77,8 @@ def kill_app():
 
 
 def launch(tab, skin):
-    args = [BIN, "--settings", f"--tab={tab}"]
+    # 启动时的自动提权会弹 UAC，把截图/测量脚本卡住；验收必须显式关闭。
+    args = [BIN, "--settings", "--no-elevate", f"--tab={tab}"]
     if skin:
         args.append(f"--skin={skin}")
     subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
