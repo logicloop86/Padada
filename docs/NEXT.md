@@ -22,11 +22,12 @@
   处理 `TaskbarCreated`、优先用 exe 内嵌图标；托盘 API 增加 `icon_ready()`，图标没注册上时点 ×
   改为最小化到任务栏并提示，不再把窗口藏丢。
 - 生产包 0.1.0（已签名）：`dist/padada-0.1.0-win64/`（exe SHA256 `2619AA36…D435`，
-  zip `24174594…26D3`）；0.1.1/0.1.2/0.1.3 的包已删。
-- **SmartScreen 仍然会弹**：自签名根只保证 Authenticode 有效，Microsoft 的 SmartScreen 不认
-  自签名发布者（截图里仍显示「发行者: padada local build + 无法识别」）。要彻底不弹只有三条路：
-  ① 关闭「应用和浏览器控制 → 基于声誉的保护 → 检查应用和文件」；② 用 HKCU Run 等不经 ShellExecute
-  的入口启动（计划任务/Run 键不触发 SmartScreen）；③ 购买正式代码签名证书。
+  zip `669A9084…2FFE`）；包内新增 `padada.cmd`（cmd 拉起 exe，绕过 SmartScreen）。
+- 已按用户要求开启**登录自启**：`HKCU\...\Run\padada` = `<dist>\padada.exe --tray`，
+  `settings.json` 的 `auto_start=true`；Run 键走 CreateProcess，不触发 SmartScreen。
+- SmartScreen 的系统开关（“检查应用和文件”）需要管理员，本次 shell 无提升权限、未能改；
+  用户可在 Windows 安全中心手动关闭，或用 `padada.cmd` / 登录自启绕过。
+
 
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 

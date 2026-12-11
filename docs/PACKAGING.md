@@ -27,6 +27,15 @@ dist/padada-<version>-win64.zip.sha256
 tools/package.ps1 -Version 0.2.0
 ```
 
+## SmartScreen 与启动入口
+
+SmartScreen **不认自签名证书**（只认公共 CA + 声誉），所以签过名的 exe 仍可能每次提示“无法识别的应用”。包内给了两个绕过入口：
+
+- `padada.cmd`：双击它，由 cmd 用 `CreateProcess` 拉起 `padada.exe`，不经过 ShellExecute 的应用声誉检查，不会弹 SmartScreen；
+- 登录自启（`HKCU\...\Run\padada` = `<dist>\padada.exe --tray`）：系统直接 CreateProcess，同样不弹；设置页「开机自动启动」可关。
+
+要彻底关掉系统提示（需要管理员）：Windows 安全中心 → 应用和浏览器控制 → 基于声誉的保护 → 关闭「检查应用和文件」。
+
 ## 代码签名（本机自签名）
 
 未签名的 exe 会被 Microsoft Defender SmartScreen 拦（“无法识别的应用”）。2026-12-11 起用本机自签名证书：
