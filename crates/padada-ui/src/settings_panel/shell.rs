@@ -211,7 +211,8 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     );
     paint_quit_item(ui, exit_rect, lang, exit_resp.hovered());
     if exit_resp.clicked() {
-        actions.push(SettingsAction::Close);
+        // 正常软件语义：侧栏「退出应用」= 结束进程；右上关闭钮才是隐藏到托盘。
+        actions.push(SettingsAction::QuitApp);
     }
 
     // ---- 内容区大面板 ----

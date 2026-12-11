@@ -375,6 +375,14 @@ impl<A: App> Shell<A> {
         if self.options.always_on_top {
             attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
         }
+        // 根窗口也跳过任务栏：隐藏态是屏幕外的 2×2 窗口，正常软件不该在任务栏 /
+        // Alt-Tab 里留一个点不出来的按钮。回到前台的入口是托盘菜单（以及第二个
+        // 实例叫醒时走 show_settings_window）。
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_skip_taskbar(true);
+        }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {

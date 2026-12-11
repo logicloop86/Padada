@@ -536,11 +536,12 @@ impl padada_shell::App for App {
         if self.tray.icon_ready() {
             self.go_hidden(ctx);
         } else {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            // 根窗口已 skip_taskbar：「最小化到任务栏」已经没有可点的入口。
+            // 保持窗口打开，等托盘线程的 1.5s 重试把图标挂上再允许关闭。
             self.toast(padada_core::i18n::tr(
                 self.settings.lang,
-                "托盘图标不可用，已最小化到任务栏",
-                "Tray icon unavailable; minimized to the taskbar",
+                "托盘图标不可用，窗口保持打开",
+                "Tray icon unavailable; keeping the window open",
             ));
         }
         false

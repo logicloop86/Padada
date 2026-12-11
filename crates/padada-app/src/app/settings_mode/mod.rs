@@ -209,6 +209,12 @@ impl App {
                     self.persist_settings();
                     padada_shell::App::on_close(self, &ctx);
                 }
+                SettingsAction::QuitApp => {
+                    // 侧栏「退出应用」：先把设置落盘（quit_app 会把托盘开关置 false 供退出用，
+                    // 不能在那之后再存），再走和托盘菜单相同的退出路径。
+                    self.persist_settings();
+                    self.quit_app();
+                }
                 SettingsAction::ClearHistory => {
                     storage::clear_history();
                     self.history.clear();

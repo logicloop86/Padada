@@ -2,6 +2,24 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 2026-12-12 正常软件行为对齐（fix/behavior-align）
+
+- 侧栏「退出应用」现在真正结束进程：新增 `SettingsAction::QuitApp`，走和托盘「退出」相同的
+  `App::quit_app()`；设置窗口右上关闭钮仍是隐藏到托盘。实测：侧栏点击后进程退出；关闭钮点击后
+  窗口移到 (-8000,-8000)、进程存活，托盘菜单「设置」能把它叫回。
+- 托盘单击 / 右键统一开菜单，删除双击打开设置的绑定——第一下会先开菜单、第二下通常被菜单吃掉，
+  实测不可靠。双击回调（`WM_LBUTTONDBLCLK`）不再打开设置。
+- 托盘 kick：窗口还没建好时直接返回，不在 UI 线程上 sleep 重试；显隐由 `want_visible` 原子兜底。
+- 第二个实例叫醒已有窗口时先判断 `WS_EX_TOPMOST`：本来就是置顶的窗口只重新钉一次，
+  不降回普通层（与 shell 的 `raise_to_foreground` 一致）。
+- **有意变更**：`show_menu_bar_icon` 默认值 false → true——首次启动就显示托盘图标，
+  隐藏到托盘后用户有可见入口。
+- **恢复根窗口 `skip_taskbar`**：隐藏态不再在任务栏 / Alt-Tab 留一个 2×2、点不出来的按钮。
+  winit 0.30 的 `set_skip_taskbar(true)` 走 `ITaskbarList::DeleteTab`（不是只改
+  `WS_EX_TOOLWINDOW`）。实测隐藏、托盘菜单唤回、右上关闭钮都正常，没有「窗口找不回来」的回归；
+  回到前台的稳定入口是托盘菜单，不再依赖任务栏按钮。配套把 `on_close` 的兜底从
+  「最小化到任务栏」改成「保持窗口打开 + toast」——skip 之后最小化也没有任务栏按钮可找回。
+
 ## 最新（2026-12-11 21:40）
 
 - 分支 `fix/shell-tray-window`（从 master 拉出）修复用户报的四项 + 两个后续：
@@ -26,8 +44,8 @@
     并在 `about_to_wait` 里每 16ms 重试，不能只依赖 `RedrawRequested`（屏幕外窗口收不到）。
 - 实测：`--tray` 启动窗口在 -4000,-4000 2×2；写 `padada.show.req` 后 2s 内到 388,200（1520×1120），
   z 序在 Chrome / DeepSeek 之上；任务栏 P 图标常驻。托盘图标在 `^` 里，见上。
-- 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 243 条全过
-  （core 117 / app 21 / platform 29 / ui 66 / render 10）。构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
+- 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 248 条全过。
+  构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
 - 生产包仍按约定覆盖 `dist/padada-0.1.0-win64/`（版本 0.1.0 不递增）。本轮已覆盖：
   exe SHA256 `AE3D6C5A…B77B`，zip SHA256 `A20CAEE3…8719`（双击 Ctrl 钩子 + exe 资源托盘图标，未签名）。
 - **并发注意**：本机同一 checkout 里有别的 agent 的编译缓存/未提交改动；共享 `target/` 曾出现
