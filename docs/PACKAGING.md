@@ -36,20 +36,21 @@ SmartScreen **不认自签名证书**（只认公共 CA + 声誉），所以签�
 
 要彻底关掉系统提示（需要管理员）：Windows 安全中心 → 应用和浏览器控制 → 基于声誉的保护 → 关闭「检查应用和文件」。
 
-## 代码签名（本机自签名）
+## 代码签名（可选，默认不签）
 
-未签名的 exe 会被 Microsoft Defender SmartScreen 拦（“无法识别的应用”）。2026-12-11 起用本机自签名证书：
+自签名证书**不能**消除 SmartScreen（它只认公共 CA + 声誉），签了反而每次启动都显示发布者；
+所以 `tools/package.ps1` 默认**不签名**。日常启动走 `padada.cmd` 或登录自启即可，不经过 SmartScreen。
+
+确实需要签名时：
 
 ```powershell
-pwsh -File tools/gen-signing-cert.ps1   # 一次性：生成根 CA + 叶子证书，并加入当前用户信任
-pwsh -File tools/sign.ps1               # 给 dist 里的 exe 签名（package.ps1 会自动调用）
+pwsh -File tools/gen-signing-cert.ps1   # 生成根 CA + 叶子证书，并加入当前用户信任
+pwsh -File tools/package.ps1 -Sign      # 打包并签名
 ```
 
-- 根证书 `CN=padada local root` 只装进**当前用户**的 `Root` / `TrustedPublisher`，不影响其他账户；
-- 叶子证书 `CN=padada local build` 的私钥在 `Cert:\CurrentUser\My`，不落仓库；
-- `tools/package.ps1` 在算哈希前自动调用 `sign.ps1`；没有证书时只警告、不中断打包；
-- 换机器/重装系统后要重跑 `gen-signing-cert.ps1` 再重新打包；
-- 撤销：`certutil -user -delstore Root <根证书指纹>` + 删掉 `Cert:\CurrentUser\My` 里的叶子证书。
+- 根证书 `CN=padada local root` 只装进**当前用户**的 `Root` / `TrustedPublisher`；
+- 叶子证书私钥在 `Cert:\CurrentUser\My`，不落仓库；
+- 撤销：`certutil -user -delstore Root <根指纹>`，并删除 `Cert:\CurrentUser\My` 里的叶子证书。
 
 ## 图标与版本资源
 

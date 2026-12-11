@@ -7,7 +7,10 @@
 #   dist/padada-<version>-win64.zip     分发压缩包
 #   dist/padada-<version>-win64.zip.sha256
 param(
-    [string]$Version = ""
+    [string]$Version = "",
+    # 默认不签名：本机自签名证书对 SmartScreen 无效，签了反而让每次启动都显示发布者。
+    # 需要签名时显式传 -Sign（证书见 tools/gen-signing-cert.ps1）。
+    [switch]$Sign
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,7 +44,11 @@ $cmd = '@echo off' + "`r`n" + 'start "" "%~dp0padada.exe"' + "`r`n"
 Set-Content -Path (Join-Path $outDir 'padada.cmd') -Value $cmd -Encoding ASCII
 
 # 签名必须在算哈希之前：签名会改写 exe，哈希要覆盖最终产物。
-& (Join-Path $PSScriptRoot "sign.ps1") -File (Join-Path $outDir "padada.exe")
+if ($Sign) {
+    & (Join-Path $PSScriptRoot "sign.ps1") -File (Join-Path $outDir "padada.exe")
+} else {
+    Write-Host "==> 未签名（需要时传 -Sign）"
+}
 
 $hash = (Get-FileHash (Join-Path $outDir "padada.exe") -Algorithm SHA256).Hash
 Set-Content -Path (Join-Path $outDir "SHA256.txt") -Value "$hash  padada.exe" -Encoding ASCII
