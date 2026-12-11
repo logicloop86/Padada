@@ -199,6 +199,15 @@ impl App {
             None
         };
 
+        // 画笔/荧光笔的角手柄缩放：和区域类一样抓四个角，但按原始点集映射。
+        let stroke_resize = if single_handle && text_resize.is_none() && group_resize.is_none() && bend_start.is_none() {
+            pointer
+                .filter(|p| image_rect.contains(*p))
+                .and_then(|p| self.stroke_resize_start(&map, p))
+        } else {
+            None
+        };
+
         // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
         // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
         let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
@@ -276,6 +285,15 @@ impl App {
                                     doc.snapshot();
                                     self.selected = Some(id);
                                     self.drag = Drag::BendingArrow { id };
+                                } else if let Some((id, handle, original, points)) = stroke_resize {
+                                    doc.snapshot();
+                                    self.selected = Some(id);
+                                    self.drag = Drag::ResizingStroke {
+                                        id,
+                                        handle,
+                                        original,
+                                        points,
+                                    };
                                 } else if let Some((id, handle, original)) = shape_resize {
                                     doc.snapshot();
                                     self.selected = Some(id);
@@ -632,6 +650,33 @@ impl App {
                             {
                                 if let Some(a) = doc.get_mut(id) {
                                     a.set_bounds(new);
+                                }
+                                dirty = true;
+                            }
+                        }
+                        Drag::ResizingStroke {
+                            id,
+                            handle,
+                            original,
+                            points,
+                        } => {
+                            let bounds = doc.bounds();
+                            if let Some(new) =
+                                padada_core::geometry::resize_by_handle(original, handle, ip, bounds, None)
+                            {
+                                if let Some(a) = doc.get_mut(id) {
+                                    // 线宽不跟着缩放：与矩形/椭圆的手柄行为一致，只改几何。
+                                    let sx = new.w / original.w.max(0.001);
+                                    let sy = new.h / original.h.max(0.001);
+                                    a.points = points
+                                        .iter()
+                                        .map(|p| {
+                                            Pt::new(
+                                                new.x + (p.x - original.x) * sx,
+                                                new.y + (p.y - original.y) * sy,
+                                            )
+                                        })
+                                        .collect();
                                 }
                                 dirty = true;
                             }
@@ -1356,6 +1401,26 @@ impl App {
             .position(|h| h.distance(screen) <= 7.0)?;
         // 4 个角对应 resize_by_handle 的 0/2/4/6。
         Some((id, [0, 2, 4, 6][idx], bounds))
+    }
+
+    /// 画笔/荧光笔的角手柄：返回 (id, 手柄号, 按下时包围盒, 按下时点集)。
+    ///
+    /// 点集必须在按下时拷贝一份：缩放公式以它为基准，若每帧拿“上一帧结果”再缩放，
+    /// 会指数级放大（手指还没动完，笔迹已经飞出画布）。
+    fn stroke_resize_start(
+        &self,
+        map: &ImageMap,
+        screen: egui::Pos2,
+    ) -> Option<(u64, usize, Rect, Vec<Pt>)> {
+        let id = self.selected?;
+        let a = self.doc.as_ref()?.get(id)?;
+        if !matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter) {
+            return None;
+        }
+        let bounds = a.bounds();
+        let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
+        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        Some((id, [0, 2, 4, 6][idx], bounds, a.points.clone()))
     }
 
     fn text_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, f32, Pt, f32)> {
