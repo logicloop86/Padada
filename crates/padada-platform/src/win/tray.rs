@@ -5,7 +5,7 @@
 //!
 //! 图标线程自己跑消息循环，主线程只发「显示 / 隐藏」。
 
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
@@ -78,11 +78,13 @@ impl TrayBackend for WinTray {
                 unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
             }
         });
+        let icon_ready = Arc::new(AtomicBool::new(false));
+        let ready = icon_ready.clone();
         thread::Builder::new()
             .name("padada-tray".into())
-            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot))
+            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot, ready))
             .ok();
-        (connected_tray_with_kick(cmd_tx, kick), ev_rx)
+        (connected_tray_with_kick(cmd_tx, kick, icon_ready), ev_rx)
     }
 }
 
@@ -96,6 +98,7 @@ fn tray_thread(
     ev_tx: std::sync::mpsc::Sender<TrayAction>,
     wake: Arc<dyn Fn() + Send + Sync>,
     hwnd_slot: Arc<AtomicIsize>,
+    icon_ready: Arc<AtomicBool>,
 ) {
     let hwnd = unsafe { create_message_window() };
     if hwnd.is_null() {
@@ -113,7 +116,7 @@ fn tray_thread(
     let icon = unsafe { brand_icon() };
     let mut menu: HMENU = std::ptr::null_mut();
     let mut added = false;
-    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added);
+    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added, &icon_ready);
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
         let got = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
@@ -121,7 +124,7 @@ fn tray_thread(
             break;
         }
         if msg.message == WM_TRAY_CMD {
-            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added);
+            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added, &icon_ready);
             continue;
         }
         unsafe {
@@ -137,12 +140,13 @@ fn apply_commands(
     icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
     menu: &mut HMENU,
     added: &mut bool,
+    ready: &AtomicBool,
 ) {
     while let Ok(cmd) = cmd_rx.try_recv() {
         let TrayCommand::SetVisible { visible, labels } = cmd;
         *menu = rebuild_menu(*menu, &labels);
         MENU.with(|slot| *slot.borrow_mut() = *menu);
-        *added = set_icon(hwnd, icon, visible, *added);
+        *added = set_icon(hwnd, icon, visible, *added, ready);
     }
 }
 
@@ -200,7 +204,13 @@ fn append(menu: HMENU, id: usize, text: &str) {
     }
 }
 
-fn set_icon(hwnd: HWND, icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON, visible: bool, added: bool) -> bool {
+fn set_icon(
+    hwnd: HWND,
+    icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+    visible: bool,
+    added: bool,
+    ready: &AtomicBool,
+) -> bool {
     let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
@@ -214,10 +224,15 @@ fn set_icon(hwnd: HWND, icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON
     }
     unsafe {
         if visible && !added {
-            Shell_NotifyIconW(NIM_ADD, &data);
-            true
+            // 只有系统真的收下图标才算「已添加」。低完整性（UIPI）或
+            // Explorer 未就绪时这里会失败，上层要靠 `icon_ready()` 决定
+            // 关闭窗口时能不能藏起来。
+            let ok = Shell_NotifyIconW(NIM_ADD, &data) != 0;
+            ready.store(ok, Ordering::Release);
+            ok
         } else if !visible && added {
             Shell_NotifyIconW(NIM_DELETE, &data);
+            ready.store(false, Ordering::Release);
             false
         } else {
             added
