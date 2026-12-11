@@ -81,3 +81,63 @@ fn group_moves_after_marquee_reselect_overlap_and_modified_press() {
         assert_eq!(doc.get(id).unwrap().points[0], expected);
     }
 }
+
+/// 选中画笔笔迹后，按住选中框里的空白也应能拖动；
+/// 只点一下框内不能把选择清掉（旧实现会掉进框选，看起来就是「选中了却拖不动」）。
+#[test]
+fn drag_inside_selected_stroke_box_moves_it() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(400, 300));
+    // C 形笔迹：墨迹只在左半圈，包围盒右半边是空白。
+    let mut points = Vec::new();
+    for i in 0..=24 {
+        let a = std::f32::consts::FRAC_PI_2 + i as f32 / 24.0 * std::f32::consts::PI;
+        points.push(Pt::new(100.0 + 50.0 * a.cos(), 100.0 + 50.0 * a.sin()));
+    }
+    let id = doc.create(Tool::Pen, points, [255; 4], 4.0, 12.0).unwrap();
+    app.doc = Some(doc);
+    app.tool = Tool::Select;
+    app.selected = Some(id);
+    app.multi.insert(id);
+    let frame = EditorFrame {
+        actions: vec![],
+        image_rect: egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    };
+    let tick = |app: &mut App, x, y, button: Option<bool>| {
+        let pos = pos2(x, y);
+        let modifiers = egui::Modifiers::default();
+        let mut raw = egui::RawInput::default();
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+        }
+        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
+            .textures_delta
+            .clear();
+    };
+    // (90,100) 在框内、离墨迹 40px：先点一下，选择必须还在。
+    tick(&mut app, 90.0, 100.0, Some(true));
+    tick(&mut app, 90.0, 100.0, Some(false));
+    assert_eq!(app.selected, Some(id), "click inside the box must keep the selection");
+    assert!(app.multi.contains(&id));
+    // 再从框内空白拖 20px：整条笔迹跟走。
+    tick(&mut app, 90.0, 100.0, Some(true));
+    tick(&mut app, 110.0, 100.0, None);
+    tick(&mut app, 110.0, 100.0, Some(false));
+    assert_eq!(app.selected, Some(id));
+    assert_eq!(
+        app.doc.as_ref().unwrap().get(id).unwrap().points[0],
+        Pt::new(120.0, 150.0)
+    );
+}
