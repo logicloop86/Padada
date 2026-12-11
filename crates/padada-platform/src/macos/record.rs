@@ -21,7 +21,7 @@ use objc2_screen_capture_kit::{
     SCRecordingOutputDelegate, SCShareableContent, SCStream, SCStreamConfiguration,
 };
 
-use super::permission::request_screen_capture;
+use super::permission::{request_microphone, request_screen_capture};
 use crate::api::{
     Capability, PlatformError, RecordRegion, RecordRequest, Recorder, RecorderBackend,
 };
@@ -39,9 +39,20 @@ impl RecorderBackend for MacRecorder {
         self.supported()
     }
 
+    /// macOS 15 的 SCRecordingOutput 会把 stream 配置里的麦克风一起写进 MP4。
+    fn microphone_supported(&self) -> bool {
+        self.supported()
+    }
+
     fn start(&self, request: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
-        if !self.supported() || request.mic.is_some() {
+        if !self.supported() {
             return Err(PlatformError::Unsupported(Capability::Record));
+        }
+        if request.mic.is_some() && !request_microphone() {
+            return Err(PlatformError::PermissionDenied {
+                capability: Capability::Record,
+                hint: "麦克风".into(),
+            });
         }
         if !request_screen_capture() {
             return Err(PlatformError::PermissionDenied {
@@ -309,6 +320,9 @@ fn capture_configuration(
         config.setShowsCursor(true);
         config.setCapturesAudio(request.system_audio);
         config.setExcludesCurrentProcessAudio(true);
+        // 麦克风单独开关；SCK 会把系统声与麦克风混进同一条音轨。
+        // 设备选择暂用系统默认（request.mic 是显示名，SCK 要 AVCaptureDevice 的 uniqueID）。
+        config.setCaptureMicrophone(request.mic.is_some());
     }
     Ok((filter, config))
 }
