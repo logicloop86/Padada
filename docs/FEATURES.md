@@ -8,10 +8,10 @@
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
 | 1 | 双击修饰键触发 | 双击 Command 触发；切走取消判定 | platform::hotkey | ✅ 双击 Ctrl（420ms 窗口） |
-| 2 | 自定义全局快捷键 | 可录制任意组合键 | platform::hotkey | ⬜ |
-| 3 | 托盘/菜单栏图标 | 点击弹出菜单：截图、设置、退出；开关可隐藏 | app + platform::tray | 🟡 Windows 通知区域已接，菜单含截图/截全屏/合并图片/文本二维码/上传当前截图/开始停止录制/编辑剪贴板图片/历史面板/设置/退出。macOS 状态栏未接，开关只落盘；检查更新未做 |
+| 2 | 自定义全局快捷键 | 可录制任意组合键 | platform::hotkey | ✅ 绑定由全局热键后端读取：macOS 走 CGEventTap（任意组合键），Windows 走 RegisterHotKey |
+| 3 | 托盘/菜单栏图标 | 点击弹出菜单：截图、设置、退出；开关可隐藏 | app + platform::tray | ✅ Windows 通知区域 + macOS NSStatusItem 菜单栏均接入同一套 `TrayAction`（截图/截全屏/合并图片/文本二维码/上传/录制/剪贴板图片/历史/设置/退出），开关可隐藏；检查更新未做 |
 | 4 | 开机自启 | 静默，不弹窗 | platform::hotkey | ✅ Windows 写 HKCU Run；macOS 已接 LaunchAgent plist + launchctl（未在 Mac 真机验收） |
-| 5 | 全屏截图快捷键 | 独立快捷键取全屏 | app::capture | ⬜ |
+| 5 | 全屏截图快捷键 | 独立快捷键取全屏 | app::capture | ✅ 全屏截图绑定已生效 |
 | 6 | 权限引导 | 辅助功能/录屏授权门禁 | ➖ | ➖ Windows 无需授权，改为失败提示 |
 
 ## B. 捕捉
@@ -65,11 +65,11 @@
 | 36 | 文件名规则 | 变量占位符 | core::settings | ⬜ |
 | 37 | 质量压缩档位 | 有损压缩 | core::export | ⬜ |
 | 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设 | core::beautify | ⬜ |
-| 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放手柄/CapCap 同款左上角图内工具栏（编辑/OCR/复制/拖出/保存/关闭，窄窗从左隐藏）/X·Esc 关闭/钉图后收起编辑器/Ctrl+拖动拖出 PNG；macOS 跨桌面仍未接 |
-| 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
+| 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放/图内工具栏/X·Esc 关闭/拖出 PNG；macOS 跨桌面（CanJoinAllSpaces+Stationary+FullScreenAuxiliary）与原生拖出会话均已接 |
+| 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ✅ 快速钉图绑定已生效 |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
 | 42 | 图片合并 | 多图拼接、拖拽排序、设置持久化 | core::merge | ✅ 多选竖排合并（白底/居中/12px 间隔），core 单测覆盖 |
-| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（含可选系统声）；Windows 原生 MP4，系统声与麦克风可分别打开并混成一条 AAC。GIF 和 macOS 麦克风仍待接（见 #90/#91） |
+| 43 | 区域录屏 | 系统声+麦克风、GIF、真实时长 | platform::record | 🟡 macOS 15+ 原生 MP4（系统声可选，麦克风可开，首次录制前走 AVCaptureDevice 授权）；Windows 原生 MP4 系统声+麦克风混流。GIF 仍待接（#91） |
 | 44 | 文本二维码 | 文本/剪贴板生成、编辑器内识别 | core::qrcode | ✅ 托盘「文本二维码」读取剪贴板，生成二维码进编辑器；编辑器内识别未做 |
 | 45 | 历史再进编辑器 | 复用不重截 | app | ✅ |
 
@@ -77,7 +77,7 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ⬜ |
+| 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | 🟡 macOS 已接系统 Vision（VNRecognizeTextRequest，中英混排、按候选换行拼接）；Windows 仍待接 |
 | 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | ⬜ |
 | 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ⬜ |
 | 49 | 翻译 Provider | DeepL/DeepLX/OpenAI 兼容 | platform::translate | ⬜ |
@@ -121,9 +121,9 @@
 | 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为品牌图位图（`assets/brand/app-icon.png`）、列表为版本+数据目录；错误日志为占位 |
 | 73 | 标题字重 | 标题为 semibold，egui 自带字体集无粗体字面 | ui::theme | ⬜ 需接入粗体字体文件 |
 | 74 | 设置窗口圆角与阴影 | 窗口本身 10pt 圆角 + 投影 | app::window | ⬜ 需透明窗口 + 自绘圆角 |
-| 76 | 双击修饰键录制 | padada 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ |
-| 77 | 快捷键真正生效 | 绑定已存储与显示，但全局热键与编辑器内动作尚未读取这些绑定 | platform + app | ⬜ 目前只有双击 Ctrl 截图 |
-| 75 | 显示菜单栏图标的行为 | 开关可存，实际托盘/菜单栏图标未做 | platform | ⬜ 仅持久化，功能待接 |
+| 76 | 双击修饰键录制 | padada 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ 平台侧双击 ⌘/⌃/⌥/⇧ 判定已就绪，录制 UI 待接 |
+| 77 | 快捷键真正生效 | 绑定已存储与显示，但全局热键与编辑器内动作尚未读取这些绑定 | platform + app | ✅ 全局热键部分生效（macOS CGEventTap / Windows RegisterHotKey 读绑定）；编辑器内动作快捷键仍待接 |
+| 75 | 显示菜单栏图标的行为 | 开关可存，实际托盘/菜单栏图标未做 | platform | ✅ 开关即建/删 macOS 菜单栏图标（NSStatusItem），Windows 对应通知区域图标 |
 
 ---
 
@@ -552,3 +552,5 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用，画面包含鼠标光标 |
 | 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | 🟡 无声、系统声、麦克风和双路混音的 H.264/AAC MP4 已接，画面包含鼠标光标。GIF 未接。框选回放仍待验收（历史采集曾返回 `0x80070005`） |
 | 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | 🟡 Windows 系统声与麦克风已混成一条 AAC。macOS 麦克风和长录音画同步仍待接 |
+
+- 2026-12-12（macOS 平台能力补齐，6 条独立分支）：`feat/mac-global-hotkey`（CGEventTap 全局热键 + 双击修饰键边沿判定 + tap 被系统禁用后自动重启）、`feat/mac-menubar-tray`（NSStatusItem/NSMenu，首帧懒建于主线程，菜单与 Windows 共用 TrayAction）、`feat/mac-vision-ocr`（Vision 本机 OCR）、`feat/mac-pin-all-spaces`（贴图跨桌面，后台线程经 dispatch main 切主线程）、`feat/mac-pin-dragout`（NSPasteboardItem + beginDraggingSession 原生拖出）、`feat/mac-mic-record`（SCStream 麦克风 + 权限申请）。`test/macos-native-integration` 合并验证：`cargo check --workspace` 通过、`cargo test --workspace` 全过。仍未接：GIF 录制、滚动拼接（#28–#33）、Apple 端侧翻译 provider（无 objc2 绑定）、双击修饰键录制 UI。
