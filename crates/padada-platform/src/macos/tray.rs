@@ -1,18 +1,256 @@
-//! macOS 菜单栏图标。状态栏项还没接 NSStatusItem，先按不支持降级。
+//! macOS 菜单栏图标：NSStatusItem + NSMenu。
+//!
+//! # 线程模型
+//!
+//! AppKit 的状态栏项只能在主线程创建与修改。`spawn` 由 `App::new` 在主线程调用，
+//! 但那时 winit 的事件循环还没建（NSApp 未初始化），因此这里**只登记通道**，
+//! 真正的 NSStatusItem 在首帧的 `pump`（主线程、事件循环已就绪）里懒建。
+//!
+//! 主线程每帧调一次 `pump`：把 `TrayControl` 发来的显隐指令落到图标上。
+//! 指令只在开关切换 / 启动时发一次，不是每帧重画菜单。
+//!
+//! # 菜单动作
+//!
+//! 每个 NSMenuItem 的 tag 就是 `TrayAction` 的下标，target 是一个自建的
+//! NSObject 子类；点击时把动作塞回通道并叫醒界面。
 
-use std::sync::mpsc::Receiver;
-use std::sync::Arc;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 
-use crate::api::tray::{unsupported_tray, TrayAction, TrayBackend, TrayControl};
+use objc2::rc::Retained;
+use objc2::runtime::NSObject;
+use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem};
+use objc2_foundation::NSString;
+
+use crate::api::tray::{
+    connected_tray_with_kick, unsupported_tray, TrayAction, TrayBackend, TrayCommand, TrayControl,
+    TrayLabels,
+};
 
 pub struct MacTray;
 
 impl TrayBackend for MacTray {
     fn supported(&self) -> bool {
-        false
+        true
     }
 
-    fn spawn(&self, _wake: Arc<dyn Fn() + Send + Sync>) -> (TrayControl, Receiver<TrayAction>) {
-        unsupported_tray()
+    fn spawn(&self, wake: Arc<dyn Fn() + Send + Sync>) -> (TrayControl, Receiver<TrayAction>) {
+        if MainThreadMarker::new().is_none() {
+            // 状态栏项只能在主线程建；不在主线程时不假装成功。
+            return unsupported_tray();
+        }
+        let (cmd_tx, cmd_rx) = channel::<TrayCommand>();
+        let (action_tx, action_rx) = channel::<TrayAction>();
+        let icon_ready = Arc::new(AtomicBool::new(false));
+        HANDLE.with(|slot| {
+            *slot.borrow_mut() = Some(Handle {
+                rx: cmd_rx,
+                tx: action_tx,
+                wake,
+                item: None,
+                target: None,
+                labels: None,
+                visible: false,
+                icon_ready: icon_ready.clone(),
+            });
+        });
+        (
+            connected_tray_with_kick(cmd_tx, Arc::new(|| {}), icon_ready),
+            action_rx,
+        )
+    }
+
+    fn pump(&self) {
+        pump();
+    }
+}
+
+/// 主线程每帧调用：把待处理的显隐指令落到状态栏项上。
+pub fn pump() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    HANDLE.with(|slot| {
+        let mut borrow = slot.borrow_mut();
+        let Some(handle) = borrow.as_mut() else {
+            return;
+        };
+        while let Ok(cmd) = handle.rx.try_recv() {
+            match cmd {
+                TrayCommand::SetVisible { visible, labels } => {
+                    handle.apply(mtm, visible, labels);
+                }
+            }
+        }
+    });
+}
+
+struct Handle {
+    rx: Receiver<TrayCommand>,
+    tx: Sender<TrayAction>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    item: Option<Retained<NSStatusItem>>,
+    target: Option<Retained<TrayTarget>>,
+    labels: Option<TrayLabels>,
+    visible: bool,
+    icon_ready: Arc<AtomicBool>,
+}
+
+impl Handle {
+    fn apply(&mut self, mtm: MainThreadMarker, visible: bool, labels: TrayLabels) {
+        if !visible {
+            if let Some(item) = self.item.as_ref() {
+                item.setVisible(false);
+            }
+            self.visible = false;
+            self.icon_ready.store(false, Ordering::Release);
+            return;
+        }
+        self.ensure_item(mtm);
+        if self.labels.as_ref() != Some(&labels) {
+            self.rebuild_menu(mtm, &labels);
+            self.labels = Some(labels);
+        }
+        if let Some(item) = self.item.as_ref() {
+            item.setVisible(true);
+        }
+        self.visible = true;
+        self.icon_ready.store(true, Ordering::Release);
+    }
+
+    fn ensure_item(&mut self, mtm: MainThreadMarker) {
+        if self.item.is_some() {
+            return;
+        }
+        let target = TrayTarget::new(self.tx.clone(), self.wake.clone());
+        let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
+        if let Some(button) = item.button(mtm) {
+            // 菜单栏图标用系统符号（模板图，跟随深浅色）；缺失时退回文字标题。
+            if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str("camera.viewfinder"),
+                Some(&NSString::from_str("Padada")),
+            ) {
+                image.setTemplate(true);
+                image.setSize(objc2_foundation::NSSize::new(18.0, 18.0));
+                button.setImage(Some(&image));
+            }
+            button.setToolTip(Some(&NSString::from_str("Padada")));
+        }
+        self.item = Some(item);
+        self.target = Some(target);
+    }
+
+    fn rebuild_menu(&mut self, mtm: MainThreadMarker, labels: &TrayLabels) {
+        let Some(item) = self.item.as_ref() else {
+            return;
+        };
+        let Some(target) = self.target.as_ref() else {
+            return;
+        };
+        let menu = NSMenu::new(mtm);
+        menu.setAutoenablesItems(false);
+        let titles = [
+            labels.screenshot.as_str(),
+            labels.fullscreen.as_str(),
+            labels.merge.as_str(),
+            labels.qrcode.as_str(),
+            labels.upload.as_str(),
+            labels.record.as_str(),
+            labels.clipboard_image.as_str(),
+            labels.history.as_str(),
+            labels.settings.as_str(),
+            labels.quit.as_str(),
+        ];
+        for (index, title) in titles.iter().enumerate() {
+            let menu_item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(title),
+                    Some(sel!(menuItemClicked:)),
+                    &NSString::from_str(""),
+                )
+            };
+            menu_item.setTag(index as isize);
+            unsafe { menu_item.setTarget(Some(&target)) };
+            menu.addItem(&menu_item);
+        }
+        item.setMenu(Some(&menu));
+    }
+}
+
+thread_local! {
+    /// 状态栏项只能活在主线程；用 thread_local 而不是全局静态，
+    /// 避免把非 Send 的 AppKit 对象硬塞进 `Mutex`。
+    static HANDLE: RefCell<Option<Handle>> = const { RefCell::new(None) };
+}
+
+struct TrayTargetIvars {
+    tx: Mutex<Sender<TrayAction>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "PadadaTrayTarget"]
+    #[ivars = TrayTargetIvars]
+    struct TrayTarget;
+
+    impl TrayTarget {
+        #[unsafe(method(menuItemClicked:))]
+        fn menu_item_clicked(&self, sender: &NSMenuItem) {
+            let Some(action) = action_for_tag(sender.tag()) else {
+                return;
+            };
+            if let Ok(tx) = self.ivars().tx.lock() {
+                let _ = tx.send(action);
+            }
+            (self.ivars().wake)();
+        }
+    }
+);
+
+impl TrayTarget {
+    fn new(tx: Sender<TrayAction>, wake: Arc<dyn Fn() + Send + Sync>) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(TrayTargetIvars {
+            tx: Mutex::new(tx),
+            wake,
+        });
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// tag 与 `TrayAction` 的固定顺序一一对应，菜单构建与点击共用这一份。
+fn action_for_tag(tag: isize) -> Option<TrayAction> {
+    Some(match tag {
+        0 => TrayAction::Screenshot,
+        1 => TrayAction::CaptureFullScreen,
+        2 => TrayAction::MergeImages,
+        3 => TrayAction::QrCode,
+        4 => TrayAction::Upload,
+        5 => TrayAction::Record,
+        6 => TrayAction::ClipboardImage,
+        7 => TrayAction::History,
+        8 => TrayAction::Settings,
+        9 => TrayAction::Quit,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_menu_tag_maps_to_a_distinct_action() {
+        let mut seen = std::collections::BTreeSet::new();
+        for tag in 0..10 {
+            let action = action_for_tag(tag).expect("tag must map");
+            assert!(seen.insert(format!("{action:?}")));
+        }
+        assert_eq!(action_for_tag(10), None);
+        assert_eq!(action_for_tag(-1), None);
     }
 }

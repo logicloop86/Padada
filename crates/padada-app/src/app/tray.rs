@@ -29,6 +29,9 @@ impl App {
 
     /// 消化托盘线程送回来的点击。隐藏态每 60ms 醒一次，够用。
     pub(crate) fn poll_tray(&mut self, ctx: &Context) {
+        // macOS 的状态栏项只能在主线程建；首帧起每帧泵一次，
+        // 把「显示菜单栏图标」开关落到 NSStatusItem 上。
+        padada_platform::tray::pump_tray();
         while let Ok(action) = self.tray_events.try_recv() {
             if self.image_picker.is_pending() && !matches!(action, TrayAction::Quit) {
                 continue;
