@@ -49,12 +49,12 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 28 | 选区内滚动拼接 | 实时预览，拼完继续编辑 | core::stitch | ⬜ |
-| 29 | 自动/手动滚动 | 步长约选区高 15% | platform::input | ⬜ |
-| 30 | 重叠匹配拼接 | 只用重叠带匹配，失败回退 | core::stitch | ⬜ |
-| 31 | 回滚保留内容 | 覆盖区不重复叠加 | core::stitch | ⬜ |
-| 32 | 干扰排除 | 滚动条/粘性头/视频/过卷/抖动 | core::stitch | ⬜ |
-| 33 | 原生分辨率输出 | 不走降级 | core::export | ⬜ |
+| 28 | 选区内滚动拼接 | 实时预览，拼完继续编辑 | core::stitch | ✅ 选区内手动滚动实时拼接，拼完直接进编辑器（app::global） |
+| 29 | 自动/手动滚动 | 步长约选区高 15% | platform::input | 🟡 手动滚动 + 停止约 3 秒自动完成；「自动滚动」（模拟滚轮 15% 步长）待接 |
+| 30 | 重叠匹配拼接 | 只用重叠带匹配，失败回退 | core::stitch | ✅ 行签名重叠匹配，取平均差异最小的对齐；不足 5% 重叠视为失败并整帧回退 |
+| 31 | 回滚保留内容 | 覆盖区不重复叠加 | core::stitch | 🟡 正常滚动不重复叠加；重叠不足时整帧接上（会重复一屏，保证不丢内容） |
+| 32 | 干扰排除 | 滚动条/粘性头/视频/过卷/抖动 | core::stitch | 🟡 有最大高度 20000 / 连续未变帧的停止阈值；滚动条、粘性头、视频等干扰排除未做 |
+| 33 | 原生分辨率输出 | 不走降级 | core::export | ✅ 按物理像素 1:1 裁切，不降采样 |
 
 ## E. 输出
 
@@ -107,7 +107,7 @@
 | 63 | 快捷键页 | **20 条**快捷键 + 逐条录制 + 重置为默认（实测行节奏 59px、胶囊 108×26、录制按钮 60×26） | ui::settings_panel + core::shortcut | ✅ 录制/清空/重置可用 |
 | 64 | 工具栏页 | 实时预览（选区+主条+侧条几何按真机缩放）+ 三个拖放网格（格 34×44、gap 8、9 列自适应）+ 隐藏工具 + 其他编辑操作 + 双重重置 + **拖拽重排（同段/跨段/跨进隐藏段）** | ui::settings_panel + ui::tool_grid + ui::toolbar_preview + ui::tool_icons + core::toolbar | ✅ 静态/拖拽/右键菜单/录制态全部对齐 |
 | 65 | 截图与贴图页 | 倒计时秒数（7 刻度 NSSlider 样式）+ 窗口截图阴影 + 投影大小（1..70 蓝填充 SwiftUI 滑杆）+ 投影预览插图（渐变底/标题栏白窗/红黄绿点/向下扩散投影）+ 贴图跨桌面显示 | ui::settings_panel + ui::slider + core::settings | ✅ 静态/交互全部对齐 |
-| 66 | 侧栏材质（12 页共用） | vibrancy 近似：面板竖向渐变 + 顶栏横向渐变 + 选中胶囊纯色 + 卡片描边独立色 + 分组分隔线度量 | ui::theme + ui::widgets + ui::settings_panel | ✅ 逐点 0~1 差 |
+| 66 | 侧栏材质（12 页共用） | vibrancy 近似：面板竖向渐变 + 顶栏横向渐变 + 选中胶囊纯色 + 卡片描边独立色 + 分组分隔线度量 | ui::theme + ui::widgets + ui::settings_panel | ✅ 录制格式（询问/直接保存）、系统音频、麦克风、输入设备下拉均可用（macOS 设备名→AVCaptureDevice uniqueID 已映射） |
 | 65 | 截图与贴图页 | 倒计时、窗口阴影、投影大小滑块、贴图跨桌面 | ui::settings_panel | ⬜ 页面占位 |
 | 66 | 录制页 | 录制格式、系统音频、麦克风、输入设备 | ui::settings_panel | 🟡 可选手动保存或直接保存 MP4；未支持的音源置灰 |
 | 67 | 文件与输出页 · 保存路径卡 | 双保存路径（选择/显示）、询问保存位置、在 Finder 中显示 | ui::settings_panel | ✅ 行线 133/174/215/273/330 对真机 132/173/214/271/329（+1px）；按钮 44×20 间距 4 与开关右端 = 卡右−14 已对齐 |
@@ -121,7 +121,7 @@
 | 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为品牌图位图（`assets/brand/app-icon.png`）、列表为版本+数据目录；错误日志为占位 |
 | 73 | 标题字重 | 标题为 semibold，egui 自带字体集无粗体字面 | ui::theme | ⬜ 需接入粗体字体文件 |
 | 74 | 设置窗口圆角与阴影 | 窗口本身 10pt 圆角 + 投影 | app::window | ⬜ 需透明窗口 + 自绘圆角 |
-| 76 | 双击修饰键录制 | padada 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ 平台侧双击 ⌘/⌃/⌥/⇧ 判定已就绪，录制 UI 待接 |
+| 76 | 双击修饰键录制 | padada 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | 🟡 录制已接：按帧比较修饰位判双击 ⌘/⌃/⌥/⇧（420ms 窗口），Windows 上 Ctrl 归一成 ⌘；macOS 真机待验收 |
 | 77 | 快捷键真正生效 | 绑定已存储与显示，但全局热键与编辑器内动作尚未读取这些绑定 | platform + app | ✅ 全局热键部分生效（macOS CGEventTap / Windows RegisterHotKey 读绑定）；编辑器内动作快捷键仍待接 |
 | 75 | 显示菜单栏图标的行为 | 开关可存，实际托盘/菜单栏图标未做 | platform | ✅ 开关即建/删 macOS 菜单栏图标（NSStatusItem），Windows 对应通知区域图标 |
 
@@ -554,3 +554,5 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | 🟡 Windows 系统声与麦克风已混成一条 AAC。macOS 麦克风和长录音画同步仍待接 |
 
 - 2026-12-12（macOS 平台能力补齐，6 条独立分支）：`feat/mac-global-hotkey`（CGEventTap 全局热键 + 双击修饰键边沿判定 + tap 被系统禁用后自动重启）、`feat/mac-menubar-tray`（NSStatusItem/NSMenu，首帧懒建于主线程，菜单与 Windows 共用 TrayAction）、`feat/mac-vision-ocr`（Vision 本机 OCR）、`feat/mac-pin-all-spaces`（贴图跨桌面，后台线程经 dispatch main 切主线程）、`feat/mac-pin-dragout`（NSPasteboardItem + beginDraggingSession 原生拖出）、`feat/mac-mic-record`（SCStream 麦克风 + 权限申请）。`test/macos-native-integration` 合并验证：`cargo check --workspace` 通过、`cargo test --workspace` 全过。仍未接：GIF 录制、滚动拼接（#28–#33）、Apple 端侧翻译 provider（无 objc2 绑定）、双击修饰键录制 UI。
+
+- 2026-12-12（macOS 麦克风设备选择，`feat/mac-mic-device`，依赖 `feat/mac-mic-record`）：录制页选的设备名经 CoreAudio 枚举得到，SCK 只认 `AVCaptureDevice.uniqueID`，新增 `capture_devices()`（`devicesWithMediaType:"soun"`）与 `pick_device()` 三级匹配（精确 → 忽略大小写 → 互相包含），命中后 `setMicrophoneCaptureDeviceID`；空串仍表示系统默认，映射失败也不报错、退回默认麦克风。单测覆盖匹配优先级与空串。
