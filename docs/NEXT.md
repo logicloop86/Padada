@@ -16,8 +16,11 @@
 - 启动/首击健壮性（`1a06115`）：单实例改用命名互斥体（文件锁在受限令牌下 Access Denied，
   旧逻辑会双开）；热键归属守卫 4s→500ms；设置请求轮询 400ms→100ms；删掉重复的 `init_fonts`。
   app 21 / core 116 / ui 66 / platform 30 全过，`cargo check --workspace --all-targets` 0 warning。
-- 生产包 0.1.0：`dist/padada-0.1.0-win64/`（exe SHA256 `285590CB…1594CC`，
-  zip `478C4A47…6AAB1F`）；0.1.1/0.1.2/0.1.3 的包已删。
+- 生产包 0.1.0（**已签名**）：`dist/padada-0.1.0-win64/`（exe SHA256 `9BB82097…1B60`，
+  zip `44FAE27A…35AA`）；0.1.1/0.1.2/0.1.3 的包已删。
+- **SmartScreen**：exe 用本机自签名证书（根 `CN=padada local root` 只在当前用户 Root/
+  TrustedPublisher，叶子 `CN=padada local build`）。`tools/gen-signing-cert.ps1` 生成、
+  `tools/sign.ps1` 签名，`package.ps1` 自动调用。换机器要重跑前两个脚本。
 
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 

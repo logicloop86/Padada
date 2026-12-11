@@ -27,6 +27,21 @@ dist/padada-<version>-win64.zip.sha256
 tools/package.ps1 -Version 0.2.0
 ```
 
+## 代码签名（本机自签名）
+
+未签名的 exe 会被 Microsoft Defender SmartScreen 拦（“无法识别的应用”）。2026-12-11 起用本机自签名证书：
+
+```powershell
+pwsh -File tools/gen-signing-cert.ps1   # 一次性：生成根 CA + 叶子证书，并加入当前用户信任
+pwsh -File tools/sign.ps1               # 给 dist 里的 exe 签名（package.ps1 会自动调用）
+```
+
+- 根证书 `CN=padada local root` 只装进**当前用户**的 `Root` / `TrustedPublisher`，不影响其他账户；
+- 叶子证书 `CN=padada local build` 的私钥在 `Cert:\CurrentUser\My`，不落仓库；
+- `tools/package.ps1` 在算哈希前自动调用 `sign.ps1`；没有证书时只警告、不中断打包；
+- 换机器/重装系统后要重跑 `gen-signing-cert.ps1` 再重新打包；
+- 撤销：`certutil -user -delstore Root <根证书指纹>` + 删掉 `Cert:\CurrentUser\My` 里的叶子证书。
+
 ## 图标与版本资源
 
 - `crates/padada-app/app.rc`：图标 + VERSIONINFO（FileDescription/ProductName/FileVersion…）
