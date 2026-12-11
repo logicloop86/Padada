@@ -36,6 +36,9 @@ Copy-Item $exe (Join-Path $outDir "padada.exe")
 Copy-Item (Join-Path $root "tools\packaging\README.txt") (Join-Path $outDir "README.txt")
 Copy-Item (Join-Path $root "tools\packaging\LICENSE.txt") (Join-Path $outDir "LICENSE.txt")
 
+# 签名必须在算哈希之前：签名会改写 exe，哈希要覆盖最终产物。
+& (Join-Path $PSScriptRoot "sign.ps1") -File (Join-Path $outDir "padada.exe")
+
 $hash = (Get-FileHash (Join-Path $outDir "padada.exe") -Algorithm SHA256).Hash
 Set-Content -Path (Join-Path $outDir "SHA256.txt") -Value "$hash  padada.exe" -Encoding ASCII
 
