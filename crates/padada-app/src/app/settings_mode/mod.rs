@@ -43,22 +43,28 @@ impl App {
         ui.painter()
             .rect_filled(ui.max_rect(), egui::CornerRadius::ZERO, theme::panel());
 
-        let save_dir_label = user_path_label(
-            &self
+        // 这两行文案背后是 create_dir_all + 路径展开（系统调用），只在设置变化后算一次。
+        // 以前每帧算两次，等于每帧建两次目录——违反铁律 32「帧内禁止系统调用」。
+        let stale = self.dir_labels.is_none()
+            || self.dir_labels_src.0 != self.settings.save_dir
+            || self.dir_labels_src.1 != self.settings.record_dir;
+        if stale {
+            self.dir_labels_src = (self.settings.save_dir.clone(), self.settings.record_dir.clone());
+            let save = self
                 .settings
                 .save_dir
                 .clone()
                 .map(std::path::PathBuf::from)
-                .unwrap_or_else(storage::default_save_dir),
-        );
-        let record_dir_label = user_path_label(
-            &self
+                .unwrap_or_else(storage::default_save_dir);
+            let record = self
                 .settings
                 .record_dir
                 .clone()
                 .map(std::path::PathBuf::from)
-                .unwrap_or_else(default_record_dir),
-        );
+                .unwrap_or_else(default_record_dir);
+            self.dir_labels = Some((user_path_label(&save), user_path_label(&record)));
+        }
+        let (save_dir_label, record_dir_label) = self.dir_labels.clone().unwrap_or_default();
 
         // 文件名预览要「现在几点」与「上次截图多大」：时间来自平台时钟，
         // 尺寸取最近一次抓屏（还没抓过就按屏幕分辨率给个合理值）。
