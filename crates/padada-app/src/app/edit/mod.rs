@@ -298,6 +298,14 @@ impl App {
                                     let hit = if group_interior {
                                         hit.filter(|id| self.multi.contains(id)).or(self.selected)
                                     } else { hit };
+                                    // 已选中的框内按下 = 拖动这条/这组标注。
+                                    // 画笔、荧光笔、直线、箭头只认墨迹：框里的空白按下会掉进
+                                    // 「重新框选」，表现就是选中了却拖不动、点一下还取消选择。
+                                    // 与绘制共用 selection_bounds，保证「画出来的框」=「能拖的区域」。
+                                    let in_selection = !additive
+                                        && selection_bounds(doc, &self.multi).is_some_and(|b| {
+                                            b.expand(4.0 / map.scale.max(0.001)).contains(ip)
+                                        });
                                     if let Some(id) = hit {
                                         let remove_on_click = additive && self.multi.contains(&id);
                                         if !remove_on_click {
@@ -342,6 +350,12 @@ impl App {
                                                     Drag::MovingAnnotations { ids, last: ip };
                                             }
                                         }
+                                    } else if in_selection {
+                                        doc.snapshot();
+                                        self.drag = Drag::MovingAnnotations {
+                                            ids: self.multi.iter().copied().collect(),
+                                            last: ip,
+                                        };
                                     } else {
                                         self.drag = Drag::Marquee {
                                             start: ip,
@@ -1240,24 +1254,7 @@ impl App {
     /// 选中的文字标注：指针落在选中框四角手柄上（7 屏幕点内）时，
     /// 返回 (id, 当前字号, 对角定点, 按下时两角距离)，用于开始缩放拖拽。
     fn multi_bounds(&self, doc: &padada_core::Doc) -> Option<Rect> {
-        let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
-        let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
-        let mut any = false;
-        for id in &self.multi {
-            if let Some(a) = doc.get(*id) {
-                let b = a.bounds();
-                min.x = min.x.min(b.x);
-                min.y = min.y.min(b.y);
-                max.x = max.x.max(b.right());
-                max.y = max.y.max(b.bottom());
-                any = true;
-            }
-        }
-        if any {
-            Some(Rect::from_points(min, max))
-        } else {
-            None
-        }
+        selection_bounds(doc, &self.multi)
     }
 
     fn group_rotation_start(
@@ -1384,6 +1381,30 @@ impl App {
         let start_dist = corners[idx].distance(fixed).max(1.0);
         Some((id, a.font_size, fixed, start_dist))
     }
+}
+
+/// 一组标注的并集包围盒。
+///
+/// 选中框的绘制与「按住框内任意一点 = 拖动」必须共用同一份几何，
+/// 否则画出来的框和能拖动的区域又会各算一遍（画笔这类细线尤其明显）。
+pub(crate) fn selection_bounds(
+    doc: &padada_core::Doc,
+    ids: &std::collections::BTreeSet<u64>,
+) -> Option<Rect> {
+    let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+    let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+    let mut any = false;
+    for id in ids {
+        if let Some(a) = doc.get(*id) {
+            let b = a.bounds();
+            min.x = min.x.min(b.x);
+            min.y = min.y.min(b.y);
+            max.x = max.x.max(b.right());
+            max.y = max.y.max(b.bottom());
+            any = true;
+        }
+    }
+    any.then(|| Rect::from_points(min, max))
 }
 
 fn select_for_drag(

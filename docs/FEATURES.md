@@ -513,6 +513,9 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   同时删掉 `paint_annotation` 末尾对每条标注白算一遍 `bounds()` 的死代码（新 bbox 是 O(点数)，留着等于每帧多算一次）。
   验收：release，`--capture --capture-rect=200,150,900,600`，画笔（D）画 C 形 → 侧栏「选择」→ 点笔迹：笔迹墨水 bbox (475,275)-(604,524)、选中框 (462,262)-(617,537)，**四边各 13px**（200% 截图 = 6.5pt），见 `docs/editor-stroke-selection.png`；拖旋转手柄转 1.2rad，框与笔迹一起转、枢轴不跳。
   单测 2 条：`returning_stroke_bounds_include_every_turn_and_the_stroke_edges`（逐折返点查下界 + 防止退化成整张画布的上界）、`selection_contains_rendered_curved_ink`（真实导出光栅逐像素反查）；`cargo test --workspace` 全过，`cargo check --workspace --all-targets` 0 warning。
+- 2026-12-11（框内按下即拖动，修「选中了却拖不动」）：选择工具只认 `hit_test` 的墨迹，画笔/荧光笔/直线/箭头这类细线选中后，从框内空白按下会掉进「重新框选」——表现就是框拖不动、点一下还把选择清掉。现在按下时若指针落在已选中框内（`selection_bounds` 的并集 bbox，向外放宽 4 屏幕点），就进入 `Drag::MovingAnnotations`；`selection_bounds` 同时供选中框绘制与命中，保证「画出来的框 = 能拖的区域」。墨迹仍优先：框内点到别的标注的墨迹，还是选中那一条。
+  验收：release，`--capture --capture-rect=200,150,900,600`，画笔（D）画 C → 侧栏「选择」→ 点墨迹 → 从框内空白 (560,400) 拖到 (610,450)：笔迹墨迹 bbox 由 (475,275)-(604,524) 变为 (525,325)-(654,574)，四边精确 +50px、墨迹像素数不变（3957），选中框与旋转手柄一起跟走；见 `docs/editor-stroke-move.png`（左=拖前，右=拖后）。
+  回归测试 `drag_inside_selected_stroke_box_moves_it`：先在框内空白点一下（选择必须保留），再拖 20px（`points[0]` 必须跟着走）；旧代码上该测试 FAIL（`selected` 被清成 `None`）。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 
