@@ -1837,6 +1837,7 @@ impl App {
             }
         }
 
+        let mut rotation_dot = None;
         if self.text_editor.is_none() && self.multi.len() <= 1 {
             if let Some(id) = self.selected {
                 if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
@@ -1848,6 +1849,7 @@ impl App {
                             [top, handle],
                             egui::Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),
                         );
+                        rotation_dot = Some(handle);
                         ui.painter().circle_filled(handle, 5.0, theme::accent());
                         ui.painter().circle_stroke(
                             handle,
@@ -1876,12 +1878,35 @@ impl App {
                 [top, c],
                 egui::Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),
             );
+            rotation_dot = Some(top);
             ui.painter().circle_filled(top, 5.0, theme::accent());
             ui.painter().circle_stroke(
                 top,
                 6.0,
                 egui::Stroke::new(1.0, egui::Color32::WHITE),
             );
+        }
+
+        if let Some(p) = ctx.pointer_hover_pos() {
+            let rotating = matches!(self.drag, Drag::Rotating { .. } | Drag::RotatingGroup { .. });
+            let over_dot = rotation_dot.is_some_and(|h| h.distance(p) <= 9.0)
+                && !frame.over_action_controls(p) && !self.hand_tool;
+            if rotating || over_dot {
+                ctx.set_cursor_icon(egui::CursorIcon::None);
+                let painter = ctx.debug_painter();
+                let arc: Vec<_> = (0..=20).map(|i| {
+                    let a = 0.85 + i as f32 * 0.24;
+                    p + egui::vec2(a.cos(), a.sin()) * 8.0
+                }).collect();
+                let tip = arc[20];
+                for (width, color) in [(3.5, Color32::BLACK), (1.7, Color32::WHITE)] {
+                    let stroke = egui::Stroke::new(width, color);
+                    painter.add(egui::Shape::line(arc.clone(), stroke));
+                    painter.add(egui::Shape::line(vec![
+                        tip + egui::vec2(-5.0, 0.0), tip, tip + egui::vec2(0.0, -5.0)
+                    ], stroke));
+                }
+            }
         }
 
         if let Some(b) = hover_bounds {
