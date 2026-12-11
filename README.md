@@ -29,7 +29,9 @@ Windows 10/11 是主战场；macOS 为一等支持（部分原生能力在独立
 
 ## 技术栈
 
-- **Rust 2021**（`rust-version = 1.80`），edition 2021。
+- **Rust**（edition 2021）；实际要求工具链 **≥ 1.95**（由 `egui` / `epaint` 0.37 决定，
+  `image` 0.25 要求 ≥ 1.88）。`Cargo.toml` 里的 `rust-version = 1.80` 是早期声明，
+  与依赖实际要求不符，待修正。
 - **egui 0.37**（锁定 `=0.37.0`）+ `winit 0.30` + `egui-winit`；窗口与呈现由
   `padada-shell` 用 **softbuffer + 自绘 CPU 光栅**承担，**不使用 eframe/OpenGL**。
 - 导出光栅化：`tiny-skia`、`fontdue`；图像编解码：`image`；剪贴板：`arboard`；
@@ -62,7 +64,8 @@ padada-render ← padada-shell     ←  padada-app
 
 ## 构建与运行
 
-前置：Windows 10/11 x64 + MSVC 工具链，Rust stable（≥ 1.80）。
+前置：Windows 10/11 x64 + MSVC 工具链，Rust stable **≥ 1.95**（`egui` / `epaint` 0.37 的下限；
+`Cargo.toml` 的 `rust-version = 1.80` 与实际不符，待修正）。
 macOS / Linux 要求整仓能通过 `cargo check --workspace`（Linux 平台能力暂用 `stub/`）。
 
 ```bash
@@ -95,7 +98,8 @@ padada --no-elevate               本次不请求管理员权限
 `--no-elevate` 不触发提权。
 
 数据目录：`%LOCALAPPDATA%\padada`（`settings.json`、`history/`）。删除该目录即彻底清理；
-程序不写注册表。UI 回归脚本 `tools/ui_check.py` 需要真机截图，按需运行。
+程序不写注册表。UI 回归脚本 `tools/ui_check.py` 只能在 macOS 上跑（依赖 Quartz /
+`screencapture`），用于像素级回归。
 
 ## 开发规范
 
@@ -119,7 +123,8 @@ padada --no-elevate               本次不请求管理员权限
 - 主干：`master`；**禁止**在 `master` 上直接提交功能代码。
 - 分支命名：`feat/<模块>-<功能>`、`fix/<模块>-<问题>`、`docs/<主题>`、`chore/<主题>`；
   一律从最新 `master` 拉出，一个分支只做一件事。
-- 完成条件：编译 0 warning + 手动验收 + `tools/ui_check.py` 通过；审查通过后
+- 完成条件：编译 0 warning + 手动验收；涉及 UI 的改动再做像素回归（`tools/ui_check.py`
+  目前只能在 macOS 上跑，依赖 Quartz / `screencapture`，Windows 上不可用）；审查通过后
   `git merge --no-ff` 合回 `master`，再删除已合并分支。
 - 当前仓库没有配置远程，走本地分支流程，不开 GitHub PR。
 
