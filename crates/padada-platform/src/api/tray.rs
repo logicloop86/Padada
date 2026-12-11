@@ -3,6 +3,7 @@
 //! macOS 是状态栏图标，Windows 是通知区域图标。上层只发「显不显示」和
 //! 「用户点了哪一项」，不关心图标画在哪。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
@@ -64,6 +65,11 @@ pub struct TrayControl {
     tx: Option<Sender<TrayCommand>>,
     /// 指令进通道后叫醒阻塞的托盘消息循环。
     kick: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// 托盘图标是否真的注册成功。
+    ///
+    /// 以管理员身份运行等场景下 `Shell_NotifyIcon(NIM_ADD)` 会被 UIPI 挡掉；
+    /// 此时若还把窗口藏起来，用户就再也找不回来了，必须退回最小化。
+    icon_ready: Arc<AtomicBool>,
 }
 
 impl TrayControl {
@@ -74,6 +80,11 @@ impl TrayControl {
         if let Some(kick) = &self.kick {
             kick();
         }
+    }
+
+    /// 图标是否已经在通知区域里。没有就别把窗口藏起来。
+    pub fn icon_ready(&self) -> bool {
+        self.icon_ready.load(Ordering::Acquire)
     }
 }
 
@@ -101,6 +112,7 @@ pub fn unsupported_tray() -> (TrayControl, Receiver<TrayAction>) {
         TrayControl {
             tx: None,
             kick: None,
+            icon_ready: Arc::new(AtomicBool::new(false)),
         },
         rx,
     )
@@ -110,7 +122,11 @@ pub fn unsupported_tray() -> (TrayControl, Receiver<TrayAction>) {
 /// macOS 走 `unsupported_tray()`，所以这里在 macOS 构建中是 dead_code。
 #[allow(dead_code)]
 pub(crate) fn connected_tray(tx: Sender<TrayCommand>) -> TrayControl {
-    TrayControl { tx: Some(tx), kick: None }
+    TrayControl {
+        tx: Some(tx),
+        kick: None,
+        icon_ready: Arc::new(AtomicBool::new(false)),
+    }
 }
 
 /// Windows 托盘线程阻塞在 `GetMessage` 上，发指令之后还要 `PostMessage` 才醒得来。
@@ -118,9 +134,11 @@ pub(crate) fn connected_tray(tx: Sender<TrayCommand>) -> TrayControl {
 pub(crate) fn connected_tray_with_kick(
     tx: Sender<TrayCommand>,
     kick: Arc<dyn Fn() + Send + Sync>,
+    icon_ready: Arc<AtomicBool>,
 ) -> TrayControl {
     TrayControl {
         tx: Some(tx),
         kick: Some(kick),
+        icon_ready,
     }
 }
