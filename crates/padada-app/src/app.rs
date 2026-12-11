@@ -521,18 +521,7 @@ impl padada_shell::App for App {
 
     /// 关闭窗口 = 隐藏到托盘（托盘菜单“退出”才真的退进程）。
     fn on_close(&mut self, ctx: &egui::Context) -> bool {
-        if self.tray.icon_ready() {
-            self.go_hidden(ctx);
-        } else {
-            // 托盘图标没注册上（最常见：以管理员身份运行，Shell_NotifyIcon 被 UIPI 拦）：
-            // 此时藏到托盘等于把窗口弄丢，退回最小化到任务栏。
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-            self.toast(padada_core::i18n::tr(
-                self.settings.lang,
-                "托盘图标不可用，已最小化到任务栏",
-                "Tray icon unavailable; minimized to the taskbar",
-            ));
-        }
+        self.go_hidden(ctx);
         false
     }
 

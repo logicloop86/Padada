@@ -5,7 +5,7 @@
 //!
 //! 图标线程自己跑消息循环，主线程只发「显示 / 隐藏」。
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
@@ -21,11 +21,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW, PostMessageW, RegisterClassW,
-    RegisterWindowMessageW, SetForegroundWindow, SetTimer,
+    DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
     TrackPopupMenu, TranslateMessage, GetSystemMetrics, HMENU, ICONINFO, MF_SEPARATOR, MF_STRING,
     MSG, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 
 use crate::api::tray::{
@@ -45,11 +44,6 @@ const ID_QUIT: usize = 10;
 const CALLBACK_MSG: u32 = 0x8000;
 /// 主线程发来显隐指令时，用这条消息把阻塞的 `GetMessage` 叫醒。
 const WM_TRAY_CMD: u32 = 0x8001;
-/// 加图标失败后的重试定时器（Explorer 尚未就绪时 NIM_ADD 会失败）。
-const RETRY_TIMER: usize = 0x8002;
-/// Explorer 重启后 `TaskbarCreated` 广播：把图标重新加回去。
-const WM_TRAY_RECREATE: u32 = 0x8003;
-static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static CLASS_NAME: [u16; 11] = utf16(b"PadadaTray");
 
 /// 把 ASCII 类名编成 UTF-16，含结尾 0。编译期写死，避免运行时再分配。
@@ -84,13 +78,11 @@ impl TrayBackend for WinTray {
                 unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
             }
         });
-        let icon_ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let ready = icon_ready.clone();
         thread::Builder::new()
             .name("padada-tray".into())
-            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot, ready))
+            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot))
             .ok();
-        (connected_tray_with_kick(cmd_tx, kick, icon_ready), ev_rx)
+        (connected_tray_with_kick(cmd_tx, kick), ev_rx)
     }
 }
 
@@ -104,7 +96,6 @@ fn tray_thread(
     ev_tx: std::sync::mpsc::Sender<TrayAction>,
     wake: Arc<dyn Fn() + Send + Sync>,
     hwnd_slot: Arc<AtomicIsize>,
-    icon_ready: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let hwnd = unsafe { create_message_window() };
     if hwnd.is_null() {
@@ -119,21 +110,10 @@ fn tray_thread(
         );
     }
     hwnd_slot.store(hwnd as isize, Ordering::Release);
-    // 托盘图标用关于页同一张品牌图（历史版本一直用它，已验收）；
-    // 只有手绘位图失败时才退回 exe 资源图标。
-    let icon = unsafe {
-        let drawn = brand_icon();
-        if drawn.is_null() { app_icon() } else { drawn }
-    };
+    let icon = unsafe { brand_icon() };
     let mut menu: HMENU = std::ptr::null_mut();
     let mut added = false;
-    let mut visible = false;
-    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut visible, &mut added, &icon_ready);
-    unsafe {
-        let name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
-        TASKBAR_CREATED.store(RegisterWindowMessageW(name.as_ptr()), Ordering::Release);
-        SetTimer(hwnd, RETRY_TIMER, 1500, None);
-    }
+    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added);
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
         let got = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
@@ -141,19 +121,7 @@ fn tray_thread(
             break;
         }
         if msg.message == WM_TRAY_CMD {
-            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut visible, &mut added, &icon_ready);
-            continue;
-        }
-        if msg.message == WM_TRAY_RECREATE {
-            // Explorer 重启会把所有托盘图标清掉，必须重新 NIM_ADD。
-            added = set_icon(hwnd, icon, visible, false, &icon_ready);
-            continue;
-        }
-        if msg.message == WM_TIMER && msg.wParam == RETRY_TIMER {
-            // Explorer 还没就绪时 NIM_ADD 会失败；只要用户要显示，就每 1.5s 重试。
-            if visible && !added {
-                added = set_icon(hwnd, icon, visible, false, &icon_ready);
-            }
+            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added);
             continue;
         }
         unsafe {
@@ -168,16 +136,13 @@ fn apply_commands(
     hwnd: HWND,
     icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
     menu: &mut HMENU,
-    visible: &mut bool,
     added: &mut bool,
-    ready: &AtomicBool,
 ) {
     while let Ok(cmd) = cmd_rx.try_recv() {
-        let TrayCommand::SetVisible { visible: next, labels } = cmd;
-        *visible = next;
+        let TrayCommand::SetVisible { visible, labels } = cmd;
         *menu = rebuild_menu(*menu, &labels);
         MENU.with(|slot| *slot.borrow_mut() = *menu);
-        *added = set_icon(hwnd, icon, next, *added, ready);
+        *added = set_icon(hwnd, icon, visible, *added);
     }
 }
 
@@ -235,13 +200,7 @@ fn append(menu: HMENU, id: usize, text: &str) {
     }
 }
 
-fn set_icon(
-    hwnd: HWND,
-    icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
-    visible: bool,
-    added: bool,
-    ready: &AtomicBool,
-) -> bool {
+fn set_icon(hwnd: HWND, icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON, visible: bool, added: bool) -> bool {
     let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
@@ -255,14 +214,10 @@ fn set_icon(
     }
     unsafe {
         if visible && !added {
-            // 只有 Shell_NotifyIcon 真的成功才算「已添加」；
-            // 失败（Explorer 未就绪 / UIPI 拦住）时保持 false，交给重试定时器。
-            let ok = Shell_NotifyIconW(NIM_ADD, &data) != 0;
-            ready.store(ok, Ordering::Release);
-            ok
+            Shell_NotifyIconW(NIM_ADD, &data);
+            true
         } else if !visible && added {
             Shell_NotifyIconW(NIM_DELETE, &data);
-            ready.store(false, Ordering::Release);
             false
         } else {
             added
@@ -274,13 +229,6 @@ fn set_icon(
 ///
 /// 蒙版必须全 0。`CreateBitmap` 传空指针时位图内容是未初始化的，
 /// 托盘会把那些随机位当成透明，图标就发花。
-/// exe 里嵌入的图标资源（app.rc 的 `1 ICON`）。
-///
-/// 系统会按当前 DPI/主题挑尺寸，比自己缩位图更稳；拿不到才退回 `brand_icon`。
-unsafe fn app_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    LoadIconW(GetModuleHandleW(std::ptr::null()), 1 as *const u16)
-}
-
 unsafe fn brand_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let side = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
     let Some(rgba) = brand_pixels(side) else {
@@ -351,12 +299,6 @@ unsafe fn icon_from_bgra(side: u32, bgra: &[u8]) -> windows_sys::Win32::UI::Wind
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let created = TASKBAR_CREATED.load(Ordering::Relaxed);
-    if created != 0 && msg == created {
-        // Explorer 重启：请托盘线程把图标加回去。
-        PostMessageW(hwnd, WM_TRAY_RECREATE, 0, 0);
-        return 0;
-    }
     if msg == CALLBACK_MSG {
         let mouse = lparam as u32;
         if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP {
