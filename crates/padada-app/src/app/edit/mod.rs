@@ -55,6 +55,14 @@ impl App {
         });
         let over_action_controls = pointer.is_some_and(|p| frame.over_action_controls(p));
 
+        let additive = ctx.input(|i| i.modifiers.shift || i.modifiers.command);
+        if pressed && additive && !over_action_controls && self.text_editor.is_none()
+            && pointer.filter(|p| image_rect.contains(*p)).is_some_and(|p| {
+                self.doc.as_ref().is_some_and(|d| d.hit_test(map.to_image(p), 4.0 / map.scale).is_some())
+            })
+        {
+            self.tool = Tool::Select;
+        }
         let tool = self.tool;
         let color = theme::to_rgba(self.color);
         let width = self.width;
@@ -133,7 +141,6 @@ impl App {
         // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
         // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
         // 只要按中的是当前选中文字的手柄，就优先进入缩放。
-        let additive = ctx.input(|i| i.modifiers.shift || i.modifiers.command);
         let handle_press = pressed && !(tool == Tool::Select && additive);
         let single_handle = handle_press && self.multi.len() <= 1;
         let text_resize = if single_handle {
@@ -225,6 +232,9 @@ impl App {
             }
         }
 
+        let group_interior = pressed && tool == Tool::Select && !additive && self.multi.len() > 1
+            && self.doc.as_ref().and_then(|d| self.multi_bounds(d))
+                .zip(pointer).is_some_and(|(b, p)| b.contains(map.to_image(p)));
         let mut live_begin: Option<Vec<u64>> = None;
         {
             let Some(doc) = self.doc.as_mut() else { return };
@@ -280,7 +290,8 @@ impl App {
                                         start_dist,
                                     };
                                 } else {
-                                    let hit = doc.hit_test(ip, 4.0 / map.scale);
+                                    let hit = doc.hit_test(ip, 4.0 / map.scale)
+                                        .or_else(|| if group_interior { self.selected } else { None });
                                     if let Some(id) = hit {
                                         select_for_drag(&mut self.multi, &mut self.selected, id, additive);
                                         if let Some(a) = doc.get(id) {
