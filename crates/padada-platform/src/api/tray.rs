@@ -31,6 +31,8 @@ pub enum TrayAction {
     History,
     /// 打开设置窗口
     Settings,
+    /// 以管理员身份重启（Windows：提权后全局快捷键才能在任务管理器等窗口上生效）
+    RelaunchAsAdmin,
     /// 退出进程
     Quit,
 }
@@ -47,6 +49,7 @@ pub struct TrayLabels {
     pub clipboard_image: String,
     pub history: String,
     pub settings: String,
+    pub relaunch_admin: String,
     pub quit: String,
 }
 

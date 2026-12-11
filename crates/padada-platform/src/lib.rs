@@ -67,6 +67,14 @@ pub mod permission {
     pub use crate::assembly::{open_permission_settings, permission_state, permission_states};
 }
 
+/// 管理员权限（Windows UIPI 边界）：检测是否提权、以管理员身份重启。
+///
+/// macOS / Linux 不支持，`supported()` 返回 false，UI 据此隐藏入口。
+pub mod elevation {
+    pub use crate::api::RESTART_FLAG;
+    pub use crate::assembly::{elevation_supported, is_elevated, relaunch_elevated};
+}
+
 /// 剪贴板能力。
 pub mod clipboard {
     pub use crate::assembly::{

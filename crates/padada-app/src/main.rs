@@ -160,20 +160,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
-    let _instance = match padada_platform::single_instance::acquire(&instance_lock_path()) {
-        Ok(Some(guard)) => Some(guard),
-        Ok(None) => {
-            // 已经有实例在跑：把它的设置窗叫到前台，然后自己安静退出。
-            request_show_settings();
-            return Ok(());
+    //
+    // 提权重启（`--elevated-restart`）时，旧进程刚被要求退出、锁可能还没放：
+    // 此时不要把自己当成"第二个实例"退掉，短暂重试即可。
+    let relaunched = std::env::args().any(|a| a == padada_platform::elevation::RESTART_FLAG);
+    let mut acquired = None;
+    let mut waited_ms = 0u32;
+    loop {
+        match padada_platform::single_instance::acquire(&instance_lock_path()) {
+            Ok(Some(guard)) => {
+                acquired = Some(guard);
+                break;
+            }
+            Ok(None) => {
+                if relaunched && waited_ms < 3000 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    waited_ms += 100;
+                    continue;
+                }
+                // 已经有实例在跑：把它的设置窗叫到前台，然后自己安静退出。
+                request_show_settings();
+                return Ok(());
+            }
+            Err(e) => {
+                // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
+                // 只是退化成"允许多开"，并把原因写进日志。
+                eprintln!("{}: 单实例锁不可用（{e}），继续启动", padada_core::brand::NAME);
+                break;
+            }
         }
-        Err(e) => {
-            // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
-            // 只是退化成"允许多开"，并把原因写进日志。
-            eprintln!("{}: 单实例锁不可用（{e}），继续启动", padada_core::brand::NAME);
-            None
-        }
-    };
+    }
+    let _instance = acquired;
 
     // 改名前的遗留文件（ccwin.lock / show-settings.req）：留着会让"谁是主实例"
     // 看起来有两份，顺手清掉。只删这两个固定名字，不碰用户数据。
