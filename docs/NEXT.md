@@ -21,14 +21,18 @@
 - 关闭到托盘兜底（`9a69493`）：`set_icon` 按 `Shell_NotifyIcon` 真实返回值维护状态，失败 1.5s 重试、
   处理 `TaskbarCreated`、优先用 exe 内嵌图标；托盘 API 增加 `icon_ready()`，图标没注册上时点 ×
   改为最小化到任务栏并提示，不再把窗口藏丢。
-- 生产包 0.1.0（**未签名**，默认不签）：`dist/padada-0.1.0-win64/`（exe SHA256 `B6D45F05…8568`，
-  zip `4EE5C6C3…8D77`）；包内含 `padada.cmd`（cmd 拉起 exe，绕过 SmartScreen）；
+- 生产包 0.1.0（**未签名**，默认不签）：`dist/padada-0.1.0-win64/`（exe SHA256 `A5644771…BCE1`，
+  zip `1C5800E2…D670`）；包内含 `padada.cmd`（cmd 拉起 exe，绕过 SmartScreen）；
   `package.ps1` 出包后自动弹出目录并选中 exe（`-NoOpen` 可关）。
   自签名证书对本机 SmartScreen 无效（每次都显示发布者），已从用户证书库撤掉；`package.ps1` 需要签名时传 `-Sign`。
 - 已按用户要求开启**登录自启**：`HKCU\...\Run\padada` = `<dist>\padada.exe --tray`，
   `settings.json` 的 `auto_start=true`；Run 键走 CreateProcess，不触发 SmartScreen。
 - 早期开发“没这问题”是因为从终端/cargo 启动（CreateProcess）；现在双击 exe 走 ShellExecute 才会查
   SmartScreen。日常入口：桌面 `padada` 图标（指向 `padada.cmd`）或登录自启。
+- **按用户要求（17:12）**：托盘图标（菜单栏不显示）与关闭到托盘两个问题**暂不合并**。
+  相关提交（9a69493 / e3eab57 / 8787447 及回退）已在 master 上整体撤回：托盘代码恢复历史实现，
+  `on_close` 恢复为直接 `go_hidden`。其余修复全部保留。其他本地分支经 `git branch --merged master`
+  确认已全部合并，无未合并分支。
 - 托盘窗口改顶层（本轮回）：消息窗口原用 `HWND_MESSAGE`，收不到 Explorer 重启的
   `TaskbarCreated` 广播，图标会永久消失；改成 0×0 不可见顶层窗口。Win11 的
   `NotifyIconSettings\<dist-exe 的 key>\IsPromoted` 已置 1，图标在任务栏可见区而不是 `^`。
