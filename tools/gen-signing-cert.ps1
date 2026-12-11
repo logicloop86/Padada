@@ -20,6 +20,11 @@ Export-Certificate -Cert $root -FilePath $cer -Force | Out-Null
 certutil -user -addstore Root $cer | Out-Null
 certutil -user -addstore TrustedPublisher $cer | Out-Null
 
+# 叶子证书也放进 TrustedPublisher：SmartScreen / Authenticode 认的是“发布者”这一层。
+$leafCer = Join-Path $tools 'padada-local-leaf.cer'
+Export-Certificate -Cert $leaf -FilePath $leafCer -Force | Out-Null
+certutil -user -addstore TrustedPublisher $leafCer | Out-Null
+
 Set-Content (Join-Path $tools 'padada-local-thumbprint.txt') $leaf.Thumbprint -Encoding ASCII
 Set-Content (Join-Path $tools 'padada-local-root-thumbprint.txt') $root.Thumbprint -Encoding ASCII
 Write-Host "root=$($root.Thumbprint) leaf=$($leaf.Thumbprint)"
