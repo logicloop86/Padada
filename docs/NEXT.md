@@ -2,18 +2,22 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 最新（2026-12-11 16:10）
+## 最新（2026-12-11 16:25）
 
 - **发布约定（2026-12-11 起）**：版本号固定 **0.1.0**，不再递增；每次构建直接覆盖
   `dist/padada-0.1.0-win64/` 与同名 zip，不新建版本目录、不保留旧包（用户明确要求）。
-- 画笔/高亮笔选中框按全部折返点算（`0245786`）：`base_bounds` 不再只取首尾两点，
-  C 形笔迹的选中框与旋转枢轴一起修正；`point_rotator()` 每帧只算一次枢轴，预览/导出共用。
-- 选中框内按下即可拖动（`996fb1f`）：画笔/荧光笔/直线/箭头选中后，从框内空白拖动不再掉进
-  「重新框选」；框内点到别的标注墨迹仍优先选中那一条。`selection_bounds` 同时供画框与命中。
-  验收图 `docs/editor-stroke-selection.png` / `docs/editor-stroke-move.png`；app 20 / core 116 /
-  ui 66 / platform 29 全过，`cargo check --workspace --all-targets` 0 warning。
-- 生产包 0.1.0：`dist/padada-0.1.0-win64/`（exe SHA256 `EE74D41C…49A776`，
-  zip `F241E675…26870C`）；本地部署从该目录 `padada.exe --tray` 启动。0.1.1/0.1.2/0.1.3 的包已删。
+- **部署注意**：从 DSH 会话里用 WMI / `schtasks` 起的 padada 收不到键盘（双击 Ctrl 无反应）、
+  也写不了数据目录；**生产实例必须由用户双击 `dist/padada-0.1.0-win64/padada.exe` 启动**。
+  本轮收尾时已停掉所有会话内起的实例，避免它占着互斥体、让用户双击“没反应”。
+- 画笔/高亮笔选中框按全部折返点算（`0245786`）；框内按下即可拖动（`996fb1f`）。
+  验收图 `docs/editor-stroke-selection.png` / `docs/editor-stroke-move.png`。
+- 画笔/荧光笔四角手柄支持缩放（`38c0061`）：`Drag::ResizingStroke` 记住原始点集，按新包围盒
+  等比映射；手测 C 形 129×249 → 210×316，对角不动；回归测试 `dragging_a_stroke_handle_scales_every_point`。
+- 启动/首击健壮性（`1a06115`）：单实例改用命名互斥体（文件锁在受限令牌下 Access Denied，
+  旧逻辑会双开）；热键归属守卫 4s→500ms；设置请求轮询 400ms→100ms；删掉重复的 `init_fonts`。
+  app 21 / core 116 / ui 66 / platform 30 全过，`cargo check --workspace --all-targets` 0 warning。
+- 生产包 0.1.0：`dist/padada-0.1.0-win64/`（exe SHA256 `285590CB…1594CC`，
+  zip `478C4A47…6AAB1F`）；0.1.1/0.1.2/0.1.3 的包已删。
 
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 
