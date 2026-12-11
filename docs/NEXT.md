@@ -2,6 +2,15 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 最新（2026-12-11 15:55，master @ a1bec5f）
+
+- 画笔/高亮笔选中框按全部折返点算（`0245786` / `0fd6a4d`）：`base_bounds` 不再只取首尾两点，
+  C 形笔迹的选中框与旋转枢轴一起修正；`point_rotator()` 每帧只算一次枢轴，预览/导出共用。
+  验收图 `docs/editor-stroke-selection.png`；core 116 / ui 66 / app 19 / platform 29 全过，
+  `cargo check --workspace --all-targets` 0 warning。
+- 生产包 0.1.2：`dist/padada-0.1.2-win64/`（exe SHA256 `96FE325D…D75116`，
+  zip `840343AC…3F6828`）；本地部署从该目录 `padada.exe --tray` 启动。0.1.1 的包保留未动。
+
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 
 - 已修复：
