@@ -29,6 +29,9 @@
   `settings.json` 的 `auto_start=true`；Run 键走 CreateProcess，不触发 SmartScreen。
 - 早期开发“没这问题”是因为从终端/cargo 启动（CreateProcess）；现在双击 exe 走 ShellExecute 才会查
   SmartScreen。日常入口：桌面 `padada` 图标（指向 `padada.cmd`）或登录自启。
+- **SmartScreen 已在 2026-12-11 关闭**：经用户批准 UAC 后写入
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SmartScreenEnabled = Off`（系统级；
+  Edge 网页防护不受影响）。现在直接双击 `padada.exe` 也不再提示；要恢复在 Windows 安全中心重新打开。
 
 
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
