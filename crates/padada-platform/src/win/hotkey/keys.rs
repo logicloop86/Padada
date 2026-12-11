@@ -2,18 +2,12 @@
 //!
 //! 和消息循环分开，避免热键线程那一个文件把“怎么认一次按下”和“怎么等消息”缠在一起。
 
-use windows_sys::Win32::Foundation::LPARAM;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT as W_MOD_ALT, MOD_CONTROL as W_MOD_CONTROL, MOD_NOREPEAT,
     MOD_SHIFT as W_MOD_SHIFT, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
-use windows_sys::Win32::UI::Input::{
-    GetRawInputData, HRAWINPUT, RAWINPUTHEADER, RAWKEYBOARD, RID_INPUT, RIM_TYPEKEYBOARD,
-};
 
 use padada_core::shortcut::{Key, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
-
-use super::RI_KEY_BREAK;
 
 /// 左右键各占一位。逻辑修饰键从“全松开”变成“至少一侧按下”才算一次点按。
 #[derive(Clone, Copy, Default)]
@@ -26,21 +20,17 @@ impl ModBits {
         self.bits.get(index).copied().unwrap_or(0) != 0
     }
 
-    /// `lparam` 是 `WM_INPUT` 的 `HRAWINPUT`。返回刚被按下的逻辑修饰键下标。
-    pub(super) fn on_input(&mut self, lparam: LPARAM) -> Option<usize> {
-        let Some((vkey, flags)) = read_vkey(lparam) else {
-            super::trace("read_vkey failed");
-            return None;
-        };
-        super::trace(&format!("vkey={vkey:#06x} flags={flags:#06x}"));
-        let (index, bit) = mod_bit(vkey)?;
+    /// 低层键盘钩子每收到一个修饰键按下/松开就调用一次。
+    /// 返回刚被按下的逻辑修饰键下标（同一逻辑键的另一侧按下不算新的点按）。
+    pub(super) fn press_edge(&mut self, vk: u16, down: bool) -> Option<usize> {
+        let (index, bit) = mod_bit(vk)?;
         let was = self.bits[index] != 0;
-        if flags & RI_KEY_BREAK != 0 {
-            self.bits[index] &= !bit;
-        } else {
+        if down {
             self.bits[index] |= bit;
+        } else {
+            self.bits[index] &= !bit;
         }
-        if !was && self.bits[index] != 0 {
+        if down && !was && self.bits[index] != 0 {
             Some(index)
         } else {
             None
@@ -48,42 +38,12 @@ impl ModBits {
     }
 }
 
-fn read_vkey(lparam: LPARAM) -> Option<(u16, u16)> {
-    let handle = lparam as HRAWINPUT;
-    let mut size = 0u32;
-    let header = std::mem::size_of::<RAWINPUTHEADER>() as u32;
-    unsafe {
-        GetRawInputData(handle, RID_INPUT, std::ptr::null_mut(), &mut size, header);
-    }
-    let need = header as usize + std::mem::size_of::<RAWKEYBOARD>();
-    if (size as usize) < need || size > 2048 {
-        return None;
-    }
-    let mut buf = vec![0u8; size as usize];
-    let got = unsafe {
-        GetRawInputData(handle, RID_INPUT, buf.as_mut_ptr().cast(), &mut size, header)
-    };
-    if got == u32::MAX || (got as usize) < need {
-        return None;
-    }
-    let kind = u32::from_le_bytes(buf.get(0..4)?.try_into().ok()?);
-    if kind != RIM_TYPEKEYBOARD {
-        return None;
-    }
-    // RAWKEYBOARD 紧跟 RAWINPUTHEADER。用结构体读，避免把 Flags 和 VKey 的偏移写错。
-    let kb = unsafe { buf.as_ptr().add(header as usize).cast::<RAWKEYBOARD>().read_unaligned() };
-    Some((kb.VKey, kb.Flags))
-}
-
 /// 虚拟键码 → (逻辑修饰键下标, 位)。0 Ctrl，1 Alt，2 Shift，3 Win。
 ///
-/// 左侧修饰键在 Raw Input 里报的是**通用码**：左 Ctrl 是 0x11 而不是 0xA2，
+/// 左侧修饰键在低层钩子里报的是**通用码**：左 Ctrl 是 0x11 而不是 0xA2，
 /// 左 Shift 是 0x10 而不是 0xA0，左 Alt 是 0x12 而不是 0xA4 —— 只有右侧因为
 /// 带 E0 前缀才报具体码（0xA3 / 0xA1 / 0xA5）。默认的「双击 Ctrl」按的是左 Ctrl，
 /// 所以通用码必须映射到左位；漏掉它就是「双击 Ctrl 完全没反应」。
-///
-/// 一次物理按下只会报其中一个码，不会通用码 + 具体码各报一次，
-/// 所以两者映射到同一位不会把一次按下算成两下。
 fn mod_bit(vk: u16) -> Option<(usize, u8)> {
     Some(match vk as u32 {
         0x11 | 0xA2 => (0, 1), // VK_CONTROL / VK_LCONTROL
@@ -199,8 +159,8 @@ mod tests {
         assert_eq!(mods.note_for_test(0xA4, false), Some(1));
     }
 
-    /// Raw Input 对**左侧**修饰键报通用码。默认截图键是「双击左 Ctrl」，
-    /// 这一条挂了就等于双击 Ctrl 完全没反应（2026-12-10 的真实故障）。
+    /// 钩子对**左侧**修饰键报通用码。默认截图键是「双击左 Ctrl」，
+    /// 这一条挂了就等于双击 Ctrl 完全没反应。
     #[test]
     fn left_modifiers_report_generic_vk_codes() {
         assert_eq!(mod_bit(0x11), Some((0, 1))); // 左 Ctrl
@@ -231,18 +191,7 @@ mod tests {
 
     impl ModBits {
         fn note_for_test(&mut self, vk: u16, up: bool) -> Option<usize> {
-            let (index, bit) = mod_bit(vk)?;
-            let was = self.bits[index] != 0;
-            if up {
-                self.bits[index] &= !bit;
-            } else {
-                self.bits[index] |= bit;
-            }
-            if !was && self.bits[index] != 0 {
-                Some(index)
-            } else {
-                None
-            }
+            self.press_edge(vk, !up)
         }
     }
 }

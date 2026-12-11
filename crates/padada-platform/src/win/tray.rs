@@ -13,11 +13,11 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -41,6 +41,8 @@ const ID_CLIP: usize = 7;
 const ID_HISTORY: usize = 8;
 const ID_SETTINGS: usize = 9;
 const ID_QUIT: usize = 10;
+/// 托盘图标的 uID。promote() 也要用同一个值。
+const ICON_ID: u32 = 1;
 const CALLBACK_MSG: u32 = 0x8000;
 /// 主线程发来显隐指令时，用这条消息把阻塞的 `GetMessage` 叫醒。
 const WM_TRAY_CMD: u32 = 0x8001;
@@ -133,6 +135,7 @@ fn tray_thread(
     }
     hwnd_slot.store(hwnd as isize, Ordering::Release);
     let icon = unsafe { tray_icon::load() };
+    trace(&format!("tray thread hwnd={hwnd:?} icon={icon:?}"));
     let mut menu: HMENU = std::ptr::null_mut();
     let mut visible = false;
     apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut visible, &icon_ready);
@@ -255,6 +258,20 @@ fn append(menu: HMENU, id: usize, text: &str) {
     }
 }
 
+/// 排障日志：PADADA_DEBUG_TRAY=1 时把每一次托盘 API 的返回值写进
+/// %TEMP%\padada-tray.log。默认关闭，一个字节都不写。
+fn trace(msg: &str) {
+    use std::io::Write;
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !ON.get_or_init(|| std::env::var_os("PADADA_DEBUG_TRAY").is_some()) {
+        return;
+    }
+    let p = std::env::temp_dir().join("padada-tray.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
 fn notify_data(
     hwnd: HWND,
     icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
@@ -262,7 +279,7 @@ fn notify_data(
     let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
-    data.uID = 1;
+    data.uID = ICON_ID;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = CALLBACK_MSG;
     data.hIcon = icon;
@@ -271,6 +288,22 @@ fn notify_data(
         data.szTip[i] = unit;
     }
     data
+}
+
+fn trace_icon_rect(hwnd: HWND) {
+    if std::env::var_os("PADADA_DEBUG_TRAY").is_none() {
+        return;
+    }
+    let mut id: NOTIFYICONIDENTIFIER = unsafe { std::mem::zeroed() };
+    id.cbSize = std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32;
+    id.hWnd = hwnd;
+    id.uID = 1;
+    let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
+    let hr = unsafe { Shell_NotifyIconGetRect(&id, &mut rect) };
+    trace(&format!(
+        "icon rect hr=0x{hr:08X} {},{},{},{}",
+        rect.left, rect.top, rect.right, rect.bottom
+    ));
 }
 
 fn ensure_icon(
@@ -287,24 +320,35 @@ fn ensure_icon(
             return false;
         }
         if icon.is_null() {
+            trace("icon is null");
             ready.store(false, Ordering::Release);
             return false;
         }
-        if Shell_NotifyIconW(NIM_MODIFY, &data) != 0 {
+        let modify = Shell_NotifyIconW(NIM_MODIFY, &data);
+        let modify_err = GetLastError();
+        trace(&format!("NIM_MODIFY={modify} err={modify_err} icon={icon:?}"));
+        if modify != 0 {
             ready.store(true, Ordering::Release);
             return true;
         }
         let mut add = Shell_NotifyIconW(NIM_ADD, &data);
+        let mut add_err = GetLastError();
+        trace(&format!("NIM_ADD={add} err={add_err}"));
         if add == 0 {
             let fallback = tray_icon::system_icon();
             if !fallback.is_null() {
                 let mut retry = data;
                 retry.hIcon = fallback;
                 add = Shell_NotifyIconW(NIM_ADD, &retry);
+                add_err = GetLastError();
+                trace(&format!("NIM_ADD fallback={add} err={add_err} icon={fallback:?}"));
             }
         }
         let ok = add != 0;
         ready.store(ok, Ordering::Release);
+        if ok {
+            trace_icon_rect(hwnd);
+        }
         ok
     }
 }
