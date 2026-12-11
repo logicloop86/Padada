@@ -642,6 +642,12 @@ impl Annotation {
             AnnotationKind::Text(_) | AnnotationKind::Number(_) => {
                 self.base_bounds().expand(tolerance).contains(p)
             }
+            AnnotationKind::Pen | AnnotationKind::Highlighter => {
+                // 画笔/荧光笔的「区域」= 整条笔迹的包围盒（含笔触宽度与手绘抖动余量）。
+                // 用户点 C 形笔迹的中间空白也算选中它，不必精确压到线上；
+                // 悬停高亮、拖拽、橡皮擦都走这一条，行为才一致。
+                self.base_bounds().expand(tolerance).contains(p)
+            }
             _ => {
                 // 折线类：逐段距离
                 let tol = (self.width * 0.5 + tolerance).max(4.0);
@@ -789,6 +795,23 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn pen_region_is_hit_anywhere_inside_its_bounds() {
+        // C 形笔迹：墨迹在左半圈，中心 (100,100) 是空的。
+        let mut points = Vec::new();
+        for i in 0..=24 {
+            let a = std::f32::consts::FRAC_PI_2 + i as f32 / 24.0 * std::f32::consts::PI;
+            points.push(Pt::new(100.0 + 50.0 * a.cos(), 100.0 + 50.0 * a.sin()));
+        }
+        let stroke = Annotation::new(1, AnnotationKind::Pen, points);
+        // 框内空白（C 的开口里）也算命中。
+        assert!(stroke.hit_test(Pt::new(80.0, 100.0), 0.0));
+        // 墨迹上当然也算。
+        assert!(stroke.hit_test(Pt::new(50.0, 100.0), 0.0));
+        // 框外不算。
+        assert!(!stroke.hit_test(Pt::new(300.0, 100.0), 0.0));
+    }
     #[test]
     fn selection_contains_rendered_curved_ink() {
         for (kind, sketch) in [(AnnotationKind::Pen, false), (AnnotationKind::Pen, true),
