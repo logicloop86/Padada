@@ -27,6 +27,10 @@ pub struct WindowOptions {
     pub decorations: bool,
     pub resizable: bool,
     pub always_on_top: bool,
+    /// 窗口图标（RGBA8，行优先）。任务栏、Alt-Tab、标题栏共用这一张。
+    ///
+    /// 由 app 层从品牌图解码后传下来：外壳不认识资源路径，也不做图像解码。
+    pub icon: Option<(u32, u32, Vec<u8>)>,
 }
 
 impl Default for WindowOptions {
@@ -38,6 +42,7 @@ impl Default for WindowOptions {
             decorations: true,
             resizable: true,
             always_on_top: false,
+            icon: None,
         }
     }
 }
@@ -92,9 +97,7 @@ pub fn run_with<A: App + 'static>(
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
     ctx.set_request_repaint_callback(move |info| {
-        let _ = proxy.send_event(UserEvent::Repaint {
-            delay: info.delay,
-        });
+        let _ = proxy.send_event(UserEvent::Repaint { delay: info.delay });
     });
     let mut shell = Shell::new(app, ctx, options);
     event_loop.run_app(&mut shell)?;
@@ -149,6 +152,20 @@ struct Shell<A> {
     vp_repaints: HashMap<ViewportId, Instant>,
     pending_commands: Vec<(ViewportId, ViewportCommand)>,
     pending_sync: Option<BTreeMap<ViewportId, ViewportOutput>>,
+    /// 品牌窗口图标。根窗口与所有子视口共用同一张位图。
+    icon: Option<winit::window::Icon>,
+    /// 同一批命令里先改了位置/大小，再要焦点。
+    /// Windows 的移动是异步且不激活的，同一帧里抢焦点会抢在窗口还停在屏幕外的时候，
+    /// 窗口随后被挪上来，却仍然压在别的窗口下面。
+    #[cfg(windows)]
+    raise_after_move: bool,
+    /// 等窗口真正落到屏幕上再抬到前台。次数到了还没到位也照抬，避免空转。
+    #[cfg(windows)]
+    pending_raise: Option<(Arc<Window>, u8)>,
+    /// 落地后再补一次抢前台。第一次调用常被前台锁拒绝；
+    /// 120ms 后前台窗口已稳定，第二次通常能成功。
+    #[cfg(windows)]
+    focus_retry: Option<(Arc<Window>, Instant)>,
     pending_close: bool,
     /// 事件风暴（原生窗口拖动会每帧发很多 Moved/CursorMoved）时限流重绘。
     last_redraw: Instant,
@@ -199,7 +216,6 @@ fn render_and_present(
     stats
 }
 
-
 fn level_to_winit(level: egui::viewport::WindowLevel) -> winit::window::WindowLevel {
     match level {
         egui::viewport::WindowLevel::AlwaysOnTop => winit::window::WindowLevel::AlwaysOnTop,
@@ -208,8 +224,91 @@ fn level_to_winit(level: egui::viewport::WindowLevel) -> winit::window::WindowLe
     }
 }
 
+/// 把已经存在的窗口抬到别的窗口前面，并尽量拿到键盘焦点。
+///
+/// 后台进程直接 `SetForegroundWindow` 会被系统拒绝，窗口只是在原处重画，
+/// 看起来一直停在后台。先短暂设成置顶再按原层级放回，z 序才会真正上来。
+/// 已经是置顶的窗口（框选）只重新钉一次，不会被降成普通层。
+#[cfg(windows)]
+fn raise_to_foreground(window: &Window) {
+    use std::ffi::c_void;
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            flags: u32,
+        ) -> i32;
+        fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+        fn IsIconic(hwnd: *mut c_void) -> i32;
+        fn GetForegroundWindow() -> *mut c_void;
+        fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
+        fn AttachThreadInput(from: u32, to: u32, attach: i32) -> i32;
+        fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+        fn BringWindowToTop(hwnd: *mut c_void) -> i32;
+    }
+
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TOPMOST: isize = 0x0000_0008;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
+    const SW_RESTORE: i32 = 9;
+
+    let Ok(handle) = window.window_handle() else {
+        window.focus_window();
+        return;
+    };
+    let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+        window.focus_window();
+        return;
+    };
+    let hwnd = raw.hwnd.get() as *mut c_void;
+    unsafe {
+        // 只在最小化时还原；普通窗口调用 SW_RESTORE 会把最大化窗口打回普通。
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        let topmost = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST != 0;
+        let flags = SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW;
+        SetWindowPos(hwnd, (-1isize) as *mut c_void, 0, 0, 0, 0, flags);
+        if !topmost {
+            SetWindowPos(hwnd, (-2isize) as *mut c_void, 0, 0, 0, 0, flags);
+        }
+        let fg = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
+        let ours = GetCurrentThreadId();
+        let attached =
+            fg_thread != 0 && fg_thread != ours && AttachThreadInput(fg_thread, ours, 1) != 0;
+        SetForegroundWindow(hwnd);
+        BringWindowToTop(hwnd);
+        if attached {
+            AttachThreadInput(fg_thread, ours, 0);
+        }
+    }
+    window.focus_window();
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentThreadId() -> u32;
+}
+
 impl<A: App> Shell<A> {
     fn new(app: A, ctx: Context, options: WindowOptions) -> Self {
+        // 图标在进入事件循环前解析一次。尺寸/数据非法只是没有图标，不能因此起不来。
+        let icon = options
+            .icon
+            .as_ref()
+            .and_then(|(w, h, rgba)| winit::window::Icon::from_rgba(rgba.clone(), *w, *h).ok());
         Self {
             app,
             ctx,
@@ -222,6 +321,13 @@ impl<A: App> Shell<A> {
             vp_repaints: HashMap::new(),
             pending_commands: Vec::new(),
             pending_sync: None,
+            icon,
+            #[cfg(windows)]
+            raise_after_move: false,
+            #[cfg(windows)]
+            pending_raise: None,
+            #[cfg(windows)]
+            focus_retry: None,
             pending_close: false,
             last_redraw: Instant::now(),
         }
@@ -269,12 +375,6 @@ impl<A: App> Shell<A> {
         if self.options.always_on_top {
             attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
         }
-        #[cfg(windows)]
-        {
-            use winit::platform::windows::WindowAttributesExtWindows;
-            // 托盘常驻应用：不在任务栏留按钮，避免“点任务栏没反应”的错觉。
-            attrs = attrs.with_skip_taskbar(true);
-        }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -283,6 +383,8 @@ impl<A: App> Shell<A> {
                 return;
             }
         };
+        // 显式给窗口图标：任务栏/Alt-Tab 不再依赖 exe 资源是否被 Explorer 认出来。
+        window.set_window_icon(self.icon.clone());
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
             ViewportId::ROOT,
@@ -356,6 +458,7 @@ impl<A: App> Shell<A> {
                 return None;
             }
         };
+        window.set_window_icon(self.icon.clone());
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
             id,
@@ -446,9 +549,17 @@ impl<A: App> Shell<A> {
                 ViewportCommand::Title(t) => window.set_title(t),
                 ViewportCommand::InnerSize(v) => {
                     let _ = window.request_inner_size(winit::dpi::LogicalSize::new(v.x, v.y));
+                    #[cfg(windows)]
+                    {
+                        self.raise_after_move = true;
+                    }
                 }
                 ViewportCommand::OuterPosition(p) => {
                     window.set_outer_position(winit::dpi::LogicalPosition::new(p.x, p.y));
+                    #[cfg(windows)]
+                    {
+                        self.raise_after_move = true;
+                    }
                 }
                 ViewportCommand::WindowLevel(level) => {
                     window.set_window_level(level_to_winit(*level));
@@ -458,7 +569,23 @@ impl<A: App> Shell<A> {
                 ViewportCommand::ContentProtected(on) => {
                     let _ = window.set_content_protected(*on);
                 }
-                ViewportCommand::Focus => window.focus_window(),
+                ViewportCommand::Focus => {
+                    #[cfg(windows)]
+                    {
+                        if self.raise_after_move {
+                            // 位置命令还在系统队列里，这一帧抢焦点抢的是屏幕外那块 2×2。
+                            self.pending_raise = Some((window.clone(), 0));
+                            window.request_redraw();
+                        } else {
+                            raise_to_foreground(&window);
+                            // 第一次常被 Windows 的前台锁拒绝；DWM 稳定后再补一次。
+                            self.focus_retry =
+                                Some((window.clone(), Instant::now() + Duration::from_millis(120)));
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    window.focus_window();
+                }
                 ViewportCommand::StartDrag => {
                     let _ = window.drag_window();
                 }
@@ -468,7 +595,35 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// 窗口从屏幕外挪回来之后再抢前台。
+    ///
+    /// 宽还是 2px、或者还停在隐藏坐标（-4000）上，说明上一次异步移动还没落地。
+    #[cfg(windows)]
+    fn flush_pending_raise(&mut self) {
+        let Some((window, tries)) = self.pending_raise.clone() else {
+            return;
+        };
+        let wide = window.inner_size().width > 80;
+        let placed = window
+            .outer_position()
+            .map(|p| p.x > -3500)
+            .unwrap_or(false);
+        if (wide && placed) || tries >= 8 {
+            self.pending_raise = None;
+            raise_to_foreground(&window);
+            self.focus_retry = Some((window, Instant::now() + Duration::from_millis(120)));
+        } else {
+            self.pending_raise = Some((window.clone(), tries.saturating_add(1)));
+            window.request_redraw();
+            // 窗口还没落到屏幕上时可能收不到 RedrawRequested（在屏幕外），
+            // 用 about_to_wait 的定时器继续推进，别把「抬前台」永远卡在这里。
+            self.next_repaint = Some(Instant::now() + Duration::from_millis(16));
+        }
+    }
+
     fn render_root(&mut self) {
+        #[cfg(windows)]
+        self.flush_pending_raise();
         let ctx = self.ctx.clone();
         let Some(root) = self.root.as_mut() else {
             return;
@@ -636,7 +791,12 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         self.create_root(event_loop);
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
         let Some(target) = self.windows.get(&window_id).copied() else {
             // 已经销毁的子窗口可能还有排队的事件：忽略，绝不能当成根窗口。
             return;
@@ -645,7 +805,9 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         let window = if is_root {
             self.root.as_ref().map(|r| r.surface.window.clone())
         } else {
-            self.viewports.get(&target).map(|v| v.surface.window.clone())
+            self.viewports
+                .get(&target)
+                .map(|v| v.surface.window.clone())
         };
         let Some(window) = window else {
             return;
@@ -700,6 +862,10 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             _ => {}
         }
 
+        #[cfg(windows)]
+        {
+            self.raise_after_move = false;
+        }
         let cmds = std::mem::take(&mut self.pending_commands);
         for (id, cmd) in cmds {
             self.apply_commands(id, &[cmd]);
@@ -727,6 +893,18 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             self.vp_repaints.remove(&id);
             if let Some(vp) = self.viewports.get(&id) {
                 vp.surface.window.request_redraw();
+            }
+        }
+        #[cfg(windows)]
+        self.flush_pending_raise();
+        #[cfg(windows)]
+        if let Some((window, at)) = self.focus_retry.clone() {
+            if at <= Instant::now() {
+                self.focus_retry = None;
+                raise_to_foreground(&window);
+            } else {
+                // 复用下一帧的等待时机：到点再抬一次，不额外起线程。
+                self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
             }
         }
         match self.next_repaint {

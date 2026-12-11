@@ -30,7 +30,6 @@ use padada_core::export;
 
 mod app;
 
-
 /// 单实例锁文件的位置：跟着数据目录走（每台机器一份）。
 fn instance_lock_path() -> std::path::PathBuf {
     padada_platform::data_dir().join(padada_platform::single_instance::lock_file_name())
@@ -129,6 +128,17 @@ fn initial_mode() -> Option<app::Mode> {
     Some(app::Mode::Settings)
 }
 
+/// 窗口图标：品牌图解码成 RGBA8，交给外壳设到每个原生窗口上。
+///
+/// 不依赖 exe 资源是否被 Explorer 认出来：任务栏、Alt-Tab、窗口缩略图
+/// 读的都是这张图。解码失败只是没有图标，不影响启动。
+fn window_icon() -> Option<(u32, u32, Vec<u8>)> {
+    let img = image::load_from_memory(include_bytes!("../../padada-ui/assets/brand/app-icon.png"))
+        .ok()?
+        .to_rgba8();
+    Some((img.width(), img.height(), img.into_raw()))
+}
+
 /// 发行版是 GUI 子系统、panic=abort：崩溃时 stderr 没人看得到。
 /// 装一个 panic hook 把现场写进数据目录的 crash.log，方便事后定位。
 fn install_crash_log() {
@@ -170,7 +180,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => {
             // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
             // 只是退化成"允许多开"，并把原因写进日志。
-            eprintln!("{}: 单实例锁不可用（{e}），继续启动", padada_core::brand::NAME);
+            eprintln!(
+                "{}: 单实例锁不可用（{e}），继续启动",
+                padada_core::brand::NAME
+            );
             None
         }
     };
@@ -199,7 +212,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(spec) = skin_spec {
         match padada_ui::theme::apply_skin(&spec) {
             Ok(how) => eprintln!("[{}] 皮肤已应用（{how}）：{spec}", padada_core::brand::NAME),
-            Err(e) => eprintln!("[{}] 皮肤未应用：{e}（继续用默认深色）", padada_core::brand::NAME),
+            Err(e) => eprintln!(
+                "[{}] 皮肤未应用：{e}（继续用默认深色）",
+                padada_core::brand::NAME
+            ),
         }
     }
 
@@ -217,6 +233,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         decorations: false,
         resizable: false,
         always_on_top: true,
+        icon: window_icon(),
     };
     if matches!(initial, Some(app::Mode::Settings)) {
         let w = padada_ui::layout::WINDOW_W;

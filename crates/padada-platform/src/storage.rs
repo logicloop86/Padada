@@ -13,12 +13,13 @@
 //! 交给装配点解析，因此这里不需要任何 `#[cfg]`，也不需要各平台各写一份。
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
+use image::RgbaImage;
 use padada_core::history::{HistoryEntry, HistoryKind};
 use padada_core::Settings;
-use image::RgbaImage;
 
 /// 应用数据目录（根目录由平台层提供）。
 pub fn data_dir() -> PathBuf {
@@ -35,16 +36,77 @@ fn ensure(dir: &Path) {
 
 // ---------- 设置 ----------
 
+/// 这次读出来的设置能不能写回去。
+///
+/// 文件坏到修不了时是 false：不能用出厂默认覆盖用户原来的配置。
+static PERSIST_LOADED: AtomicBool = AtomicBool::new(true);
+
 pub fn load_settings() -> Settings {
     let path = data_dir().join("settings.json");
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
-        .map(|mut s| {
-            s.clamp();
-            s
-        })
-        .unwrap_or_default()
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        // 没有文件：写出厂默认是对的。
+        PERSIST_LOADED.store(true, Ordering::Release);
+        return Settings::default();
+    };
+    if let Some(settings) = parse_settings(&text) {
+        PERSIST_LOADED.store(true, Ordering::Release);
+        return settings;
+    }
+    // 图床日志行丢了收尾引号时，换行会被当成字符串里的控制字符，整份设置作废，
+    // 菜单栏图标之类的开关会全部回到出厂值。先把引号补回去再解析。
+    if let Some(settings) = parse_settings(&repair_unclosed_strings(&text)) {
+        PERSIST_LOADED.store(true, Ordering::Release);
+        return settings;
+    }
+    PERSIST_LOADED.store(false, Ordering::Release);
+    Settings::default()
+}
+
+/// 启动时那次回写能不能做。文件修不好时返回 false。
+pub fn persist_loaded_settings() -> bool {
+    PERSIST_LOADED.load(Ordering::Acquire)
+}
+
+fn parse_settings(text: &str) -> Option<Settings> {
+    let mut settings = serde_json::from_str::<Settings>(text).ok()?;
+    settings.clamp();
+    Some(settings)
+}
+
+/// 一行 JSON 字符串少了收尾引号、又以逗号结尾时，把引号补在逗号前面。
+fn repair_unclosed_strings(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for line in text.split_inclusive('\n') {
+        let body_len = line.trim_end_matches(['\r', '\n']).len();
+        let (body, nl) = line.split_at(body_len);
+        let trimmed = body.trim_start();
+        if trimmed.starts_with('"') && body.ends_with(',') && unescaped_quotes(body) % 2 == 1 {
+            out.push_str(&body[..body.len() - 1]);
+            out.push('"');
+            out.push(',');
+            out.push_str(nl);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn unescaped_quotes(line: &str) -> usize {
+    let bytes = line.as_bytes();
+    let mut n = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
 }
 
 pub fn save_settings(settings: &Settings) -> Result<()> {
@@ -99,11 +161,7 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
 }
 
 /// 新增一条历史并指定来源类型。
-pub fn push_history_kind(
-    img: &RgbaImage,
-    limit: usize,
-    kind: HistoryKind,
-) -> Result<HistoryEntry> {
+pub fn push_history_kind(img: &RgbaImage, limit: usize, kind: HistoryKind) -> Result<HistoryEntry> {
     ensure(&history_dir());
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -124,7 +182,8 @@ pub fn push_history_kind(
     let thumb_w = 360u32.min(img.width().max(1));
     let scale = thumb_w as f32 / img.width().max(1) as f32;
     let thumb_h = ((img.height() as f32 * scale).round() as u32).max(1);
-    let thumb = image::imageops::resize(img, thumb_w, thumb_h, image::imageops::FilterType::Triangle);
+    let thumb =
+        image::imageops::resize(img, thumb_w, thumb_h, image::imageops::FilterType::Triangle);
     thumb.save_with_format(history_dir().join(&thumb_name), image::ImageFormat::Png)?;
 
     let entry = HistoryEntry {
@@ -277,4 +336,23 @@ pub fn adopt_legacy_dir(legacy: &std::path::Path, current: &std::path::Path) {
     }
     // 同盘 rename 是原子的；跨盘/权限失败时退化成"下次再说"，不影响启动。
     let _ = std::fs::rename(legacy, current);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repair_unclosed_strings;
+
+    #[test]
+    fn repair_closes_string_before_comma() {
+        let mut settings = padada_core::Settings::default();
+        settings.show_menu_bar_icon = true;
+        let text = serde_json::to_string_pretty(&settings).expect("序列化");
+        let broken = text.replacen("\",", ",", 1);
+        assert!(serde_json::from_str::<padada_core::Settings>(&broken).is_err());
+        let fixed = repair_unclosed_strings(&broken);
+        let parsed: padada_core::Settings = serde_json::from_str(&fixed).expect("补引号后应能解析");
+        assert!(parsed.show_menu_bar_icon);
+        let escaped = "  \"foo \\\" bar\",\n";
+        assert_eq!(repair_unclosed_strings(escaped), escaped);
+    }
 }

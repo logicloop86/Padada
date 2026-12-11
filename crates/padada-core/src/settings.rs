@@ -255,7 +255,7 @@ impl Default for Settings {
             show_size_label: true,
             aspect_lock: None,
             copy_toast: true,
-            show_menu_bar_icon: false,
+            show_menu_bar_icon: true,
             shortcuts: crate::shortcut::default_bindings(),
             history_enabled: true,
             history_limit: 10,
@@ -426,7 +426,7 @@ mod tests {
     fn old_settings_without_menu_bar_field_still_loads() {
         // 兼容升级：旧 settings.json 没有 show_menu_bar_icon 字段时有默认值
         let s: Settings = serde_json::from_str(r#"{"lang":"Zh","copy_toast":false}"#).unwrap();
-        assert!(!s.show_menu_bar_icon);
+        assert!(s.show_menu_bar_icon);
         assert!(!s.copy_toast);
     }
 
@@ -482,8 +482,28 @@ mod tests {
         use crate::annotation::Tool;
 
         let mut s = Settings::default();
-        let rect = ToolStyle { color: [255, 0, 0, 255], width: 2.0, filled: true, font_size: 18.0, dash: true, bold: false, rounded: true, outline: false, sketch: false };
-        let arrow = ToolStyle { color: [0, 122, 255, 255], width: 6.0, filled: false, font_size: 24.0, dash: false, bold: true, rounded: false, outline: true, sketch: true };
+        let rect = ToolStyle {
+            color: [255, 0, 0, 255],
+            width: 2.0,
+            filled: true,
+            font_size: 18.0,
+            dash: true,
+            bold: false,
+            rounded: true,
+            outline: false,
+            sketch: false,
+        };
+        let arrow = ToolStyle {
+            color: [0, 122, 255, 255],
+            width: 6.0,
+            filled: false,
+            font_size: 24.0,
+            dash: false,
+            bold: true,
+            rounded: false,
+            outline: true,
+            sketch: true,
+        };
         s.tool_styles.insert(Tool::Rect, rect);
         s.tool_styles.insert(Tool::Arrow, arrow);
         let text = serde_json::to_string(&s).unwrap();
@@ -508,7 +528,17 @@ mod tests {
         let mut s = Settings::default();
         s.tool_styles.insert(
             Tool::Line,
-            ToolStyle { color: [0, 0, 0, 255], width: 99.0, filled: false, font_size: 5.0, dash: false, bold: false, rounded: false, outline: false, sketch: false },
+            ToolStyle {
+                color: [0, 0, 0, 255],
+                width: 99.0,
+                filled: false,
+                font_size: 5.0,
+                dash: false,
+                bold: false,
+                rounded: false,
+                outline: false,
+                sketch: false,
+            },
         );
         s.clamp();
         assert_eq!(s.tool_styles[&Tool::Line].width, 16.0);
@@ -545,7 +575,8 @@ mod tests {
         assert!(s.imagehost.forms["tencent-cos"].expanded);
 
         let t: Settings =
-            serde_json::from_str(r#"{"translate":{"forms":{"deepseek":{"expanded":true}}}}"#).unwrap();
+            serde_json::from_str(r#"{"translate":{"forms":{"deepseek":{"expanded":true}}}}"#)
+                .unwrap();
         assert!(t.translate.forms["deepseek"].expanded);
         assert!(t.translate.dictionary_mode);
     }

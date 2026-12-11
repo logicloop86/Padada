@@ -2,6 +2,29 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 最新（2026-12-11 21:10）
+
+- 分支 `fix/shell-tray-window`（从 master 拉出）修复用户报的四项：
+  **任务栏图标 / 托盘图标 / 右上关闭 / 窗口弹出**。
+- 关键结论（都已在本机复现过，别再试回去）：
+  - winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，**不会删除已经存在的任务栏按钮**；
+    运行期切换不可靠。现在根窗口创建时就不 skip，隐藏到托盘后按钮常驻，点按钮走 `on_activate` 把设置窗拉回屏幕。
+  - 窗口必须在创建后显式 `set_window_icon`，不能只靠 exe 资源；图标由 app 从品牌 PNG 解码后经
+    `WindowOptions.icon` 传给 shell。
+  - 托盘消息窗口用 0×0 顶层 `WS_POPUP|WS_EX_TOOLWINDOW`（不要 `HWND_MESSAGE`，收不到
+    `TaskbarCreated`；也不要 `WS_EX_NOACTIVATE`，否则 `TrackPopupMenu` 点外面不关）。
+  - 设置窗从屏幕外回来时，`Focus` 的第一下会被前台锁拒绝；必须在窗口落地后再抬一次 z 序，
+    并在 `about_to_wait` 里每 16ms 重试，不能只依赖 `RedrawRequested`（屏幕外窗口收不到）。
+- 实测：`--tray` 启动窗口在 -4000,-4000 2×2；写 `padada.show.req` 后 2s 内到 388,200（1520×1120），
+  z 序在 Chrome / DeepSeek 之上；通知区溢出面板里能看到 P 图标；任务栏 P 图标常驻。
+- 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 245 条全过
+  （core 117 / app 21 / platform 31 / ui 66 / render 10）。构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
+- 生产包仍按约定覆盖 `dist/padada-0.1.0-win64/`（版本 0.1.0 不递增）。本轮已覆盖：
+  exe SHA256 `9EA87D37…533E`，zip SHA256 `98001557…56FD`（未签名）。
+- **并发注意**：本机同一 checkout 里有别的 agent 的编译缓存/未提交改动；共享 `target/` 曾出现
+  “cargo check 通过、--all-targets 却拿旧 rlib 报 SettingsAction::Quit” 的假错误。**一律用独立
+  `CARGO_TARGET_DIR` 验证**，不要相信共享 target 的 Fresh。
+
 ## 最新（2026-12-11 16:25）
 
 - **发布约定（2026-12-11 起）**：版本号固定 **0.1.0**，不再递增；每次构建直接覆盖

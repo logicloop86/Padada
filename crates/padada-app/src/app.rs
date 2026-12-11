@@ -10,8 +10,8 @@
 //! - `toast`         轻提示
 //! - `mode`          状态类型
 
-mod capture;
 mod canvas_pan;
+mod capture;
 mod edit;
 mod global;
 mod history_popup;
@@ -40,11 +40,11 @@ use std::sync::{Arc, Mutex};
 use padada_platform::tray::TrayControl;
 use std::time::{Duration, Instant};
 
+use egui::{Color32, TextureHandle};
 use padada_core::{Annotation, Doc, Pt, Rect, Settings, Tool};
 use padada_platform::storage;
 use padada_ui::settings_panel::SettingsTab;
 use padada_ui::theme;
-use egui::{Color32, TextureHandle};
 
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -304,7 +304,10 @@ impl App {
         let settings = storage::load_settings();
         // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
         // 用户哪怕直接强杀进程，磁盘上的配置也不会再出现别的项目名。
-        let _ = storage::save_settings(&settings);
+        // 文件坏到修不了时不要回写：否则出厂默认会盖掉用户原来的配置。
+        if storage::persist_loaded_settings() {
+            let _ = storage::save_settings(&settings);
+        }
         let wake_ctx = ctx.clone();
         let wake: std::sync::Arc<dyn Fn() + Send + Sync> =
             std::sync::Arc::new(move || wake_ctx.request_repaint());
@@ -378,7 +381,7 @@ impl App {
             live_annotations: Vec::new(),
             live_bake_pending: false,
             canvas_offset: egui::Vec2::ZERO,
-        canvas_zoom: 1.0,
+            canvas_zoom: 1.0,
             hand_tool: false,
             active_id: None,
             selected: None,
@@ -398,7 +401,7 @@ impl App {
             emoji: "😀".to_string(),
             eyedropper: false,
             // 默认收起：点四色格子再展开 40 色面板；默认色仍是第一种（红）。
-        color_panel: false,
+            color_panel: false,
             text_editor: None,
             toast: None,
             hide_at: None,
@@ -428,23 +431,23 @@ impl App {
             upload_rx: None,
             upload_provider: None,
             save_rx: None,
-        copy_rx: None,
-        toast_view_until: None,
-        toast_view_text: None,
-        history_done_tx,
-        history_done_rx,
-        save_lowered: false,
+            copy_rx: None,
+            toast_view_until: None,
+            toast_view_text: None,
+            history_done_tx,
+            history_done_rx,
+            save_lowered: false,
             thumb_rx: None,
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
-        scroll_preview_open: false,
-        scroll_preview_zoom: 1.0,
-        scroll_preview_offset: egui::Vec2::ZERO,
-        scroll_preview_tex: None,
-        scroll_preview_at: std::time::Instant::now(),
-        preview_last: std::time::Instant::now(),
-        last_image_px: None,
-        baked: 0,
+            scroll_preview_open: false,
+            scroll_preview_zoom: 1.0,
+            scroll_preview_offset: egui::Vec2::ZERO,
+            scroll_preview_tex: None,
+            scroll_preview_at: std::time::Instant::now(),
+            preview_last: std::time::Instant::now(),
+            last_image_px: None,
+            baked: 0,
             recorder: None,
             record_started: None,
             pending_record: None,
@@ -459,7 +462,9 @@ impl App {
             pin_counter: 0,
             data_dir: storage::data_dir(),
             pending_initial: initial,
-            bench: std::env::args().any(|a| a == "--bench").then(Bench::default),
+            bench: std::env::args()
+                .any(|a| a == "--bench")
+                .then(Bench::default),
             perm: padada_platform::PermissionWatch::spawn(),
         };
         app.sync_tray();
@@ -488,7 +493,11 @@ impl App {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = writeln!(f, "[{secs}] {msg}");
         }
     }
@@ -520,9 +529,28 @@ impl padada_shell::App for App {
     }
 
     /// 关闭窗口 = 隐藏到托盘（托盘菜单“退出”才真的退进程）。
+    /// 通知区没有图标时不藏：藏到屏幕外之后双击也只是在后台挪一下，用户以为退出了。
     fn on_close(&mut self, ctx: &egui::Context) -> bool {
-        self.go_hidden(ctx);
+        if self.mode == Mode::Settings && !self.tray.icon_ready() {
+            // 通知区里没有图标时不要藏到屏幕外：任务栏按钮还在，
+            // 最小化至少能让用户从任务栏把窗口点回来。
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        } else {
+            self.go_hidden(ctx);
+        }
         false
+    }
+
+    /// 任务栏按钮/Alt-Tab 把隐藏窗口激活：把设置窗拉回屏幕并抢前台。
+    ///
+    /// 这是「关闭到托盘」之后唯一稳定的回程路径：Windows 11 默认把新托盘图标
+    /// 折进溢出区，只靠通知区图标用户可能找不到入口。
+    fn on_activate(&mut self, ctx: &egui::Context) {
+        if self.mode == Mode::Hidden && self.pending_initial.is_none() {
+            self.show_settings_window(ctx);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
     }
 
     /// 一帧已交给合成器：唤起延迟轨迹的最后一笔在这里。
@@ -669,12 +697,20 @@ impl Bench {
         if s.elapsed() >= Duration::from_secs(2) {
             let pct = |v: &mut Vec<Duration>, p: f32| {
                 v.sort_unstable();
-                v.get(((v.len() as f32 - 1.0) * p) as usize).copied().unwrap_or_default()
+                v.get(((v.len() as f32 - 1.0) * p) as usize)
+                    .copied()
+                    .unwrap_or_default()
             };
-            let (c50, c95, cmax) = (pct(&mut self.cpu.clone(), 0.5), pct(&mut self.cpu.clone(), 0.95),
-                                    self.cpu.iter().copied().max().unwrap_or_default());
-            let (g50, g95, gmax) = (pct(&mut self.gap.clone(), 0.5), pct(&mut self.gap.clone(), 0.95),
-                                    self.gap.iter().copied().max().unwrap_or_default());
+            let (c50, c95, cmax) = (
+                pct(&mut self.cpu.clone(), 0.5),
+                pct(&mut self.cpu.clone(), 0.95),
+                self.cpu.iter().copied().max().unwrap_or_default(),
+            );
+            let (g50, g95, gmax) = (
+                pct(&mut self.gap.clone(), 0.5),
+                pct(&mut self.gap.clone(), 0.95),
+                self.gap.iter().copied().max().unwrap_or_default(),
+            );
             let fps = self.frames as f32 / s.elapsed().as_secs_f32();
             eprintln!(
                 "[bench] fps={fps:5.1}  cpu p50={:5.2} p95={:5.2} max={:5.2}  gap p50={:5.2} p95={:5.2} max={:5.2} (ms)",
@@ -688,7 +724,9 @@ impl Bench {
     }
 }
 
-fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
+fn ms(d: Duration) -> f32 {
+    d.as_secs_f32() * 1000.0
+}
 
 /// 第二个实例写请求文件。这里每 100ms 看一次时间戳，变了才叫醒界面。
 /// 这一下是睡眠唤醒，不跑 egui。
@@ -709,12 +747,12 @@ fn spawn_show_request_watch(wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         .ok();
 }
 
-
 /// 请求文件的时间戳。文件不存在 = `None`（未请求过）。
 fn show_request_mtime() -> Option<std::time::SystemTime> {
     std::fs::metadata(
-        padada_platform::data_dir().join(padada_platform::single_instance::show_request_file_name()),
+        padada_platform::data_dir()
+            .join(padada_platform::single_instance::show_request_file_name()),
     )
-        .ok()
-        .and_then(|m| m.modified().ok())
+    .ok()
+    .and_then(|m| m.modified().ok())
 }

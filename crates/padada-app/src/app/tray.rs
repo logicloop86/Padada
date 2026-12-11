@@ -1,8 +1,8 @@
 //! 托盘图标：跟着「显示菜单栏图标」开关显隐，并把菜单动作交回主流程。
 
+use egui::Context;
 use padada_core::i18n::tr;
 use padada_platform::tray::{self, TrayAction};
-use egui::Context;
 
 use super::{App, Mode};
 
@@ -74,11 +74,15 @@ impl App {
                 }
                 TrayAction::Settings => {
                     self.show_settings_window(ctx);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 TrayAction::Quit => {
                     self.settings.show_menu_bar_icon = false;
                     self.sync_tray();
+                    // 等托盘线程真的删掉图标再退，避免通知区留下灰色幽灵图标。
+                    self.tray
+                        .wait_icon_removed(std::time::Duration::from_millis(300));
                     std::process::exit(0);
                 }
             }

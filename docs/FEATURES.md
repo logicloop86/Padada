@@ -503,6 +503,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 | D19 | `Ctrl+Shift+3` 全屏直进编辑器 | 画布按「1 图像像素 = 1 屏幕点」铺开：3072×1920 的图在 1536×960 窗口里只露左上 1/4，尺寸标签写 3072×1920，动作栏压在画面上 | 与框选路径一致：按 `screen_scale` 缩到整屏 | `target/fullshot_base.png`（基线同样如此，**非本轮引入**） | ⬜ 待修 |
+| D20 | Win11 通知区图标默认位置 | 新 exe 路径首次注册时被折进 `^` 溢出面板；可见区没有图标 | 用户期望打开即在任务栏可见区 | 本机 `new-raised2.png` | ✅ 已缓解：根窗口任务栏按钮常驻，点任务栏 = 恢复设置窗；生产 dist 路径的 `NotifyIconSettings\...\IsPromoted=1` 已存在，Explorer 重启后进入可见区 |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 padada 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
@@ -526,6 +527,13 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 2026-12-11（托盘窗口改顶层，Explorer 重启不再丢图标）：托盘消息窗口以前用 `HWND_MESSAGE`，收不到 Explorer 重启时广播的 `TaskbarCreated`，图标从此消失、只能重启应用。改为 0×0 不可见的顶层窗口，仍不上屏，但能收广播并重新 `NIM_ADD`；配合 Win11 `NotifyIconSettings` 的 `IsPromoted=1`，图标会出现在任务栏可见区而不是 `^` 里。
 - 2026-12-11（托盘图标回归修复）：本轮曾把托盘图标从 `brand_icon()` 换成 exe 资源图标、并把托盘消息窗口改成顶层，用户反馈“托盘最近不出现”。已改回历史验收过的 `brand_icon()` 与 `HWND_MESSAGE`；保留 `Shell_NotifyIcon` 返回值检查与 1.5s 重试。
 - 2026-12-11（按用户要求撤回托盘相关改动）：**托盘图标（菜单栏不显示）与关闭到托盘两个问题暂不合并**。`fix/app-tray-close` / `fix/tray-taskbar-created` 的改动已从 master 撤回：托盘代码恢复为历史实现，`on_close` 恢复为直接 `go_hidden`。其余修复（画笔区域/缩放、事件唤醒、单实例、热键、SmartScreen、自启、自动弹目录）全部保留。
+- 2026-12-11（任务栏图标/托盘图标/右上关闭/窗口弹出 四项回归，分支 `fix/shell-tray-window`）：
+  ① **任务栏图标常驻**：根窗口不再 `with_skip_taskbar(true)`，并且不再做运行期 `set_skip_taskbar` 切换（只改 exstyle 不会删除已经存在的按钮）。隐藏到托盘后任务栏按钮仍在，点它 = `on_activate` 把设置窗拉回屏幕；子视口（贴图/历史/提示）仍不进任务栏。
+  ② **窗口图标显式设置**：app 从 `assets/brand/app-icon.png` 解码 RGBA，经 `WindowOptions.icon` 交给 shell，根窗口与所有子视口都 `set_window_icon`，不再依赖 exe 资源是否被 Explorer 认出来。
+  ③ **托盘图标**：消息窗口改 0×0 顶层 `WS_POPUP|WS_EX_TOOLWINDOW`（能收 `TaskbarCreated`），`NIM_MODIFY` 失败再 `NIM_ADD`，加图标失败/Explorer 重启用 1.5s 定时器重试；`want_visible` 原子 + 通道双保险，叫醒消息赶在窗口建好之前也不会丢图标；退出前 `wait_icon_removed(300ms)` 删图标，避免灰色幽灵。
+  ④ **右上关闭钮**：关闭钮矩形先算出、从拖拽区里挖掉（不再和 `Sense::drag` 重叠），常态 × 用正文色（原来 `text_dim` 在深色顶栏上几乎看不见）。
+  ⑤ **窗口弹出**：`show_settings_window` 先 `Minimized(false)`；`Focus` 后抬 z 序（topmost → notopmost）+ `SetForegroundWindow`，并在 `about_to_wait` 每 16ms 重试到窗口落地，再 120ms 补一次前台；第二个实例叫醒时也走同一条路。实测：隐藏窗口收到 show 请求后 2s 内从 -4000 移到 388,200，z 序在 Chrome/DeepSeek 之上；托盘图标在通知区溢出面板中可见。
+  测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 245 条全过。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 
