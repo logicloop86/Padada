@@ -686,7 +686,7 @@ pub fn rotation_handle_geometry(
     spx: f32,
 ) -> Option<(egui::Pos2, egui::Pos2)> {
     let b = a.base_bounds();
-    let top = a.rotate_point(Pt::new(b.center().x, b.y - 28.0 / spx.max(0.001)));
+    let top = a.rotate_point(Pt::new(b.center().x, b.y));
     let handle = a.rotation_handle(28.0 / spx.max(0.001))?;
     Some((to_screen(top), to_screen(handle)))
 }

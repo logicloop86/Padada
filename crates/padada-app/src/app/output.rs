@@ -32,14 +32,19 @@ fn preview_max_w() -> u32 {
     4096
 }
 
+pub(super) fn vector_shape_preview(doc: &padada_core::Doc) -> bool {
+    use padada_core::AnnotationKind::{Arrow, Ellipse, Line, Rect};
+    doc.annotations.iter().all(|a| matches!(a.kind, Rect | Ellipse | Line | Arrow))
+}
+
 impl App {
     /// 标注变更后重建预览纹理。
     pub(crate) fn rebuild_preview(&mut self, ctx: &Context) {
         let Some(doc) = &self.doc else { return };
-        let n_ann = doc.annotations.len();
+        let base_only = vector_shape_preview(doc);
         // 正在拖动的那一组标注由 UI 矢量叠加绘制，烘进纹理只会留下旧位置的残影。
         let live = self.live_annotations.clone();
-        let img = if doc.annotations.is_empty() {
+        let img = if base_only {
             Cow::Borrowed(doc.image.as_ref())
         } else if live.is_empty() {
             Cow::Owned(export::render(doc))
@@ -87,7 +92,12 @@ impl App {
             Cow::Owned(img) => tex::upload_owned(ctx, "preview", img, egui::TextureOptions::LINEAR),
             Cow::Borrowed(img) => tex::upload(ctx, "preview", img),
         });
-        self.baked = n_ann;
+        self.preview_base = if base_only {
+            std::sync::Arc::downgrade(&doc.image)
+        } else {
+            Default::default()
+        };
+        self.baked = if base_only { 0 } else { doc.annotations.len() };
         self.preview_dirty = false;
         self.live_bake_pending = false;
     }

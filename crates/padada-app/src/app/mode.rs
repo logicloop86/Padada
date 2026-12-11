@@ -67,6 +67,10 @@ pub enum Drag {
         offset: egui::Vec2,
         image_rect: egui::Rect,
     },
+    PendingSelectionDrag {
+        origin: Pt,
+        remove_on_click: Option<u64>,
+    },
     MovingAnnotations {
         ids: Vec<u64>,
         last: Pt,
@@ -87,6 +91,7 @@ pub enum Drag {
     /// 拖多选整体旋转手柄。
     RotatingGroup {
         center: Pt,
+        handle: Pt,
         start_angle: f32,
         originals: Vec<(u64, Vec<Pt>, f32, Pt)>,
     },
