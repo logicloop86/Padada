@@ -44,7 +44,7 @@
 
 图例：✅ 已实现 / 🟡 部分实现，或「待合并」= 代码已在分支实现、`master` 上仍降级 / ❌ 未实现 / ➖ 该平台没有这个概念。
 
-## 2. 各平台未实现清单
+## 2. 未实现 / 待合并清单
 
 ### macOS
 
@@ -102,7 +102,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | 贴图跨桌面 | ❌ | `linux/window_pin.rs` | 取决于桌面环境 |
 | 麦克风枚举 | ❌ | `linux/audio.rs` | ALSA `snd_device_name_hint` |
 | 系统授权查询 | ❌ | `linux/permission.rs` | 未接 `org.freedesktop.portal.ScreenCast`；`StubPermission` 返回 Unsupported |
-| 文件管理器定位 | ⚠️ 部分 | `linux/shell.rs` | `xdg-open` 可打开目录；“选中文件”退化为打开父目录 |
+| 文件管理器定位 | 🟡 部分 | `linux/shell.rs` | `xdg-open` 可打开目录；“选中文件”退化为打开父目录 |
 | 系统声音 | ❌ | — | 需 PipeWire 回环 |
 
 ## 3. 跨桌面贴图的两种实现（Windows）
