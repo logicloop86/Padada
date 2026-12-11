@@ -36,7 +36,7 @@ pub enum TrayAction {
 }
 
 /// 菜单上的三句文案。由 app 按当前语言填好再交下来，平台层不自己翻译。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayLabels {
     pub screenshot: String,
     pub fullscreen: String,
@@ -100,6 +100,11 @@ pub trait TrayBackend: Send + Sync {
         &self,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> (TrayControl, Receiver<TrayAction>);
+
+    /// 主线程每帧调用一次（macOS 用懒建 NSStatusItem）。
+    ///
+    /// 默认空实现：Windows/Linux 的托盘线程自己跑消息循环，不需要主线程泵。
+    fn pump(&self) {}
 }
 
 /// macOS 占位与 Linux 预留共用这一份：没有第二套「空通道」写法。
