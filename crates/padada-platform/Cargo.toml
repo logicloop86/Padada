@@ -36,6 +36,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGDirectDisplay"] }
 objc2-core-media = { version = "0.3", default-features = false, features = ["CMTime"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSError", "NSString", "NSURL", "std"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNObservation", "VNDefines", "block2"] }
 objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["SCRecordingOutput", "SCShareableContent", "SCStream", "block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "std"] }
 tempfile = "3"
 
