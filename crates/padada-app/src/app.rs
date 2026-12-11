@@ -263,6 +263,14 @@ pub struct App {
 
     /// 开发期唤起延迟探针（`--perf-probe=<n>`）。正常启动是 None。
     pub(crate) perf_probe: Option<PerfProbe>,
+
+    /// 设置页「保存目录 / 录制目录」两行文案的缓存（含算它时的两个原始设置值）。
+    ///
+    /// 这两行背后是 `save_dir()`（含 create_dir_all）与路径展开，都是系统调用；
+    /// 帧内每帧算一次等于每帧两次建目录。缓存以「原始设置值」为键：任何一处改了
+    /// 目录（选目录 / 恢复默认）下一帧自动重算，不需要在每个写入点记得手动失效。
+    pub(crate) dir_labels: Option<(String, String)>,
+    pub(crate) dir_labels_src: (Option<String>, Option<String>),
 }
 
 impl App {
@@ -401,6 +409,8 @@ impl App {
             scroll_init,
             show_req_seen: show_request_mtime(),
             perf_probe: None,
+            dir_labels: None,
+            dir_labels_src: (None, None),
             naming_target: 0,
             last_capture_size: None,
             countdown_until: None,
