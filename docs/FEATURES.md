@@ -524,6 +524,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 2026-12-11（关闭到托盘 / 托盘图标）：`set_icon` 以前不看 `Shell_NotifyIcon` 的返回值，失败也当成「已添加」，之后不再重试；Explorer 重启也不重建。结果：`NIM_ADD` 被 UIPI 拦（以管理员身份运行时常见）或 Explorer 未就绪时，窗口藏进托盘却没有图标，用户以为程序退出了。现在：失败保持未添加 + 1.5s 重试；处理 `TaskbarCreated` 重建；优先用 exe 内嵌图标资源；托盘 API 增加 `icon_ready()`，`on_close` 在图标没注册上时**退回最小化到任务栏**并提示，不再把窗口藏丢。受限上下文实测：点 × 后进程存活、窗口最小化、提示可见。
 - 2026-12-11（第二个实例用命名事件叫醒隐藏窗口）：以前双开只写 `padada.show.req`，数据目录写不进去时窗口叫不出来（双击图标像没反应）。新增 `Local\padada-show-<hash>` 命名事件：第二个实例 `SetEvent`，第一个实例后台线程置 `SHOW_PENDING` 并唤醒界面，UI 帧消费该标志直接开设置窗。沙箱内（文件写入被拒）实测：第二个实例 25ms 退出，隐藏窗口 1s 内出现 1520×1120。
 - 2026-12-11（托盘窗口改顶层，Explorer 重启不再丢图标）：托盘消息窗口以前用 `HWND_MESSAGE`，收不到 Explorer 重启时广播的 `TaskbarCreated`，图标从此消失、只能重启应用。改为 0×0 不可见的顶层窗口，仍不上屏，但能收广播并重新 `NIM_ADD`；配合 Win11 `NotifyIconSettings` 的 `IsPromoted=1`，图标会出现在任务栏可见区而不是 `^` 里。
+- 2026-12-11（托盘图标回归修复）：本轮曾把托盘图标从 `brand_icon()` 换成 exe 资源图标、并把托盘消息窗口改成顶层，用户反馈“托盘最近不出现”。已改回历史验收过的 `brand_icon()` 与 `HWND_MESSAGE`；保留 `Shell_NotifyIcon` 返回值检查与 1.5s 重试。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 

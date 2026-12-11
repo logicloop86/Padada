@@ -119,10 +119,11 @@ fn tray_thread(
         );
     }
     hwnd_slot.store(hwnd as isize, Ordering::Release);
-    // 优先用 exe 里嵌的图标资源（系统会按 DPI 选尺寸）；拿不到再退回手绘位图。
+    // 托盘图标用关于页同一张品牌图（历史版本一直用它，已验收）；
+    // 只有手绘位图失败时才退回 exe 资源图标。
     let icon = unsafe {
-        let native = app_icon();
-        if native.is_null() { brand_icon() } else { native }
+        let drawn = brand_icon();
+        if drawn.is_null() { app_icon() } else { drawn }
     };
     let mut menu: HMENU = std::ptr::null_mut();
     let mut added = false;
@@ -189,9 +190,7 @@ unsafe fn create_message_window() -> HWND {
         ..std::mem::zeroed()
     };
     RegisterClassW(&class);
-    // 必须是顶层窗口（不能是 HWND_MESSAGE）：Explorer 重启的 `TaskbarCreated` 是
-    // 广播消息，消息-only 窗口收不到，托盘图标从此消失。这里建一个 0×0、不可见的
-    // 普通顶层窗口，既不上屏，又能收到广播。
+    // HWND_MESSAGE：只收消息、不出现在屏幕上。
     CreateWindowExW(
         0,
         CLASS_NAME.as_ptr(),
@@ -201,7 +200,7 @@ unsafe fn create_message_window() -> HWND {
         0,
         0,
         0,
-        std::ptr::null_mut(),
+        windows_sys::Win32::UI::WindowsAndMessaging::HWND_MESSAGE,
         std::ptr::null_mut(),
         instance,
         std::ptr::null(),
