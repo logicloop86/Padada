@@ -152,9 +152,7 @@ impl App {
         };
 
         let group_rotation = if handle_press && self.multi.len() > 1 {
-            pointer
-                .filter(|p| image_rect.contains(*p))
-                .and_then(|p| self.group_rotation_start(&map, p))
+            pointer.and_then(|p| self.group_rotation_start(&map, p))
         } else {
             None
         };
@@ -169,13 +167,12 @@ impl App {
         };
 
         let rotation_start = if single_handle && group_resize.is_none() && self.multi.len() <= 1 {
-            pointer
-                .filter(|p| image_rect.contains(*p))
-                .and_then(|p| self.rotation_start(&map, p))
+            pointer.and_then(|p| self.rotation_start(&map, p))
         } else {
             None
         };
 
+        let rotating_handle = !additive && (rotation_start.is_some() || group_rotation.is_some());
         let bend_start = if single_handle && group_resize.is_none() && rotation_start.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
@@ -241,14 +238,15 @@ impl App {
 
             if pressed {
                 if let Some(p) = pointer {
-                    if image_rect.contains(p) {
+                    if rotating_handle || image_rect.contains(p) {
                         let ip = map.to_image(p);
-                        match tool {
+                        match if rotating_handle { Tool::Select } else { tool } {
                             Tool::Select => {
-                                if let Some((center, start_angle, originals)) = group_rotation {
+                                if let Some((center, handle, start_angle, originals)) = group_rotation {
                                     doc.snapshot();
                                     self.drag = Drag::RotatingGroup {
                                         center,
+                                        handle,
                                         start_angle,
                                         originals,
                                     };
@@ -499,6 +497,7 @@ impl App {
                             center,
                             start_angle,
                             originals,
+                            ..
                         } => {
                             let angle = (ip.y - center.y).atan2(ip.x - center.x);
                             let delta = angle - start_angle;
@@ -1232,25 +1231,9 @@ impl App {
         &self,
         map: &ImageMap,
         screen: egui::Pos2,
-    ) -> Option<(Pt, f32, Vec<(u64, Vec<Pt>, f32, Pt)>)> {
+    ) -> Option<(Pt, Pt, f32, Vec<(u64, Vec<Pt>, f32, Pt)>)> {
         let doc = self.doc.as_ref()?;
-        let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
-        let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
-        let mut any = false;
-        for id in &self.multi {
-            if let Some(a) = doc.get(*id) {
-                let b = a.bounds();
-                min.x = min.x.min(b.x);
-                min.y = min.y.min(b.y);
-                max.x = max.x.max(b.right());
-                max.y = max.y.max(b.bottom());
-                any = true;
-            }
-        }
-        if !any {
-            return None;
-        }
-        let b = Rect::from_points(min, max);
+        let b = self.multi_bounds(doc)?;
         let center = b.center();
         let handle = Pt::new(center.x, b.y - 28.0 / map.scale);
         if map.to_screen(handle).distance(screen) > 9.0 {
@@ -1272,7 +1255,7 @@ impl App {
                 })
             })
             .collect();
-        Some((center, start_angle, originals))
+        Some((center, handle, start_angle, originals))
     }
 
     fn rotation_start(
@@ -1873,7 +1856,14 @@ impl App {
             }
             let center = Pt::new((min.x + max.x) / 2.0, (min.y + max.y) / 2.0);
             let top = map.to_screen(Pt::new(center.x, min.y - 28.0 / frame.spx));
-            let c = map.to_screen(center);
+            let (c, top) = if let Drag::RotatingGroup { center, handle, start_angle, .. } = &self.drag {
+                let c = map.to_screen(*center);
+                let delta = ctx.pointer_hover_pos().map_or(0.0, |p|
+                    (p.y - c.y).atan2(p.x - c.x) - start_angle);
+                (c, map.to_screen(padada_core::annotation::rotate_around(*handle, *center, delta)))
+            } else {
+                (map.to_screen(center), top)
+            };
             ui.painter().line_segment(
                 [top, c],
                 egui::Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),

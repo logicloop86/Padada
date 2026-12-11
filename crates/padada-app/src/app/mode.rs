@@ -87,6 +87,7 @@ pub enum Drag {
     /// 拖多选整体旋转手柄。
     RotatingGroup {
         center: Pt,
+        handle: Pt,
         start_angle: f32,
         originals: Vec<(u64, Vec<Pt>, f32, Pt)>,
     },
