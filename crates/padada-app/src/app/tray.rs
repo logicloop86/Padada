@@ -27,11 +27,20 @@ impl App {
         );
     }
 
-    /// 真正退出进程：先收起托盘图标并等它删掉，避免通知区留下灰色幽灵图标。
+    /// 真正退出进程：设置落盘、录制收尾、收起托盘图标，然后退出。
     ///
     /// 托盘菜单「退出」与设置侧栏「退出应用」共用这一条路径。
-    pub(crate) fn quit_app(&mut self) {
-        // 只改内存：调用方若要落盘，必须在这之前 persist，否则会把「退出时收起图标」写进设置。
+    pub(crate) fn quit_app(&mut self, ctx: &Context) {
+        // persist 必须在 show_menu_bar_icon=false 之前，否则会把「退出时收起图标」写进设置。
+        self.persist_settings();
+        // 录制收尾是后台线程：必须等它把 MP4 finalize 完再退，否则文件可能没写完。
+        if self.recorder.is_some() {
+            self.stop_recording(ctx);
+        }
+        if let Some(rx) = self.record_rx.take() {
+            // 最多等 10 秒；超时也照常退出，避免程序卡在这里。
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(10));
+        }
         self.settings.show_menu_bar_icon = false;
         self.sync_tray();
         self.tray
@@ -89,7 +98,7 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
-                TrayAction::Quit => self.quit_app(),
+                TrayAction::Quit => self.quit_app(&ctx),
             }
         }
     }

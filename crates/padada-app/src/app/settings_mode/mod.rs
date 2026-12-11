@@ -210,10 +210,8 @@ impl App {
                     padada_shell::App::on_close(self, &ctx);
                 }
                 SettingsAction::QuitApp => {
-                    // 侧栏「退出应用」：先把设置落盘（quit_app 会把托盘开关置 false 供退出用，
-                    // 不能在那之后再存），再走和托盘菜单相同的退出路径。
-                    self.persist_settings();
-                    self.quit_app();
+                    // 侧栏「退出应用」：走和托盘菜单相同的退出路径（落盘 / 录制收尾都在里面）。
+                    self.quit_app(&ctx);
                 }
                 SettingsAction::ClearHistory => {
                     storage::clear_history();
@@ -489,8 +487,9 @@ impl App {
             && self.toolbar_menu.is_none()
             && ctx.input(|i| i.key_pressed(Key::Escape))
         {
+            // 和右上关闭钮同一条路径：托盘图标不可用时不隐藏，避免窗口失去入口。
             self.persist_settings();
-            self.go_hidden(&ctx);
+            padada_shell::App::on_close(self, &ctx);
         }
     }
     /// 录制「双击修饰键」：egui 不把单独按修饰键报成 Key 事件，

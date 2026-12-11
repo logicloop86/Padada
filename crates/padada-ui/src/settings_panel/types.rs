@@ -128,7 +128,7 @@ pub struct ToolbarMenu {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsAction {
-    /// 关闭设置窗口（隐藏到托盘，右上关闭钮与 Esc 走这里）。
+    /// 关闭设置窗口（隐藏到托盘）。右上关闭钮发它；Esc 走同一条 `on_close` 判定。
     Close,
     /// 侧栏「退出应用」：真正结束进程。
     QuitApp,

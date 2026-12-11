@@ -5,8 +5,10 @@
 ## 2026-12-12 正常软件行为对齐（fix/behavior-align）
 
 - 侧栏「退出应用」现在真正结束进程：新增 `SettingsAction::QuitApp`，走和托盘「退出」相同的
-  `App::quit_app()`；设置窗口右上关闭钮仍是隐藏到托盘。实测：侧栏点击后进程退出；关闭钮点击后
-  窗口移到 (-8000,-8000)、进程存活，托盘菜单「设置」能把它叫回。
+  `App::quit_app()`（退出前落盘设置、等录制 MP4 finalize）；设置窗口右上关闭钮与 Esc 仍是隐藏到
+  托盘，且都走同一条 `on_close` 的 `icon_ready` 判定（图标不可用时保持窗口打开 + toast）。
+  实测：侧栏点击后进程退出；关闭钮 / Esc 隐藏后窗口移到 (-8000,-8000)、进程存活，托盘菜单
+  「设置」能把它叫回。
 - 托盘单击 / 右键统一开菜单，删除双击打开设置的绑定——第一下会先开菜单、第二下通常被菜单吃掉，
   实测不可靠。双击回调（`WM_LBUTTONDBLCLK`）不再打开设置。
 - 托盘 kick：窗口还没建好时直接返回，不在 UI 线程上 sleep 重试；显隐由 `want_visible` 原子兜底。
@@ -14,11 +16,19 @@
   不降回普通层（与 shell 的 `raise_to_foreground` 一致）。
 - **有意变更**：`show_menu_bar_icon` 默认值 false → true——首次启动就显示托盘图标，
   隐藏到托盘后用户有可见入口。
-- **恢复根窗口 `skip_taskbar`**：隐藏态不再在任务栏 / Alt-Tab 留一个 2×2、点不出来的按钮。
-  winit 0.30 的 `set_skip_taskbar(true)` 走 `ITaskbarList::DeleteTab`（不是只改
-  `WS_EX_TOOLWINDOW`）。实测隐藏、托盘菜单唤回、右上关闭钮都正常，没有「窗口找不回来」的回归；
-  回到前台的稳定入口是托盘菜单，不再依赖任务栏按钮。配套把 `on_close` 的兜底从
-  「最小化到任务栏」改成「保持窗口打开 + toast」——skip 之后最小化也没有任务栏按钮可找回。
+- **根窗口按显隐切换窗口样式**：隐藏态给根窗口加 `WS_EX_TOOLWINDOW` 并 `DeleteTab`，任务栏和
+  Alt-Tab 里都不出现；打开设置 / 编辑 / 框选时清掉 `WS_EX_TOOLWINDOW` 并 `AddTab`。
+  只靠创建时的 `with_skip_taskbar(true)` 不够——winit 0.30 的 `set_skip_taskbar` 走
+  `ITaskbarList`，只删任务栏按钮，不改扩展样式、也不影响 Alt-Tab。
+  **实现要点**：① 隐藏态启动时根窗口在屏幕外（2×2），收不到 `RedrawRequested`，必须在
+  `create_root` 里就应用一次；② 建窗后 winit/系统还可能把 `WS_EX_TOOLWINDOW` 清掉，所以
+  外壳在 `about_to_wait` / `RedrawRequested` 每帧读一次实际 `GWL_EXSTYLE`，不一致就补上。
+  实测：设置打开时 `GWL_EXSTYLE` 无 `WS_EX_TOOLWINDOW`；关闭钮 / Esc 隐藏后窗口在
+  (-8000,-8000)、样式含 `WS_EX_TOOLWINDOW`；托盘菜单「设置」唤回后样式清掉、窗口回到屏幕；
+  `--tray` 冷启动时窗口已带 `WS_EX_TOOLWINDOW`。
+  配套把 `on_close` 的兜底从「最小化到任务栏」改成「保持窗口打开 + toast」。
+- **隐藏态入口**：托盘菜单「设置」、重新启动应用（第二实例 show）、全局热键；
+  任务栏和 Alt-Tab 里都不再有入口。
 
 ## 最新（2026-12-11 21:40）
 
@@ -34,8 +44,9 @@
   **稳定入口 = 任务栏 P 按钮**（根窗口常驻 + `on_activate`）。要让托盘图标可见，用户在
   「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开 padada，或把它从 `^` 拖出来。
 - 关键结论（都已在本机复现过，别再试回去）：
-  - winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，**不会删除已经存在的任务栏按钮**；
-    运行期切换不可靠。现在根窗口创建时就不 skip，隐藏到托盘后按钮常驻，点按钮走 `on_activate` 把设置窗拉回屏幕。
+  - ~~winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，不会删除已经存在的任务栏按钮~~
+    （2026-12-12 更正：winit 0.30.13 走 `ITaskbarList::DeleteTab`，只删任务栏按钮、不改扩展样式；
+    本轮已改为按显隐切换，见上节）。
   - 窗口必须在创建后显式 `set_window_icon`，不能只靠 exe 资源；图标由 app 从品牌 PNG 解码后经
     `WindowOptions.icon` 传给 shell。
   - 托盘消息窗口用 0×0 顶层 `WS_POPUP|WS_EX_TOOLWINDOW`（不要 `HWND_MESSAGE`，收不到

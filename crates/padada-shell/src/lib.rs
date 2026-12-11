@@ -19,6 +19,48 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+/// 根窗口是否处于「托盘隐藏态」。隐藏时加 `WS_EX_TOOLWINDOW`（从 Alt-Tab 移除）
+/// 并删掉任务栏按钮；打开设置 / 编辑 / 框选时恢复。由 app 每帧按当前 Mode 写入。
+#[cfg(windows)]
+static ROOT_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 设置根窗口的隐藏样式（Windows）。其他平台是空实现。
+pub fn set_root_hidden(hidden: bool) {
+    #[cfg(windows)]
+    ROOT_HIDDEN.store(hidden, std::sync::atomic::Ordering::Release);
+    #[cfg(not(windows))]
+    let _ = hidden;
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetWindowLongPtrW(hwnd: *mut core::ffi::c_void, index: i32) -> isize;
+    fn SetWindowLongPtrW(hwnd: *mut core::ffi::c_void, index: i32, value: isize) -> isize;
+    fn SetWindowPos(
+        hwnd: *mut core::ffi::c_void,
+        insert_after: *mut core::ffi::c_void,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+const GWL_EXSTYLE: i32 = -20;
+#[cfg(windows)]
+const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+#[cfg(windows)]
+const SWP_NOMOVE: u32 = 0x0001;
+#[cfg(windows)]
+const SWP_NOSIZE: u32 = 0x0002;
+#[cfg(windows)]
+const SWP_NOZORDER: u32 = 0x0004;
+#[cfg(windows)]
+const SWP_FRAMECHANGED: u32 = 0x0020;
+
 #[derive(Clone, Debug)]
 pub struct WindowOptions {
     pub title: String,
@@ -138,6 +180,8 @@ struct RootWindow {
     surface: Surface,
     state: egui_winit::State,
     info: ViewportInfo,
+    /// 根窗口本体。隐藏/显示切换时要改它的扩展样式与任务栏按钮。
+    window: Arc<Window>,
 }
 
 struct Shell<A> {
@@ -167,6 +211,12 @@ struct Shell<A> {
     #[cfg(windows)]
     focus_retry: Option<(Arc<Window>, Instant)>,
     pending_close: bool,
+    /// 当前已应用的根窗口隐藏样式（`WS_EX_TOOLWINDOW` + 任务栏按钮）。
+    ///
+    /// `None` = 还没应用过：创建时的 `with_skip_taskbar(true)` 先按隐藏态建窗，
+    /// 第一次 `about_to_wait` 必须无条件按 app 的当前 Mode 重算一次。
+    #[cfg(windows)]
+    root_hidden_applied: Option<bool>,
     /// 事件风暴（原生窗口拖动会每帧发很多 Moved/CursorMoved）时限流重绘。
     last_redraw: Instant,
 }
@@ -329,7 +379,58 @@ impl<A: App> Shell<A> {
             #[cfg(windows)]
             focus_retry: None,
             pending_close: false,
+            #[cfg(windows)]
+            root_hidden_applied: None,
             last_redraw: Instant::now(),
+        }
+    }
+
+    /// 按 app 写入的隐藏态标记，切换根窗口的 `WS_EX_TOOLWINDOW` 与任务栏按钮。
+    ///
+    /// 只靠创建时的 `with_skip_taskbar(true)` 不够：winit 走 `ITaskbarList::DeleteTab`，
+    /// 只删任务栏按钮，不改扩展样式，也不影响 Alt-Tab。
+    #[cfg(windows)]
+    fn apply_root_hidden_style(&mut self) {
+        let Some(root) = self.root.as_ref() else {
+            return;
+        };
+        let want = ROOT_HIDDEN.load(std::sync::atomic::Ordering::Acquire);
+        use winit::platform::windows::WindowExtWindows;
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let Ok(handle) = root.window.window_handle() {
+            if let RawWindowHandle::Win32(raw) = handle.as_raw() {
+                let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+                unsafe {
+                    // 每帧都对一次实际值，而不是只按标记应用一次：创建早期 winit/系统
+                    // 还可能再改扩展样式（实测建窗后 `WS_EX_TOOLWINDOW` 会被清掉）。
+                    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                    let has = ex & WS_EX_TOOLWINDOW != 0;
+                    if has != want {
+                        let ex = if want {
+                            ex | WS_EX_TOOLWINDOW
+                        } else {
+                            ex & !WS_EX_TOOLWINDOW
+                        };
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+                        // 改扩展样式后让系统重算非客户区，Alt-Tab 列表才会立刻刷新。
+                        SetWindowPos(
+                            hwnd,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+                        );
+                    }
+                }
+            }
+        }
+        // 任务栏按钮只在状态变化时改（winit 内部走 ITaskbarList，没必要每帧调）。
+        if self.root_hidden_applied != Some(want) {
+            root.window.set_skip_taskbar(want);
+            self.root_hidden_applied = Some(want);
         }
     }
 
@@ -418,7 +519,12 @@ impl<A: App> Shell<A> {
             surface,
             state,
             info,
+            window: window.clone(),
         });
+        // 屏幕外的隐藏窗口收不到 RedrawRequested，隐藏态启动时不会再有帧；
+        // 必须在窗口刚建好时就按 app 的启动形态应用一次根窗口样式。
+        #[cfg(windows)]
+        self.apply_root_hidden_style();
         window.set_visible(true);
         window.focus_window();
         self.app.setup(&self.ctx);
@@ -858,6 +964,10 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
                 }
             }
             WindowEvent::RedrawRequested => {
+                // 隐藏态不会持续重绘；第一次 RedrawRequested 时就应用启动形态的窗口样式，
+                // 不能等 about_to_wait（它可能先于根窗口创建跑过一次，之后在没有事件时不再来）。
+                #[cfg(windows)]
+                self.apply_root_hidden_style();
                 if is_root {
                     self.render_root();
                 } else {
@@ -891,6 +1001,8 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             event_loop.exit();
             return;
         }
+        #[cfg(windows)]
+        self.apply_root_hidden_style();
         let due: Vec<ViewportId> = self
             .vp_repaints
             .iter()
