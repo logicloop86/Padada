@@ -97,9 +97,15 @@ padada --no-elevate               本次不请求管理员权限
 用户取消则本次以普通权限运行。`--tray`、`--bench`、`--capture*`、`--perf-*` 与
 `--no-elevate` 不触发提权。
 
-数据目录：`%LOCALAPPDATA%\padada`（`settings.json`、`history/`）。删除该目录即彻底清理；
-程序不写注册表。UI 回归脚本 `tools/ui_check.py` 只能在 macOS 上跑（依赖 Quartz /
-`screencapture`），用于像素级回归。
+数据目录：`%LOCALAPPDATA%\padada`（`settings.json`、`history/`）。还有两处不在这个目录里：
+
+- **开机自启**：开启时会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入 `padada`
+  项（关掉「开机自动启动」开关时由程序删除）；
+- **截图/录制保存**：默认目录是 `%USERPROFILE%\Documents\screenshots`，删数据目录不会删掉
+  已经保存的图片或录像。
+
+要彻底清理：关掉开机自启、清空历史、再删 `%LOCALAPPDATA%\padada`；已保存的截图另需自行处理。
+UI 回归脚本 `tools/ui_check.py` 只能在 macOS 上跑（依赖 Quartz / `screencapture`），用于像素级回归。
 
 ## 开发规范
 

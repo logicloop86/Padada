@@ -25,7 +25,7 @@
 | 提权前台下的全局按键 | 🟡 启动时自动请求管理员权限（`--tray` / 验收参数除外） | 🟡 同左 | ➖ 不适用（macOS 走辅助功能授权） | ➖ 不适用 | 未提权时，任务管理器等提权窗口在前台，Raw Input / `GetAsyncKeyState` 被 UIPI 归零；用户取消 UAC 后本次按普通权限运行，下次启动再次请求；界面不提供额外开关 |
 | 开机自启 | ✅ HKCU Run | ✅ | 🟡 LaunchAgent 已接，未 Mac 真机验收 | ❌ | 开关可落盘；macOS 走 plist + launchctl |
 | 托盘/菜单栏 | ✅ 通知区域 | ✅ | 🟡 待合并：NSStatusItem/NSMenu 已实现（`feat/mac-menubar-tray`），待 Mac 真机验收 | ❌ | 开关可落盘，不出现图标（master 现状） |
-| 系统授权查询 | ➖ 不适用（返回 Unsupported） | ➖ 不适用（返回 Unsupported） | ✅ 辅助功能/录屏/麦克风 | ❌ 未接 Portal | mac 引导去系统设置；Win/Linux 显示「不适用」 |
+| 系统授权查询 | ➖ 不适用（返回 Unsupported） | ➖ 不适用（返回 Unsupported） | ✅ 辅助功能/录屏/麦克风 | ❌ 未接 Portal | mac 引导去系统设置；Win/Linux 按 Unsupported 处理，UI 不画状态徽章 |
 | 字体定位（含字面索引） | ✅ | ✅ | ✅ | ✅ 候选路径 | 字体缺失退回 egui 内置字体 |
 | 本机 OCR | ✅ 需系统语言包 | ✅ 需语言包 | 🟡 待合并：Vision `VNRecognizeTextRequest` 已实现（`feat/mac-vision-ocr`），待 Mac 真机验收 | ❌ | toast「当前系统不支持本机文字识别」（master 现状） |
 | 在线翻译（OpenAI/DeepSeek/DeepL/DeepLX/自定义/Claude） | ✅ 需配置+网络 | ✅ | ✅ | ✅ | toast 网络/配置错误 |
@@ -44,7 +44,7 @@
 
 图例：✅ 已实现 / 🟡 部分实现，或「待合并」= 代码已在分支实现、`master` 上仍降级 / ❌ 未实现 / ➖ 该平台没有这个概念。
 
-## 2. 各平台未实现清单
+## 2. 未实现 / 待合并清单
 
 ### macOS
 
@@ -102,7 +102,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | 贴图跨桌面 | ❌ | `linux/window_pin.rs` | 取决于桌面环境 |
 | 麦克风枚举 | ❌ | `linux/audio.rs` | ALSA `snd_device_name_hint` |
 | 系统授权查询 | ❌ | `linux/permission.rs` | 未接 `org.freedesktop.portal.ScreenCast`；`StubPermission` 返回 Unsupported |
-| 文件管理器定位 | ⚠️ 部分 | `linux/shell.rs` | `xdg-open` 可打开目录；“选中文件”退化为打开父目录 |
+| 文件管理器定位 | 🟡 部分 | `linux/shell.rs` | `xdg-open` 可打开目录；“选中文件”退化为打开父目录 |
 | 系统声音 | ❌ | — | 需 PipeWire 回环 |
 
 ## 3. 跨桌面贴图的两种实现（Windows）
@@ -141,7 +141,7 @@ Windows 7 **没有原生虚拟桌面**，不存在“所有桌面”这个概念
 | `stub/tray.rs` | Linux/兜底 | 托盘 | `unsupported_tray()` |
 | `stub/window_pin.rs` | Linux/兜底 | 跨桌面贴图 | `Unsupported(WindowPin)` |
 | `stub/audio.rs` | Linux/兜底 | 麦克风枚举 | 返回空列表（不是 Unsupported） |
-| `win/permission.rs` | Windows | 授权查询 | 按设计返回 `Unsupported`；UI 显示「不适用」 |
+| `win/permission.rs` | Windows | 授权查询 | 按设计返回 `Unsupported`；UI 不画状态徽章（无「不适用」文字） |
 | `win/window_pin.rs` | Windows 7 / 无虚拟桌面 | 跨桌面贴图 | `Unsupported(WindowPin)`；贴图仍置顶 |
 | `win/pin_drag.rs` | Windows 10/11 | 贴图拖出 | 临时 PNG + Shell SHDoDragDrop；Ctrl+拖动 |
 | `macos/pin_drag.rs` | macOS | 贴图拖出 | `master` 上 `Unsupported(DragOut)`；`feat/mac-pin-dragout` 已实现 `beginDraggingSession`，待合并 |
