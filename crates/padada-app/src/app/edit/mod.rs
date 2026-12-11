@@ -939,8 +939,8 @@ impl App {
                         let old = doc.size();
                         doc.rotate_cw();
                         let new = doc.size();
-                        if let (Some(sel), Some(frozen)) =
-                            (self.selection, self.frozen.as_ref())
+                        if let (Some(sel), Some((pw, ph))) =
+                            (self.selection, self.capture_pixels)
                         {
                             let spx = if old.0 > 0 {
                                 sel.w / old.0 as f32
@@ -949,8 +949,10 @@ impl App {
                             };
                             let cx = sel.x + sel.w / 2.0;
                             let cy = sel.y + sel.h / 2.0;
-                            let bw = frozen.width() as f32;
-                            let bh = frozen.height() as f32;
+                            // 夹取范围是**冻结帧**（整屏），不是文档：编辑器里
+                            // 整屏那份 CPU 像素已经放掉，只剩记下来的尺寸可用。
+                            let bw = pw as f32;
+                            let bh = ph as f32;
                             let w = (new.0 as f32 * spx).min(bw);
                             let h = (new.1 as f32 * spx).min(bh);
                             let x = (cx - w / 2.0).clamp(0.0, (bw - w).max(0.0));
@@ -1483,10 +1485,14 @@ impl App {
         // 注意：窗口点选（带投影）时 self.frozen 可能是裁剪后的文档图，
         // 用它当“冻结帧尺寸”会把窗口画布映射到整屏，比例尺错掉。
         // 冻结帧纹理始终是整屏，尺寸只认它。
-        let capture_pixels = self
-            .frozen_tex
-            .as_ref()
-            .map(|t| (t.size()[0] as u32, t.size()[1] as u32));
+        // 冻结帧像素尺寸以 app 记下来的为准：进编辑器后 CPU 像素与纹理都会释放，
+        // 从这里读纹理尺寸会在"整屏直进编辑器"那条路上拿到 None，整张画布的
+        // 坐标映射随之退化（表现为画面按 2x 铺出来、位置也偏）。
+        let capture_pixels = self.capture_pixels.or_else(|| {
+            self.frozen_tex
+                .as_ref()
+                .map(|t| (t.size()[0] as u32, t.size()[1] as u32))
+        });
         let capture_map = capture_pixels.map(|pixels| ImageMap::from_rect(full, pixels));
         // 画布实际画在哪：与 UI 用同一个 canvas_layout 算式（缩放、平移都在里面）。
         // 指针 → 冻结帧像素必须走这张图，否则缩放之后画面缩了、虚线框的命中区

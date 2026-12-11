@@ -126,6 +126,7 @@ impl super::App {
         // 下一次框选会重新抓屏，历史/贴图走各自的加载路径，不依赖这里的残留。
         self.frozen = None;
         self.frozen_tex = None;
+        self.capture_pixels = None;
         self.window_list.clear();
         self.window_list_rx = None;
         self.preview_tex = None;

@@ -67,6 +67,9 @@ pub struct App {
     // 框选态
     pub(crate) frozen: Option<std::sync::Arc<image::RgbaImage>>,
     pub(crate) frozen_tex: Option<TextureHandle>,
+    /// 冻结帧的像素尺寸（整屏）。进编辑器后 `frozen` 的 CPU 像素要放掉，
+    /// 但坐标换算、旋转夹取、整屏判定还得知道"冻结帧多大"——尺寸留在这里。
+    pub(crate) capture_pixels: Option<(u32, u32)>,
     /// 冻结帧在桌面上的逻辑点外接矩形。
     pub(crate) screen_bounds: Rect,
     /// 冻结帧每逻辑点占多少像素（= image 尺寸 / bounds 尺寸）。
@@ -356,6 +359,7 @@ impl App {
             mode: Mode::Hidden,
             frozen: None,
             frozen_tex: None,
+            capture_pixels: None,
             screen_bounds: Rect::ZERO,
             screen_scale: 1.0,
             selection: None,

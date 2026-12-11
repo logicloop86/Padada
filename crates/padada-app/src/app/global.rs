@@ -200,25 +200,33 @@ impl App {
             return;
         };
         let img = snapshot.image;
-        let (w, h) = (img.width() as f32, img.height() as f32);
-        self.frozen_tex = Some(tex::upload(ctx, "frozen", &img));
-        self.frozen = Some(std::sync::Arc::new(img.clone()));
+        let (px_w, px_h) = (img.width(), img.height());
+        let (w, h) = (px_w as f32, px_h as f32);
+        self.capture_pixels = Some((px_w, px_h));
+        // 整屏截图是"直进编辑器"：选区盖满屏幕，背景层整帧跳过，
+        // 冻结帧纹理和 CPU 副本都用不上。以前这里 upload 一份、clone 一份、
+        // doc 再拿走一份 = 同一张图存三份（4K 下 71MB）；现在只留 doc 那份。
+        self.frozen = None;
+        self.frozen_tex = None;
         self.screen_bounds = snapshot.bounds;
         self.screen_scale = if snapshot.bounds.w > 0.0 {
-            img.width() as f32 / snapshot.bounds.w
+            w / snapshot.bounds.w
         } else {
             1.0
         };
         self.selection = Some(Rect::new(0.0, 0.0, w, h));
         self.selection_is_window = false;
         self.enter_editor_canvas();
-        self.doc = Some(Doc::new(img));
+        // Arc 共享：doc 直接持有这张图，不再复制。
+        self.doc = Some(Doc::from_arc(std::sync::Arc::new(img)));
         self.mode = Mode::Edit;
         self.active_id = None;
         self.selected = None;
         self.current_history = None;
         self.fill_screen(ctx, target.bounds);
         self.rebuild_preview(ctx);
+        // 编辑态用不到抓屏会话（4K 下 ~33MB），立刻放掉；下次唤起重建约 10ms。
+        padada_platform::drop_capture_session();
     }
 
     pub(crate) fn edit_clipboard_image(&mut self, ctx: &egui::Context) {
@@ -250,6 +258,7 @@ impl App {
             .unwrap_or(Rect::new(0.0, 0.0, 1920.0, 1080.0));
         self.frozen = None;
         self.frozen_tex = None;
+        self.capture_pixels = None;
         self.screen_bounds = bounds;
         self.selection = None;
         self.selection_is_window = false;
