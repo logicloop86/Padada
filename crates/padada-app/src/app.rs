@@ -684,7 +684,7 @@ impl Bench {
 
 fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1000.0 }
 
-/// 第二个实例写请求文件。这里每 400ms 看一次时间戳，变了才叫醒界面。
+/// 第二个实例写请求文件。这里每 100ms 看一次时间戳，变了才叫醒界面。
 /// 这一下是睡眠唤醒，不跑 egui。
 fn spawn_show_request_watch(wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
     std::thread::Builder::new()
@@ -692,7 +692,7 @@ fn spawn_show_request_watch(wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         .spawn(move || {
             let mut seen = show_request_mtime();
             loop {
-                std::thread::sleep(Duration::from_millis(400));
+                std::thread::sleep(Duration::from_millis(100));
                 let now = show_request_mtime();
                 if now.is_some() && now != seen {
                     seen = now;

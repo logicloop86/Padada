@@ -185,14 +185,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // 字体必须在创建窗口前就绪：核心层导出用同一套字体，保证「预览 = 导出」。
-    // 字体文件位置是平台差异，统一由平台层提供，core 只接收字节。
-    export::init_fonts(
-        padada_platform::cjk_font().map(|(b, _)| b),
-        padada_platform::emoji_font().map(|(b, _)| b),
-        padada_platform::cjk_bold_font().map(|(b, _)| b),
-    );
-
     // 换肤：`--skin=light` / `--skin=/path/theme.json`，或环境变量 PADADA_SKIN，
     // 或 <数据目录>/theme.json（有就用）。失败只提示，不阻止启动。
     let skin_spec = std::env::args()

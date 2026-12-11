@@ -38,7 +38,10 @@ const POLL_MS: u64 = 15;
 const WM_RELOAD: u32 = 0x8002;
 /// 键盘 Raw Input 的归属守卫（见 `reclaim_keyboard`）。
 const GUARD_TIMER: usize = 0x8001;
-const GUARD_MS: u32 = 4_000;
+/// 归属确认间隔。winit 可能在热键线程启动后再把键盘 Raw Input 注册到自己的窗口，
+/// 而 Raw Input 是进程级、后注册覆盖先注册：确认间隔越长，「首击丢失」的窗口越大。
+/// 500ms 下每秒只查 2 次注册表，开销可忽略；实测首帧后 70ms 内即拿到归属。
+const GUARD_MS: u32 = 500;
 const RI_KEY_BREAK: u16 = 1;
 
 static CLASS_NAME: [u16; 13] = utf16(b"PadadaHotkey");
