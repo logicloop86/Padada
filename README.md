@@ -29,9 +29,8 @@ Windows 10/11 是主战场；macOS 为一等支持（部分原生能力在独立
 
 ## 技术栈
 
-- **Rust**（edition 2021）；实际要求工具链 **≥ 1.95**（由 `egui` / `epaint` 0.37 决定，
-  `image` 0.25 要求 ≥ 1.88）。`Cargo.toml` 里的 `rust-version = 1.80` 是早期声明，
-  与依赖实际要求不符，待修正。
+- **Rust**（edition 2021）；`rust-version = 1.95`（下限来自 `egui` / `epaint` 0.37，
+  `image` 0.25 要求 ≥ 1.88）。
 - **egui 0.37**（锁定 `=0.37.0`）+ `winit 0.30` + `egui-winit`；窗口与呈现由
   `padada-shell` 用 **softbuffer + 自绘 CPU 光栅**承担，**不使用 eframe/OpenGL**。
 - 导出光栅化：`tiny-skia`、`fontdue`；图像编解码：`image`；剪贴板：`arboard`；
@@ -64,8 +63,8 @@ padada-render ← padada-shell     ←  padada-app
 
 ## 构建与运行
 
-前置：Windows 10/11 x64 + MSVC 工具链，Rust stable **≥ 1.95**（`egui` / `epaint` 0.37 的下限；
-`Cargo.toml` 的 `rust-version = 1.80` 与实际不符，待修正）。
+前置：Windows 10/11 x64 + MSVC 工具链，Rust stable **≥ 1.95**（`Cargo.toml` 的
+`rust-version = 1.95`；下限来自 `egui` / `epaint` 0.37，`image` 0.25 要求 ≥ 1.88）。
 macOS / Linux 要求整仓能通过 `cargo check --workspace`（Linux 平台能力暂用 `stub/`）。
 
 ```bash
