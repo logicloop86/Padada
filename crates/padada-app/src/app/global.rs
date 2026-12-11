@@ -28,26 +28,6 @@ fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::R
 }
 
 impl App {
-    /// 以管理员身份重启（设置页开关与托盘菜单共用）。
-    ///
-    /// 任务管理器等提权窗口在前台时，UIPI 会让非提权进程收不到按键
-    /// （Raw Input / `GetAsyncKeyState` 全部为零，2026-12-11 实测）。
-    pub(crate) fn relaunch_as_admin(&mut self) {
-        if self.elevated {
-            self.toast("已以管理员身份运行");
-            return;
-        }
-        match padada_platform::elevation::relaunch_elevated() {
-            Ok(()) => {
-                // 新实例已经拉起（UAC 已同意）。立刻退出让出单实例锁；
-                // 新实例带 `--elevated-restart`，拿不到锁时会短暂重试。
-                std::process::exit(0);
-            }
-            Err(e) if e.is_permission() => self.toast("已取消管理员授权"),
-            Err(e) => self.toast(format!("以管理员身份重启失败：{e}")),
-        }
-    }
-
     /// 全局快捷键（任何窗口状态下都可能到达）。
     pub(crate) fn handle_hotkey(&mut self, ctx: &egui::Context, ev: HotkeyEvent) {
         self.debug_log(&format!("hotkey {:?} mode={:?}", ev.action, self.mode));

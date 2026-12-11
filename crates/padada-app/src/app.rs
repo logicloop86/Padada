@@ -62,10 +62,6 @@ pub struct App {
     pub(crate) tray: TrayControl,
     pub(crate) tray_events: Receiver<padada_platform::tray::TrayAction>,
     pub(crate) settings: Settings,
-    /// 启动时查一次的进程权限。UI 帧内禁止系统调用（铁律六·32），
-    /// 设置页只读这份缓存。
-    pub(crate) elevated: bool,
-    pub(crate) elevation_supported: bool,
     pub(crate) mode: Mode,
 
     // 框选态
@@ -343,9 +339,6 @@ impl App {
             .copied()
             .unwrap_or(default_style);
         let color = theme::to_color(rect_style.color);
-        // 进程权限只问一次：这是令牌查询（系统调用），不属于帧内路径。
-        let elevated = padada_platform::elevation::is_elevated();
-        let elevation_supported = padada_platform::elevation::elevation_supported();
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -365,8 +358,6 @@ impl App {
             outline: rect_style.outline,
             sketch: rect_style.sketch,
             settings,
-            elevated,
-            elevation_supported,
             mode: Mode::Hidden,
             frozen: None,
             frozen_tex: None,

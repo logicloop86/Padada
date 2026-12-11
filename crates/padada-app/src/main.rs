@@ -20,6 +20,7 @@
 //! padada --capture             直接进入框选态
 //! padada --tray --perf-probe=100  自动触发 100 次截图（唤起延迟采样，见 app/perf_probe.rs）
 //! padada --perf-report=<file>  离线汇总轨迹（分布 + 最慢 5 次），不建窗口
+//! padada --no-elevate          本次不请求管理员权限（脚本/调试用）
 //! ```
 //!
 //! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
@@ -114,6 +115,32 @@ fn perf_probe_count() -> Option<usize> {
     None
 }
 
+/// 启动时是否自动请求管理员权限。
+///
+/// 默认开启：Windows 上 UIPI 会让非提权进程收不到提权前台窗口的按键
+/// （任务管理器等），自动提权后双击 Ctrl 才能正常工作。UAC 确认框无法绕过，
+/// 用户取消时按普通权限继续启动。
+///
+/// 以下情况不请求：
+/// - `--elevated-restart`：本次就是提权重启出来的，避免循环；
+/// - `--tray`：开机自启，登录时不该弹 UAC；
+/// - `--bench` / `--capture` / `--capture-rect` / `--perf-*`：开发与验收脚本，
+///   UAC 会挡住自动化；
+/// - `--no-elevate` 或环境变量 `PADADA_NO_ELEVATE`：手动关闭。
+fn auto_elevate_allowed(args: &[String], env_off: bool) -> bool {
+    if env_off {
+        return false;
+    }
+    !args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--no-elevate" | "--elevated-restart" | "--tray" | "--bench" | "--capture" | "-c"
+        ) || arg.starts_with("--perf-report")
+            || arg.starts_with("--perf-probe=")
+            || arg.starts_with("--capture-rect=")
+    })
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -191,6 +218,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let _instance = acquired;
+
+    // ---- 启动时自动提权（Windows）----
+    // UIPI 会挡住非提权进程对提权前台窗口的按键观察，自动提权后双击 Ctrl
+    // 才能在任务管理器等窗口上生效。必须放在单实例锁**之后**：已经有实例
+    // 在跑时应当先把它叫出来，而不是白弹一次 UAC。
+    // 新实例带 `--elevated-restart`，会在本进程释放锁之前重试取锁。
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if padada_platform::elevation::elevation_supported()
+        && auto_elevate_allowed(&args, std::env::var_os("PADADA_NO_ELEVATE").is_some())
+        && !padada_platform::elevation::is_elevated()
+    {
+        match padada_platform::elevation::relaunch_elevated() {
+            Ok(()) => {
+                // 先让出新实例正在抢的单实例锁，再退出。
+                drop(_instance);
+                return Ok(());
+            }
+            Err(e) => {
+                // 用户取消 UAC 不是故障：本次按普通权限继续。
+                eprintln!(
+                    "{}: 未获得管理员权限（{e}），以普通权限启动",
+                    padada_core::brand::NAME
+                );
+            }
+        }
+    }
 
     // 改名前的遗留文件（ccwin.lock / show-settings.req）：留着会让"谁是主实例"
     // 看起来有两份，顺手清掉。只删这两个固定名字，不碰用户数据。
@@ -279,4 +332,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_perf_probe(count);
     }
     padada_shell::run_with(ctx, app, options)
+}
+#[cfg(test)]
+mod tests {
+    use super::auto_elevate_allowed;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn auto_elevation_is_on_for_interactive_launches() {
+        assert!(auto_elevate_allowed(&args(&[]), false));
+        assert!(auto_elevate_allowed(&args(&["--settings"]), false));
+        assert!(auto_elevate_allowed(&args(&["--skin=light"]), false));
+    }
+
+    #[test]
+    fn auto_elevation_skips_autostart_dev_and_explicit_off() {
+        for list in [
+            &["--tray"][..],
+            &["--elevated-restart"][..],
+            &["--bench"][..],
+            &["--capture"][..],
+            &["-c"][..],
+            &["--capture-rect=1,2,3,4"][..],
+            &["--perf-report"][..],
+            &["--perf-report=x.json"][..],
+            &["--perf-probe=10"][..],
+            &["--no-elevate"][..],
+        ] {
+            assert!(!auto_elevate_allowed(&args(list), false), "{list:?}");
+        }
+        assert!(!auto_elevate_allowed(&args(&[]), true));
+    }
 }
