@@ -29,12 +29,43 @@ use std::path::Path;
 /// 拿到锁 = 本进程是唯一实例。
 pub struct Guard {
     /// 持有不放：文件一关锁就没了，所以必须跟着进程活到结束。
-    _file: File,
+    /// Windows 上文件锁只是排障注记，主守卫是下面那个命名互斥体。
+    _file: Option<File>,
+    /// Windows 命名互斥体：内核对象，不受文件 ACL / 杀软占用影响。
+    #[cfg(windows)]
+    _mutex: Option<std::os::windows::io::OwnedHandle>,
 }
 
 /// 尝试成为唯一实例。`Ok(Some(guard))` 表示可以继续启动；
 /// `Ok(None)` 表示已经有实例在跑（调用方应当直接退出）。
 pub fn acquire(lock_path: &Path) -> std::io::Result<Option<Guard>> {
+    #[cfg(windows)]
+    {
+        // 互斥体优先：文件锁可能因为 ACL、只读目录、杀软扫描拿不到（实测在受限
+        // 令牌下 `OpenOptions::write` 直接报 Access Denied），而互斥体是内核对象。
+        // 只靠文件锁会让“第二个实例拿不到锁 → 当成第一个 → 双开”，
+        // 表现就是双击图标多开一扇设置窗、两份热键监听互相抢按键。
+        match try_named_mutex(lock_path) {
+            MutexState::Acquired(mutex) => {
+                let file = acquire_file(lock_path).ok().flatten();
+                return Ok(Some(Guard {
+                    _file: file,
+                    _mutex: Some(mutex),
+                }));
+            }
+            MutexState::Exists => return Ok(None),
+            MutexState::Failed => {} // 极少见：退回到文件锁
+        }
+    }
+    Ok(acquire_file(lock_path)?.map(|file| Guard {
+        _file: Some(file),
+        #[cfg(windows)]
+        _mutex: None,
+    }))
+}
+
+/// 文件锁：成功返回真实文件句柄（同时把 pid 写进文件，便于排障）。
+fn acquire_file(lock_path: &Path) -> std::io::Result<Option<File>> {
     if let Some(dir) = lock_path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -54,7 +85,42 @@ pub fn acquire(lock_path: &Path) -> std::io::Result<Option<Guard>> {
     let _ = file.set_len(0);
     let _ = write!(file, "{}", std::process::id());
     let _ = file.flush();
-    Ok(Some(Guard { _file: file }))
+    Ok(Some(file))
+}
+
+#[cfg(windows)]
+enum MutexState {
+    Acquired(std::os::windows::io::OwnedHandle),
+    Exists,
+    Failed,
+}
+
+/// 按锁文件路径派生互斥体名：生产用的是数据目录里的固定路径，
+/// 单测用的是临时目录，两者互不干扰（测试时不会因为本机正开着 padada 而失败）。
+#[cfg(windows)]
+fn try_named_mutex(lock_path: &Path) -> MutexState {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    // FNV-1a：只要路径稳定，名字就稳定；不引第三方哈希。
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in lock_path.to_string_lossy().to_lowercase().bytes() {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let name: Vec<u16> = format!("Local\\padada-single-{hash:016x}\0")
+        .encode_utf16()
+        .collect();
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() {
+        return MutexState::Failed;
+    }
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe { CloseHandle(handle) };
+        return MutexState::Exists;
+    }
+    MutexState::Acquired(unsafe { OwnedHandle::from_raw_handle(handle as _) })
 }
 
 #[cfg(unix)]
@@ -110,6 +176,20 @@ fn try_lock_exclusive(_file: &File) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 不同锁文件（生产数据目录 vs 单测临时目录）必须各用各的互斥体；
+    /// 否则本机开着 padada 时，单测会被当成第二个实例而失败。
+    #[test]
+    fn different_lock_paths_do_not_block_each_other() {
+        let base = std::env::temp_dir().join(format!("padada-lock-split-{}", std::process::id()));
+        let a = acquire(&base.join("a").join(lock_file_name())).expect("a 不应报错");
+        let b = acquire(&base.join("b").join(lock_file_name())).expect("b 不应报错");
+        assert!(a.is_some(), "路径 a 应能拿到锁");
+        assert!(b.is_some(), "路径 b 不应被 a 的互斥体挡住");
+        drop(a);
+        drop(b);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     /// 同一路径第二次 acquire 必须拿不到锁。
     ///
