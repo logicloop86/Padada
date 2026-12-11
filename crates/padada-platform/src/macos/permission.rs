@@ -78,6 +78,42 @@ fn microphone_status() -> Option<i64> {
     }
 }
 
+/// 主动申请麦克风权限；已授权立即返回 true，被拒返回 false。
+///
+/// `AVCaptureDevice.requestAccessForMediaType:completionHandler:` 的回调在任意
+/// 队列上执行，用通道把结果同步回来即可，不依赖 run loop。
+pub(super) fn request_microphone() -> bool {
+    match microphone_status() {
+        Some(3) => return true,
+        Some(2) | Some(1) => return false,
+        _ => {}
+    }
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    type MsgSendRequest = unsafe extern "C" fn(ObjcId, ObjcId, ObjcId, *mut c_void);
+    extern "C" {
+        fn objc_msgSend();
+    }
+
+    let (tx, rx) = mpsc::channel::<bool>();
+    // ObjC 的 BOOL 是 signed char；block2 对 bool 参数不会自动映射。
+    let block = block2::RcBlock::new(move |granted: i8| {
+        let _ = tx.send(granted != 0);
+    });
+    unsafe {
+        let cls = objc_getClass(c"AVCaptureDevice".as_ptr());
+        if cls.is_null() {
+            return false;
+        }
+        let sel = sel_registerName(c"requestAccessForMediaType:completionHandler:".as_ptr());
+        let f: MsgSendRequest = std::mem::transmute(objc_msgSend as *const ());
+        let block_ptr = &*block as *const block2::Block<dyn Fn(i8)> as *mut c_void;
+        f(cls, sel, AVMediaTypeAudio, block_ptr);
+    }
+    rx.recv_timeout(Duration::from_secs(30)).unwrap_or(false)
+}
+
 impl PermissionBackend for MacPermission {
     fn state(&self, kind: PermissionKind) -> PermissionState {
         match kind {
