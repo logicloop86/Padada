@@ -12,14 +12,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// 品牌图优先；画不出来就用 exe 里的图标资源，再不行用系统应用程序图标。
 /// 空句柄交给 `Shell_NotifyIcon` 会一直失败。
 pub(super) unsafe fn load() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    let drawn = brand_icon();
-    if !drawn.is_null() {
-        return drawn;
-    }
+    // 优先用 exe 里由 RC 编译进去的图标：它是 Windows 自己生成的 HICON，
+    // 尺寸/预乘/掩码都由资源编译器处理，不存在自绘 DIB 在通知区被画成
+    // 透明块的风险。自绘品牌图只作为没有资源时的兜底。
     let module = GetModuleHandleW(std::ptr::null());
     let embedded = LoadIconW(module, 1 as *const u16);
     if !embedded.is_null() {
         return embedded;
+    }
+    let drawn = brand_icon();
+    if !drawn.is_null() {
+        return drawn;
     }
     system_icon()
 }

@@ -535,7 +535,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   ⑤ **窗口弹出**：`show_settings_window` 先 `Minimized(false)`；`Focus` 后抬 z 序（topmost → notopmost）+ `SetForegroundWindow`，并在 `about_to_wait` 每 16ms 重试到窗口落地，再 120ms 补一次前台；第二个实例叫醒时也走同一条路。实测：隐藏窗口收到 show 请求后 2s 内从 -4000 移到 388,200，z 序在 Chrome/DeepSeek 之上；托盘图标在通知区溢出面板中可见。
   测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 245 条全过。
 - 2026-12-11（双击 Ctrl 全局化，分支 `fix/shell-tray-window`）：用户反馈「当前 UI 里双击 Ctrl 能截图，切到别的应用就不行」。根因是双击 Ctrl 走键盘 Raw Input，而 Raw Input 是**进程级、后注册覆盖先注册**：winit 建事件循环时会注册键盘，热键线程靠 500ms 守卫反复抢回，切换前台/抢的间隙里第一次 Ctrl 会丢。改为 **WH_KEYBOARD_LL 低层键盘钩子**：只在按键时回调、不轮询、不依赖窗口是否在前台；回调只认修饰键边沿并用 `CallNextHookEx` 放行，其余按键照常送给前台程序；钩子安装失败才退回 15ms 轮询。实测：Chrome 前台时注入左 Ctrl 两次，日志 `hook vk=0x00a2` → `mod edge 0` → `emit Capture` / `emit CopyToClipboard`，截图窗口正常唤起。删除 `RIDEV_INPUTSINK`/`GUARD_TIMER`/抢归属代码。
-- 2026-12-11（托盘图标仍在 Win11 溢出区）：`NIM_ADD` 返回值实测为 1，`Shell_NotifyIconGetRect` 落在 `^` 的 64×96 槽位；Win11 对**新 exe 路径**默认把图标折进溢出区，`NotifyIconSettings\...\IsPromoted=1` 只在 Explorer 重启后生效，`ITrayNotify` 回调在本机没有回调（已撤回该未公开 COM 实现，不把死代码留在仓库）。当前策略：根窗口任务栏按钮常驻 + `on_activate` 恢复设置窗，作为稳定入口；托盘图标仍注册、菜单仍可用。要让它进任务栏可见区，需在 Windows「设置 → 个性化 → 任务栏 → 其他系统托盘图标」里把 padada 打开（或拖出 `^`）。见 D20。
+- 2026-12-11（托盘图标仍在 Win11 溢出区）：`NIM_ADD` 返回值实测为 1，`Shell_NotifyIconGetRect` 落在 `^` 的 64×96 槽位；Win11 对**新 exe 路径**默认把图标折进溢出区，`NotifyIconSettings\...\IsPromoted=1` 只在 Explorer 重启后生效，`ITrayNotify` 回调在本机没有回调（已撤回该未公开 COM 实现，不把死代码留在仓库）。当前策略：托盘 HICON 优先用 exe 内嵌资源（Windows 自己生成的 HICON，排除自绘 DIB 透明块）；根窗口任务栏按钮常驻 + `on_activate` 恢复设置窗，作为稳定入口；托盘图标仍注册、菜单仍可用。要让它进任务栏可见区，需在 Windows「设置 → 个性化 → 任务栏 → 其他系统托盘图标」里把 padada 打开（或拖出 `^`）。见 D20。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 

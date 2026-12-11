@@ -29,7 +29,7 @@
 - 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 243 条全过
   （core 117 / app 21 / platform 29 / ui 66 / render 10）。构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
 - 生产包仍按约定覆盖 `dist/padada-0.1.0-win64/`（版本 0.1.0 不递增）。本轮已覆盖：
-  exe SHA256 `64A0FD41…81EF`，zip SHA256 `9A7138C9…2B11`（双击 Ctrl 钩子版，未签名）。
+  exe SHA256 `AE3D6C5A…B77B`，zip SHA256 `A20CAEE3…8719`（双击 Ctrl 钩子 + exe 资源托盘图标，未签名）。
 - **并发注意**：本机同一 checkout 里有别的 agent 的编译缓存/未提交改动；共享 `target/` 曾出现
   “cargo check 通过、--all-targets 却拿旧 rlib 报 SettingsAction::Quit” 的假错误。**一律用独立
   `CARGO_TARGET_DIR` 验证**，不要相信共享 target 的 Fresh。
