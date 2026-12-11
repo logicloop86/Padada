@@ -16,11 +16,17 @@
 - 启动/首击健壮性（`1a06115`）：单实例改用命名互斥体（文件锁在受限令牌下 Access Denied，
   旧逻辑会双开）；热键归属守卫 4s→500ms；设置请求轮询 400ms→100ms；删掉重复的 `init_fonts`。
   app 21 / core 116 / ui 66 / platform 30 全过，`cargo check --workspace --all-targets` 0 warning。
-- 生产包 0.1.0（**已签名**）：`dist/padada-0.1.0-win64/`（exe SHA256 `9BB82097…1B60`，
-  zip `44FAE27A…35AA`）；0.1.1/0.1.2/0.1.3 的包已删。
-- **SmartScreen**：exe 用本机自签名证书（根 `CN=padada local root` 只在当前用户 Root/
-  TrustedPublisher，叶子 `CN=padada local build`）。`tools/gen-signing-cert.ps1` 生成、
-  `tools/sign.ps1` 签名，`package.ps1` 自动调用。换机器要重跑前两个脚本。
+- 画笔/荧光笔按区域命中（`f6855aa`）：`hit_test` 对画笔改为「整条笔迹的包围盒」，点 C 形中间
+  空白也能选中/拖动，不必压线；悬停、橡皮擦同源。回归测试 `pen_region_is_hit_anywhere_inside_its_bounds`。
+- 关闭到托盘兜底（`9a69493`）：`set_icon` 按 `Shell_NotifyIcon` 真实返回值维护状态，失败 1.5s 重试、
+  处理 `TaskbarCreated`、优先用 exe 内嵌图标；托盘 API 增加 `icon_ready()`，图标没注册上时点 ×
+  改为最小化到任务栏并提示，不再把窗口藏丢。
+- 生产包 0.1.0（已签名）：`dist/padada-0.1.0-win64/`（exe SHA256 `2619AA36…D435`，
+  zip `24174594…26D3`）；0.1.1/0.1.2/0.1.3 的包已删。
+- **SmartScreen 仍然会弹**：自签名根只保证 Authenticode 有效，Microsoft 的 SmartScreen 不认
+  自签名发布者（截图里仍显示「发行者: padada local build + 无法识别」）。要彻底不弹只有三条路：
+  ① 关闭「应用和浏览器控制 → 基于声誉的保护 → 检查应用和文件」；② 用 HKCU Run 等不经 ShellExecute
+  的入口启动（计划任务/Run 键不触发 SmartScreen）；③ 购买正式代码签名证书。
 
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 
