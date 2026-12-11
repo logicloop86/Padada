@@ -323,6 +323,7 @@ impl App {
         // 有事才叫醒界面。隐藏态不再靠定时器空转。
         let clipboard_rx = padada_platform::clipboard::spawn_clipboard_watch(wake.clone());
         spawn_show_request_watch(wake.clone());
+        padada_platform::single_instance::spawn_show_wake(wake.clone());
         let (tray, tray_events) = padada_platform::tray::spawn_tray(wake.clone());
         let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
         // 每种工具的样式从设置恢复；没记过的工具先种成默认样式（红 + 默认线宽）。
@@ -599,15 +600,20 @@ impl padada_shell::App for App {
         // 设置窗已经开着时也要处理：连续点两次应用，期望是把被压住的同一扇窗
         // 拉回前台（解除最小化 + 抢焦点），而不是什么都不发生。
         if !self.image_picker.is_pending() {
+            // 文件请求与命名事件两条路都算；事件不依赖数据目录可写。
+            let mut show_now = padada_platform::single_instance::take_show_pending();
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {
                     self.show_req_seen = Some(t);
-                    if self.mode != Mode::Settings {
-                        self.show_settings_window(&ctx);
-                    }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    show_now = true;
                 }
+            }
+            if show_now {
+                if self.mode != Mode::Settings {
+                    self.show_settings_window(&ctx);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
         }
         self.expire_toast();

@@ -44,6 +44,8 @@ fn request_show_settings() {
     let path = padada_platform::data_dir()
         .join(padada_platform::single_instance::show_request_file_name());
     let _ = std::fs::write(&path, b"1");
+    // 文件写不进去（只读/ACL/受限令牌）时，命名事件仍然能把窗口叫出来。
+    padada_platform::single_instance::notify_show();
 }
 
 /// 解析调试入口参数。无参数即正常隐藏态启动。

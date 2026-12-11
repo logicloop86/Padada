@@ -103,13 +103,7 @@ fn try_named_mutex(lock_path: &Path) -> MutexState {
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
 
-    // FNV-1a：只要路径稳定，名字就稳定；不引第三方哈希。
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in lock_path.to_string_lossy().to_lowercase().bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    let name: Vec<u16> = format!("Local\\padada-single-{hash:016x}\0")
+    let name: Vec<u16> = format!("Local\\padada-single-{:016x}\0", path_hash(lock_path))
         .encode_utf16()
         .collect();
     let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
@@ -121,6 +115,82 @@ fn try_named_mutex(lock_path: &Path) -> MutexState {
         return MutexState::Exists;
     }
     MutexState::Acquired(unsafe { OwnedHandle::from_raw_handle(handle as _) })
+}
+
+/// FNV-1a：只要路径稳定，名字就稳定；不引第三方哈希。
+fn path_hash(path: &Path) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in path.to_string_lossy().to_lowercase().bytes() {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// 叫醒已有实例。
+///
+/// 文件请求（`padada.show.req`）是主路径；再补一个命名事件：
+/// 数据目录写不进去（只读、ACL、受限令牌）时，事件仍能把窗口叫出来。
+/// 事件版「显示设置」请求：事件线程收到后置位，主线程消费。
+/// 与文件请求并行存在——文件写不进去时，事件仍然有效。
+static SHOW_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 取走一次「显示设置」事件请求。
+pub fn take_show_pending() -> bool {
+    SHOW_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
+pub fn notify_show() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent};
+        let name = show_event_name();
+        // EVENT_MODIFY_STATE = 0x0002
+        let h = unsafe { OpenEventW(0x0002, 0, name.as_ptr()) };
+        if !h.is_null() {
+            unsafe {
+                SetEvent(h);
+                CloseHandle(h);
+            }
+        }
+    }
+}
+
+/// 等「显示设置」事件的后台线程；事件到了就 `wake()`。
+///
+/// 非 Windows 平台没有事件，沿用文件轮询（调用方仍会起 `spawn_show_request_watch`）。
+pub fn spawn_show_wake(wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+        std::thread::Builder::new()
+            .name("padada-show-event".into())
+            .spawn(move || {
+                let name = show_event_name();
+                let h = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+                if h.is_null() {
+                    return;
+                }
+                loop {
+                    // INFINITE = 0xFFFFFFFF；自动复位事件，SetEvent 一次醒一次。
+                    unsafe { WaitForSingleObject(h, 0xFFFF_FFFF) };
+                    SHOW_PENDING.store(true, std::sync::atomic::Ordering::Release);
+                    wake();
+                }
+            })
+            .ok();
+    }
+    #[cfg(not(windows))]
+    let _ = wake;
+}
+
+#[cfg(windows)]
+fn show_event_name() -> Vec<u16> {
+    let path = crate::storage::data_dir().join(lock_file_name());
+    format!("Local\\padada-show-{:016x}\0", path_hash(&path))
+        .encode_utf16()
+        .collect()
 }
 
 #[cfg(unix)]
