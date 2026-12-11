@@ -9,6 +9,8 @@
 powershell -ExecutionPolicy Bypass -File tools/package.ps1
 ```
 
+打包完成后会**自动弹出 `dist/padada-0.1.0-win64` 并选中 `padada.exe`**；自动化环境用 `-NoOpen` 关闭。
+
 产物：
 
 ```

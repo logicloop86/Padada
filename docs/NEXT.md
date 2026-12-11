@@ -22,7 +22,8 @@
   处理 `TaskbarCreated`、优先用 exe 内嵌图标；托盘 API 增加 `icon_ready()`，图标没注册上时点 ×
   改为最小化到任务栏并提示，不再把窗口藏丢。
 - 生产包 0.1.0（**未签名**，默认不签）：`dist/padada-0.1.0-win64/`（exe SHA256 `DB2890D9…EA56`，
-  zip `11CCEA24…418B`）；包内含 `padada.cmd`（cmd 拉起 exe，绕过 SmartScreen）。
+  zip `C8905286…8C61`）；包内含 `padada.cmd`（cmd 拉起 exe，绕过 SmartScreen）；
+  `package.ps1` 出包后自动弹出目录并选中 exe（`-NoOpen` 可关）。
   自签名证书对本机 SmartScreen 无效（每次都显示发布者），已从用户证书库撤掉；`package.ps1` 需要签名时传 `-Sign`。
 - 已按用户要求开启**登录自启**：`HKCU\...\Run\padada` = `<dist>\padada.exe --tray`，
   `settings.json` 的 `auto_start=true`；Run 键走 CreateProcess，不触发 SmartScreen。

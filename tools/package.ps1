@@ -10,7 +10,9 @@ param(
     [string]$Version = "",
     # 默认不签名：本机自签名证书对 SmartScreen 无效，签了反而让每次启动都显示发布者。
     # 需要签名时显式传 -Sign（证书见 tools/gen-signing-cert.ps1）。
-    [switch]$Sign
+    [switch]$Sign,
+    # 自动化构建用：不弹资源管理器。
+    [switch]$NoOpen
 )
 
 $ErrorActionPreference = "Stop"
@@ -64,3 +66,8 @@ Write-Host "完成："
 Get-ChildItem $outDir | ForEach-Object { Write-Host ("  {0,-14} {1,10:N0} bytes" -f $_.Name, $_.Length) }
 Write-Host ("  zip            {0,10:N0} bytes" -f (Get-Item $zip).Length)
 Write-Host "  sha256         $zipHash"
+
+# 出包后直接把产物目录弹出来并选中 exe：用户不需要自己找路径。
+if (-not $NoOpen) {
+    Start-Process explorer.exe -ArgumentList ('/select,"' + (Join-Path $outDir "padada.exe") + '"')
+}
