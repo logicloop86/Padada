@@ -141,3 +141,60 @@ fn drag_inside_selected_stroke_box_moves_it() {
         Pt::new(120.0, 150.0)
     );
 }
+
+/// 选中画笔后，拖四角手柄要像矩形一样缩放整条笔迹。
+#[test]
+fn dragging_a_stroke_handle_scales_every_point() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(400, 300));
+    let mut points = Vec::new();
+    for i in 0..=24 {
+        let a = std::f32::consts::FRAC_PI_2 + i as f32 / 24.0 * std::f32::consts::PI;
+        points.push(Pt::new(100.0 + 50.0 * a.cos(), 100.0 + 50.0 * a.sin()));
+    }
+    let id = doc.create(Tool::Pen, points, [255; 4], 4.0, 12.0).unwrap();
+    let before = doc.get(id).unwrap().bounds();
+    app.doc = Some(doc);
+    app.tool = Tool::Select;
+    app.selected = Some(id);
+    app.multi.insert(id);
+    let frame = EditorFrame {
+        actions: vec![],
+        image_rect: egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    };
+    let tick = |app: &mut App, x, y, button: Option<bool>| {
+        let pos = pos2(x, y);
+        let modifiers = egui::Modifiers::default();
+        let mut raw = egui::RawInput::default();
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+        }
+        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
+            .textures_delta
+            .clear();
+    };
+    // 左上角手柄在 bounds 外 3pt（selection_handles 的统一几何）。
+    let handle = (before.x - 3.0, before.y - 3.0);
+    tick(&mut app, handle.0, handle.1, Some(true));
+    tick(&mut app, handle.0 - 20.0, handle.1 - 20.0, None);
+    tick(&mut app, handle.0 - 20.0, handle.1 - 20.0, Some(false));
+    let a = app.doc.as_ref().unwrap().get(id).unwrap();
+    let after = a.bounds();
+    assert!(after.w > before.w + 10.0, "width must grow: {before:?} -> {after:?}");
+    assert!(after.h > before.h + 10.0, "height must grow: {before:?} -> {after:?}");
+    assert_ne!(a.points[0], Pt::new(100.0, 150.0), "points must be remapped");
+    assert_eq!(a.width, 4.0, "stroke width stays constant");
+    assert_eq!(app.selected, Some(id));
+}

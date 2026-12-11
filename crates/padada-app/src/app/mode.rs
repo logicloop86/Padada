@@ -119,6 +119,16 @@ pub enum Drag {
         handle: usize,
         original: Rect,
     },
+    /// 拖画笔/荧光笔的角手柄缩放：按原始点集等比映射到新包围盒。
+    ///
+    /// 与 `ResizingShape` 分开，是因为后者用 `set_bounds` 直接改两个角点；
+    /// 笔迹有几十上百个点，必须保留按下时的原始点集，否则每帧都在上一帧结果上再缩放。
+    ResizingStroke {
+        id: u64,
+        handle: usize,
+        original: Rect,
+        points: Vec<Pt>,
+    },
     Erasing,
 }
 
@@ -143,7 +153,8 @@ impl Drag {
             | Self::BendingArrow { id }
             | Self::Rotating { id, .. }
             | Self::ResizingText { id, .. }
-            | Self::ResizingShape { id, .. } => vec![*id],
+            | Self::ResizingShape { id, .. }
+            | Self::ResizingStroke { id, .. } => vec![*id],
             Self::RotatingGroup { originals, .. } => {
                 originals.iter().map(|(id, ..)| *id).collect()
             }
