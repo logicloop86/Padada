@@ -2,6 +2,38 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 最新（2026-12-11 21:40）
+
+- 分支 `fix/shell-tray-window`（从 master 拉出）修复用户报的四项 + 两个后续：
+  **任务栏图标 / 托盘图标 / 右上关闭 / 窗口弹出 / 双击 Ctrl 全局化 / 托盘溢出**。
+- **双击 Ctrl 全局化（本轮新增）**：Raw Input 是进程级、后注册覆盖先注册，winit 建事件循环时会抢走键盘；
+  旧实现靠 500ms 守卫抢回，切换前台时第一次 Ctrl 会丢。改成 **WH_KEYBOARD_LL 低层键盘钩子**：
+  只在按键时回调，`CallNextHookEx` 放行，和窗口是否在前台无关；钩子失败才退回 15ms 轮询。
+  实测 Chrome 前台注入左 Ctrl 两次 → `hook vk=0x00a2` → `mod edge 0` → `emit Capture`。
+- **托盘图标（未完全解决）**：`NIM_ADD=1`、图标确实注册上了，但 Win11 把它放进 `^` 溢出区；
+  `Shell_NotifyIconGetRect` 返回溢出槽位。`IsPromoted=1` + 重启 Explorer 在本机仍未进可见区；
+  试过未公开 `ITrayNotify`（回调不触发），已撤回，不把死代码留在仓库。
+  **稳定入口 = 任务栏 P 按钮**（根窗口常驻 + `on_activate`）。要让托盘图标可见，用户在
+  「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开 padada，或把它从 `^` 拖出来。
+- 关键结论（都已在本机复现过，别再试回去）：
+  - winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，**不会删除已经存在的任务栏按钮**；
+    运行期切换不可靠。现在根窗口创建时就不 skip，隐藏到托盘后按钮常驻，点按钮走 `on_activate` 把设置窗拉回屏幕。
+  - 窗口必须在创建后显式 `set_window_icon`，不能只靠 exe 资源；图标由 app 从品牌 PNG 解码后经
+    `WindowOptions.icon` 传给 shell。
+  - 托盘消息窗口用 0×0 顶层 `WS_POPUP|WS_EX_TOOLWINDOW`（不要 `HWND_MESSAGE`，收不到
+    `TaskbarCreated`；也不要 `WS_EX_NOACTIVATE`，否则 `TrackPopupMenu` 点外面不关）。
+  - 设置窗从屏幕外回来时，`Focus` 的第一下会被前台锁拒绝；必须在窗口落地后再抬一次 z 序，
+    并在 `about_to_wait` 里每 16ms 重试，不能只依赖 `RedrawRequested`（屏幕外窗口收不到）。
+- 实测：`--tray` 启动窗口在 -4000,-4000 2×2；写 `padada.show.req` 后 2s 内到 388,200（1520×1120），
+  z 序在 Chrome / DeepSeek 之上；任务栏 P 图标常驻。托盘图标在 `^` 里，见上。
+- 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 243 条全过
+  （core 117 / app 21 / platform 29 / ui 66 / render 10）。构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
+- 生产包仍按约定覆盖 `dist/padada-0.1.0-win64/`（版本 0.1.0 不递增）。本轮已覆盖：
+  exe SHA256 `AE3D6C5A…B77B`，zip SHA256 `A20CAEE3…8719`（双击 Ctrl 钩子 + exe 资源托盘图标，未签名）。
+- **并发注意**：本机同一 checkout 里有别的 agent 的编译缓存/未提交改动；共享 `target/` 曾出现
+  “cargo check 通过、--all-targets 却拿旧 rlib 报 SettingsAction::Quit” 的假错误。**一律用独立
+  `CARGO_TARGET_DIR` 验证**，不要相信共享 target 的 Fresh。
+
 ## 最新（2026-12-11 16:25）
 
 - **发布约定（2026-12-11 起）**：版本号固定 **0.1.0**，不再递增；每次构建直接覆盖

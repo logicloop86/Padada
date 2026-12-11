@@ -48,6 +48,12 @@ pub fn acquire(lock_path: &Path) -> std::io::Result<Option<Guard>> {
         match try_named_mutex(lock_path) {
             MutexState::Acquired(mutex) => {
                 let file = acquire_file(lock_path).ok().flatten();
+                // 文件锁在受限令牌/ACL 下可能拿不到，但命名互斥体已经证明
+                // 本进程是唯一实例。pid 注记仍然要写：第二个实例靠它找到主窗口，
+                // 写不进去就变成「双击没反应、窗口也不出来」。
+                if file.is_none() {
+                    write_pid(lock_path);
+                }
                 return Ok(Some(Guard {
                     _file: file,
                     _mutex: Some(mutex),
@@ -86,6 +92,15 @@ fn acquire_file(lock_path: &Path) -> std::io::Result<Option<File>> {
     let _ = write!(file, "{}", std::process::id());
     let _ = file.flush();
     Ok(Some(file))
+}
+
+/// 只写 pid、不加锁。命名互斥体已经拿到时才调用。
+#[cfg(windows)]
+fn write_pid(lock_path: &Path) {
+    if let Some(dir) = lock_path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(lock_path, std::process::id().to_string());
 }
 
 #[cfg(windows)]
@@ -145,6 +160,12 @@ pub fn notify_show() {
     {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent};
+        // 第二个实例是用户刚双击起来的，它有「把窗口拉到前台」的权利。
+        // 把这份权利交给已经在跑的实例，否则 SetForegroundWindow 会被系统拒绝，
+        // 窗口只在原来的位置冒出来，仍然压在别的窗口下面。
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(0xFFFF_FFFF);
+        }
         let name = show_event_name();
         // EVENT_MODIFY_STATE = 0x0002
         let h = unsafe { OpenEventW(0x0002, 0, name.as_ptr()) };
@@ -154,7 +175,123 @@ pub fn notify_show() {
                 CloseHandle(h);
             }
         }
+        // 主实例要先把窗口从屏幕外挪回来，这一下是异步的。
+        // 等它落地后，由「用户刚双击起来」的这个进程来抢前台：
+        // 它有系统给的前台权，后台里那个实例自己抢经常被拒绝。
+        std::thread::sleep(std::time::Duration::from_millis(160));
+        raise_running_window();
     }
+}
+
+#[cfg(windows)]
+struct MainWindowPick {
+    pid: u32,
+    best: windows_sys::Win32::Foundation::HWND,
+    area: i64,
+}
+
+/// 按锁文件里的 pid 找到已经在跑的主窗口，把它拉到前台。
+#[cfg(windows)]
+fn raise_running_window() {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId,
+        SetForegroundWindow, SetWindowPos, ShowWindow, SW_RESTORE,
+    };
+
+    let path = crate::storage::data_dir().join(lock_file_name());
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return;
+    };
+    if pid == 0 || pid == std::process::id() {
+        return;
+    }
+    let mut pick = MainWindowPick {
+        pid,
+        best: std::ptr::null_mut(),
+        area: 0,
+    };
+    unsafe {
+        EnumWindows(
+            Some(pick_main_window),
+            &mut pick as *mut MainWindowPick as LPARAM,
+        );
+        if pick.best.is_null() {
+            return;
+        }
+        ShowWindow(pick.best, SW_RESTORE);
+        let fg = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
+        let ours = GetCurrentThreadId();
+        let attached =
+            fg_thread != 0 && fg_thread != ours && AttachThreadInput(fg_thread, ours, 1) != 0;
+        SetForegroundWindow(pick.best);
+        BringWindowToTop(pick.best);
+        const FLAGS: u32 = 0x0001 | 0x0002 | 0x0040;
+        SetWindowPos(pick.best, (-1isize) as HWND, 0, 0, 0, 0, FLAGS);
+        SetWindowPos(pick.best, (-2isize) as HWND, 0, 0, 0, 0, FLAGS);
+        if attached {
+            AttachThreadInput(fg_thread, ours, 0);
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn pick_main_window(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> i32 {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    let pick = &mut *(lparam as *mut MainWindowPick);
+    let mut owner = 0u32;
+    GetWindowThreadProcessId(hwnd, &mut owner);
+    if owner != pick.pid || IsWindowVisible(hwnd) == 0 {
+        return 1;
+    }
+    let mut class = [0u16; 64];
+    let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+    if n > 0 {
+        let name = String::from_utf16_lossy(&class[..n as usize]);
+        if name == "PadadaTray" {
+            return 1;
+        }
+    }
+    let mut title = [0u16; 64];
+    let nt = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+    if nt > 0 {
+        let title = String::from_utf16_lossy(&title[..nt as usize]);
+        if title == padada_core::brand::NAME {
+            pick.best = hwnd;
+            pick.area = i64::MAX;
+            return 1;
+        }
+    }
+    if pick.area == i64::MAX {
+        return 1;
+    }
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if GetWindowRect(hwnd, &mut rect) == 0 {
+        return 1;
+    }
+    let area = (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64;
+    if area > pick.area {
+        pick.area = area;
+        pick.best = hwnd;
+    }
+    1
 }
 
 /// 等「显示设置」事件的后台线程；事件到了就 `wake()`。

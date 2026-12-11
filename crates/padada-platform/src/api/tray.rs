@@ -65,15 +65,22 @@ pub struct TrayControl {
     tx: Option<Sender<TrayCommand>>,
     /// 指令进通道后叫醒阻塞的托盘消息循环。
     kick: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// 托盘图标是否真的挂到了通知区。
+    /// 通知区里现在确实有这枚图标。
     ///
-    /// 低完整性进程（例如从带 Low 标签的目录启动）调 `Shell_NotifyIcon` 会被
-    /// UIPI 拒绝；此时若还把窗口藏起来，用户就再也找不回来了。
+    /// Explorer 把图标清掉、或 `Shell_NotifyIcon` 失败时为 false。
+    /// 这时不能把窗口藏到屏幕外，否则用户没有入口把它叫回来。
     icon_ready: Arc<AtomicBool>,
+    /// 主线程要不要显示图标。托盘线程每轮都读它。
+    ///
+    /// 只靠通道会丢：叫醒消息若赶在窗口建好之前发出，或者定时器那一轮
+    /// 没读到，图标就一直不出现。这个原子和通道写在同一次 `set_visible` 里，
+    /// 托盘线程不用等那条消息也能把图标挂上。
+    want_visible: Arc<AtomicBool>,
 }
 
 impl TrayControl {
     pub fn set_visible(&self, visible: bool, labels: TrayLabels) {
+        self.want_visible.store(visible, Ordering::Release);
         if let Some(tx) = &self.tx {
             let _ = tx.send(TrayCommand::SetVisible { visible, labels });
         }
@@ -82,9 +89,20 @@ impl TrayControl {
         }
     }
 
-    /// 图标是否已经在通知区里。没有就别把窗口藏起来。
+    /// 图标是否正在通知区域里。没有就别把窗口藏起来。
     pub fn icon_ready(&self) -> bool {
         self.icon_ready.load(Ordering::Acquire)
+    }
+
+    /// 等托盘线程把图标删掉（退出前调用）。
+    ///
+    /// process::exit 不会等后台线程，直接退出会在通知区留一枚灰色幽灵图标，
+    /// 直到用户把鼠标划过去才消失。这里最多等 timeout，超时也照常退出。
+    pub fn wait_icon_removed(&self, timeout: std::time::Duration) {
+        let start = std::time::Instant::now();
+        while self.icon_ready() && start.elapsed() < timeout {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }
 
@@ -96,10 +114,7 @@ pub trait TrayBackend: Send + Sync {
     /// 不支持时返回一个发不出去的控制器和一条已经关闭的通道。
     ///
     /// `wake` 在用户点了菜单之后调用，让主线程去收 `TrayAction`。
-    fn spawn(
-        &self,
-        wake: Arc<dyn Fn() + Send + Sync>,
-    ) -> (TrayControl, Receiver<TrayAction>);
+    fn spawn(&self, wake: Arc<dyn Fn() + Send + Sync>) -> (TrayControl, Receiver<TrayAction>);
 }
 
 /// macOS 占位与 Linux 预留共用这一份：没有第二套「空通道」写法。
@@ -113,6 +128,7 @@ pub fn unsupported_tray() -> (TrayControl, Receiver<TrayAction>) {
             tx: None,
             kick: None,
             icon_ready: Arc::new(AtomicBool::new(false)),
+            want_visible: Arc::new(AtomicBool::new(false)),
         },
         rx,
     )
@@ -126,22 +142,22 @@ pub(crate) fn connected_tray(tx: Sender<TrayCommand>) -> TrayControl {
         tx: Some(tx),
         kick: None,
         icon_ready: Arc::new(AtomicBool::new(false)),
+        want_visible: Arc::new(AtomicBool::new(false)),
     }
 }
 
 /// Windows 托盘线程阻塞在 `GetMessage` 上，发指令之后还要 `PostMessage` 才醒得来。
-///
-/// `icon_ready` 由托盘线程在 `Shell_NotifyIcon(NIM_ADD)` 成功后置位，
-/// 上层据此判断「关窗口时能不能安全地藏到托盘里」。
 #[allow(dead_code)]
 pub(crate) fn connected_tray_with_kick(
     tx: Sender<TrayCommand>,
     kick: Arc<dyn Fn() + Send + Sync>,
     icon_ready: Arc<AtomicBool>,
+    want_visible: Arc<AtomicBool>,
 ) -> TrayControl {
     TrayControl {
         tx: Some(tx),
         kick: Some(kick),
         icon_ready,
+        want_visible,
     }
 }

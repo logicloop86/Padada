@@ -170,6 +170,8 @@ impl super::App {
 
         // padada 设置窗口没有系统标题栏，顶栏由界面自绘
         self.reset_recording_window(ctx);
+        // 从托盘/任务栏回来时窗口可能还是最小化状态，先还原再定位。
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));

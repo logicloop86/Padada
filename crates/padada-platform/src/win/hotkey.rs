@@ -1,12 +1,17 @@
-//! 全局快捷键（Windows）：`RegisterHotKey` + 修饰键的 Raw Input。
+//! 全局快捷键（Windows）：RegisterHotKey + WH_KEYBOARD_LL。
 //!
-//! 普通快捷键由系统投递 `WM_HOTKEY`。双击 Ctrl 没有对应的系统热键，
-//! 以前用 `GetAsyncKeyState` 每 15ms 轮询，空闲时线程无法睡眠。
-//! 现在键盘事件经 `WM_INPUT` 进来，线程阻塞在 `GetMessage` 上，没按键就不醒。
+//! 普通快捷键由系统投递 WM_HOTKEY。双击 Ctrl 没有对应的系统热键，
+//! 这里用 WH_KEYBOARD_LL 低层键盘钩子看修饰键的按下边沿：
+//! 钩子只在按键时被调用、不轮询，也不依赖窗口是否在前台。
 //!
-//! 不用低层键盘钩子：Raw Input 带 `RIDEV_INPUTSINK`、不带 `NOLEGACY`，
-//! 只旁路观察，按键照常送给前台程序。注册失败时退回 15ms 轮询，双击不会丢。
+//! 为什么不用 Raw Input：键盘 Raw Input 是进程级、后注册覆盖先注册，
+//! winit 建事件循环时会把键盘注册到自己的窗口上，本进程要不停抢回来；
+//! 抢的间隙里第一次 Ctrl 会丢，表现就是「切到别的应用后双击 Ctrl 时灵时不灵」。
+//! 低层钩子没有归属问题，且 CallNextHookEx 会把按键照常送给前台程序。
+//!
+//! 钩子安装失败时退回 15ms 轮询，双击仍然可用。
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -18,17 +23,15 @@ use padada_core::shortcut::{Action, Trigger};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
-use windows_sys::Win32::UI::Input::{
-    GetRegisteredRawInputDevices, RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_INPUTSINK,
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
+    PeekMessageW, PostMessageW, RegisterClassW, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_REMOVE, WH_KEYBOARD_LL, WM_HOTKEY,
+    WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
 };
 
 mod keys;
 use keys::{alt_down, logical_mod, mod_down, vk_for, win_mods, ModBits};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PeekMessageW, PostMessageW,
-    RegisterClassW, SetTimer, TranslateMessage, MSG, PM_REMOVE, WM_HOTKEY, WM_INPUT, WM_TIMER,
-    WNDCLASSW,
-};
 
 use crate::api::{HotkeyBackend, HotkeyControl, HotkeyEvent, HotkeyService};
 
@@ -36,13 +39,6 @@ const DOUBLE_TAP_MS: u128 = 420;
 const POLL_MS: u64 = 15;
 /// 设置页改完绑定后，踢醒阻塞的消息循环。
 const WM_RELOAD: u32 = 0x8002;
-/// 键盘 Raw Input 的归属守卫（见 `reclaim_keyboard`）。
-const GUARD_TIMER: usize = 0x8001;
-/// 归属确认间隔。winit 可能在热键线程启动后再把键盘 Raw Input 注册到自己的窗口，
-/// 而 Raw Input 是进程级、后注册覆盖先注册：确认间隔越长，「首击丢失」的窗口越大。
-/// 500ms 下每秒只查 2 次注册表，开销可忽略；实测首帧后 70ms 内即拿到归属。
-const GUARD_MS: u32 = 500;
-const RI_KEY_BREAK: u16 = 1;
 
 static CLASS_NAME: [u16; 13] = utf16(b"PadadaHotkey");
 
@@ -97,6 +93,38 @@ struct Bound {
     trigger: Trigger,
 }
 
+/// 钩子回调需要的状态。钩子和消息循环在同一根线程上，用 thread_local 传递，
+/// 避免给回调塞一个只能靠全局指针访问的闭包。
+struct HookState {
+    mods: ModBits,
+    bound: Vec<Bound>,
+    taps: [Tap; 4],
+    events: Sender<HotkeyEvent>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl HookState {
+    fn on_key(&mut self, vk: u16, down: bool) {
+        let Some(index) = self.mods.press_edge(vk, down) else {
+            return;
+        };
+        trace(&format!("mod edge {index}"));
+        let alt = self.mods.down(1);
+        note_press(
+            index,
+            &self.bound,
+            &mut self.taps,
+            alt,
+            &self.events,
+            &self.wake,
+        );
+    }
+}
+
+thread_local! {
+    static HOOK_STATE: RefCell<Option<HookState>> = RefCell::new(None);
+}
+
 fn parse_bindings(map: &BTreeMap<String, String>) -> Vec<Bound> {
     map.iter()
         .filter_map(|(id, text)| {
@@ -116,29 +144,40 @@ fn run(
 ) {
     let hwnd = unsafe { create_window() };
     trace(&format!("create_window hwnd={hwnd:?}"));
-    if hwnd.is_null() || !register_raw_input(hwnd) {
-        trace("register_raw_input failed -> polling");
+    if hwnd.is_null() {
+        trace("create_window failed -> polling");
         run_polling(initial, updates, events, wake);
         return;
     }
-    trace(&format!("registered, owns={}", owns_keyboard(hwnd)));
-    // 键盘 Raw Input 是**进程级**注册，后注册的覆盖先注册的：winit 建事件循环时会
-    // 把键盘注册到它自己的窗口上（它只处理鼠标/设备事件，键盘根本用不到），
-    // 于是本窗口从此收不到 WM_INPUT，双击 Ctrl 静默失效。启动时校正一次，
-    // 之后由 GUARD_TIMER 定期确认归属；被抢走就再抢回来。
-    reclaim_keyboard(hwnd);
-    unsafe { SetTimer(hwnd, GUARD_TIMER, GUARD_MS, None) };
     slot.store(hwnd as isize, Ordering::Release);
     let mut bound = parse_bindings(&initial);
     let mut registered = register(hwnd, &bound);
     let mut taps = [Tap::default(); 4];
-    let mut mods = ModBits::default();
     // 窗口句柄公布之前到达的重绑定，在进入阻塞之前先消化掉。
     apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps);
 
+    let hook = unsafe {
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(keyboard_hook),
+            GetModuleHandleW(std::ptr::null()),
+            0,
+        )
+    };
+    if hook.is_null() {
+        trace("keyboard hook failed -> polling");
+        unregister(hwnd, &registered);
+        run_polling(initial, updates, events, wake);
+        return;
+    }
+    trace("keyboard hook installed");
+    install_hook_state(&bound, &taps, &events, &wake);
+
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
-        let got = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
+        // hwnd 传空：低层钩子的回调消息是线程消息，按窗口过滤会收不到。
+        // WM_RELOAD / WM_HOTKEY 仍然会被下面按 msg.message 处理。
+        let got = unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) };
         if got == 0 || got == -1 {
             break;
         }
@@ -146,21 +185,9 @@ fn run(
             apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps);
             continue;
         }
-        if msg.message == WM_TIMER && msg.wParam == GUARD_TIMER {
-            trace(&format!("guard tick owns={}", owns_keyboard(hwnd)));
-            reclaim_keyboard(hwnd);
-            continue;
-        }
         if msg.message == WM_HOTKEY {
             trace(&format!("wm_hotkey id={}", msg.wParam));
-            dispatch_hotkey(msg.wParam as i32, &registered, mods.down(1), &events, &wake);
-            continue;
-        }
-        if msg.message == WM_INPUT {
-            if let Some(edge) = mods.on_input(msg.lParam) {
-                trace(&format!("mod edge {edge}"));
-                on_mod_edge(edge, &bound, &mut taps, mods.down(1), &events, &wake);
-            }
+            dispatch_hotkey(msg.wParam as i32, &registered, alt_down(), &events, &wake);
             continue;
         }
         unsafe {
@@ -168,7 +195,58 @@ fn run(
             DispatchMessageW(&msg);
         }
     }
+    HOOK_STATE.with(|slot| *slot.borrow_mut() = None);
+    unsafe { UnhookWindowsHookEx(hook) };
     unregister(hwnd, &registered);
+}
+
+/// 低层键盘钩子：只看修饰键，其余按键原样放行。
+unsafe extern "system" fn keyboard_hook(code: i32, wparam: usize, lparam: isize) -> isize {
+    if code >= 0 {
+        let msg = wparam as u32;
+        let down = match msg {
+            WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
+            WM_KEYUP | WM_SYSKEYUP => Some(false),
+            _ => None,
+        };
+        if let Some(down) = down {
+            let info = &*(lparam as *const KBDLLHOOKSTRUCT);
+            let vk = info.vkCode as u16;
+            trace(&format!("hook vk={vk:#06x} down={down}"));
+            HOOK_STATE.with(|slot| {
+                if let Some(state) = slot.borrow_mut().as_mut() {
+                    state.on_key(vk, down);
+                }
+            });
+        }
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+fn install_hook_state(
+    bound: &[Bound],
+    taps: &[Tap; 4],
+    events: &Sender<HotkeyEvent>,
+    wake: &Arc<dyn Fn() + Send + Sync>,
+) {
+    HOOK_STATE.with(|slot| {
+        *slot.borrow_mut() = Some(HookState {
+            mods: ModBits::default(),
+            bound: bound.to_vec(),
+            taps: *taps,
+            events: events.clone(),
+            wake: wake.clone(),
+        });
+    });
+}
+
+fn sync_hook_state(bound: &[Bound], taps: &[Tap; 4]) {
+    HOOK_STATE.with(|slot| {
+        if let Some(state) = slot.borrow_mut().as_mut() {
+            state.bound = bound.to_vec();
+            state.taps = *taps;
+        }
+    });
 }
 
 fn apply_updates(
@@ -189,6 +267,7 @@ fn apply_updates(
     *bound = parse_bindings(&next);
     *registered = register(hwnd, bound);
     *taps = [Tap::default(); 4];
+    sync_hook_state(bound, taps);
 }
 
 /// 排障日志：PADADA_DEBUG_HOTKEY=1 时把热键线程收到的每一个原始按键追加到
@@ -204,58 +283,6 @@ fn trace(msg: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
         let _ = writeln!(f, "{msg}");
     }
-}
-
-/// 系统当前把「键盘 Raw Input」投给哪个窗口。没有这一项时返回 None。
-fn keyboard_target(devices: &[RAWINPUTDEVICE]) -> Option<HWND> {
-    devices
-        .iter()
-        .find(|d| d.usUsagePage == 0x01 && d.usUsage == 0x06)
-        .map(|d| d.hwndTarget)
-}
-
-/// 键盘 Raw Input 是否还挂在 hwnd 上。
-fn owns_keyboard(hwnd: HWND) -> bool {
-    let size = std::mem::size_of::<RAWINPUTDEVICE>() as u32;
-    let mut count = 0u32;
-    unsafe { GetRegisteredRawInputDevices(std::ptr::null_mut(), &mut count, size) };
-    // 正常只有「鼠标 + 键盘」两条；数量离谱就当查询失败，宁可不抢也不要乱注册。
-    if count == 0 || count > 64 {
-        return false;
-    }
-    let blank = RAWINPUTDEVICE {
-        usUsagePage: 0,
-        usUsage: 0,
-        dwFlags: 0,
-        hwndTarget: std::ptr::null_mut(),
-    };
-    let mut buf = vec![blank; count as usize];
-    let got = unsafe { GetRegisteredRawInputDevices(buf.as_mut_ptr(), &mut count, size) };
-    if got == u32::MAX || got == 0 || got as usize > buf.len() {
-        return false;
-    }
-    keyboard_target(&buf[..got as usize]) == Some(hwnd)
-}
-
-/// 把键盘 Raw Input 抢回本窗口；本来就在我们这儿就什么都不做。
-fn reclaim_keyboard(hwnd: HWND) {
-    if owns_keyboard(hwnd) {
-        return;
-    }
-    if !register_raw_input(hwnd) {
-        return;
-    }
-    trace(&format!("键盘 Raw Input 曾被别的窗口接管，已重新注册到 {hwnd:?}"));
-}
-
-fn register_raw_input(hwnd: HWND) -> bool {
-    let device = RAWINPUTDEVICE {
-        usUsagePage: 0x01,
-        usUsage: 0x06,
-        dwFlags: RIDEV_INPUTSINK,
-        hwndTarget: hwnd,
-    };
-    unsafe { RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) != 0 }
 }
 
 unsafe fn create_window() -> HWND {
@@ -276,9 +303,6 @@ unsafe fn create_window() -> HWND {
         0,
         0,
         0,
-        // 必须是**桌面上的顶层窗口**：RIDEV_INPUTSINK 不会把 WM_INPUT 投给
-        // message-only 窗口（HWND_MESSAGE）——上一版就是这里让人以为"热键失效"。
-        // 无父窗口 + 不 ShowWindow：不可见、不进任务栏、不抢焦点。
         std::ptr::null_mut(),
         std::ptr::null_mut(),
         instance,
@@ -290,7 +314,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-/// Raw Input 不可用时的旧路径：15ms 轮询。功能保持，只是空闲 CPU 退回到改之前。
+/// 钩子不可用时的旧路径：15ms 轮询。功能保持，只是空闲 CPU 退回到改之前。
 fn run_polling(
     initial: BTreeMap<String, String>,
     updates: Receiver<BTreeMap<String, String>>,
@@ -390,18 +414,6 @@ struct Tap {
     last_press: Option<Instant>,
 }
 
-fn on_mod_edge(
-    index: usize,
-    bound: &[Bound],
-    taps: &mut [Tap; 4],
-    alt_held: bool,
-    events: &Sender<HotkeyEvent>,
-    wake: &Arc<dyn Fn() + Send + Sync>,
-) {
-    note_press(index, bound, taps, alt_held, events, wake);
-    taps[index].was_down = true;
-}
-
 fn note_press(
     index: usize,
     bound: &[Bound],
@@ -429,34 +441,5 @@ fn note_press(
         }
     } else {
         tap.last_press = Some(now);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn device(page: u16, usage: u16, hwnd: isize) -> RAWINPUTDEVICE {
-        RAWINPUTDEVICE {
-            usUsagePage: page,
-            usUsage: usage,
-            dwFlags: 0,
-            hwndTarget: hwnd as HWND,
-        }
-    }
-
-    /// 注册表里同时有鼠标和键盘时，只认「通用桌面 / 键盘」那一条：
-    /// 系统允许同一进程把鼠标和键盘分别投给不同窗口，认错就等于把热键挂到别人窗上。
-    #[test]
-    fn keyboard_target_picks_only_the_keyboard_entry() {
-        let list = [device(0x01, 0x02, 0x1111), device(0x01, 0x06, 0x2222)];
-        assert_eq!(keyboard_target(&list), Some(0x2222 as HWND));
-    }
-
-    #[test]
-    fn keyboard_target_is_none_without_keyboard_entry() {
-        let list = [device(0x01, 0x02, 0x1111)];
-        assert_eq!(keyboard_target(&list), None);
-        assert_eq!(keyboard_target(&[]), None);
     }
 }

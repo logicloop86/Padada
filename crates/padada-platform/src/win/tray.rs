@@ -5,26 +5,26 @@
 //!
 //! 图标线程自己跑消息循环，主线程只发「显示 / 隐藏」。
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+#[path = "tray_icon.rs"]
+mod tray_icon;
+
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    DIB_RGB_COLORS,
-};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, GetSystemMetrics, HMENU, ICONINFO, MF_SEPARATOR, MF_STRING,
-    MSG, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
+    GetCursorPos, GetMessageW, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HMENU, MF_SEPARATOR,
+    MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
 
 use crate::api::tray::{
@@ -41,9 +41,22 @@ const ID_CLIP: usize = 7;
 const ID_HISTORY: usize = 8;
 const ID_SETTINGS: usize = 9;
 const ID_QUIT: usize = 10;
+/// 托盘图标的 uID。promote() 也要用同一个值。
+const ICON_ID: u32 = 1;
 const CALLBACK_MSG: u32 = 0x8000;
 /// 主线程发来显隐指令时，用这条消息把阻塞的 `GetMessage` 叫醒。
 const WM_TRAY_CMD: u32 = 0x8001;
+/// 加图标失败、或 Explorer 把图标清掉之后，用这个定时器再挂一次。
+const RETRY_TIMER: usize = 0x8002;
+/// `TaskbarCreated` 广播转成这条线程消息，避免在窗口过程里直接调 Shell。
+const WM_TRAY_RECREATE: u32 = 0x8003;
+/// 不显示在任务栏的隐藏窗口。
+///
+/// 不要加 WS_EX_NOACTIVATE：TrackPopupMenu 要求宿主窗口能成为前台，
+/// 否则点击菜单外面时菜单不会关，会一直挂在屏幕上。
+const WS_EX_TOOLWINDOW: u32 = 0x00000080;
+const WS_POPUP: u32 = 0x80000000;
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static CLASS_NAME: [u16; 11] = utf16(b"PadadaTray");
 
 /// 把 ASCII 类名编成 UTF-16，含结尾 0。编译期写死，避免运行时再分配。
@@ -64,27 +77,34 @@ impl TrayBackend for WinTray {
         true
     }
 
-    fn spawn(
-        &self,
-        wake: Arc<dyn Fn() + Send + Sync>,
-    ) -> (TrayControl, Receiver<TrayAction>) {
+    fn spawn(&self, wake: Arc<dyn Fn() + Send + Sync>) -> (TrayControl, Receiver<TrayAction>) {
         let (cmd_tx, cmd_rx) = channel::<TrayCommand>();
         let (ev_tx, ev_rx) = channel::<TrayAction>();
         let slot = Arc::new(AtomicIsize::new(0));
         let posted = slot.clone();
         let kick = Arc::new(move || {
-            let h = posted.load(Ordering::Acquire);
-            if h != 0 {
-                unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
+            // 窗口可能还没建好。这时候把消息丢掉，通道里的「显示图标」就再也不会被读到。
+            for _ in 0..50 {
+                let h = posted.load(Ordering::Acquire);
+                if h != 0 {
+                    unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
             }
         });
         let icon_ready = Arc::new(AtomicBool::new(false));
         let ready = icon_ready.clone();
+        let want_visible = Arc::new(AtomicBool::new(false));
+        let want = want_visible.clone();
         thread::Builder::new()
             .name("padada-tray".into())
-            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot, ready))
+            .spawn(move || tray_thread(cmd_rx, ev_tx, wake, slot, ready, want))
             .ok();
-        (connected_tray_with_kick(cmd_tx, kick, icon_ready), ev_rx)
+        (
+            connected_tray_with_kick(cmd_tx, kick, icon_ready, want_visible),
+            ev_rx,
+        )
     }
 }
 
@@ -99,6 +119,7 @@ fn tray_thread(
     wake: Arc<dyn Fn() + Send + Sync>,
     hwnd_slot: Arc<AtomicIsize>,
     icon_ready: Arc<AtomicBool>,
+    want_visible: Arc<AtomicBool>,
 ) {
     let hwnd = unsafe { create_message_window() };
     if hwnd.is_null() {
@@ -113,18 +134,45 @@ fn tray_thread(
         );
     }
     hwnd_slot.store(hwnd as isize, Ordering::Release);
-    let icon = unsafe { brand_icon() };
+    let icon = unsafe { tray_icon::load() };
+    trace(&format!("tray thread hwnd={hwnd:?} icon={icon:?}"));
     let mut menu: HMENU = std::ptr::null_mut();
-    let mut added = false;
-    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added, &icon_ready);
+    let mut visible = false;
+    apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut visible, &icon_ready);
+    visible = want_visible.load(Ordering::Acquire);
+    if visible && !icon_ready.load(Ordering::Acquire) {
+        ensure_icon(hwnd, icon, true, &icon_ready);
+    }
+    unsafe {
+        let name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
+        TASKBAR_CREATED.store(RegisterWindowMessageW(name.as_ptr()), Ordering::Release);
+        // Explorer 未就绪时第一次 NIM_ADD 会失败；图标被清掉后也靠它补挂。
+        SetTimer(hwnd, RETRY_TIMER, 1500, None);
+    }
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
-        let got = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
+        // hwnd 传空：定时器、广播和 PostMessage 都收得到。
+        // 只滤这一扇窗时，HWND 上的 WM_TIMER 有时进不了队列，重试就永远不跑。
+        let got = unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) };
         if got == 0 || got == -1 {
             break;
         }
-        if msg.message == WM_TRAY_CMD {
-            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut added, &icon_ready);
+        if msg.message == WM_TRAY_CMD
+            || msg.message == WM_TRAY_RECREATE
+            || (msg.message == WM_TIMER && msg.wParam == RETRY_TIMER)
+        {
+            // 定时器也要读通道：万一叫醒消息丢了，1.5 秒内仍能把图标挂上。
+            // 显隐以原子为准。通道里的指令可能整条都没送到，原子是同一次请求写上的。
+            if msg.message == WM_TRAY_RECREATE {
+                icon_ready.store(false, Ordering::Release);
+            }
+            apply_commands(&cmd_rx, hwnd, icon, &mut menu, &mut visible, &icon_ready);
+            visible = want_visible.load(Ordering::Acquire);
+            if visible && !icon_ready.load(Ordering::Acquire) {
+                ensure_icon(hwnd, icon, true, &icon_ready);
+            } else if !visible && icon_ready.load(Ordering::Acquire) {
+                ensure_icon(hwnd, icon, false, &icon_ready);
+            }
             continue;
         }
         unsafe {
@@ -139,14 +187,18 @@ fn apply_commands(
     hwnd: HWND,
     icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
     menu: &mut HMENU,
-    added: &mut bool,
+    visible: &mut bool,
     ready: &AtomicBool,
 ) {
     while let Ok(cmd) = cmd_rx.try_recv() {
-        let TrayCommand::SetVisible { visible, labels } = cmd;
+        let TrayCommand::SetVisible {
+            visible: next,
+            labels,
+        } = cmd;
+        *visible = next;
         *menu = rebuild_menu(*menu, &labels);
         MENU.with(|slot| *slot.borrow_mut() = *menu);
-        *added = set_icon(hwnd, icon, visible, *added, ready);
+        ensure_icon(hwnd, icon, next, ready);
     }
 }
 
@@ -159,17 +211,19 @@ unsafe fn create_message_window() -> HWND {
         ..std::mem::zeroed()
     };
     RegisterClassW(&class);
-    // HWND_MESSAGE：只收消息、不出现在屏幕上。
+    // 必须是顶层窗口。`HWND_MESSAGE` 收不到 Explorer 重启时的 `TaskbarCreated`
+    // 广播，图标被清掉之后就再也挂不回去。这里建一扇 0×0、不显示、不进任务栏的
+    // 弹出窗，只用来收消息。
     CreateWindowExW(
-        0,
+        WS_EX_TOOLWINDOW,
         CLASS_NAME.as_ptr(),
         std::ptr::null(),
+        WS_POPUP,
         0,
         0,
         0,
         0,
-        0,
-        windows_sys::Win32::UI::WindowsAndMessaging::HWND_MESSAGE,
+        std::ptr::null_mut(),
         std::ptr::null_mut(),
         instance,
         std::ptr::null(),
@@ -204,17 +258,28 @@ fn append(menu: HMENU, id: usize, text: &str) {
     }
 }
 
-fn set_icon(
+/// 排障日志：PADADA_DEBUG_TRAY=1 时把每一次托盘 API 的返回值写进
+/// %TEMP%\padada-tray.log。默认关闭，一个字节都不写。
+fn trace(msg: &str) {
+    use std::io::Write;
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !ON.get_or_init(|| std::env::var_os("PADADA_DEBUG_TRAY").is_some()) {
+        return;
+    }
+    let p = std::env::temp_dir().join("padada-tray.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+fn notify_data(
     hwnd: HWND,
     icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
-    visible: bool,
-    added: bool,
-    ready: &AtomicBool,
-) -> bool {
+) -> NOTIFYICONDATAW {
     let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
-    data.uID = 1;
+    data.uID = ICON_ID;
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = CALLBACK_MSG;
     data.hIcon = icon;
@@ -222,101 +287,89 @@ fn set_icon(
     for (i, unit) in tip.encode_utf16().take(127).enumerate() {
         data.szTip[i] = unit;
     }
+    data
+}
+
+fn trace_icon_rect(hwnd: HWND) {
+    if std::env::var_os("PADADA_DEBUG_TRAY").is_none() {
+        return;
+    }
+    let mut id: NOTIFYICONIDENTIFIER = unsafe { std::mem::zeroed() };
+    id.cbSize = std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32;
+    id.hWnd = hwnd;
+    id.uID = 1;
+    let mut rect: windows_sys::Win32::Foundation::RECT = unsafe { std::mem::zeroed() };
+    let hr = unsafe { Shell_NotifyIconGetRect(&id, &mut rect) };
+    trace(&format!(
+        "icon rect hr=0x{hr:08X} {},{},{},{}",
+        rect.left, rect.top, rect.right, rect.bottom
+    ));
+}
+
+fn ensure_icon(
+    hwnd: HWND,
+    icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+    visible: bool,
+    ready: &AtomicBool,
+) -> bool {
+    let data = notify_data(hwnd, icon);
     unsafe {
-        if visible && !added {
-            // 只有系统真的收下图标才算「已添加」。低完整性（UIPI）或
-            // Explorer 未就绪时这里会失败，上层要靠 `icon_ready()` 决定
-            // 关闭窗口时能不能藏起来。
-            let ok = Shell_NotifyIconW(NIM_ADD, &data) != 0;
-            ready.store(ok, Ordering::Release);
-            ok
-        } else if !visible && added {
+        if !visible {
             Shell_NotifyIconW(NIM_DELETE, &data);
             ready.store(false, Ordering::Release);
-            false
-        } else {
-            added
+            return false;
         }
+        if icon.is_null() {
+            trace("icon is null");
+            ready.store(false, Ordering::Release);
+            return false;
+        }
+        let modify = Shell_NotifyIconW(NIM_MODIFY, &data);
+        let modify_err = GetLastError();
+        trace(&format!("NIM_MODIFY={modify} err={modify_err} icon={icon:?}"));
+        if modify != 0 {
+            ready.store(true, Ordering::Release);
+            return true;
+        }
+        let mut add = Shell_NotifyIconW(NIM_ADD, &data);
+        let mut add_err = GetLastError();
+        trace(&format!("NIM_ADD={add} err={add_err}"));
+        if add == 0 {
+            let fallback = tray_icon::system_icon();
+            if !fallback.is_null() {
+                let mut retry = data;
+                retry.hIcon = fallback;
+                add = Shell_NotifyIconW(NIM_ADD, &retry);
+                add_err = GetLastError();
+                trace(&format!("NIM_ADD fallback={add} err={add_err} icon={fallback:?}"));
+            }
+        }
+        let ok = add != 0;
+        ready.store(ok, Ordering::Release);
+        if ok {
+            trace_icon_rect(hwnd);
+        }
+        ok
     }
 }
 
-/// 托盘图标用关于页同一张品牌图，缩到系统小图标的像素尺寸。
-///
-/// 蒙版必须全 0。`CreateBitmap` 传空指针时位图内容是未初始化的，
-/// 托盘会把那些随机位当成透明，图标就发花。
-unsafe fn brand_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    let side = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
-    let Some(rgba) = brand_pixels(side) else {
-        return std::ptr::null_mut();
-    };
-    icon_from_bgra(side, &rgba)
-}
-
-fn brand_pixels(side: u32) -> Option<Vec<u8>> {
-    let src = image::load_from_memory(include_bytes!(
-        "../../../padada-ui/assets/brand/app-icon.png"
-    ))
-    .ok()?;
-    let fitted = src.resize_exact(side, side, image::imageops::FilterType::Lanczos3);
-    let rgba = fitted.to_rgba8();
-    let mut bgra = Vec::with_capacity((side * side * 4) as usize);
-    for px in rgba.pixels() {
-        let a = px[3] as u16;
-        // 托盘要的是预乘 BGRA，否则圆角边缘会出一圈黑边。
-        bgra.push((px[2] as u16 * a / 255) as u8);
-        bgra.push((px[1] as u16 * a / 255) as u8);
-        bgra.push((px[0] as u16 * a / 255) as u8);
-        bgra.push(px[3]);
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let created = TASKBAR_CREATED.load(Ordering::Relaxed);
+    if created != 0 && msg == created {
+        PostMessageW(hwnd, WM_TRAY_RECREATE, 0, 0);
+        return 0;
     }
-    Some(bgra)
-}
-
-unsafe fn icon_from_bgra(side: u32, bgra: &[u8]) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    let mut info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: side as i32,
-            biHeight: -(side as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..std::mem::zeroed()
-        },
-        ..std::mem::zeroed()
-    };
-    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-    let color = CreateDIBSection(
-        std::ptr::null_mut(),
-        &mut info,
-        DIB_RGB_COLORS,
-        &mut bits,
-        std::ptr::null_mut(),
-        0,
-    );
-    if color.is_null() || bits.is_null() {
-        return std::ptr::null_mut();
-    }
-    std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
-    let mask_stride = ((side as usize + 31) / 32) * 4;
-    let mask_bits = vec![0u8; mask_stride * side as usize];
-    let mask = CreateBitmap(side as i32, side as i32, 1, 1, mask_bits.as_ptr().cast());
-    let icon_info = ICONINFO {
-        fIcon: 1,
-        xHotspot: 0,
-        yHotspot: 0,
-        hbmMask: mask,
-        hbmColor: color,
-    };
-    let icon = CreateIconIndirect(&icon_info);
-    DeleteObject(color);
-    DeleteObject(mask);
-    icon
-}
-
-unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == CALLBACK_MSG {
         let mouse = lparam as u32;
-        if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP {
+        // 双击图标：把主窗口拉到前台。单击仍是菜单。
+        if mouse == WM_LBUTTONDBLCLK {
+            send_action(hwnd, TrayAction::Settings);
+        } else if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP {
             show_menu(hwnd);
         }
         return 0;
@@ -337,19 +390,25 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             _ => None,
         };
         if let Some(action) = action {
-            let raw = windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
-                hwnd,
-                windows_sys::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
-            );
-            if raw != 0 {
-                let slot = &*(raw as *const TraySlot);
-                let _ = slot.tx.send(action);
-                (slot.wake)();
-            }
+            send_action(hwnd, action);
         }
         return 0;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+fn send_action(hwnd: HWND, action: TrayAction) {
+    unsafe {
+        let raw = windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+            hwnd,
+            windows_sys::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+        );
+        if raw != 0 {
+            let slot = &*(raw as *const TraySlot);
+            let _ = slot.tx.send(action);
+            (slot.wake)();
+        }
+    }
 }
 
 unsafe fn show_menu(hwnd: HWND) {
@@ -360,7 +419,15 @@ unsafe fn show_menu(hwnd: HWND) {
     let mut pt = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     SetForegroundWindow(hwnd);
-    TrackPopupMenu(menu, TPM_BOTTOMALIGN | TPM_LEFTALIGN, pt.x, pt.y, 0, hwnd, std::ptr::null());
+    TrackPopupMenu(
+        menu,
+        TPM_BOTTOMALIGN | TPM_LEFTALIGN,
+        pt.x,
+        pt.y,
+        0,
+        hwnd,
+        std::ptr::null(),
+    );
     PostMessageW(hwnd, WM_NULL, 0, 0);
 }
 

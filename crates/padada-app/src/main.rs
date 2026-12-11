@@ -156,6 +156,17 @@ fn initial_mode() -> Option<app::Mode> {
     Some(app::Mode::Settings)
 }
 
+/// 窗口图标：品牌图解码成 RGBA8，交给外壳设到每个原生窗口上。
+///
+/// 不依赖 exe 资源是否被 Explorer 认出来：任务栏、Alt-Tab、窗口缩略图
+/// 读的都是这张图。解码失败只是没有图标，不影响启动。
+fn window_icon() -> Option<(u32, u32, Vec<u8>)> {
+    let img = image::load_from_memory(include_bytes!("../../padada-ui/assets/brand/app-icon.png"))
+        .ok()?
+        .to_rgba8();
+    Some((img.width(), img.height(), img.into_raw()))
+}
+
 /// 发行版是 GUI 子系统、panic=abort：崩溃时 stderr 没人看得到。
 /// 装一个 panic hook 把现场写进数据目录的 crash.log，方便事后定位。
 fn install_crash_log() {
@@ -287,6 +298,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         decorations: false,
         resizable: false,
         always_on_top: true,
+        icon: window_icon(),
     };
     if matches!(initial, Some(app::Mode::Settings)) {
         let w = padada_ui::layout::WINDOW_W;

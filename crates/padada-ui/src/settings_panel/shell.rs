@@ -1,19 +1,18 @@
 //! 设置窗口外壳：自绘窗口、侧栏、内容面板、滚动条与右键菜单。
 
+use egui::{
+    pos2, vec2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+};
 use padada_core::i18n::tr;
 use padada_core::Lang;
-use egui::{
-    pos2, vec2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder,
-};
 
 use crate::layout::content::{
     BOTTOM as CONTENT_BOTTOM, PANEL_BOTTOM, PANEL_PAD, PANEL_RADIUS, PANEL_RIGHT, PANEL_TOP,
     PANEL_X, SCROLLBAR_BOTTOM, SCROLLBAR_INSET, SCROLLBAR_W,
 };
 use crate::layout::side::{
-    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_DY, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT,
-    PAD as SIDE_PAD, QUIT_CENTER_Y, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
+    BOTTOM as SIDE_BOTTOM, GROUP_GAP, ICON_DY, ICON_LEFT, ITEM_GAP, ITEM_H, ITEM_INSET,
+    ITEM_INSET_RIGHT, PAD as SIDE_PAD, QUIT_CENTER_Y, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
 };
 use crate::layout::WINDOW_RADIUS;
 use crate::nav_icons::{self, NavIcon};
@@ -41,8 +40,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
 
     // 整窗不透明、四角不挖空。以前靠透明窗口做圆角，在 Windows 上
     // 分层合成会让拖动和点击发黏，所以外壳改成铺满矩形。
-    ui.painter()
-        .rect_filled(full, cr(0), theme::window_bg());
+    ui.painter().rect_filled(full, cr(0), theme::window_bg());
     ui.painter().rect_stroke(
         full,
         cr(0),
@@ -61,8 +59,25 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         theme::titlebar_bg(),
         theme::titlebar_bg_right(),
     );
-    widgets::paint_corner_arcs(ui.painter(), bar_in, WINDOW_RADIUS as f32, theme::window_bg());
-    let drag = ui.interact(bar, ui.scope_id().with("settings-drag"), Sense::drag());
+    widgets::paint_corner_arcs(
+        ui.painter(),
+        bar_in,
+        WINDOW_RADIUS as f32,
+        theme::window_bg(),
+    );
+    // 关闭钮的矩形先算出来，拖拽区把它挖掉。
+    // 否则两个 Sense 区域重叠，按下时谁先拿到指针取决于 egui 的注册顺序，
+    // 表现为「偶尔点关闭变成了拖窗口」。
+    let close_rect = (!view.window_controls_left).then(|| close_button_rect(full));
+    let drag_rect = match close_rect {
+        Some(r) => Rect::from_min_max(bar.min, pos2(r.left(), bar.max.y)),
+        None => bar,
+    };
+    let drag = ui.interact(
+        drag_rect,
+        ui.scope_id().with("settings-drag"),
+        Sense::drag(),
+    );
     if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
@@ -71,8 +86,10 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     // 产品名画在控件让出来的那一侧。
     if view.window_controls_left {
         paint_title_pill(ui, full);
-    } else if paint_close_button(ui, full) {
-        actions.push(SettingsAction::Close);
+    } else if let Some(rect) = close_rect {
+        if paint_close_button(ui, rect) {
+            actions.push(SettingsAction::Close);
+        }
     }
     paint_title_name(ui, full, lang, view.window_controls_left);
 
@@ -133,7 +150,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                     for (i, tab) in SettingsTab::ALL.iter().enumerate() {
                         if i > 0 {
-                            ui.add_space(if tab.starts_group() { GROUP_GAP } else { ITEM_GAP });
+                            ui.add_space(if tab.starts_group() {
+                                GROUP_GAP
+                            } else {
+                                ITEM_GAP
+                            });
                         }
                         // 原版每组之间有一条 1px 淡线：缺了它，三组会连成一片。
                         if i > 0 && tab.starts_group() {
@@ -160,7 +181,8 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                             // ScrollArea 内的 clip 在 allocate 那一帧还没更新，会误判成
                             // "看不见"，于是打开「录制」这种第 5 项时列表也被拽走，
                             // 侧栏首项从「通用」变成「录制」——整窗对比一眼就不一样。
-                            let visible = (list_rect.height() / (ITEM_H + ITEM_GAP)).floor() as usize;
+                            let visible =
+                                (list_rect.height() / (ITEM_H + ITEM_GAP)).floor() as usize;
                             if i + 1 > visible {
                                 // **最小位移**：只把项送到列表**底边**就停，不顶到列表最上面。
                                 // 真机点第 11 项「权限」时，权限落在 y≈380、贴着列表底沿
@@ -182,7 +204,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         pos2(panel.min.x + ITEM_INSET, QUIT_CENTER_Y - ITEM_H / 2.0),
         vec2(panel.width() - ITEM_INSET - ITEM_INSET_RIGHT, ITEM_H),
     );
-    let exit_resp = ui.interact(exit_rect, ui.scope_id().with("settings-exit"), Sense::click());
+    let exit_resp = ui.interact(
+        exit_rect,
+        ui.scope_id().with("settings-exit"),
+        Sense::click(),
+    );
     paint_quit_item(ui, exit_rect, lang, exit_resp.hovered());
     if exit_resp.clicked() {
         actions.push(SettingsAction::Close);
@@ -195,7 +221,8 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         pos2(panel.max.x + PANEL_X, full.min.y + PANEL_TOP),
         pos2(full.max.x - PANEL_RIGHT, full.max.y - PANEL_BOTTOM),
     );
-    ui.painter().rect_filled(content_panel, cr(PANEL_RADIUS), theme::content_panel());
+    ui.painter()
+        .rect_filled(content_panel, cr(PANEL_RADIUS), theme::content_panel());
     ui.painter().rect_stroke(
         content_panel,
         cr(PANEL_RADIUS),
@@ -248,7 +275,10 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         ui.ctx()
             .data_mut(|d| d.insert_temp(stick_id, offset > 9000.0));
     }
-    let stick = ui.ctx().data(|d| d.get_temp::<bool>(stick_id)).unwrap_or(false);
+    let stick = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(stick_id))
+        .unwrap_or(false);
     if stick {
         scroll = scroll.stick_to_bottom(true);
     } else if let Some(offset) = init_offset {
@@ -260,25 +290,25 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         scroll = scroll.vertical_scroll_offset(target);
     }
     let sc = scroll.show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
-            match *view.tab {
-                SettingsTab::General => general(ui, view, &mut actions),
-                SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),
-                SettingsTab::Toolbar => toolbar_tab(ui, view, &mut actions),
-                SettingsTab::Capture => capture_tab(ui, view, &mut actions),
-                SettingsTab::Recording => recording_tab(ui, view, &mut actions),
-                SettingsTab::History => history_tab(ui, view, &mut actions),
-                SettingsTab::Files => files_tab(ui, view, &mut actions),
-                SettingsTab::ImageHost => imagehost_tab(ui, view, &mut actions),
-                SettingsTab::About => about(ui, view),
-                SettingsTab::Permission => permission_tab(ui, view, &mut actions),
-                SettingsTab::Ocr => ocr_tab(ui, view, &mut actions),
-                SettingsTab::Translate => translate_tab(ui, view, &mut actions),
-            }
-            // 滚动内容底部内边距：真机滚到底时最后一张卡底距视口底 14px
-            // （卡3 底 523、视口底 537）。不写死在各页，统一放这里。
-            ui.add_space(crate::layout::content::SCROLL_PAD_BOTTOM);
-        });
+        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+        match *view.tab {
+            SettingsTab::General => general(ui, view, &mut actions),
+            SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),
+            SettingsTab::Toolbar => toolbar_tab(ui, view, &mut actions),
+            SettingsTab::Capture => capture_tab(ui, view, &mut actions),
+            SettingsTab::Recording => recording_tab(ui, view, &mut actions),
+            SettingsTab::History => history_tab(ui, view, &mut actions),
+            SettingsTab::Files => files_tab(ui, view, &mut actions),
+            SettingsTab::ImageHost => imagehost_tab(ui, view, &mut actions),
+            SettingsTab::About => about(ui, view),
+            SettingsTab::Permission => permission_tab(ui, view, &mut actions),
+            SettingsTab::Ocr => ocr_tab(ui, view, &mut actions),
+            SettingsTab::Translate => translate_tab(ui, view, &mut actions),
+        }
+        // 滚动内容底部内边距：真机滚到底时最后一张卡底距视口底 14px
+        // （卡3 底 523、视口底 537）。不写死在各页，统一放这里。
+        ui.add_space(crate::layout::content::SCROLL_PAD_BOTTOM);
+    });
 
     // 滚动条：纵向与**滚动视口**完全重合（track 顶 93、底 536），
     // 横向贴面板右描边内 3px（条 x 732..742）；需要滚动时**常显**（真机就是常显），
@@ -295,16 +325,9 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
     );
     let cur_off = sc.state.clamped_offset().y;
     let view_h = track.height();
-    widgets::paint_scrollbar(
-        ui.painter(),
-        track,
-        cur_off,
-        sc.content_size.y,
-        view_h,
-    );
+    widgets::paint_scrollbar(ui.painter(), track, cur_off, sc.content_size.y, view_h);
     // 命中区与绘制共用 `scrollbar_thumb` 的几何：画在哪就能在哪按下去。
-    if let Some(target) =
-        widgets::scrollbar_interact(ui, track, cur_off, sc.content_size.y, view_h)
+    if let Some(target) = widgets::scrollbar_interact(ui, track, cur_off, sc.content_size.y, view_h)
     {
         ui.ctx().data_mut(|d| d.insert_temp(sb_drag_id, target));
         ui.ctx().request_repaint();
@@ -334,8 +357,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             crate::context_menu::Outcome::Dismissed => {
                 actions.push(SettingsAction::ToolbarMenuClose);
             }
-            crate::context_menu::Outcome::Open
-            | crate::context_menu::Outcome::Chosen(_) => {}
+            crate::context_menu::Outcome::Open | crate::context_menu::Outcome::Chosen(_) => {}
         }
     }
 
@@ -380,25 +402,32 @@ fn paint_title_pill(ui: &Ui, full: Rect) {
     }
 }
 
-/// Windows 习惯：标题栏右上角的关闭钮，悬停变红底白 ×；点击 = 关闭设置窗口。
-fn paint_close_button(ui: &Ui, full: Rect) -> bool {
+/// Windows 关闭钮的矩形。拖拽区与绘制共用这一份几何，避免重复算式。
+fn close_button_rect(full: Rect) -> Rect {
     use crate::layout::side as sl;
-    let rect = Rect::from_min_size(
+    Rect::from_min_size(
         pos2(
             full.right() - sl::TITLE_CLOSE_INSET_R - sl::TITLE_CLOSE_W,
             full.top() + (sl::TOP - sl::TITLE_CLOSE_H) / 2.0,
         ),
         vec2(sl::TITLE_CLOSE_W, sl::TITLE_CLOSE_H),
-    );
+    )
+}
+
+/// Windows 习惯：标题栏右上角的关闭钮，悬停变红底白 ×；点击 = 关闭设置窗口。
+fn paint_close_button(ui: &Ui, rect: Rect) -> bool {
+    use crate::layout::side as sl;
     let resp = ui.interact(rect, ui.scope_id().with("settings-close"), Sense::click());
     let p = ui.painter();
     if resp.hovered() {
         p.rect_filled(rect, cr(sl::TITLE_CLOSE_RADIUS), theme::traffic_close());
     }
+    // 常态用正文色而不是次级灰：深色顶栏上灰 × 几乎看不见，
+    // 用户会以为「右上角没有关闭按钮」。
     let ink = if resp.hovered() {
         Color32::WHITE
     } else {
-        theme::text_dim()
+        theme::text()
     };
     let c = rect.center();
     let a = sl::TITLE_CLOSE_ARM;
@@ -412,7 +441,14 @@ fn paint_close_button(ui: &Ui, full: Rect) -> bool {
 ///
 /// 图标颜色来自 `NavIcon::tint()`，底衬由 `widgets::paint_icon_chip` 统一绘制，
 /// 本函数只管"这颗图标放在哪、什么状态"，不再关心色值与圆角。
-fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: bool, hovered: bool) {
+fn paint_nav_item(
+    ui: &Ui,
+    rect: Rect,
+    tab: SettingsTab,
+    lang: Lang,
+    selected: bool,
+    hovered: bool,
+) {
     let p = ui.painter();
     if selected {
         p.rect_filled(rect, cr(10), theme::nav_selected());
@@ -434,7 +470,11 @@ fn paint_nav_item(ui: &Ui, rect: Rect, tab: SettingsTab, lang: Lang, selected: b
         Align2::LEFT_CENTER,
         tab.title(lang),
         theme::text_body_medium(),
-        if selected { Color32::WHITE } else { theme::text() },
+        if selected {
+            Color32::WHITE
+        } else {
+            theme::text()
+        },
     );
 }
 

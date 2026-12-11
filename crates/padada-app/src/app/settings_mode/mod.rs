@@ -2,12 +2,12 @@
 
 use std::time::{Duration, Instant};
 
+use egui::{Key, Ui};
 use padada_core::shortcut::{Trigger, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
 use padada_platform::{hotkey, storage};
-use padada_ui::settings_panel::{self, SettingsAction, SettingsTab, SettingsView};
 use padada_ui::keymap;
+use padada_ui::settings_panel::{self, SettingsAction, SettingsTab, SettingsView};
 use padada_ui::theme;
-use egui::{Key, Ui};
 
 use super::{App, APP_VERSION};
 
@@ -49,7 +49,10 @@ impl App {
             || self.dir_labels_src.0 != self.settings.save_dir
             || self.dir_labels_src.1 != self.settings.record_dir;
         if stale {
-            self.dir_labels_src = (self.settings.save_dir.clone(), self.settings.record_dir.clone());
+            self.dir_labels_src = (
+                self.settings.save_dir.clone(),
+                self.settings.record_dir.clone(),
+            );
             let save = self
                 .settings
                 .save_dir
@@ -79,10 +82,13 @@ impl App {
             height: ph,
         };
 
-        let record_system_audio_available = padada_platform::record::record_system_audio_supported();
+        let record_system_audio_available =
+            padada_platform::record::record_system_audio_supported();
         let record_microphone_available = padada_platform::record::record_microphone_supported();
         // 设备枚举是系统调用，只在进入录制页的那一帧做。离开该页后清掉，下次进来再问。
-        if record_microphone_available && self.settings_tab == settings_panel::SettingsTab::Recording {
+        if record_microphone_available
+            && self.settings_tab == settings_panel::SettingsTab::Recording
+        {
             if !self.mic_devices_ready {
                 self.mic_device_names = padada_platform::input_devices();
                 self.mic_devices_ready = true;
@@ -201,7 +207,7 @@ impl App {
                 }
                 SettingsAction::Close => {
                     self.persist_settings();
-                    self.go_hidden(&ctx);
+                    padada_shell::App::on_close(self, &ctx);
                 }
                 SettingsAction::ClearHistory => {
                     storage::clear_history();
@@ -254,7 +260,9 @@ impl App {
                         }
                     });
                     if let Some(path) = file {
-                        let _ = padada_platform::shell::open_in_file_manager(std::path::Path::new(&path));
+                        let _ = padada_platform::shell::open_in_file_manager(std::path::Path::new(
+                            &path,
+                        ));
                     } else {
                         self.open_history_doc(&ctx, &id);
                     }
@@ -474,7 +482,8 @@ impl App {
             && self.recording_tool.is_none()
             && self.toolbar_menu.is_none()
             && ctx.input(|i| i.key_pressed(Key::Escape))
-        {            self.persist_settings();
+        {
+            self.persist_settings();
             self.go_hidden(&ctx);
         }
     }
@@ -486,7 +495,8 @@ impl App {
         if let Some(e) = self.history.iter().find(|e| e.id == id) {
             if e.kind == padada_core::history::HistoryKind::File {
                 if let Some(path) = &e.path {
-                    match padada_platform::clipboard::copy_files(&[std::path::PathBuf::from(path)]) {
+                    match padada_platform::clipboard::copy_files(&[std::path::PathBuf::from(path)])
+                    {
                         Ok(()) => {
                             copied = true;
                             self.toast_copied("已复制文件引用");
