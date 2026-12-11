@@ -189,7 +189,9 @@ unsafe fn create_message_window() -> HWND {
         ..std::mem::zeroed()
     };
     RegisterClassW(&class);
-    // HWND_MESSAGE：只收消息、不出现在屏幕上。
+    // 必须是顶层窗口（不能是 HWND_MESSAGE）：Explorer 重启的 `TaskbarCreated` 是
+    // 广播消息，消息-only 窗口收不到，托盘图标从此消失。这里建一个 0×0、不可见的
+    // 普通顶层窗口，既不上屏，又能收到广播。
     CreateWindowExW(
         0,
         CLASS_NAME.as_ptr(),
@@ -199,7 +201,7 @@ unsafe fn create_message_window() -> HWND {
         0,
         0,
         0,
-        windows_sys::Win32::UI::WindowsAndMessaging::HWND_MESSAGE,
+        std::ptr::null_mut(),
         std::ptr::null_mut(),
         instance,
         std::ptr::null(),
