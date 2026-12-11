@@ -289,7 +289,8 @@ pub fn paint_annotation(
                 } else {
                     a.points.clone()
                 };
-                let pts: Vec<egui::Pos2> = src.iter().map(|p| rp(*p)).collect();
+                let rotate = a.point_rotator();
+                let pts: Vec<egui::Pos2> = src.iter().map(|p| to_screen(rotate(*p))).collect();
                 let w = if matches!(a.kind, AnnotationKind::Highlighter) {
                     width * 4.0
                 } else {
@@ -516,11 +517,6 @@ pub fn paint_annotation(
             }
         }
     }
-
-    // 选中态：虚线包围盒 + 四角手柄
-    let b = a.bounds();
-    let br = ERect::from_min_max(to_screen(Pt::new(b.x, b.y)), to_screen(Pt::new(b.right(), b.bottom())));
-    let _ = br;
 }
 
 /// 镜片环宽（屏幕点）。

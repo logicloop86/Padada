@@ -354,7 +354,7 @@ impl Annotation {
 
     /// 手绘笔触：按点序号做确定性抖动，预览与导出共用。
     pub fn sketch_points(&self, phase: f32) -> Vec<Pt> {
-        let amp = (self.width * 0.35).clamp(0.6, 2.2);
+        let amp = self.sketch_amplitude();
         let last = self.points.len().saturating_sub(1);
         self.points
             .iter()
@@ -370,12 +370,28 @@ impl Annotation {
             .collect()
     }
 
+    fn sketch_amplitude(&self) -> f32 {
+        (self.width * 0.35).clamp(0.6, 2.2)
+    }
+
+    /// 一条笔迹每帧要变换成百上千个点：把旋转角与枢轴提前算一次，
+    /// 避免每个点都重算 `rotation_center()`（要遍历整条笔迹求包围盒）。
+    pub fn point_rotator(&self) -> impl Fn(Pt) -> Pt {
+        let angle = self.rotation;
+        let center = if angle.abs() < 0.0001 {
+            Pt::ZERO
+        } else {
+            self.rotation_center()
+        };
+        move |p| rotate_around(p, center, angle)
+    }
+
     pub fn rotation_center(&self) -> Pt {
         self.base_bounds().center()
     }
 
     pub fn rotate_point(&self, p: Pt) -> Pt {
-        rotate_around(p, self.rotation_center(), self.rotation)
+        self.point_rotator()(p)
     }
 
     pub fn unrotate_point(&self, p: Pt) -> Pt {
@@ -436,6 +452,20 @@ impl Annotation {
     /// 旋转前的轴对齐包围盒（命中测试、旋转中心用）。
     pub fn base_bounds(&self) -> Rect {
         match &self.kind {
+            AnnotationKind::Pen | AnnotationKind::Highlighter => {
+                let Some((&first, rest)) = self.points.split_first() else { return Rect::ZERO };
+                let (mut min, mut max) = (first, first);
+                for p in rest {
+                    min.x = min.x.min(p.x);
+                    min.y = min.y.min(p.y);
+                    max.x = max.x.max(p.x);
+                    max.y = max.y.max(p.y);
+                }
+                let highlighter = matches!(self.kind, AnnotationKind::Highlighter);
+                let width = if highlighter { self.width * 4.0 } else { self.width };
+                let jitter = if self.sketch && !highlighter { self.sketch_amplitude() } else { 0.0 };
+                Rect::from_points(min, max).expand(width.max(2.0) * 0.5 + jitter + 2.0)
+            }
             AnnotationKind::Text(t) => {
                 let anchor = self.points.first().copied().unwrap_or(Pt::ZERO);
                 let w = (t.chars().count() as f32) * self.font_size * 0.62;
@@ -725,6 +755,65 @@ pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn returning_stroke_bounds_include_every_turn_and_the_stroke_edges() {
+        let points = vec![
+            Pt::new(10.0, 10.0),
+            Pt::new(-30.0, 60.0),
+            Pt::new(80.0, -15.0),
+            Pt::new(10.0, 10.0),
+        ];
+        for (kind, radius) in [(AnnotationKind::Pen, 4.0), (AnnotationKind::Highlighter, 16.0)] {
+            let mut stroke = Annotation::new(1, kind, points.clone());
+            stroke.width = 8.0;
+            for angle in [0.0, 0.7] {
+                stroke.rotation = angle;
+                let bounds = stroke.bounds();
+                // 下界：每个折返点连同笔触半径都必须在框内。
+                for &point in &stroke.points {
+                    let p = stroke.rotate_point(point);
+                    for probe in [
+                        Pt::new(p.x - radius, p.y),
+                        Pt::new(p.x + radius, p.y),
+                        Pt::new(p.x, p.y - radius),
+                        Pt::new(p.x, p.y + radius),
+                    ] {
+                        assert!(bounds.contains(probe), "bounds miss a stroke edge point");
+                    }
+                }
+                // 上界：框只包住这一条笔迹，不许退化成整张画布。
+                assert!(!bounds.contains(Pt::new(500.0, 500.0)));
+                assert!(bounds.w < 240.0 && bounds.h < 240.0);
+            }
+        }
+    }
+
+    #[test]
+    fn selection_contains_rendered_curved_ink() {
+        for (kind, sketch) in [(AnnotationKind::Pen, false), (AnnotationKind::Pen, true),
+            (AnnotationKind::Highlighter, false)] {
+            let mut stroke = Annotation::new(1, kind, vec![
+                Pt::new(80.0, 80.0), Pt::new(45.0, 50.0), Pt::new(120.0, 100.0),
+                Pt::new(100.0, 125.0), Pt::new(80.0, 80.0),
+            ]);
+            stroke.width = 7.0;
+            stroke.sketch = sketch;
+            stroke.rotation = 0.4;
+            let bounds = stroke.bounds();
+            let mut doc = crate::Doc::new(image::RgbaImage::new(180, 180));
+            doc.annotations.push(stroke);
+            let rendered = crate::export::render(&doc);
+            let mut ink_count = 0;
+            for (x, y, pixel) in rendered.enumerate_pixels() {
+                if pixel[3] != 0 {
+                    ink_count += 1;
+                    assert!(bounds.contains(Pt::new(x as f32 + 0.5, y as f32 + 0.5)));
+                }
+            }
+            assert!(ink_count > 0);
+        }
+    }
 
     #[test]
     fn curve_midpoint_is_offset_from_straight_line() {

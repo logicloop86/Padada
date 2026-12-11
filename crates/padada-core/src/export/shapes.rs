@@ -414,8 +414,9 @@ pub(super) fn draw_annotation(pixmap: &mut Pixmap, a: &Annotation) {
                 } else {
                     a.points.clone()
                 };
+                let rotate = a.point_rotator();
                 for p in &mut pts {
-                    *p = a.rotate_point(*p);
+                    *p = rotate(*p);
                 }
                 if let Some(path) = polyline_path(&pts, false) {
                     let width = if matches!(a.kind, AnnotationKind::Highlighter) {
