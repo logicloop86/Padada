@@ -63,6 +63,15 @@ impl App {
         {
             self.tool = Tool::Select;
         }
+        // A selection can survive paste or text editing while a drawing tool is active.
+        // Resolve ownership before the tool can start its own single-object gesture.
+        let group_interior = pressed && !additive && self.multi.len() > 1
+            && !over_action_controls && self.text_editor.is_none()
+            && self.doc.as_ref().and_then(|d| self.multi_bounds(d))
+                .zip(pointer).is_some_and(|(b, p)| image_rect.contains(p) && b.contains(map.to_image(p)));
+        if group_interior {
+            self.tool = Tool::Select;
+        }
         let tool = self.tool;
         let color = theme::to_rgba(self.color);
         let width = self.width;
@@ -229,9 +238,6 @@ impl App {
             }
         }
 
-        let group_interior = pressed && tool == Tool::Select && !additive && self.multi.len() > 1
-            && self.doc.as_ref().and_then(|d| self.multi_bounds(d))
-                .zip(pointer).is_some_and(|(b, p)| b.contains(map.to_image(p)));
         let mut live_begin: Option<Vec<u64>> = None;
         {
             let Some(doc) = self.doc.as_mut() else { return };
@@ -288,10 +294,15 @@ impl App {
                                         start_dist,
                                     };
                                 } else {
-                                    let hit = doc.hit_test(ip, 4.0 / map.scale)
-                                        .or_else(|| if group_interior { self.selected } else { None });
+                                    let hit = doc.hit_test(ip, 4.0 / map.scale);
+                                    let hit = if group_interior {
+                                        hit.filter(|id| self.multi.contains(id)).or(self.selected)
+                                    } else { hit };
                                     if let Some(id) = hit {
-                                        select_for_drag(&mut self.multi, &mut self.selected, id, additive);
+                                        let remove_on_click = additive && self.multi.contains(&id);
+                                        if !remove_on_click {
+                                            select_for_drag(&mut self.multi, &mut self.selected, id, additive);
+                                        }
                                         if let Some(a) = doc.get(id) {
                                             self.color = padada_ui::theme::to_color(a.color);
                                             self.width = a.width;
@@ -311,7 +322,12 @@ impl App {
                                                 self.sketch = a.sketch;
                                             }
                                         }
-                                        if !additive {
+                                        if additive {
+                                            self.drag = Drag::PendingSelectionDrag {
+                                                origin: ip,
+                                                remove_on_click: remove_on_click.then_some(id),
+                                            };
+                                        } else {
                                             doc.snapshot();
                                             // 放大镜取样圈优先：点它 = 拖取样点，不移动镜片。
                                             let on_source = self.multi.len() == 1 && doc.get(id).is_some_and(|a| {
@@ -451,9 +467,18 @@ impl App {
                 }
             }
 
-            if down {
+            if down || (released && matches!(self.drag, Drag::PendingSelectionDrag { .. } | Drag::MovingAnnotations { .. })) {
                 if let Some(p) = pointer {
                     let ip = map.to_image(p);
+                    if let Drag::PendingSelectionDrag { origin, .. } = self.drag {
+                        if map.to_screen(origin).distance(p) >= ctx.options(|o| o.input_options.max_click_dist) {
+                            doc.snapshot();
+                            self.drag = Drag::MovingAnnotations {
+                                ids: self.multi.iter().copied().collect(),
+                                last: origin,
+                            };
+                        }
+                    }
                     // 只是按住、还没动：先不要进入"拖动中"，
                     // 否则一次普通点选也要白烘一次整图。
                     let moved = match &self.drag {
@@ -662,6 +687,9 @@ impl App {
             }
 
             if released {
+                if let Drag::PendingSelectionDrag { remove_on_click: Some(id), .. } = self.drag {
+                    select_for_drag(&mut self.multi, &mut self.selected, id, true);
+                }
                 if let Drag::Marquee {
                     start,
                     current,
@@ -782,6 +810,11 @@ impl App {
         for action in actions {
             match action {
                 EditorAction::SetTool(t) => {
+                    if t == Tool::Select && self.multi.len() > 1 {
+                        self.tool = t;
+                        self.hand_tool = false;
+                        continue;
+                    }
                     self.debug_log(&format!("set_tool {:?}", t));
                     // 切工具 = 先记住离开的工具的样式（颜色 + 线宽 + 填充 + 字号），再取新工具自己的。
                     // 只在离开一个真正在用的绘制工具时记：选择工具里 `self.color`
@@ -2337,3 +2370,6 @@ mod tests {
         assert!(overlay_annotations(&doc, 99, &[]).is_empty());
     }
 }
+
+#[cfg(test)]
+mod group_drag_tests;

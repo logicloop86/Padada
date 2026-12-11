@@ -67,6 +67,10 @@ pub enum Drag {
         offset: egui::Vec2,
         image_rect: egui::Rect,
     },
+    PendingSelectionDrag {
+        origin: Pt,
+        remove_on_click: Option<u64>,
+    },
     MovingAnnotations {
         ids: Vec<u64>,
         last: Pt,
