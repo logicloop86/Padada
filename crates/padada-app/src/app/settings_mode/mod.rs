@@ -129,6 +129,9 @@ impl App {
                 record_microphone_available,
                 clock: &clock,
                 window_controls_left: padada_platform::window_controls_on_left(),
+                // 进程权限由 app 启动时查一次后缓存（铁律三：UI 不碰系统）。
+                elevated: self.elevated,
+                elevation_supported: self.elevation_supported,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -410,6 +413,7 @@ impl App {
                     let _ = hotkey::set_auto_start(enabled);
                     self.persist_settings();
                 }
+                SettingsAction::RelaunchElevated => self.relaunch_as_admin(),
             }
         }
 

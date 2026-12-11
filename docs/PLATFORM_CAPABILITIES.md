@@ -3,7 +3,7 @@
 > 用途：**任何平台未实现/受限的能力，必须在这里登记**，禁止只写在对话或代码注释里。
 > 与 `padada-platform/src/assembly.rs`、`capability_available()` 一起维护。
 >
-> 最后更新：2026-12-10
+> 最后更新：2026-12-11
 
 ## 1. 总表
 
@@ -14,6 +14,7 @@
 | 剪贴板图片/文本 | ✅ | ✅ | ✅ | ✅（arboard） | 复制/读取失败 toast |
 | 全局快捷键 | ✅ | ✅ | ❌ 未接 CGEventTap | ❌ | 设置页可录制，但不触发；不弹错误 |
 | 双击修饰键触发 | ✅ | ✅ | ❌ | ❌ | 同上 |
+| 提权前台下的全局按键 | 🟡 需手动「以管理员身份重启」（默认不自动提权） | 🟡 同左 | ➖ 不适用（macOS 走辅助功能授权） | ➖ 不适用 | 未提权时，任务管理器等提权窗口在前台，Raw Input / `GetAsyncKeyState` 被 UIPI 归零；托盘与设置页提供手动入口 |
 | 开机自启 | ✅ HKCU Run | ✅ | 🟡 LaunchAgent 已接，未 Mac 真机验收 | ❌ | 开关可落盘；macOS 走 plist + launchctl |
 | 托盘/菜单栏 | ✅ 通知区域 | ✅ | ❌ 未接 NSStatusItem | ❌ | 开关可落盘，不出现图标 |
 | 系统授权查询 | ➖ 不适用（返回 Unsupported） | ➖ 不适用（返回 Unsupported） | ✅ 辅助功能/录屏/麦克风 | ❌ 未接 Portal | mac 引导去系统设置；Win/Linux 显示「不适用」 |

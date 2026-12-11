@@ -503,6 +503,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 | D19 | `Ctrl+Shift+3` 全屏直进编辑器 | 画布按「1 图像像素 = 1 屏幕点」铺开：3072×1920 的图在 1536×960 窗口里只露左上 1/4，尺寸标签写 3072×1920，动作栏压在画面上 | 与框选路径一致：按 `screen_scale` 缩到整屏 | `target/fullshot_base.png`（基线同样如此，**非本轮引入**） | ⬜ 待修 |
+| D20 | 通用页多一行「以管理员身份运行」 | 仅 Windows 且平台支持提权时显示（macOS/Linux 隐藏），副标题说明用途 | padada macOS 无此行 | 用户反馈 2026-12-11（任务管理器前台时双击 Ctrl 失效） | ✅ 有意差异（UIPI 只能靠高完整性进程解决；默认不自动提权） |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 padada 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
@@ -526,6 +527,9 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 2026-12-11（托盘窗口改顶层，Explorer 重启不再丢图标）：托盘消息窗口以前用 `HWND_MESSAGE`，收不到 Explorer 重启时广播的 `TaskbarCreated`，图标从此消失、只能重启应用。改为 0×0 不可见的顶层窗口，仍不上屏，但能收广播并重新 `NIM_ADD`；配合 Win11 `NotifyIconSettings` 的 `IsPromoted=1`，图标会出现在任务栏可见区而不是 `^` 里。
 - 2026-12-11（托盘图标回归修复）：本轮曾把托盘图标从 `brand_icon()` 换成 exe 资源图标、并把托盘消息窗口改成顶层，用户反馈“托盘最近不出现”。已改回历史验收过的 `brand_icon()` 与 `HWND_MESSAGE`；保留 `Shell_NotifyIcon` 返回值检查与 1.5s 重试。
 - 2026-12-11（按用户要求撤回托盘相关改动）：**托盘图标（菜单栏不显示）与关闭到托盘两个问题暂不合并**。`fix/app-tray-close` / `fix/tray-taskbar-created` 的改动已从 master 撤回：托盘代码恢复为历史实现，`on_close` 恢复为直接 `go_hidden`。其余修复（画笔区域/缩放、事件唤醒、单实例、热键、SmartScreen、自启、自动弹目录）全部保留。
+- 2026-12-11（任务管理器在前台时双击 Ctrl 失效 → 以管理员身份重启入口）：根因是 **UIPI**——前台窗口属于更高完整性进程时，非提权进程收不到输入通知。本机探针实测：记事本前台时注入双击 Ctrl，Raw Input 的 `WM_INPUT` 与 `GetAsyncKeyState` 逐条可见；任务管理器前台时同一次注入一条都收不到（且合成输入本身也被挡）。所以这不是热键注册问题，唯一不改产品形态的解法是让 padada 以管理员身份运行。
+  落地：新增 `api::ElevationBackend`（零 cfg）+ `win::elevation`（`OpenProcessToken`/`TokenElevation` 判定、`ShellExecuteW("runas")` 重启、命令行按 CRT 规则加引号；macOS/Linux 共用 `api::UnsupportedElevation`）；`App` 启动时查一次权限并缓存（UI 帧内不碰系统，铁律六·32）；通用设置页新增「以管理员身份运行」行（仅支持的平台显示，副标题说明用途）；**托盘菜单**新增「以管理员身份重启」；主程序识别 `--elevated-restart`，在旧进程让出单实例锁前重试最多 3s。
+  **默认不自动提权**（避免每次启动/开机自启弹 UAC），由用户按需点击；提权后同一入口显示「已以管理员身份运行」。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 

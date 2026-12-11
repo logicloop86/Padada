@@ -22,6 +22,7 @@ impl App {
                 clipboard_image: tr(lang, "编辑剪贴板图片", "Edit clipboard image").to_owned(),
                 history: tr(lang, "历史面板", "History panel").to_owned(),
                 settings: tr(lang, "设置", "Settings").to_owned(),
+                relaunch_admin: tr(lang, "以管理员身份重启", "Restart as administrator").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
         );
@@ -76,6 +77,7 @@ impl App {
                     self.show_settings_window(ctx);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                TrayAction::RelaunchAsAdmin => self.relaunch_as_admin(),
                 TrayAction::Quit => {
                     self.settings.show_menu_bar_icon = false;
                     self.sync_tray();

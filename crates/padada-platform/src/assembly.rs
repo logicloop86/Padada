@@ -24,13 +24,17 @@ use crate::api::{
     ClockBackend, HotkeyBackend, HotkeyService, MonitorInfo, OcrBackend, PathsBackend, PermissionBackend, PermissionKind,
     PermissionState, PlatformError, PointerBackend, RecordRequest, RecorderBackend, ScreenBackend,
     ShellBackend, Snapshot, TranslateBackend, TranslateRequest, UploadBackend, UploadRequest,
-    WindowBackend, WindowInfo, WindowPinBackend, DragBackend, InputBackend,
+    WindowBackend, WindowInfo, WindowPinBackend, DragBackend, InputBackend, ElevationBackend,
 };
 use crate::portable::{PortableClipboard, PortableTranslate, PortableUpload};
 // Windows 上屏幕采集与窗口枚举都换成了原生实现，这两份 portable 只服务
 // macOS / Linux；因此按平台条件引入，避免 Windows 构建里的 unused 警告。
 #[cfg(not(windows))]
 use crate::portable::{PortableScreen, PortableWindow};
+// 提权只对 Windows 有真实实现；macOS / Linux 的占位也按平台条件引入，
+// 避免 Windows 构建里出现 unused import 警告。
+#[cfg(not(windows))]
+use crate::api::UnsupportedElevation;
 
 /// 平台能力集合。字段顺序与「复用程度」一致：前三项两端共用。
 struct Backend {
@@ -44,6 +48,7 @@ struct Backend {
     paths: Box<dyn PathsBackend>,
     fonts: Box<dyn FontsBackend>,
     permission: Box<dyn PermissionBackend>,
+    elevation: Box<dyn ElevationBackend>,
     clock: Box<dyn ClockBackend>,
     audio: Box<dyn AudioBackend>,
     pointer: Box<dyn PointerBackend>,
@@ -68,12 +73,13 @@ fn backend() -> &'static Backend {
 /// 唯一允许出现平台判断的地方。新增平台 = 新增一个目录 + 这里改一行。
 fn assemble() -> Backend {
     #[cfg(windows)]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
+    let (hotkey, autostart, paths, fonts, permission, elevation, clock, pointer, audio, shell, ocr, recorder) = (
         Box::new(crate::win::WinHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::win::WinAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::win::WinPaths) as Box<dyn PathsBackend>,
         Box::new(crate::win::WinFonts) as Box<dyn FontsBackend>,
         Box::new(crate::win::WinPermission) as Box<dyn PermissionBackend>,
+        Box::new(crate::win::WinElevation) as Box<dyn ElevationBackend>,
         Box::new(crate::win::WinClock) as Box<dyn ClockBackend>,
         Box::new(crate::win::WinPointer) as Box<dyn PointerBackend>,
         Box::new(crate::win::WinAudio) as Box<dyn AudioBackend>,
@@ -89,12 +95,13 @@ fn assemble() -> Backend {
     let drag = Box::new(crate::win::WinDrag) as Box<dyn DragBackend>;
 
     #[cfg(target_os = "macos")]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
+    let (hotkey, autostart, paths, fonts, permission, elevation, clock, pointer, audio, shell, ocr, recorder) = (
         Box::new(crate::macos::MacHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::macos::MacAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::macos::MacPaths) as Box<dyn PathsBackend>,
         Box::new(crate::macos::MacFonts) as Box<dyn FontsBackend>,
         Box::new(crate::macos::MacPermission) as Box<dyn PermissionBackend>,
+        Box::new(UnsupportedElevation) as Box<dyn ElevationBackend>,
         Box::new(crate::macos::MacClock) as Box<dyn ClockBackend>,
         Box::new(crate::macos::MacPointer) as Box<dyn PointerBackend>,
         Box::new(crate::macos::MacAudio) as Box<dyn AudioBackend>,
@@ -110,12 +117,13 @@ fn assemble() -> Backend {
     let drag = Box::new(crate::macos::MacDrag) as Box<dyn DragBackend>;
 
     #[cfg(not(any(windows, target_os = "macos")))]
-    let (hotkey, autostart, paths, fonts, permission, clock, pointer, audio, shell, ocr, recorder) = (
+    let (hotkey, autostart, paths, fonts, permission, elevation, clock, pointer, audio, shell, ocr, recorder) = (
         Box::new(crate::stub::StubHotkey) as Box<dyn HotkeyBackend>,
         Box::new(crate::stub::StubAutoStart) as Box<dyn AutoStartBackend>,
         Box::new(crate::stub::StubPaths) as Box<dyn PathsBackend>,
         Box::new(crate::stub::StubFonts) as Box<dyn FontsBackend>,
         Box::new(crate::stub::StubPermission) as Box<dyn PermissionBackend>,
+        Box::new(UnsupportedElevation) as Box<dyn ElevationBackend>,
         Box::new(crate::stub::StubClock) as Box<dyn ClockBackend>,
         Box::new(crate::stub::StubPointer) as Box<dyn PointerBackend>,
         Box::new(crate::stub::StubAudio) as Box<dyn AudioBackend>,
@@ -139,6 +147,7 @@ fn assemble() -> Backend {
         paths,
         fonts,
         permission,
+        elevation,
         clock,
         pointer,
         audio,
@@ -485,6 +494,7 @@ pub fn capability_available(cap: Capability) -> bool {
         Capability::Record => record_supported(),
         Capability::WindowPin => window_pin_supported(),
         Capability::DragOut => drag_supported(),
+        Capability::Elevation => elevation_supported(),
         // 授权查询只对 macOS 有意义；Windows/Linux 返回 Unsupported 由 UI 显示「不适用」
         Capability::Permission => !matches!(
             permission_state(PermissionKind::ScreenCapture),
@@ -589,6 +599,23 @@ pub fn permission_state(kind: PermissionKind) -> PermissionState {
 /// 打开系统设置里对应的授权面板。
 pub fn open_permission_settings(kind: PermissionKind) -> Result<(), PlatformError> {
     backend().permission.open_settings(kind)
+}
+
+// ===================== 管理员权限 =====================
+
+/// 此平台是否支持「以管理员身份重启」。
+pub fn elevation_supported() -> bool {
+    backend().elevation.supported()
+}
+
+/// 当前进程是否已经是管理员（高完整性）。
+pub fn is_elevated() -> bool {
+    backend().elevation.is_elevated()
+}
+
+/// 以管理员身份重新启动本程序；成功返回后调用方应立刻退出。
+pub fn relaunch_elevated() -> Result<(), PlatformError> {
+    backend().elevation.relaunch_elevated()
 }
 
 /// 一次性取三项授权状态（顺序与 `PermissionKind::ALL` 一致）。

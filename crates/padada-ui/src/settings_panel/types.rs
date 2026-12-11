@@ -212,6 +212,9 @@ pub enum SettingsAction {
     ShadowSize(u32),
     /// 贴图跨桌面显示
     PinAllSpaces(bool),
+    /// 通用页：以管理员身份重启（Windows 上任务管理器等提权窗口在前台时，
+    /// 非提权进程收不到全局按键，见 `padada-platform::elevation`）。
+    RelaunchElevated,
 }
 
 pub struct SettingsView<'a> {
@@ -261,4 +264,8 @@ pub struct SettingsView<'a> {
     /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。
     /// 由 app 层问平台注入，UI 不写平台判断（铁律五）。
     pub window_controls_left: bool,
+    /// 当前进程是否已经是管理员（app 层启动时查一次注入，UI 不在帧内问系统）。
+    pub elevated: bool,
+    /// 此平台是否支持「以管理员身份重启」；不支持时通用页不显示该行。
+    pub elevation_supported: bool,
 }
