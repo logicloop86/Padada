@@ -7,11 +7,11 @@
 
 ## 0. 项目目标（不可偏离）
 
-用 **Rust + egui/eframe** 从零实现一套与 `https://github.com/realskyrin/padada`（macOS 原生截图工具）
+用 **Rust + egui + 自绘 CPU 光栅外壳** 从零实现一套与 `https://github.com/realskyrin/padada`（macOS 原生截图工具）
 **功能一致、交互一致、界面 UI 一致**的截图软件。
 
 - 对标基准：padada 的实际行为（README、CHANGELOG、源码目录行为），不是"看起来差不多"。
-- 技术栈锁定：Rust + egui 0.37 + eframe 0.37。**禁止**改用 C#/WPF/Electron/Qt/Tauri。
+- 技术栈锁定：Rust + egui 0.37；窗口/输入/呈现由 `padada-shell`（winit + softbuffer + CPU 光栅）承担，**不再使用 eframe**。**禁止**改用 C#/WPF/Electron/Qt/Tauri。
 - **平台策略（强制）**：
   | 平台 | 定位 | 要求 |
   |---|---|---|
@@ -41,8 +41,10 @@
 - **同一个功能，全项目只允许存在一份实现。** 只要发现第二处做了同样的事，就是缺陷，必须立即抽取合并。
 - 判断标准：如果同一段意图在两个地方出现，即使代码字面不同，也算重复。
 - 抽取位置按"谁最该拥有它"决定，不按"哪里方便"决定：
-  - 纯数据/纯算法（几何、命中文档、渲染光栅化、i18n、设置模型）→ `padada-core`
+  - 纯数据/纯算法（几何、命中文档、导出光栅化、i18n、设置模型）→ `padada-core`
   - 操作系统能力（抓屏、窗口枚举、热键、剪贴板、文件存储）→ `padada-platform`
+  - CPU 光栅化（三角形填充、纹理采样、脏矩形）→ `padada-render`
+  - 窗口与呈现（事件循环、viewport、softbuffer）→ `padada-shell`
   - 视图与绘制（主题、图标、控件、纹理上传、坐标映射、各视图布局）→ `padada-ui`
   - 状态机与编排（模式切换、输入路由、用例串联）→ `padada-app`
 - **已登记的公共实现（只能调用，不许重写）：**
@@ -112,14 +114,21 @@
 
 ### 铁律三：功能代码与界面代码分离
 
-- 依赖方向**单向**，禁止反向与横向乱依赖：
+- 依赖方向**单向**，禁止反向与横向乱依赖。真实依赖图（以各 crate 的 `[dependencies]` 为准）：
+
   ```
-  padada-core  ←  padada-platform  ←  padada-ui  ←  padada-app
+  padada-core   ←  padada-platform  ←  padada-app
+  padada-core   ←  padada-ui        ←  padada-app
+  padada-render ←  padada-shell     ←  padada-app
   ```
+
   - `core`：零 GUI、零平台调用，可纯单测。
   - `platform`：只封装 OS 能力，不含界面、不含业务判断。
+  - `render`：CPU 光栅化，只依赖 `egui`，无平台 API。
+  - `shell`：winit 事件循环 + egui-winit 输入 + softbuffer 呈现，只负责把帧送上去，不做业务判断。
   - `ui`：只做"把数据画成界面"，**不持有业务状态**，不读写磁盘、不抓屏。
   - `app`：唯一持有可变业务状态的地方，负责状态机与输入路由。
+  - `ui` 与 `platform` 之间**没有依赖边**：视图层不直接问系统，平台状态由 `app` 以只读视图结构体传入。
 - UI 层与 app 层的通信只允许两种方式：
   1. 只读视图结构体（如 `EditorView`、`OverlayView`）传进去；
   2. 动作枚举（如 `EditorAction`、`SettingsAction`）传出来。
@@ -505,8 +514,8 @@
 ## 2. 目录与模块职责（现状基线）
 
 ```
-/Users/admin/Downloads/padada
-├── Cargo.toml                     # workspace（版本、依赖、profile 统一锁死）
+D:\AiProjects\padada
+├── Cargo.toml                     # workspace：6 个成员、统一版本/依赖/profile
 ├── AGENTS.md                      # 本文件
 ├── padada-Windows-复刻方案.md      # 功能全景与平台映射参考（技术栈章节已作废）
 └── crates
@@ -514,10 +523,12 @@
     │   ├── geometry.rs           Pt / Rect
     │   ├── annotation.rs         Tool / AnnotationKind / Annotation / 命中测试
     │   ├── document.rs           Doc / 快照撤销
-    │   ├── export.rs             光栅化导出
+    │   ├── export/               导出光栅化（render / shapes / text / effects / fonts）
     │   ├── i18n.rs               Lang / tr / tr!
     │   ├── settings.rs           Settings / clamp
-    │   └── history.rs            HistoryEntry / 时间格式
+    │   ├── history.rs            HistoryEntry / 时间格式
+    │   ├── shortcut/             快捷键动作表 / 绑定序列化 / 默认键
+    │   └── toolbar/              工具栏模型 / 布局 / 持久化
     ├── padada-platform   # OS 能力封装（唯一平台边界）
     │   ├── lib.rs                对外出口 + 三条规则说明
     │   ├── assembly.rs           ★ 装配点：全项目唯一按平台选实现的地方
@@ -529,42 +540,69 @@
     │   ├── portable/             ★ 可移植实现：Win 与 mac 共用同一份
     │   │   ├── screen.rs         xcap 多屏抓屏
     │   │   ├── window.rs         xcap 顶层窗口枚举
-    │   │   └── clipboard.rs      arboard 剪贴板
+    │   │   ├── clipboard.rs      arboard 剪贴板
+    │   │   ├── clock.rs          本地墙上时钟（文件名 {date}/{time} 用）
+    │   │   └── upload.rs         图床上传（Win 与 mac 共用）
     │   ├── storage.rs            通用存储逻辑（JSON/历史/缩略图），目录由平台给
+    │   ├── permission_watch.rs   权限状态的唯一后台轮询入口（见铁律六·32）
+    │   ├── single_instance.rs    单实例锁
     │   ├── win/                  仅 Windows 编译
-    │   │   ├── paths.rs          LOCALAPPDATA / USERPROFILE\Pictures
+    │   │   ├── screen.rs         DXGI 桌面复制 + GDI 回退
+    │   │   ├── window.rs         EnumWindows + DWM 边界 + 真 z 序
+    │   │   ├── record.rs         WGC 录屏（capture / native / video）
     │   │   ├── hotkey.rs         GetAsyncKeyState 双击 Ctrl
-    │   │   └── autostart.rs      HKCU Run
-    │   ├── macos/                仅 macOS 编译
-    │   │   ├── paths.rs          ~/Library/Application Support、~/Pictures
+    │   │   ├── paths.rs          LOCALAPPDATA / USERPROFILE\Pictures
+    │   │   ├── autostart.rs      HKCU Run
+    │   │   └── fonts.rs / tray.rs / input.rs / ocr.rs / d3d.rs …
+    │   ├── macos/                仅 macOS 编译（接口齐备，部分实现待接入）
+    │   │   ├── record.rs         ScreenCaptureKit（含系统声）
     │   │   ├── hotkey.rs         占位（待接 CGEventTap，需辅助功能授权）
-    │   │   └── autostart.rs      占位（待接 LaunchAgent）
+    │   │   ├── paths.rs          ~/Library/Application Support、~/Pictures
+    │   │   ├── autostart.rs      占位（待接 LaunchAgent）
+    │   │   └── fonts.rs / pointer.rs / ocr.rs / tray.rs …
     │   └── stub/                 兜底 = Linux 预留位（XDG 目录已按规范写好）
+    ├── padada-render     # CPU 光栅化后端（只依赖 egui，零平台 API）
+    │   ├── raster.rs             三角形填充 + 双线性采样 + premultiplied 混合
+    │   ├── renderer.rs           Renderer / FrameStats
+    │   ├── texture.rs            纹理表（字体图集 / 图片，全进程共享）
+    │   └── damage.rs             脏矩形
+    ├── padada-shell      # winit 事件循环 + 输入 + 呈现（不做业务判断）
+    │   └── lib.rs                事件循环 / 每个 viewport 一个原生窗口 / softbuffer surface
     ├── padada-ui         # 纯视图层
-    │   ├── theme.rs              颜色 / 字体 / Style
+    │   ├── theme/                Palette（dark/light）/ fonts / style / accessors
+    │   ├── layout/               capture / content / row / scroll / tool_grid / editor …
+    │   ├── widgets/              card / row / toggle / popup / scrollbar / gradient / text …
     │   ├── icons.rs              23 个矢量图标
+    │   ├── nav_icons.rs          设置侧栏 12 个彩色图标（含 tint 色值）
+    │   ├── tool_icons/           工具栏图标（每工具一格：draw / icon / tests）
     │   ├── tex.rs                图片→纹理（唯一实现）
     │   ├── map.rs                坐标映射（唯一实现）
     │   ├── overlay.rs            框选遮罩视图
-    │   ├── editor.rs             编辑器视图
-    │   └── settings_panel.rs     设置面板视图
-    └── padada-app        # 状态机 + 编排（bin: padada）
+    │   ├── editor/               编辑器视图（annotation / bars / view）
+    │   └── settings_panel/       设置面板（一页一个文件 + types / tests）
+    └── padada-app        # 状态机 + 编排（唯一的 bin: padada）
         ├── main.rs               启动参数
-        ├── app.rs                App 聚合 + eframe 调度（薄）
+        ├── app.rs                App 聚合 + 事件循环回调（薄）
         ├── mode.rs               Mode / Drag 状态类型
         ├── window.rs             窗口形态（Hidden/Capture/Edit/Settings）
         ├── capture.rs            框选用例
-        ├── edit.rs               编辑用例
         ├── output.rs             复制/保存/钉图/历史写入
         ├── pin.rs                贴图窗口
-        └── settings_mode.rs      设置用例
+        ├── recording.rs          录屏用例
+        ├── tray.rs               托盘
+        ├── toast.rs              提示
+        ├── edit/                 编辑用例（mod.rs + text_editor.rs）
+        └── settings_mode/        设置用例（mod.rs + persist.rs）
 ```
 
-> `app.rs` 已完成拆分（2026-12-04）：现在只保留字段聚合与 `eframe::App` 调度，业务用例在 `capture/edit/output/pin/settings_mode/window/toast` 各模块。
+> `app.rs` 只保留字段聚合与事件回调调度，业务用例在 `capture / output / pin / recording / edit / settings_mode / tray / toast` 各模块。
 > 新增用例必须新建模块，禁止往 `app.rs` 里塞业务代码。
+> 本树只列每层的主要入口；完整模块清单以 `crates/*/src/lib.rs`（或 `main.rs`）里的 `mod` 声明为准，
+> 依赖边以各 crate 的 `[dependencies]` 为准（`cargo tree -p padada-app --depth 1` 可复核）。
 
 **依赖版本（锁死，不得擅自升级）：**
-- `egui = "=0.37.0"`、`eframe = "=0.37.0"`（`eframe::App` 入口是 `fn ui(&mut self, ui: &mut egui::Ui, frame)`，`fn update` 已不存在）。
+- `egui = "=0.37.0"`；窗口/输入 `winit 0.30` + `egui-winit = "=0.37.0"`，呈现 `softbuffer 0.4`，全部由 `padada-shell` 承担。
+- `eframe` **已移除**（`Cargo.lock` 中不存在）：`padada-shell` 用 CPU 光栅 + softbuffer 替代 eframe/OpenGL。新代码不要再写 `eframe::App` / `App::update`。
 - `egui::Id::new` / `Ui::id` 在 0.37 已弃用：分别用 `Id::unique` / `Ui::scope_id`。
 
 
@@ -575,7 +613,7 @@
 0. **开分支**：从 `master` 拉一个只做这一个功能的分支（见「分支纪律」）。**禁止在 `master` 上直接提交功能代码。**
 1. **对齐原版**：在 padada 源码/README/CHANGELOG 里确认该功能的真实行为、快捷键、视觉细节。
 2. **落到功能清单**：在 `docs/FEATURES.md`（若不存在则新建）中登记一条，含"原版行为 / 验收方式 / 所属模块"。
-3. **判归属**：按铁律二判断该功能属于 core / platform / ui / app 哪一层；先查"已登记公共实现"表，避免重写。
+3. **判归属**：按铁律二判断该功能属于 core / platform / render / shell / ui / app 哪一层；先查"已登记公共实现"表，避免重写。
 4. **写实现**：只改该层；跨层需求通过接口（视图结构体 / 动作枚举）传递。
 5. **编译**：`cargo check --workspace`，必须 0 error、0 新增 warning。
 6. **手动验收**：实际操作一遍，确认与原版一致（含 Esc、Enter、右键、双击等边界）。
