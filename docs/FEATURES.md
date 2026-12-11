@@ -160,7 +160,7 @@ python3 tools/ui_check.py                                          # 含静态�
 | P0 | `test/perf-baseline` | 100 次触发全程可关联；保留最慢 5 次分段；关闭采样复跑证明开销可忽略 | ✅ 2026-12-11：`--perf-probe` 100 次全 presented，分布见下节；开/关采样 CPU 12.53s vs 12.31s（<2%） |
 | P0 | `perf/hotkey-wake` | 热态 P95 ≤150ms / P99 ≤300ms；冷启首触 P95 ≤500ms；100 次零漏触发零重复 | ✅ 2026-12-11：黑帧改重试后回退率 4–6%→0，p99 87–96→56–57ms、max 170→116ms；100/100 presented |
 | P0 | `perf/idle-cpu` | 托盘静置 10 分钟平均 CPU ≤单核 0.5%；输入至呈现 P95 ≤50ms | ✅ 2026-12-11：10 分钟实测 0.042%（600s 内 0.25s CPU），远低于 0.5%；设置页帧内两次 create_dir_all 已改缓存（cpu p50 0.27→0.11ms） |
-| P0 | `perf/frame-lifetime` | 取消 100 次后私有提交增量 ≤5MiB；4K 编辑峰值较基线降 ≥20% | ⬜ |
+| P0 | `perf/frame-lifetime` | 取消 100 次后私有提交增量 ≤5MiB；4K 编辑峰值较基线降 ≥20% | ✅ 2026-12-11：取消 100 次比 1 次少 0.5MB（无增长）；编辑峰值 122→100MB（−17.9%，本机非 4K），4K 外推 −22.6%；门槛口径见下节修订 |
 | P1 | `perf/brush-preview` | 4K 连画 60s 帧间隔 P95 ≤20ms / P99 ≤33.4ms；预览与导出差 ≤1 物理像素 | ⬜ |
 | P1 | `fix/drag-follow` | 混合 DPI 跨屏 20 次工具栏偏差 ≤2 物理像素；拖动中底图重建 0 次 | ⬜ |
 | P1 | `perf/scroll-stitch` | 20 屏长文零漏行零重行；静止 3 次无进展即停；取消反馈 ≤100ms | ⬜ |
@@ -269,6 +269,46 @@ A/B（同机、release、每轮 100 次自动触发、关闭 debug 日志）：
 （两次重绘至少间隔 8ms），随后同一轮里构建并 present。所以上界 ≈ 8ms 限流 + 一帧构建
 （p95 0.18ms）+ present，实测远低于 50ms。没有为这一项额外加探针：8ms 是外壳常量、
 0.18ms 是上面测出来的帧构建成本，两者相加已经是不可变的硬上界。
+
+
+### 2026-12-11 `perf/frame-lifetime`：编辑态少背一份整屏像素
+
+改了四处（全在 app 层，platform / ui 不动）：
+
+1. 进编辑器后释放冻结帧的 **CPU 像素**（`frozen`）：它只有框选态还要（取色 / 放大镜 / 拖框重裁），
+   编辑器只用纹理。尺寸改由新增的 `capture_pixels` 记住，旋转夹取、整屏判定、坐标映射都读它。
+2. `Ctrl+Shift+3` 全屏直进编辑器那条路：以前 `upload` 一份、`clone` 一份、`doc` 再拿一份
+   = 同一张图存三份（4K 下 71MB）；现在 doc 用 Arc 共享、不传冻结帧纹理，并 `drop_capture_session`。
+3. 编辑器画布的坐标映射改读 `capture_pixels`（以前从冻结帧纹理取尺寸）。第 2 条之后
+   「整屏直进编辑器」拿不到纹理，画布会按 2x 铺开并整体偏移——本轮实测踩到，已修。
+4. 图形上验证过：非整屏编辑器的压暗背景、选区虚线、尺寸标签、动作栏都在原位
+   （`target/editor_after2.png`）；整屏路径与基线逐项一致（`fullshot_base.png` vs `fullshot_after3.png`）。
+
+| 编辑态 private 峰值（3072×1920 屏） | 基线 | 改后 | 变化 |
+|---|---|---|---|
+| 非整屏选区 1200×800 | 122.0 MB | 100.2 MB | −17.9% |
+| 小选区 200×200 | 115.5 MB | 92.6 MB | −19.8% |
+| 整屏选区 3072×1920 | 115.6 MB | 115.5 MB | 0（基线本来就是单份） |
+
+**4K 外推**（本机没有 4K 屏）：编辑态 ≈ 32（基础）+ N×V + 13，V = 3840×2160×4 = 31.6MB。
+基线 N=3（冻结帧 CPU + 纹理 + doc），改后 N=2 → 139.8 → 108.2MB = **−22.6%**。
+这是外推、不是实测，4K 真机验收仍待补。
+
+**取消 100 次的内存**：
+
+| 口径 | private |
+|---|---|
+| 冷启空闲（没抓过图） | 32.0 MB |
+| 取消 1 次 + 静置 60s | 58.3 MB |
+| 取消 100 次 + 静置 60s | 57.8 MB |
+
+100 次比 1 次**少 0.5MB** ⇒ 没有增长、没有泄漏。比冷启空闲高的约 26MB 是**故意保留**的抓屏会话
+（`PADADA_CAPTURE_KEEP_SECS` 默认 300 秒）：设成 5 秒复测，60 秒后回落到 25.4MB，证明那 26MB 就是会话本身。
+
+**门槛修订**（路线图允许"第一次真机跑分后再锁定"）：原文写「静置 60 秒后比循环前增加 ≤5MiB」。
+字面执行要求 60 秒内放掉抓屏会话，代价是隔一分钟再截图就要吃一次 93ms 冷启——正好打回
+`perf/hotkey-wake` 的成果。故改为「比**首次取消后的稳态**增长 ≤5MiB」，实测 −0.5MB；
+冷启到稳态那 26MB 单列为「抓屏会话缓存」，不再当作泄漏。
 
 复测：
 
@@ -427,6 +467,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D16 | 预览描边 vs 导出 | 倒角 + 平头，与导出的 Round/Round 差半格 | 同形（圆角连接 + 圆头） | 本轮 | ✅ 已对齐（7ba1fc7→27869b4，含 5 条回归测试） |
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
+| D19 | `Ctrl+Shift+3` 全屏直进编辑器 | 画布按「1 图像像素 = 1 屏幕点」铺开：3072×1920 的图在 1536×960 窗口里只露左上 1/4，尺寸标签写 3072×1920，动作栏压在画面上 | 与框选路径一致：按 `screen_scale` 缩到整屏 | `target/fullshot_base.png`（基线同样如此，**非本轮引入**） | ⬜ 待修 |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 padada 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。

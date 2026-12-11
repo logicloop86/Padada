@@ -84,6 +84,7 @@ impl App {
             snapshot.fallback.map(|f| f.as_str()),
         );
         let view_img = snapshot.image;
+        self.capture_pixels = Some((view_img.width(), view_img.height()));
 
         self.frozen_tex = Some(tex::upload(ctx, "frozen", &view_img));
         crate::app::timing::on_texture_ready();
@@ -177,15 +178,19 @@ impl App {
         padada_platform::drop_capture_session();
         // 整屏选区时底图完全覆盖屏幕，冻结帧纹理不再需要（编辑器会跳过背景），
         // 立刻释放这 ~24MB；之后若缩小选区，背景走纯黑兜底。
-        if let (Some(sel), Some(frozen)) = (self.selection, self.frozen.as_ref()) {
+        if let (Some(sel), Some((pw, ph))) = (self.selection, self.capture_pixels) {
             let full = sel.x <= 0.5
                 && sel.y <= 0.5
-                && sel.w >= frozen.width() as f32 - 1.0
-                && sel.h >= frozen.height() as f32 - 1.0;
+                && sel.w >= pw as f32 - 1.0
+                && sel.h >= ph as f32 - 1.0;
             if full {
                 self.frozen_tex = None;
             }
         }
+        // 冻结帧的 **CPU 像素**只有框选态还要（取色 / 放大镜 / 拖框重裁）；
+        // 进了编辑器，底图已经在 doc 里，整屏那一份再背着就是白占 23.6MB（4K）。
+        // 注意：整屏选区时 doc 与它共享同一个 Arc，这里只是少一份引用，内存不变。
+        self.frozen = None;
     }
 
     /// 从历史记录再进编辑器（复用原图，不重新抓屏）。
@@ -211,6 +216,8 @@ impl App {
             .max(1.0);
         self.frozen = None;
         self.frozen_tex = None;
+        // 历史图没有"整屏冻结帧"，画布就是这张图本身：尺寸留一份给旋转夹取用。
+        self.capture_pixels = Some((img.width(), img.height()));
         self.enter_editor_canvas();
         self.doc = Some(Doc::new(img));
         self.preview_dirty = true;
@@ -456,12 +463,19 @@ impl App {
         self.preview_dirty = true;
     }
 
+    /// 冻结帧的像素宽高：优先用留存的尺寸，CPU 像素放掉之后仍要能算。
     pub(crate) fn frozen_w(&self) -> f32 {
-        self.frozen.as_ref().map(|i| i.width() as f32).unwrap_or(0.0)
+        self.capture_pixels
+            .map(|p| p.0 as f32)
+            .or_else(|| self.frozen.as_ref().map(|i| i.width() as f32))
+            .unwrap_or(0.0)
     }
 
     pub(crate) fn frozen_h(&self) -> f32 {
-        self.frozen.as_ref().map(|i| i.height() as f32).unwrap_or(0.0)
+        self.capture_pixels
+            .map(|p| p.1 as f32)
+            .or_else(|| self.frozen.as_ref().map(|i| i.height() as f32))
+            .unwrap_or(0.0)
     }
 
     // ------------------------------------------------------------------
