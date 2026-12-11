@@ -70,6 +70,7 @@
   | macOS 原生录屏与系统声 MP4 | `macos::record`（ScreenCaptureKit） |
   | 录屏停止控件 | `padada-ui::recording`，由 `padada-app::app::recording` 调用 |
   | 开机自启 | `win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
+  | 管理员权限检测 / 启动自动提权 | `win::elevation`，统一走 `ElevationBackend`；macOS/Linux 共用 `api::UnsupportedElevation` |
   | 菜单栏 / 托盘图标 | `win::tray` / `macos::tray`，统一走 `TrayBackend` |
   | 字体文件定位 + **字面索引**（`FontFile`） | `win|macos::fonts`，取字节与缓存只在 `assembly::cjk_font/cjk_bold_font/symbol_font` |
   | 平台装配（**全项目唯一出现 `#[cfg(target_os)]` 的地方**） | `padada-platform::assembly` |
@@ -1215,3 +1216,12 @@ x=648/664 那两块温差 330 就是它。
 就该出来？"。**教训**：交互流程要与原版逐步对照——README 的三步流程里没有"确认"这一步。
 现由 `capture.rs` 的松手分支直接调 `confirm_selection` 兜住，配套把画布改成
 "就地贴选区"（`EditorView.preferred_rect`），不再跳到屏幕中央放大。
+
+**错误 90 · 任务管理器在前台时双击 Ctrl 完全没反应**：第一反应会去查热键注册、Raw Input 归属、
+`RIDEV_INPUTSINK` 标志，其实都不是。**UIPI 会挡住非提权进程对高完整性前台窗口的输入观察**：
+本机探针实测，记事本前台时注入双击 Ctrl，`WM_INPUT` 与 `GetAsyncKeyState` 逐条可见；
+任务管理器前台时同一次注入一条都收不到（连合成输入本身都被挡）。`RegisterHotKey` 不受
+UIPI 限制，但双击修饰键无法用系统热键表达。**教训**：凡是"只在某个窗口前台时失效"的输入问题，
+先怀疑权限/完整性边界，再怀疑注册逻辑；修复走「启动时自动请求管理员权限」
+（`api::ElevationBackend` → `win::elevation`，界面不暴露提权开关；
+`--tray`（开机自启）、验收脚本参数与 `--no-elevate` 不自动提权）。

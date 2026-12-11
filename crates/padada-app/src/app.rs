@@ -529,14 +529,19 @@ impl padada_shell::App for App {
     }
 
     /// 关闭窗口 = 隐藏到托盘（托盘菜单“退出”才真的退进程）。
-    /// 通知区没有图标时不藏：藏到屏幕外之后双击也只是在后台挪一下，用户以为退出了。
+    ///
+    /// 托盘图标没挂上时不能藏：低完整性目录（UIPI 拒绝 Shell_NotifyIcon）、
+    /// Explorer 未就绪等情况会让窗口从此找不回来，退回最小化到任务栏。
     fn on_close(&mut self, ctx: &egui::Context) -> bool {
-        if self.mode == Mode::Settings && !self.tray.icon_ready() {
-            // 通知区里没有图标时不要藏到屏幕外：任务栏按钮还在，
-            // 最小化至少能让用户从任务栏把窗口点回来。
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-        } else {
+        if self.tray.icon_ready() {
             self.go_hidden(ctx);
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "托盘图标不可用，已最小化到任务栏",
+                "Tray icon unavailable; minimized to the taskbar",
+            ));
         }
         false
     }
