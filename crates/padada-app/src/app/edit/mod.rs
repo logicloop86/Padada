@@ -39,7 +39,10 @@ impl App {
         if self.drag.is_capture_adjustment() || self.hand_tool {
             return;
         }
-        self.sync_multi();
+        let moving = matches!(self.drag, Drag::MovingAnnotations { .. });
+        if !moving {
+            self.sync_multi();
+        }
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
         let image_rect = frame.image_rect;
         let pointer = ctx.input(|i| i.pointer.hover_pos());
@@ -56,7 +59,7 @@ impl App {
         let color = theme::to_rgba(self.color);
         let width = self.width;
         let font_size = self.font_size;
-        let hover = if matches!(tool, Tool::Select) && self.text_editor.is_none() {
+        let hover = if !moving && matches!(tool, Tool::Select) && self.text_editor.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| {
@@ -130,7 +133,10 @@ impl App {
         // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
         // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
         // 只要按中的是当前选中文字的手柄，就优先进入缩放。
-        let text_resize = if pressed {
+        let additive = ctx.input(|i| i.modifiers.shift || i.modifiers.command);
+        let handle_press = pressed && !(tool == Tool::Select && additive);
+        let single_handle = handle_press && self.multi.len() <= 1;
+        let text_resize = if single_handle {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.text_resize_start(&map, p))
@@ -138,7 +144,7 @@ impl App {
             None
         };
 
-        let group_rotation = if pressed && self.multi.len() > 1 {
+        let group_rotation = if handle_press && self.multi.len() > 1 {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.group_rotation_start(&map, p))
@@ -147,7 +153,7 @@ impl App {
         };
 
         // 多选包围盒四角缩放（优先于单标注手柄）。
-        let group_resize = if pressed && self.multi.len() > 1 && group_rotation.is_none() {
+        let group_resize = if handle_press && self.multi.len() > 1 && group_rotation.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.group_resize_start(&map, p))
@@ -155,7 +161,7 @@ impl App {
             None
         };
 
-        let rotation_start = if pressed && group_resize.is_none() && self.multi.len() <= 1 {
+        let rotation_start = if single_handle && group_resize.is_none() && self.multi.len() <= 1 {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.rotation_start(&map, p))
@@ -163,7 +169,7 @@ impl App {
             None
         };
 
-        let bend_start = if pressed && group_resize.is_none() && rotation_start.is_none() {
+        let bend_start = if single_handle && group_resize.is_none() && rotation_start.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.bend_start(&map, p))
@@ -172,7 +178,7 @@ impl App {
         };
 
         // 区域类标注（矩形/椭圆/马赛克/模糊/聚光/图片/放大镜）的角手柄缩放。
-        let shape_resize = if pressed && text_resize.is_none() && group_resize.is_none() && bend_start.is_none() {
+        let shape_resize = if single_handle && text_resize.is_none() && group_resize.is_none() && bend_start.is_none() {
             pointer
                 .filter(|p| image_rect.contains(*p))
                 .and_then(|p| self.shape_resize_start(&map, p))
@@ -183,7 +189,7 @@ impl App {
         // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
         // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
         let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-        if double && !over_action_controls && matches!(tool, Tool::Select | Tool::Text) {
+        if double && !additive && !over_action_controls && matches!(tool, Tool::Select | Tool::Text) {
             let reopen = pointer.and_then(|p| {
                 let ip = map.to_image(p);
                 let doc = self.doc.as_ref()?;
@@ -275,24 +281,8 @@ impl App {
                                     };
                                 } else {
                                     let hit = doc.hit_test(ip, 4.0 / map.scale);
-                                    let additive =
-                                        ctx.input(|i| i.modifiers.shift || i.modifiers.command);
                                     if let Some(id) = hit {
-                                        if additive {
-                                            if self.multi.remove(&id) {
-                                                if self.selected == Some(id) {
-                                                    self.selected =
-                                                        self.multi.iter().next().copied();
-                                                }
-                                            } else {
-                                                self.multi.insert(id);
-                                                self.selected = Some(id);
-                                            }
-                                        } else {
-                                            self.selected = Some(id);
-                                            self.multi.clear();
-                                            self.multi.insert(id);
-                                        }
+                                        select_for_drag(&mut self.multi, &mut self.selected, id, additive);
                                         if let Some(a) = doc.get(id) {
                                             self.color = padada_ui::theme::to_color(a.color);
                                             self.width = a.width;
@@ -315,7 +305,7 @@ impl App {
                                         if !additive {
                                             doc.snapshot();
                                             // 放大镜取样圈优先：点它 = 拖取样点，不移动镜片。
-                                            let on_source = doc.get(id).is_some_and(|a| {
+                                            let on_source = self.multi.len() == 1 && doc.get(id).is_some_and(|a| {
                                                 a.magnifier_source_hit(ip, 4.0 / map.scale)
                                             });
                                             if on_source {
@@ -373,8 +363,6 @@ impl App {
                                     };
                                 } else if let Some(id) = doc.hit_test_text(ip, 4.0 / map.scale) {
                                     // 点在已有文字上：选中并可拖动；双击（松开帧）进编辑。
-                                    let additive =
-                                        ctx.input(|i| i.modifiers.shift || i.modifiers.command);
                                     if additive {
                                         if self.multi.remove(&id) {
                                             if self.selected == Some(id) {
@@ -482,7 +470,7 @@ impl App {
                                 }
                             }
                         }
-                        Drag::MovingAnnotations { ids, last } => {
+                        Drag::MovingAnnotations { ids, last } if moved => {
                             for id in &ids {
                                 if let Some(a) = doc.get_mut(*id) {
                                     // move_by 而不是 translate：放大镜要钉住旧取样点
@@ -1371,6 +1359,28 @@ impl App {
     }
 }
 
+fn select_for_drag(
+    members: &mut std::collections::BTreeSet<u64>,
+    selected: &mut Option<u64>,
+    hit: u64,
+    additive: bool,
+) {
+    if members.is_empty() {
+        members.extend(*selected);
+    }
+    if additive && members.remove(&hit) {
+        if *selected == Some(hit) {
+            *selected = members.first().copied();
+        }
+        return;
+    }
+    if !additive && !members.contains(&hit) {
+        members.clear();
+    }
+    members.insert(hit);
+    *selected = Some(hit);
+}
+
 mod text_editor;
 
 impl App {
@@ -1433,6 +1443,22 @@ impl App {
             self.active_id.is_some(),
             self.preview_last.elapsed() < Duration::from_millis(150),
         );
+        // A clean screenshot texture can stay on the GPU throughout a shape-only edit.
+        // Image identity matters: crop and undo may replace the base without changing the count.
+        let vector_only = (self.preview_dirty || self.live_bake_pending)
+            && self.preview_base.upgrade().is_some_and(|base| {
+                self.doc.as_ref().is_some_and(|doc| {
+                    std::sync::Arc::ptr_eq(&base, &doc.image)
+                        && super::output::vector_shape_preview(doc)
+                })
+            });
+        let plan = if vector_only {
+            self.preview_dirty = false;
+            self.live_bake_pending = false;
+            PreviewBake::Skip
+        } else {
+            plan
+        };
         match plan {
             PreviewBake::Skip => {}
             PreviewBake::Defer => ctx.request_repaint_after(Duration::from_millis(16)),
@@ -1538,8 +1564,7 @@ impl App {
 
         let drafting = self
             .active_id
-            .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)))
-            .cloned();
+            .and_then(|id| self.doc.as_ref().and_then(|d| d.get(id)));
         // 文字就地编辑时框不画在标注上：编辑期间标注文字被临时清空，
         // `bounds()` 会塌成 0。改由输入层的屏幕矩形反算图像坐标（见下），
         // 绿框因此会跟着输入内容变宽，而不是消失。
@@ -1668,7 +1693,7 @@ impl App {
             None
         };
         // 叠加层 = 尚未烘进纹理的后缀标注 + 正在拖动、被烘焙排除的标注。
-        let pending: Vec<Annotation> = self
+        let pending: Vec<&Annotation> = self
             .doc
             .as_ref()
             .map(|d| overlay_annotations(d, self.baked, &self.live_annotations))
@@ -1707,7 +1732,7 @@ impl App {
             sketch: self.sketch,
             can_undo,
             can_redo,
-            drafting: drafting.as_ref(),
+            drafting,
             pending: &pending,
             selected: self.selected,
             selected_tool: self
@@ -2104,13 +2129,13 @@ impl App {
 /// 两类：一是还没烘进纹理的**后缀**（新画的标注），二是正在拖动、
 /// 被烘焙纹理**排除**的那一组（它们不在后缀里，必须按 id 并入）。
 /// 顺序保持文档顺序 —— 叠加层的层叠关系不能和成品不一致。
-fn overlay_annotations(doc: &padada_core::Doc, baked: usize, live: &[u64]) -> Vec<Annotation> {
+fn overlay_annotations<'a>(doc: &'a padada_core::Doc, baked: usize, live: &[u64]) -> Vec<&'a Annotation> {
     let start = baked.min(doc.annotations.len());
     doc.annotations
         .iter()
         .enumerate()
         .filter(|(i, a)| *i >= start || live.contains(&a.id))
-        .map(|(_, a)| a.clone())
+        .map(|(_, a)| a)
         .collect()
 }
 
@@ -2209,6 +2234,21 @@ mod tests {
         assert_eq!(plan(false, false, false, false, false, false, false), PreviewBake::Skip);
     }
 
+    #[test]
+    fn additive_selection_survives_a_drag_on_any_member() {
+        let mut members = std::collections::BTreeSet::new();
+        let mut selected = Some(1);
+        super::select_for_drag(&mut members, &mut selected, 2, true);
+        super::select_for_drag(&mut members, &mut selected, 3, true);
+        super::select_for_drag(&mut members, &mut selected, 1, false);
+        assert_eq!(members, [1, 2, 3].into());
+        super::select_for_drag(&mut members, &mut selected, 1, true);
+        assert_eq!(members, [2, 3].into());
+        assert_eq!(selected, Some(2));
+        super::select_for_drag(&mut members, &mut selected, 4, false);
+        assert_eq!(members, [4].into());
+    }
+
     fn doc_with_three_rects() -> (padada_core::Doc, Vec<u64>) {
         use padada_core::{Pt, Tool};
         let base = image::RgbaImage::from_pixel(32, 32, image::Rgba([0, 0, 0, 0]));
@@ -2228,6 +2268,17 @@ mod tests {
             );
         }
         (doc, ids)
+    }
+
+    #[test]
+    fn moved_shapes_can_reuse_background_until_a_pixel_effect_is_added() {
+        use crate::app::output::vector_shape_preview;
+        let (mut doc, ids) = doc_with_three_rects();
+        doc.get_mut(ids[0]).unwrap().move_by(8.0, 4.0);
+        assert!(vector_shape_preview(&doc));
+        assert_eq!(overlay_annotations(&doc, 0, &[ids[0]]).len(), ids.len());
+        doc.get_mut(ids[1]).unwrap().kind = padada_core::AnnotationKind::Blur;
+        assert!(!vector_shape_preview(&doc));
     }
 
     #[test]

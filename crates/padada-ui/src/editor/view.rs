@@ -99,8 +99,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 草稿标注 ----------
     // 放大镜的实时镜片采样这张画布纹理；其余标注忽略它。
     let canvas = view.canvas_texture;
+    let annotation_painter = painter.with_clip_rect(image_rect);
     for a in view.pending {
-        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect, canvas);
+        paint_annotation(&annotation_painter, a, &to_screen, spx, view.color, image_rect, canvas);
     }
     if let Some(a) = view
         .drafting
