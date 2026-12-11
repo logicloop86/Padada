@@ -3,8 +3,8 @@
 1 ICON "assets/app.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,3,0
-PRODUCTVERSION 0,1,3,0
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -14,11 +14,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "padada"
       VALUE "FileDescription", "padada 截图工具"
-      VALUE "FileVersion", "0.1.3"
+      VALUE "FileVersion", "0.1.0"
       VALUE "InternalName", "padada"
       VALUE "OriginalFilename", "padada.exe"
       VALUE "ProductName", "padada"
-      VALUE "ProductVersion", "0.1.3"
+      VALUE "ProductVersion", "0.1.0"
     END
   END
   BLOCK "VarFileInfo"

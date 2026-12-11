@@ -2,16 +2,18 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 最新（2026-12-11 16:00，master @ 8377773）
+## 最新（2026-12-11 16:10）
 
+- **发布约定（2026-12-11 起）**：版本号固定 **0.1.0**，不再递增；每次构建直接覆盖
+  `dist/padada-0.1.0-win64/` 与同名 zip，不新建版本目录、不保留旧包（用户明确要求）。
 - 画笔/高亮笔选中框按全部折返点算（`0245786`）：`base_bounds` 不再只取首尾两点，
   C 形笔迹的选中框与旋转枢轴一起修正；`point_rotator()` 每帧只算一次枢轴，预览/导出共用。
 - 选中框内按下即可拖动（`996fb1f`）：画笔/荧光笔/直线/箭头选中后，从框内空白拖动不再掉进
   「重新框选」；框内点到别的标注墨迹仍优先选中那一条。`selection_bounds` 同时供画框与命中。
-  验收图 `docs/editor-stroke-selection.png` / `docs/editor-stroke-move.png`；
-  app 20 / core 116 / ui 66 / platform 29 全过，`cargo check --workspace --all-targets` 0 warning。
-- 生产包 0.1.3：`dist/padada-0.1.3-win64/`（exe SHA256 `8688BFF6…EAD64F`，
-  zip `B6BDFE15…5250374`）；本地部署从该目录 `padada.exe --tray` 启动。0.1.1 / 0.1.2 的包保留未动。
+  验收图 `docs/editor-stroke-selection.png` / `docs/editor-stroke-move.png`；app 20 / core 116 /
+  ui 66 / platform 29 全过，`cargo check --workspace --all-targets` 0 warning。
+- 生产包 0.1.0：`dist/padada-0.1.0-win64/`（exe SHA256 `EE74D41C…49A776`，
+  zip `F241E675…26870C`）；本地部署从该目录 `padada.exe --tray` 启动。0.1.1/0.1.2/0.1.3 的包已删。
 
 ## 当前状态（2026-12-10 23:40，master @ 4fa273a 之后）
 
