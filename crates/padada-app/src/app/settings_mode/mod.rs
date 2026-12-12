@@ -470,6 +470,7 @@ impl App {
                         self.recording = None;
                     }
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 SettingsAction::ShortcutsReset => {
                     self.settings.shortcuts = padada_core::shortcut::default_bindings();
@@ -477,6 +478,7 @@ impl App {
                     self.recording = None;
                     self.recording_tool = None;
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 SettingsAction::ToolbarShortcutsReset => {
                     self.settings.tool_shortcuts.clear();

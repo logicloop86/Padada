@@ -55,14 +55,17 @@ fn paint_pin_icon(p: &egui::Painter, r: Rect, color: Color32) {
     p.line_segment([pos2(c.x - w * 0.35, c.y + r.height() * 0.32), pos2(c.x + w * 0.35, c.y + r.height() * 0.32)], Stroke::new(1.3, color));
 }
 
-fn fit_thumb(slot: Rect, tex: &egui::TextureHandle) -> Rect {
-    let [tw, th] = tex.size();
-    if tw == 0 || th == 0 {
+fn fit_rect(slot: Rect, w: u32, h: u32) -> Rect {
+    if w == 0 || h == 0 {
         return slot;
     }
-    let scale = (slot.width() / tw as f32).min(slot.height() / th as f32);
-    let size = vec2(tw as f32 * scale, th as f32 * scale);
-    Rect::from_center_size(slot.center(), size)
+    let scale = (slot.width() / w as f32).min(slot.height() / h as f32);
+    Rect::from_center_size(slot.center(), vec2(w as f32 * scale, h as f32 * scale))
+}
+
+fn fit_thumb(slot: Rect, tex: &egui::TextureHandle) -> Rect {
+    let [w, h] = tex.size();
+    fit_rect(slot, w as u32, h as u32)
 }
 
 pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
@@ -567,15 +570,14 @@ mod thumb_tests {
     use super::*;
 
     #[test]
-    fn fit_thumb_preserves_aspect_within_slot() {
-        // 用 514×511 与超宽 1200×300 的比例验证：槽位 60×36。
+    fn fit_rect_preserves_aspect_within_slot() {
         let slot = Rect::from_min_size(pos2(0.0, 0.0), vec2(60.0, 36.0));
-        for (w, h) in [(514.0f32, 511.0f32), (1200.0, 300.0)] {
-            let s = (slot.width() / w).min(slot.height() / h);
-            let fit = Rect::from_center_size(slot.center(), vec2(w * s, h * s));
-            let want = w / h;
+        for (w, h) in [(514u32, 511u32), (1200, 300)] {
+            let fit = fit_rect(slot, w, h);
+            let want = w as f32 / h as f32;
             assert!((fit.width() / fit.height() - want).abs() < 0.001);
             assert!(fit.width() <= slot.width() + 0.01 && fit.height() <= slot.height() + 0.01);
+            assert!(slot.contains_rect(fit));
         }
     }
 }

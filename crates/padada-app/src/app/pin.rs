@@ -195,15 +195,37 @@ impl App {
                     None
                 }
                 .or_else(|| ctx.input(|i| i.pointer.hover_pos()).map(|p| p - size * 0.5));
-                let mon = padada_platform::monitors()
-                    .into_iter()
-                    .find(|m| m.primary)
-                    .map(|m| m.bounds)
+                // 用包含目标点的显示器做钳制；副屏/异倍率下不能回主屏。
+                let mon = point
+                    .and_then(|p| {
+                        padada_platform::monitors()
+                            .into_iter()
+                            .find(|m| {
+                                p.x >= m.bounds.x
+                                    && p.x <= m.bounds.right()
+                                    && p.y >= m.bounds.y
+                                    && p.y <= m.bounds.bottom()
+                            })
+                            .map(|m| m.bounds)
+                    })
+                    .or_else(|| (self.screen_bounds.w > 0.0).then_some(self.screen_bounds))
+                    .or_else(|| {
+                        padada_platform::monitors()
+                            .into_iter()
+                            .find(|m| m.primary)
+                            .map(|m| m.bounds)
+                    })
                     .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
                 point.map(|p| {
                     pos2(
-                        p.x.clamp(mon.x + 4.0, (mon.right() - size.x - 4.0).max(mon.x + 4.0)),
-                        p.y.clamp(mon.y + 4.0, (mon.bottom() - size.y - 4.0).max(mon.y + 4.0)),
+                        p.x.clamp(
+                            mon.x + 4.0,
+                            (mon.right() - size.x - 4.0).max(mon.x + 4.0),
+                        ),
+                        p.y.clamp(
+                            mon.y + 4.0,
+                            (mon.bottom() - size.y - 4.0).max(mon.y + 4.0),
+                        ),
                     )
                 })
             },
@@ -359,6 +381,7 @@ impl App {
                                     .clicked()
                                 {
                                     alive.store(false, Ordering::Relaxed);
+                                    ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
                                     ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                                 }
                             });
@@ -602,6 +625,7 @@ impl App {
                                         );
                                         if close_rect.contains(p) {
                                             alive.store(false, Ordering::Relaxed);
+                                            ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
                                             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                                         }
                                     }

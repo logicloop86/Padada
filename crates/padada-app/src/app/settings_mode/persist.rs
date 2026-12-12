@@ -29,8 +29,6 @@ impl App {
             self.hotkey_bound = self.settings.shortcuts.clone();
         }
         let _ = storage::save_settings(&self.settings);
-        // 快捷键/录制态等会改变托盘菜单文案，落盘后同步刷新。
-        self.sync_tray();
     }
 
     pub(crate) fn load_history(&mut self) {
@@ -64,7 +62,7 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// 隐藏态历史弹窗没有主窗口帧循环，异步 poll 跑不起来；打开时同步补齐一次。
+    /// 隐藏态历史弹窗没有主窗口帧循环，异步 poll 跑不起来；无后台任务时每帧同步补 16 张。
     pub(crate) fn load_thumbs_now(&mut self, ctx: &Context) {
         let mut budget = 16usize;
         for entry in &self.history {

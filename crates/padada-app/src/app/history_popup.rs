@@ -58,10 +58,11 @@ impl App {
         if !self.history_popup {
             return;
         }
-        // 打开期间按需补齐缩略图；隐藏态没有主帧循环，每次打开/根窗口续帧同步补一批（16 张）。
-        self.load_thumbs(ctx);
+        // 缩略图只保留一路解码：有后台任务先收；没有时按每帧 16 张同步补缺项。
         self.poll_thumbs(ctx);
-        if self.history.iter().any(|e| !e.thumb.is_empty() && !self.thumbs.contains_key(&e.id)) {
+        if self.thumb_rx.is_none()
+            && self.history.iter().any(|e| !e.thumb.is_empty() && !self.thumbs.contains_key(&e.id))
+        {
             self.load_thumbs_now(ctx);
         }
         let entries = self.history.clone();
