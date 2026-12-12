@@ -72,8 +72,16 @@ pub fn paint_popup_face(
     bg: Color32,
     fg: Color32,
     chevron: Color32,
+    border: Color32,
+    border_w: f32,
 ) {
     p.rect_filled(rect, cr(6), bg);
+    p.rect_stroke(
+        rect,
+        cr(6),
+        Stroke::new(border_w, border),
+        egui::StrokeKind::Inside,
+    );
     // 必须走 ink 居中（`text_ink_left`）：`Painter::text` 配 `Align2::LEFT_CENTER`
     // 是按**行高盒**居中，苹方的行高盒比字形 ink 高、且 y_offset 已挪 -3，
     // 结果文字整体偏上 2.5px（实测 ink 109..121，真机 113..123）。
@@ -112,13 +120,83 @@ pub fn popup_choice_off(ui: &mut Ui, width: f32, label: &str) {
         ui.painter(),
         rect,
         label,
-        theme::control_bg_off(),
-        theme::text_off_dim(),
-        theme::text_off_dim(),
+        theme::control_disabled(),
+        theme::text_disabled(),
+        theme::text_disabled(),
+        theme::border_card(),
+        1.0,
     );
 }
 
-/// 弹出式单选框。外观与 padada 一致：宽 `width`、高 26、圆角 6、
+/// 菜单度量（规范 3.5）。
+pub const MENU_ROW_H: f32 = 30.0;
+pub const MENU_PAD: f32 = 4.0;
+pub const MENU_RADIUS: u8 = 8;
+pub const MENU_ROW_RADIUS: u8 = 6;
+
+/// 触发器当前填充态（Focus 是独立外环，不参与此优先级）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerState {
+    Disabled,
+    Active,
+    Hover,
+    Normal,
+}
+
+pub fn trigger_state(enabled: bool, active: bool, hovered: bool) -> TriggerState {
+    if !enabled {
+        TriggerState::Disabled
+    } else if active {
+        TriggerState::Active
+    } else if hovered {
+        TriggerState::Hover
+    } else {
+        TriggerState::Normal
+    }
+}
+
+/// 触发器描边：Focus 1.5 border_focus，否则 1 border_input。
+pub fn trigger_border(focused: bool) -> (f32, Color32) {
+    if focused {
+        (1.5, theme::border_focus())
+    } else {
+        (1.0, theme::border_input())
+    }
+}
+
+/// 菜单落点：默认贴按钮左下展开；超出窗口时水平/垂直翻转或夹回窗口内。
+///
+/// 规范 2.1 已废止「像 AppKit 一样向右溢出被窗口裁切」，菜单必须完整可见。
+pub fn menu_pos(button: Rect, size: egui::Vec2, screen: Rect) -> Pos2 {
+    let margin = 4.0;
+    let mut x = button.min.x - 5.0;
+    let max_x = (screen.max.x - size.x - margin).max(screen.min.x + margin);
+    x = x.clamp(screen.min.x + margin, max_x);
+    // 规范 3.5：常规在按钮下方弹出；底边放不下再翻到按钮上方。
+    let mut y = button.max.y + margin;
+    if y + size.y > screen.max.y - margin {
+        y = button.min.y - size.y - margin;
+    }
+    let max_y = (screen.max.y - size.y - margin).max(screen.min.y + margin);
+    y = y.clamp(screen.min.y + margin, max_y);
+    pos2(x, y)
+}
+
+/// 键盘移动高亮行：上下循环、Home/End 跳首尾。
+pub fn move_highlight(current: usize, rows: usize, key: egui::Key) -> usize {
+    if rows == 0 {
+        return 0;
+    }
+    match key {
+        egui::Key::ArrowDown => (current + 1) % rows,
+        egui::Key::ArrowUp => (current + rows - 1) % rows,
+        egui::Key::Home => 0,
+        egui::Key::End => rows - 1,
+        _ => current,
+    }
+}
+
+/// 弹出式单选框。外观：宽 `width`、高 28、圆角 6、
 /// 右侧 ⇕ 箭头，点开在下方弹出列表。
 ///
 /// **全项目只有这一份**：任何页面都不许再用 `egui::ComboBox` 自绘，
@@ -183,17 +261,36 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
     footer: Option<&str>,
     face_bg: Option<Color32>,
 ) -> Option<Pick<T>> {
+    let enabled = ui.is_enabled();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let base = face_bg.unwrap_or_else(theme::select_bg);
-    let bg = if resp.hovered() {
-        theme::control_bg_hover()
+    let resp = if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
-        base
+        resp
     };
-    // 箭头也用前景白：真机箭头最亮像素 (219,219,220)，与下拉文字 (226,226,227) 同级，
-    // 用 text_dim 会暗一大截（看起来像禁用）。
-    paint_popup_face(ui.painter(), rect, &label(current), bg, theme::text(), theme::text());
+    let base = face_bg.unwrap_or_else(theme::control_bg);
+    let (bg, fg) = match trigger_state(
+        enabled,
+        resp.is_pointer_button_down_on(),
+        resp.hovered(),
+    ) {
+        TriggerState::Disabled => (theme::control_disabled(), theme::text_disabled()),
+        TriggerState::Active => (theme::control_active(), theme::text_primary()),
+        TriggerState::Hover => (theme::control_hover(), theme::text_primary()),
+        TriggerState::Normal => (base, theme::text_primary()),
+    };
+    let focused = resp.has_focus() && enabled;
+    let (border_w, border) = trigger_border(focused);
+    paint_popup_face(
+        ui.painter(),
+        rect,
+        &label(current),
+        bg,
+        fg,
+        fg,
+        border,
+        border_w,
+    );
 
     // 菜单用 Area 手绘：`egui::Popup::menu` 的子 Ui 实测画不出文字（底色能画、label 全丢），
     // 换成 Foreground 层的 Area 后完全正常，且宽度/位置完全可控。
@@ -201,27 +298,20 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
     let open_id = egui::Id::unique(("padada-popup-open", id));
     let mut open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
     let menu_id = egui::Id::unique(("padada-popup-menu", id));
-    if resp.clicked() {
+    if resp.clicked() && enabled {
         open = !open;
     }
-    // 真机（AppKit NSPopUpButton）实测三条：
-    //   1) 菜单**当前选中项压在按钮上**（选中行中心 == 按钮中心），所以菜单顶可能高于按钮顶；
-    //   2) 行高 24、菜单上下 padding 3、行左右各缩 4、选中行圆角 8；
-    //   3) 菜单宽 = 按钮宽 × 1.5，**允许溢出窗口被裁**（真机就是裁的，不是收进窗口）。
-    //
-    // 绘制**直接往 Foreground 层画**（`layer_painter`），不走 Area/Frame：
-    // Area 在本版本里连 `Frame::fill(RED)` 都画不出来（实测 0 红像素），
-    // 而 layer_painter 是纯 mesh 提交，必画、且 clip 就是整屏，越界自然被窗口裁掉。
-    let row_h = 24.0;
-    let row_pad = 3.0;
+    // 规范 3.5：菜单行高 30、上下内距 4、菜单圆角 8、选中行圆角 6；
+    // 菜单完整留在窗口内（Step 1 已废止 AppKit 的向右溢出裁切）。
+    let row_h = MENU_ROW_H;
+    let row_pad = MENU_PAD;
     let rows = items.len() + usize::from(footer.is_some());
     let sel_idx = items.iter().position(|it| it == current).unwrap_or(0) as f32;
+    let screen = ui.ctx().content_rect();
+    let menu_size = vec2(menu_w, rows as f32 * row_h + row_pad * 2.0);
     let menu_rect = Rect::from_min_size(
-        pos2(
-            rect.min.x - 5.0,
-            rect.center().y - (sel_idx + 0.5) * row_h - row_pad,
-        ),
-        vec2(menu_w, rows as f32 * row_h + row_pad * 2.0),
+        menu_pos(rect, menu_size, screen),
+        menu_size,
     );
     let row_at = |p: Pos2| -> Option<usize> {
         if menu_rect.x_range().contains(p.x) && p.y >= menu_rect.min.y + row_pad {
@@ -234,12 +324,36 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
     };
 
     let mut out = None;
+    let was_open = open;
     if open {
+        // 键盘高亮：打开时定位到当前选中项。
+        let kp_id = egui::Id::unique(("padada-popup-kp", id));
+        if !was_open {
+            ui.ctx().data_mut(|d| d.insert_temp(kp_id, sel_idx as usize));
+        }
+        let mut kp: usize = ui
+            .ctx()
+            .data(|d| d.get_temp(kp_id))
+            .unwrap_or(sel_idx as usize);
+        for key in [
+            egui::Key::ArrowDown,
+            egui::Key::ArrowUp,
+            egui::Key::Home,
+            egui::Key::End,
+        ] {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                kp = move_highlight(kp, rows, key);
+            }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(kp_id, kp));
+
         let pointer = ui.input(|i| i.pointer.hover_pos());
         // 用 **press** 而不是 click：release 那一帧 `any_click()` 实测恒为 false
         // （点击被判成拖动），只有 `any_pressed()` 可靠。
-        let (clicked, click_pos) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos()));
+        let (clicked, click_pos) =
+            ui.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos()));
         let hover_row = pointer.and_then(row_at);
+        let active_row = hover_row.or(Some(kp).filter(|k| *k < rows));
         // **Area 只用来“建立这一层”**：layer 不建立时，painter 提交的 mesh 会被整帧丢弃。
         // 这是踩了两轮的坑——`layer_painter` 单独用画不出任何东西，`Frame` 在
         // `interactable(false)` 的 Area 里也画不出。层建好之后全部用 `ui.painter()`
@@ -252,14 +366,17 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
         egui::Area::new(menu_id)
             .order(egui::Order::Foreground)
             .fixed_pos(menu_rect.min)
-            .interactable(false)
+            .interactable(true)
             .show(ui.ctx(), |ui| {
+                // 顶层先占住菜单矩形：下层开关/按钮收不到这次点击，修掉点击穿透。
+                let _block = ui.allocate_rect(menu_rect, egui::Sense::click());
                 let p = ui.painter();
-                p.rect_filled(menu_rect, cr(10), theme::popup_bg());
+                super::paint_elevation(p, menu_rect, MENU_RADIUS, super::Elevation::Low);
+                p.rect_filled(menu_rect, cr(MENU_RADIUS), theme::bg_popover());
                 p.rect_stroke(
                     menu_rect,
-                    cr(10),
-                    Stroke::new(1.0, theme::stroke_subtle()),
+                    cr(MENU_RADIUS),
+                    Stroke::new(1.0, theme::border_popover()),
                     egui::StrokeKind::Inside,
                 );
                 for (i, (text, selected)) in texts.iter().enumerate() {
@@ -268,19 +385,18 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                             menu_rect.min.x + 4.0,
                             menu_rect.min.y + row_pad + i as f32 * row_h,
                         ),
-                        // 高亮条宽 = min(按钮宽, 菜单宽) − 1：录制页菜单比按钮宽（条 = 按钮宽 −1），
-                        // 文字识别页菜单比按钮窄（条 = 菜单宽 −1），两处都能对上。
-                        vec2(width.min(menu_w) - 1.0, row_h),
+                        // 高亮条左右各缩 4pt，与菜单圆角/内距对齐。
+                        vec2(menu_w - 8.0, row_h),
                     );
                     let bg = if *selected {
                         theme::accent_subtle()
-                    } else if hover_row == Some(i) {
+                    } else if active_row == Some(i) {
                         theme::control_bg()
                     } else {
                         egui::Color32::TRANSPARENT
                     };
                     if bg != egui::Color32::TRANSPARENT {
-                        p.rect_filled(row_rect, cr(8), bg);
+                        p.rect_filled(row_rect, cr(MENU_ROW_RADIUS), bg);
                     }
                     let cy = row_rect.center().y;
                     // 真机：勾选相对行左 +9、文字相对行左 +25.5（实测 462/478.5，行左 453）。
@@ -291,7 +407,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                             Rect::from_min_size(pos2(x, cy - 10.0), vec2(row_rect.width(), 20.0)),
                             "✓",
                             theme::text_body(),
-                            theme::text_primary(),
+                            theme::accent(),
                             f32::INFINITY,
                         );
                     }
@@ -303,13 +419,31 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                         ),
                         text,
                         theme::text_body(),
-                        theme::text_primary(),
+                        if *selected {
+                            theme::accent()
+                        } else {
+                            theme::text_primary()
+                        },
                         f32::INFINITY,
                     );
                 }
             });
 
-        if clicked {
+        // 键盘确认：Enter / Space 选中当前高亮行。
+        for key in [egui::Key::Enter, egui::Key::Space] {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                if kp < items.len() {
+                    out = Some(Pick::Item(items[kp].clone()));
+                } else if footer.is_some() {
+                    out = Some(Pick::Footer);
+                }
+                if out.is_some() {
+                    open = false;
+                }
+            }
+        }
+
+        if clicked && out.is_none() {
             if let Some(pos) = click_pos {
                 if let Some(i) = row_at(pos) {
                     if i < items.len() {
@@ -325,7 +459,8 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                 }
             }
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // consume_key：Esc 只关菜单，不连带关设置窗口。
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             open = false;
         }
     }
@@ -340,3 +475,60 @@ pub enum Pick<T> {
     Footer,
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen() -> Rect {
+        Rect::from_min_size(pos2(0.0, 0.0), vec2(760.0, 560.0))
+    }
+
+    #[test]
+    fn menu_never_leaves_window() {
+        let size = vec2(200.0, 120.0);
+        for (bx, by) in [(0.0, 0.0), (550.0, 0.0), (550.0, 500.0), (300.0, 250.0)] {
+            let button = Rect::from_min_size(pos2(bx, by), vec2(150.0, 28.0));
+            let p = menu_pos(button, size, screen());
+            assert!(p.x >= 4.0 && p.x + size.x <= 756.0, "x 越界: {p:?}");
+            assert!(p.y >= 4.0 && p.y + size.y <= 556.0, "y 越界: {p:?}");
+        }
+    }
+
+    #[test]
+    fn trigger_has_five_states_and_spec_metrics() {
+        assert_eq!(MENU_ROW_H, 30.0);
+        assert_eq!(MENU_PAD, 4.0);
+        assert_eq!(MENU_RADIUS, 8);
+        assert_eq!(MENU_ROW_RADIUS, 6);
+        assert_eq!(trigger_state(false, true, true), TriggerState::Disabled);
+        assert_eq!(trigger_state(true, true, true), TriggerState::Active);
+        assert_eq!(trigger_state(true, false, true), TriggerState::Hover);
+        assert_eq!(trigger_state(true, false, false), TriggerState::Normal);
+        assert_eq!(trigger_border(true).0, 1.5);
+        assert_eq!(trigger_border(false).0, 1.0);
+    }
+
+    #[test]
+    fn menu_drops_below_unless_no_room_then_flips_above() {
+        let size = vec2(200.0, 120.0);
+        let top = Rect::from_min_size(pos2(100.0, 40.0), vec2(150.0, 28.0));
+        let p = menu_pos(top, size, screen());
+        assert_eq!(p.y, 40.0 + 28.0 + 4.0, "默认应在按钮下方");
+
+        let bottom = Rect::from_min_size(pos2(100.0, 480.0), vec2(150.0, 28.0));
+        let p = menu_pos(bottom, size, screen());
+        assert_eq!(p.y, 480.0 - 120.0 - 4.0, "底边放不下应翻到按钮上方");
+        assert!(p.y + size.y <= bottom.min.y);
+    }
+
+    #[test]
+    fn keyboard_highlight_wraps() {
+        assert_eq!(move_highlight(0, 4, egui::Key::ArrowDown), 1);
+        assert_eq!(move_highlight(3, 4, egui::Key::ArrowDown), 0);
+        assert_eq!(move_highlight(0, 4, egui::Key::ArrowUp), 3);
+        assert_eq!(move_highlight(2, 4, egui::Key::Home), 0);
+        assert_eq!(move_highlight(1, 4, egui::Key::End), 3);
+        assert_eq!(move_highlight(1, 0, egui::Key::ArrowDown), 0);
+    }
+}

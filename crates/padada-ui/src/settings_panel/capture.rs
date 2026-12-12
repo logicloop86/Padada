@@ -61,13 +61,16 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         vec2(inner.width(), crate::slider::H),
     );
     let mut secs = view.settings.countdown_secs as f32;
-    let (_, secs_changed) = crate::slider::show_in(
+    let (_, secs_changed) = crate::slider::show_in_opts(
         ui,
         "countdown-slider",
         s1,
         &mut secs,
         (3.0, 60.0),
-        crate::slider::Style::Tickmarks,
+        crate::slider::Options {
+            filled: false,
+            ticks: Some(crate::slider::Ticks::default_metrics()),
+        },
     );
     if secs_changed {
         view.settings.countdown_secs = secs as u32;
@@ -174,13 +177,13 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         vec2(inner2.width(), crate::slider::H),
     );
     let mut shadow = view.settings.shadow_size as f32;
-    let (_, shadow_changed) = crate::slider::show_in(
+    let (_, shadow_changed) = crate::slider::show_in_opts(
         ui,
         "shadow-slider",
         s2,
         &mut shadow,
         (1.0, 70.0),
-        crate::slider::Style::Plain,
+        crate::slider::Options::default(),
     );
     if shadow_changed {
         view.settings.shadow_size = shadow as u32;

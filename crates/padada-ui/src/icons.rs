@@ -1,5 +1,9 @@
 //! 矢量图标。全部用 egui 画笔自绘，不依赖图标字体——
 //! 好处是任何语言/DPI 下都不会出现「豆腐块」或糊边。
+//!
+//! **退役计划（Step 2 登记）**：本模块不再新增图标；`tool_icons` 是编辑器工具栏的
+//! 统一矢量库。当前仅 `editor::view` 的浮动工具栏还使用这里的 `Icon::paint`，
+//! Step 6 编辑器重做时整体迁入 `tool_icons` 并删除本文件；在此之前保留兼容入口。
 
 use egui::{pos2, vec2, Color32, Painter, Rect, Shape, Stroke};
 

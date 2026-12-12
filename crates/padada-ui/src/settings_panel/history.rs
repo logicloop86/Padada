@@ -49,7 +49,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             title: tr(lang, "图片与媒体历史数量", "Image & media history"),
             value: view.settings.history_limit as f32,
             range: (10.0, 200.0),
-            style: crate::slider::Style::Tickmarks,
+            filled: false,
             ticks: crate::slider::Ticks::new(h::TICK_INSET, h::TICK_SPAN, h::TICK_COUNT),
             h: h::ROW_B_H,
             title_dy: h::TITLE_DY,
@@ -82,7 +82,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             // 真机值 100 时把手正好压在轨道左 +48（第 2 个刻度点），反推上限 ≈800，
             // 不是 500：500 会让把手落在 +73，与真机差 25px。
             range: (10.0, 800.0),
-            style: crate::slider::Style::TickmarksFilled,
+            filled: true,
             ticks: crate::slider::Ticks::new(h::TICK_INSET, h::TICK_SPAN, h::TICK_COUNT2),
             h: h::ROW_D_H,
             title_dy: h::TITLE_DY,
@@ -202,30 +202,13 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             h::LIST_SEARCH_H,
         ),
     );
-    ui.painter().rect_filled(
+    widgets::search_field_at(
+        ui,
+        "history-search",
+        view.history_query,
         search,
-        egui::CornerRadius::from(6),
-        theme::control_bg(),
+        tr(lang, "搜索时间 / 尺寸…", "Search time / size…"),
     );
-    ui.painter().rect_stroke(
-        search,
-        egui::CornerRadius::from(6),
-        egui::Stroke::new(1.0, theme::row_sep()),
-        egui::StrokeKind::Inside,
-    );
-    {
-        let mut child = ui.new_child(
-            egui::UiBuilder::new().max_rect(search.shrink2(vec2(8.0, 3.0))),
-        );
-        child.add(
-            egui::TextEdit::singleline(view.history_query)
-                .frame(egui::Frame::NONE)
-                .hint_text(tr(lang, "搜索时间 / 尺寸…", "Search time / size…"))
-                .text_color(theme::text())
-                .font(theme::text_caption())
-                .desired_width(f32::INFINITY),
-        );
-    }
     {
         let filters: [(Option<padada_core::history::HistoryKind>, &str, &str); 4] = [
             (None, "全部", "All"),

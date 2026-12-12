@@ -4,6 +4,17 @@ use egui::{pos2, vec2, Painter, Rect, Sense, Ui};
 
 use crate::theme::{self, cr};
 
+/// 滚动条抓取点的存储 id（同一时刻可能有多个滚动条）。
+pub fn grab_id(track: Rect) -> egui::Id {
+    egui::Id::unique((
+        "padada-scrollbar-grab",
+        track.min.x as i32,
+        track.min.y as i32,
+        track.width() as i32,
+        track.height() as i32,
+    ))
+}
+
 pub fn scrollbar_thumb(
     track: Rect,
     offset_y: f32,
@@ -58,7 +69,8 @@ pub fn scrollbar_interact(
     let travel = (track.height() - thumb.height()).max(0.0);
     let max_off = (content_h - view_h).max(1.0);
     // 抓取点：按住时记一次，之后一直用，避免滑块"跳"到指针中心。
-    let grab_key = egui::Id::unique("padada-scrollbar-grab");
+    // id 必须带 track 几何：全项目单例会在两个滚动条同时存在时串状态。
+    let grab_key = grab_id(track);
     let grab: f32 = if resp.drag_started() || resp.clicked() {
         let g = if thumb.contains(pos) {
             (pos.y - thumb.min.y).clamp(0.0, thumb.height())
@@ -84,6 +96,18 @@ pub fn paint_scrollbar(
     content_h: f32,
     view_h: f32,
 ) {
+    paint_scrollbar_state(painter, track, offset_y, content_h, view_h, false);
+}
+
+/// 带悬停/拖动反馈的滚动条绘制（规范 3.5：常态 4pt，悬停扩到 6pt）。
+pub fn paint_scrollbar_state(
+    painter: &Painter,
+    track: Rect,
+    offset_y: f32,
+    content_h: f32,
+    view_h: f32,
+    hot: bool,
+) {
     // 内容装得下就整条不画（真机通用页没有滚动条）。
     if content_h <= view_h + 0.5 {
         return;
@@ -100,10 +124,52 @@ pub fn paint_scrollbar(
     let Some(r) = scrollbar_thumb(track, offset_y, content_h, view_h) else {
         return;
     };
+    // 悬停/拖动时滑块加宽到 6pt，并换更亮的 thumb 色（以右沿为锚，向左扩）。
+    let r = if hot {
+        Rect::from_min_max(
+            egui::pos2(r.max.x - 6.0, r.min.y),
+            egui::pos2(r.max.x, r.max.y),
+        )
+    } else {
+        r
+    };
     painter.rect_filled(
         r,
         cr(crate::layout::content::SCROLLBAR_RADIUS),
-        theme::scroll_thumb(),
+        if hot {
+            theme::scroll_thumb_hover()
+        } else {
+            theme::scroll_thumb()
+        },
     );
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumb_uses_real_viewport_not_track_height() {
+        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(11.0, 434.0));
+        // 视口比 track 高 10（底边留给滚动条），旧实现传 track.height 会让滑块偏长。
+        let by_track = scrollbar_thumb(track, 0.0, 868.0, 434.0).unwrap();
+        let by_view = scrollbar_thumb(track, 0.0, 868.0, 444.0).unwrap();
+        assert!(by_view.height() > by_track.height());
+        assert!((by_view.height() / track.height() - 444.0 / 868.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn grab_ids_are_unique_per_track() {
+        let a = Rect::from_min_size(pos2(700.0, 90.0), vec2(11.0, 440.0));
+        let b = Rect::from_min_size(pos2(300.0, 90.0), vec2(11.0, 440.0));
+        assert_ne!(grab_id(a), grab_id(b));
+        assert_eq!(grab_id(a), grab_id(a));
+    }
+
+    #[test]
+    fn thumb_hidden_when_content_fits() {
+        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(11.0, 434.0));
+        assert!(scrollbar_thumb(track, 0.0, 400.0, 434.0).is_none());
+    }
+}

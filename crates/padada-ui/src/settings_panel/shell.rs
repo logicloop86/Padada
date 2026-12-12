@@ -325,8 +325,20 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         ),
     );
     let cur_off = sc.state.clamped_offset().y;
-    let view_h = track.height();
-    widgets::paint_scrollbar(ui.painter(), track, cur_off, sc.content_size.y, view_h);
+    // 滑块高度按**真实视口高**算；track 底边还收了 SCROLLBAR_BOTTOM，不能拿它当 view_h。
+    let view_h = sc.inner_rect.height();
+    let sb_hot = ui
+        .ctx()
+        .pointer_hover_pos()
+        .is_some_and(|p| track.contains(p));
+    widgets::paint_scrollbar_state(
+        ui.painter(),
+        track,
+        cur_off,
+        sc.content_size.y,
+        view_h,
+        sb_hot,
+    );
     // 命中区与绘制共用 `scrollbar_thumb` 的几何：画在哪就能在哪按下去。
     if let Some(target) = widgets::scrollbar_interact(ui, track, cur_off, sc.content_size.y, view_h)
     {

@@ -15,8 +15,10 @@ pub use crate::layout::row::H_SUB as ROW_H_SUB;
 pub use crate::layout::row::FIRST_EXTRA as ROW_FIRST_EXTRA;
 pub use crate::layout::row::PAD as ROW_PAD;
 
+mod button;
 mod chrome;
 mod field;
+mod fold;
 mod gradient;
 mod imagehost;
 mod path;
@@ -28,8 +30,10 @@ mod surface;
 mod text;
 mod toggle;
 
+pub use button::*;
 pub use chrome::*;
 pub use field::*;
+pub use fold::*;
 pub use gradient::*;
 pub use imagehost::*;
 pub use path::*;
