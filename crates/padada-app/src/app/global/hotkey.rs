@@ -1,0 +1,105 @@
+//! 全局快捷键分发：动作 → 对应用例。
+
+use padada_core::shortcut::Action;
+use padada_platform::hotkey::HotkeyEvent;
+
+use crate::app::{App, Mode};
+
+impl App {
+    /// 全局快捷键（任何窗口状态下都可能到达）。
+    pub(crate) fn handle_hotkey(&mut self, ctx: &egui::Context, ev: HotkeyEvent) {
+        self.debug_log(&format!("hotkey {:?} mode={:?}", ev.action, self.mode));
+        use Action::*;
+        match ev.action {
+            Capture => {
+                if matches!(self.mode, Mode::Hidden | Mode::Settings) {
+                    if ev.countdown {
+                        self.begin_countdown(ctx);
+                    } else {
+                        self.begin_capture(ctx);
+                    }
+                }
+            }
+            CaptureFullScreen => {
+                if !matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
+                    self.begin_fullscreen_capture(ctx);
+                }
+            }
+            CopyToClipboard => {
+                if self.mode == Mode::Edit {
+                    self.copy_current(ctx);
+                }
+            }
+            SaveToFile => {
+                if self.mode == Mode::Edit {
+                    self.save_current(ctx);
+                }
+            }
+            PrevCapture => {
+                if self.mode == Mode::Edit {
+                    self.cycle_history(ctx, -1);
+                }
+            }
+            NextCapture => {
+                if self.mode == Mode::Edit {
+                    self.cycle_history(ctx, 1);
+                }
+            }
+            HistoryPanel => {
+                self.settings_tab = padada_ui::settings_panel::SettingsTab::History;
+                self.show_settings_window(ctx);
+            }
+            Eyedropper => {
+                if self.mode == Mode::Edit {
+                    self.tool = padada_core::Tool::Select;
+                    self.hand_tool = false;
+                    self.eyedropper = true;
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            EditClipboardImage => self.edit_clipboard_image(ctx),
+            EditSelectedImage => self.pick_image_to_edit(ctx),
+            QuickPin | PinCurrentOrClipboard | PinSelectedImage => {
+                if self.mode == Mode::Edit {
+                    self.pin_current(ctx);
+                } else {
+                    self.pin_clipboard_image(ctx);
+                }
+            }
+            Ocr | CopyImageText => {
+                if self.mode == Mode::Edit {
+                    self.start_ocr(ctx);
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            TranslateCapture => {
+                if self.mode == Mode::Edit {
+                    self.start_screenshot_translate(ctx);
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            UploadFile => {
+                if self.mode == Mode::Edit {
+                    self.start_upload(ctx);
+                } else {
+                    self.toast("请先进入编辑");
+                }
+            }
+            Record => self.toggle_recording_from_global(ctx),
+            MergeImages => self.merge_images(ctx),
+            PinClipboardText => {
+                match padada_platform::clipboard::read_clipboard_text() {
+                    Ok(Some(text)) if !text.trim().is_empty() => {
+                        let img = padada_core::export::text_card(&text);
+                        self.pin_image(ctx, &img);
+                    }
+                    Ok(_) => self.toast("剪贴板里没有文本"),
+                    Err(e) => self.toast(format!("读取剪贴板失败：{e}")),
+                }
+            }
+        }
+    }
+}
