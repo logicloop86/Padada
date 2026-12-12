@@ -15,6 +15,26 @@ impl App {
         // 选中文字时，按在四角手柄上 = 缩放（不是移动）。
         // 文字工具刚提交完仍保持选中框可见，所以不限定工具：
         // 只要按中的是当前选中文字的手柄，就优先进入缩放。
+        // 选中直线/箭头时，端点手柄优先于包围盒缩放。
+        if pressed && !additive && self.multi.len() <= 1 {
+            if let (Some(id), Some(p)) = (self.selected, pointer) {
+                if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
+                    if matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
+                        for endpoint in 0..2 {
+                            if let Some(pt) = a.points.get(endpoint) {
+                                if (map.to_screen(*pt) - p).length() <= 8.0 {
+                                    if let Some(doc) = self.doc.as_mut() {
+                                        doc.snapshot();
+                                    }
+                                    self.drag = Drag::ResizingLineEndpoint { id, endpoint };
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let handle_press = pressed && !(tool == Tool::Select && additive);
         let single_handle = handle_press && self.multi.len() <= 1;
         let text_resize = if single_handle {
@@ -165,6 +185,12 @@ impl App {
                                             self.color = padada_ui::theme::to_color(a.color);
                                             self.width = a.width;
                                             self.font_size = a.font_size;
+                                            if matches!(a.kind, AnnotationKind::Mosaic | AnnotationKind::Blur) {
+                                                self.block = a.block;
+                                            }
+                                            if matches!(a.kind, AnnotationKind::Magnifier) {
+                                                self.magnifier_zoom = a.zoom;
+                                            }
                                             if a.kind.is_area() {
                                                 self.filled = a.filled;
                                             }
@@ -322,6 +348,14 @@ impl App {
                                         if matches!(tool, Tool::Rect) && self.rounded {
                                             a.corner = 12.0;
                                         }
+                                    }
+                                }
+                                if let Some(a) = id.and_then(|id| doc.get_mut(id)) {
+                                    if tool.is_mosaic_family() {
+                                        a.block = self.block;
+                                    }
+                                    if tool == Tool::Magnifier {
+                                        a.zoom = self.magnifier_zoom;
                                     }
                                 }
                                 self.active_id = id;

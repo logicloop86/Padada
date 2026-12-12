@@ -177,6 +177,16 @@ impl App {
             if let Some(id) = self.selected {
                 if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
                     if matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
+                        let map = ImageMap::new(frame.image_rect.min, frame.spx);
+                        for pt in a.points.iter().take(2) {
+                            let p = map.to_screen(*pt);
+                            ui.painter().circle_filled(p, 4.0, theme::text_on_accent());
+                            ui.painter().circle_stroke(
+                                p,
+                                5.0,
+                                egui::Stroke::new(1.5, theme::capture_accent()),
+                            );
+                        }
                         if let Some(h) = a.curve_handle() {
                             let map = ImageMap::new(frame.image_rect.min, frame.spx);
                             let p = map.to_screen(h);

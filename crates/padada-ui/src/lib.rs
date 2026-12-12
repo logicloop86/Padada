@@ -9,7 +9,6 @@ pub mod slider;
 pub mod editor;
 pub mod history_panel;
 pub mod history_preview;
-pub mod icons;
 pub mod keymap;
 pub mod layout;
 pub mod map;

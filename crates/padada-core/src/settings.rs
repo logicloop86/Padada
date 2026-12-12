@@ -113,7 +113,16 @@ pub struct ToolStyle {
     pub outline: bool,
     /// 手绘笔触
     pub sketch: bool,
+    /// 马赛克/模糊块尺寸（旧配置默认 10）。
+    #[serde(default = "block_default")]
+    pub block: f32,
+    /// 放大镜倍率（旧配置默认 2）。
+    #[serde(default = "zoom_default")]
+    pub zoom: f32,
 }
+
+fn block_default() -> f32 { 10.0 }
+fn zoom_default() -> f32 { 2.0 }
 
 impl ToolStyle {
     /// 缺项时的回落样式：默认红 + 默认线宽 + 不填充 + 默认字号 + 开关全关。
@@ -128,6 +137,8 @@ impl ToolStyle {
             rounded: false,
             outline: false,
             sketch: false,
+            block: 10.0,
+            zoom: 2.0,
         }
     }
 }
@@ -290,7 +301,7 @@ impl Default for Settings {
             tool_styles: std::collections::HashMap::new(),
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
-            toolbar_rev: 1,
+            toolbar_rev: 2,
             tool_shortcuts: std::collections::BTreeMap::new(),
             countdown_secs: 3,
             window_shadow: true,
@@ -309,7 +320,7 @@ impl Default for Settings {
     }
 }
 
-/// 旧配置没有 `toolbar_rev` 时不要用 `Default`（那已经是迁过的 1）。
+/// 旧配置没有 `toolbar_rev` 时不要用 `Default`（那已经是迁过的 2）。
 fn toolbar_rev_unset() -> u32 {
     0
 }
@@ -338,13 +349,25 @@ impl Settings {
         for style in self.tool_styles.values_mut() {
             style.width = style.width.clamp(1.0, 16.0);
             style.font_size = style.font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+            style.block = style.block.clamp(4.0, 32.0);
+            style.zoom = style.zoom.clamp(1.5, 8.0);
         }
         self.default_font_size = self.default_font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
         // 只迁一次：仍是「手型在末尾」的旧出厂顺序时挪到主栏最前。
         // 之后用户再把工具拖走，不会被下一次启动拽回来。
-        if self.toolbar_rev < 1 {
+        // 布局迁移只做一次；精确旧出厂形态才重置，用户改过的顺序不动。
+        if self.toolbar_rev < 2 {
             self.toolbar.migrate_hand_to_front();
-            self.toolbar_rev = 1;
+            // 只有旧默认 moveSelection=v 才清掉（V 归 Select）；h 等用户自定义保留。
+            // 落盘值来自 Trigger::to_id()，字符已转小写，所以要忽略大小写比较。
+            if self
+                .tool_shortcuts
+                .get("moveSelection")
+                .is_some_and(|v| v.eq_ignore_ascii_case("v"))
+            {
+                self.tool_shortcuts.remove("moveSelection");
+            }
+            self.toolbar_rev = 2;
         }
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
@@ -460,9 +483,21 @@ mod tests {
     fn old_factory_toolbar_moves_hand_to_front_once() {
         use crate::toolbar::{ToolbarItem, ToolbarLayout};
 
+        // 精确的上一版 18+10 出厂形态（不是用户改过的布局）。
         let mut legacy = ToolbarLayout::default_layout();
-        legacy.remove(ToolbarItem::MoveSelection);
-        legacy.primary.push(ToolbarItem::MoveSelection);
+        legacy.hidden = vec![ToolbarItem::Beautify, ToolbarItem::ScrollCapture];
+        legacy.side = vec![
+            ToolbarItem::InsertImage,
+            ToolbarItem::Rotate,
+            ToolbarItem::Ocr,
+            ToolbarItem::ScreenshotTranslate,
+            ToolbarItem::Upload,
+            ToolbarItem::Save,
+            ToolbarItem::Pin,
+            ToolbarItem::Record,
+            ToolbarItem::Close,
+            ToolbarItem::Confirm,
+        ];
         let mut saved = Settings {
             toolbar: legacy,
             toolbar_rev: 0,
@@ -471,17 +506,49 @@ mod tests {
         let text = serde_json::to_string(&saved).unwrap();
         saved = serde_json::from_str(&text).unwrap();
         assert_eq!(saved.toolbar_rev, 0);
-        assert_ne!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         saved.clamp();
-        assert_eq!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         assert_eq!(saved.toolbar, ToolbarLayout::default_layout());
-        assert_eq!(saved.toolbar_rev, 1);
+        assert_eq!(saved.toolbar_rev, 2);
 
         saved.toolbar.remove(ToolbarItem::MoveSelection);
         saved.toolbar.primary.push(ToolbarItem::MoveSelection);
         let rearranged = saved.toolbar.clone();
         saved.clamp();
         assert_eq!(saved.toolbar, rearranged, "迁过之后用户自己的顺序要留下");
+    }
+
+    #[test]
+    fn old_move_selection_v_is_cleared_once_h_is_kept() {
+        let mut s = Settings {
+            toolbar_rev: 1,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "v".to_owned());
+        s.clamp();
+        assert!(!s.tool_shortcuts.contains_key("moveSelection"));
+        assert_eq!(s.toolbar_rev, 2);
+
+        let mut s = Settings {
+            toolbar_rev: 1,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "h".to_owned());
+        s.clamp();
+        assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("h"));
+
+        // 已迁过的配置（rev2）不再碰用户快捷键。
+        let mut s = Settings {
+            toolbar_rev: 2,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "v".to_owned());
+        s.clamp();
+        assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("v"));
     }
 
     #[test]
@@ -505,6 +572,8 @@ mod tests {
             rounded: true,
             outline: false,
             sketch: false,
+            block: 10.0,
+            zoom: 2.0,
         };
         let arrow = ToolStyle {
             color: [0, 122, 255, 255],
@@ -516,12 +585,19 @@ mod tests {
             rounded: false,
             outline: true,
             sketch: true,
+            block: 10.0,
+            zoom: 2.0,
         };
+        let mut rect = rect;
+        rect.block = 18.0;
+        rect.zoom = 3.0;
         s.tool_styles.insert(Tool::Rect, rect);
         s.tool_styles.insert(Tool::Arrow, arrow);
         let text = serde_json::to_string(&s).unwrap();
         let back: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(back.tool_styles.get(&Tool::Rect), Some(&rect));
+        assert_eq!(back.tool_styles.get(&Tool::Rect).unwrap().block, 18.0);
+        assert_eq!(back.tool_styles.get(&Tool::Rect).unwrap().zoom, 3.0);
         assert_eq!(back.tool_styles.get(&Tool::Arrow), Some(&arrow));
 
         // 旧配置（含已废弃的 tool_colors）仍要能解析：未知字段忽略，
@@ -551,6 +627,8 @@ mod tests {
                 rounded: false,
                 outline: false,
                 sketch: false,
+                block: 10.0,
+                zoom: 2.0,
             },
         );
         s.clamp();

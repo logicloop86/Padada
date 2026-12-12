@@ -91,14 +91,14 @@ pub fn layout_bars(full: ERect, anchor: ERect, sizes: &BarSizes) -> BarLayout {
     };
     placed.push(side);
 
-    // 4) 样式条：放在工具栏的**对侧**（工具栏在选区下方 → 样式条在选区上方），
-    //    水平与工具栏同轴，换工具时位置稳定；再对已落位的条做竖向避让。
+    // 4) 样式条：紧贴主工具条外侧弹出（工具栏在选区下方 → 样式条在主条下方；
+    //    工具栏翻到选区上方 → 样式条在主条上方），不再放到选区对侧。
     let style = sizes.style.map(|size| {
         let toolbar_above = toolbar.max.y <= anchor.min.y + 0.5;
         let y = if toolbar_above {
-            anchor.max.y + L::BAR_GAP
+            toolbar.min.y - L::BAR_GAP - size.y
         } else {
-            anchor.min.y - L::BAR_GAP - size.y
+            toolbar.max.y + L::BAR_GAP
         };
         let r = ERect::from_min_size(pos2(toolbar.center().x - size.x / 2.0, y), size);
         let r = clamp_y(r, full);

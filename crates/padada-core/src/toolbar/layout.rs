@@ -23,13 +23,24 @@ impl ToolbarLayout {
     pub fn default_layout() -> Self {
         use ToolbarItem::*;
         Self {
+            // 2+1：选择并入主条首位；主条 20 格一行 ≤780pt，4 组。
             primary: vec![
-                MoveSelection, Rectangle, Ellipse, Line, Arrow, Pen, Marker, Spotlight, Mosaic,
-                Eraser, Numbered, Text, Emoji, InsertImage, ColorPicker, Magnifier, Rotate,
-                Beautify, Crop, Ocr, ScreenshotTranslate, Undo, Redo,
+                Select, MoveSelection, Rectangle, Ellipse, Line, Arrow, Blur, Pen, Marker,
+                Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
             ],
-            side: vec![ScrollCapture, Upload, Save, Pin, Record, Close, Confirm],
-            hidden: Vec::new(),
+            // 右侧只保留 6 个动作，竖条高度稳定在常规选区高度内。
+            side: vec![Upload, Save, Pin, Record, Close, Confirm],
+            // 主条放不下的已实现工具 + 未实现入口统一收起，避免右侧长条。
+            hidden: vec![
+                InsertImage,
+                Rotate,
+                Emoji,
+                ColorPicker,
+                Ocr,
+                ScreenshotTranslate,
+                Beautify,
+                ScrollCapture,
+            ],
         }
     }
 
@@ -93,17 +104,56 @@ impl ToolbarLayout {
 
     /// 2026-12-08 之前的出厂顺序：手型在主栏末尾。
     /// 由当前出厂布局反推，避免两份列表各写一遍以后对不齐。
-    fn factory_with_hand_last() -> Self {
-        let mut layout = Self::default_layout();
-        layout.remove(ToolbarItem::MoveSelection);
-        layout.primary.push(ToolbarItem::MoveSelection);
-        layout
-    }
 
     /// 仍是旧出厂顺序时，把手型挪到主栏最前。已经改过的顺序保持原样。
     pub fn migrate_hand_to_front(&mut self) {
-        if *self == Self::factory_with_hand_last() {
+        // 只认精确旧出厂形态；用户改过顺序/拖过工具的布局不动。
+        let normalized = self.normalized();
+        if normalized == Self::legacy_pre_step6().normalized()
+            || normalized == Self::legacy_intermediate_10().normalized()
+            || normalized == Self::legacy_intermediate_12().normalized()
+        {
             *self = Self::default_layout();
+        }
+    }
+
+    fn legacy_pre_step6() -> Self {
+        use ToolbarItem::*;
+        Self {
+            primary: vec![
+                MoveSelection, Rectangle, Ellipse, Line, Arrow, Pen, Marker, Spotlight, Mosaic,
+                Eraser, Numbered, Text, Emoji, InsertImage, ColorPicker, Magnifier, Rotate,
+                Beautify, Crop, Ocr, ScreenshotTranslate, Undo, Redo,
+            ],
+            side: vec![ScrollCapture, Upload, Save, Pin, Record, Close, Confirm],
+            hidden: Vec::new(),
+        }
+    }
+
+    fn legacy_intermediate_10() -> Self {
+        use ToolbarItem::*;
+        Self {
+            primary: vec![
+                Select, MoveSelection, Rectangle, Ellipse, Line, Arrow, Blur, Pen, Marker,
+                Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
+            ],
+            side: vec![
+                InsertImage, Rotate, Ocr, ScreenshotTranslate, Upload, Save, Pin, Record, Close,
+                Confirm,
+            ],
+            hidden: vec![Beautify, ScrollCapture],
+        }
+    }
+
+    fn legacy_intermediate_12() -> Self {
+        use ToolbarItem::*;
+        Self {
+            primary: Self::legacy_intermediate_10().primary,
+            side: vec![
+                InsertImage, Rotate, Emoji, ColorPicker, Ocr, ScreenshotTranslate, Upload, Save,
+                Pin, Record, Close, Confirm,
+            ],
+            hidden: vec![Beautify, ScrollCapture],
         }
     }
 
@@ -172,5 +222,49 @@ impl ToolbarLayout {
             hidden: parse(Section::Hidden.key()),
         };
         layout.normalized()
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn exact_old_factory_forms_migrate() {
+        for legacy in [
+            ToolbarLayout::legacy_pre_step6(),
+            ToolbarLayout::legacy_intermediate_10(),
+            ToolbarLayout::legacy_intermediate_12(),
+        ] {
+            let mut l = legacy;
+            l.migrate_hand_to_front();
+            assert_eq!(l, ToolbarLayout::default_layout(), "精确旧出厂应迁到 2+1");
+        }
+    }
+
+    #[test]
+    fn customized_layouts_are_not_reset() {
+        // 18+10 改过顺序
+        let mut custom = ToolbarLayout::legacy_intermediate_10();
+        custom.primary.swap(2, 5);
+        let before = custom.clone();
+        custom.migrate_hand_to_front();
+        assert_eq!(custom, before, "用户改过顺序不能重置");
+
+        // Beautify 被用户拖回主栏
+        let mut custom = ToolbarLayout::default_layout();
+        custom.hidden.retain(|i| *i != ToolbarItem::Beautify);
+        custom.primary.push(ToolbarItem::Beautify);
+        let before = custom.clone();
+        custom.migrate_hand_to_front();
+        assert_eq!(custom, before, "含 Beautify 的自定义布局不能重置");
+
+        // 无 Select、23 项的自定义布局
+        let mut custom = ToolbarLayout::legacy_pre_step6();
+        custom.primary.retain(|i| *i != ToolbarItem::Select);
+        custom.primary.swap(0, 3);
+        let before = custom.clone();
+        custom.migrate_hand_to_front();
+        assert_eq!(custom, before, "无 Select 的自定义布局不能重置");
     }
 }

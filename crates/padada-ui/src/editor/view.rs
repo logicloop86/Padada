@@ -2,11 +2,10 @@
 
 use padada_core::i18n::tr;
 use padada_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
-use padada_core::toolbar::ToolbarItem;
+use padada_core::toolbar::{effective_shortcut, ToolbarItem};
 use padada_core::{Pt, Tool};
 use egui::{pos2, vec2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui, Vec2};
 
-use crate::icons::{self, Icon};
 use crate::widgets;
 use crate::theme::{self, cr};
 
@@ -19,6 +18,7 @@ const GAP: f32 = crate::layout::editor::TOOL_GAP;
 const PAD: f32 = crate::layout::editor::TOOL_PAD;
 const TOOL_ICON: f32 = crate::layout::editor::TOOL_ICON;
 const ROW_GAP: f32 = crate::layout::editor::TOOL_ROW_GAP;
+const GROUP_GAP: f32 = 8.0;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
@@ -33,16 +33,20 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let (image_rect, spx) = vp.canvas_rect(view.preferred_rect, view.image_size, full);
     // 拖选区时虚线框跟指针走，截图本身留在 image_rect。
     let selection_frame = view
-        .frame_rect
-        .map(|r| r.translate(view.canvas_offset))
+        .frame_crop
+        .map(|r| {
+            ERect::from_min_max(
+                pos2(image_rect.min.x + r.x * spx, image_rect.min.y + r.y * spx),
+                pos2(
+                    image_rect.min.x + r.right() * spx,
+                    image_rect.min.y + r.bottom() * spx,
+                ),
+            )
+        })
+        .or_else(|| view.frame_rect.map(|r| r.translate(view.canvas_offset)))
         .unwrap_or(image_rect);
     // 手形按在选区窗口上是改选区，不是把整张图拖走。
     // 整图平移只留给工具栏上的手形按钮，以及选区外面的空白。
-    let tol = crate::layout::editor::SELECTION_HIT;
-    let inside_window = view.preferred_rect.is_some()
-        && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
-            image_rect.expand(tol).contains(p) || selection_frame.expand(tol).contains(p)
-        });
     let mut pan_started = false;
     // 全屏选区时浮动工具栏会落在图片内部：把底部工具条那条带从画布拖拽区里
     // 挖掉，否则 hand-canvas 会抢走工具按钮的点击，表现为“所有工具都点不动”。
@@ -50,7 +54,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     if hand_hit.max.y > full.max.y - 80.0 {
         hand_hit.max.y = (full.max.y - 80.0).max(hand_hit.min.y);
     }
-    if view.hand_tool && !inside_window {
+    if view.hand_tool {
         pan_started = ui
             .interact(hand_hit, Id::unique("hand-canvas"), Sense::drag())
             .on_hover_cursor(egui::CursorIcon::Grab)
@@ -58,6 +62,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     let full_uv = ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    // D19：缩放 <100% 时画布外统一压暗，别露出 window_bg 让人误认成桌面。
+    if image_rect.width() < full.width() - 2.0 || image_rect.height() < full.height() - 2.0 {
+        painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
+    }
     if let Some(drag) = &view.capture_drag {
         painter.image(drag.frozen.id(), image_rect, drag.uv, Color32::WHITE);
         if let Some(original) = drag.original_preview_rect {
@@ -71,10 +79,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     if view.preferred_rect.is_some() {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
         // 拖动选区时这套外观跟虚线框走，不跟停在原地的截图走。
-        crate::widgets::paint_selection_border(&painter, selection_frame);
-        // 编辑态不画手柄：CapCap 的编辑器里手柄只给「移动标注」，没有「拖框重裁」。
+        // 全屏时边框内缩 1.5px，否则会被屏幕边裁掉（D19）。
+        let frame_visual = if selection_frame.width() >= full.width() - 3.0
+            && selection_frame.height() >= full.height() - 3.0
+        {
+            selection_frame.shrink(1.5)
+        } else {
+            selection_frame
+        };
+        crate::widgets::paint_selection_border(&painter, frame_visual);
         if view.frame_editable {
-            crate::widgets::paint_selection_handles(&painter, selection_frame);
+            crate::widgets::paint_selection_handles(&painter, frame_visual);
         }
         let text = format!("{} × {}", view.image_size.0, view.image_size.1);
         crate::widgets::paint_size_chip(
@@ -102,13 +117,18 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let canvas = view.canvas_texture;
     let annotation_painter = painter.with_clip_rect(image_rect);
     for a in view.pending {
-        paint_annotation(&annotation_painter, a, &to_screen, spx, view.color, image_rect, canvas);
+        if view.text_editing == Some(a.id) {
+            continue;
+        }
+        paint_annotation(&annotation_painter, a, &to_screen, spx, view.color, view.lang, image_rect, canvas);
     }
     if let Some(a) = view
         .drafting
         .filter(|draft| !view.pending.iter().any(|pending| pending.id == draft.id))
     {
-        paint_annotation(&painter, a, &to_screen, spx, view.color, image_rect, canvas);
+        if view.text_editing != Some(a.id) {
+            paint_annotation(&painter, a, &to_screen, spx, view.color, view.lang, image_rect, canvas);
+        }
     }
 
     // ---------- 裁剪框 ----------
@@ -121,18 +141,35 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     // ---------- 工具栏布局 ----------
-    // padada 的工具栏就是设置页里配置的那一份（默认主 23 / 侧 7），
+    // padada 的工具栏就是设置页里配置的那一份（默认主 18 / 侧 6）。
     // 顺序、显隐都跟设置一致；未实现的工具置灰（铁律：能力缺失降级）。
     //
     // 换行规则（人体工程学）：单行放不下时**保持工具顺序**换到第二行，
     // 行内居中；不滚动、不缩小图标（Fitts 定律：按钮尺寸与可预测位置
     // 比"少占地方"重要）。正常屏幕一行即可，窄屏才会看到两行。
-    let primary = &view.toolbar.primary;
+    let primary: Vec<ToolbarItem> = view
+        .toolbar
+        .primary
+        .iter()
+        .copied()
+        .filter(|item| item_supported(*item))
+        .collect();
+    let primary = &primary;
     let n = primary.len();
     let margin = crate::layout::editor::SCREEN_MARGIN;
     let max_w = (full.width() - margin * 2.0).max(TILE + PAD * 2.0);
     let (per_row, rows) = toolbar_rows(n, max_w);
-    let bar_w = PAD * 2.0 + per_row as f32 * TILE + per_row.saturating_sub(1) as f32 * GAP;
+    let group_count = primary
+        .iter()
+        .skip(1)
+        .zip(primary.iter())
+        .filter(|(a, b)| tool_group(**a) != tool_group(**b))
+        .count();
+    let bar_w = PAD * 2.0
+        + n as f32 * TILE
+        + n.saturating_sub(1) as f32 * GAP
+        + group_count as f32 * GROUP_GAP
+        + 24.0; // 主条末端「⋯ 设置」入口
     let bar_h = PAD * 2.0 + rows as f32 * TILE + rows.saturating_sub(1) as f32 * ROW_GAP;
 
     // 样式条的内容由当前工具决定：宽度先在这里算出，位置与其余三条一起排。
@@ -164,11 +201,14 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         + dashable as u8 * 3;
     let style_w = if emoji_mode {
         EMOJIS.len() as f32 * 28.0 + PAD * 2.0
+    } else if effective_tool.is_mosaic_family() {
+        // 只有粒度滑块 + 数值。
+        84.0 + 56.0 + PAD * 2.0
     } else {
         9.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
     };
     // 调色盘尺寸（展开时才有）：位置同样交给浮动条布局统一避让。
-    let palette_size = if view.color_panel && !emoji_mode {
+    let palette_size = if view.color_panel && !emoji_mode && !effective_tool.is_mosaic_family() {
         let cols = 8usize;
         let cell = 24.0;
         let gap = 2.0;
@@ -189,9 +229,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         anchor,
         &BarSizes {
             toolbar: vec2(bar_w, bar_h),
-            style: (effective_tool != Tool::Select).then_some(vec2(style_w, style_h)),
+            style: style_visible(effective_tool).then_some(vec2(style_w, style_h)),
             action: action_bar_size(full, view.toolbar.side.len()),
-            side: vec2(TILE + PAD * 2.0, 2.0 * (TILE + GAP) + PAD * 2.0),
+            // 左侧两键竖栏已删除，选择并入主条首位。
+            side: egui::Vec2::ZERO,
             palette: palette_size,
         },
     );
@@ -202,22 +243,62 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     painter.rect_filled(bar, cr(8), theme::toolbar_bg());
     painter.rect_stroke(bar, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
+    // 主条末端「⋯」：右键菜单入口的可见替代（设置）。
+    let more = ERect::from_min_size(
+        pos2(bar.max.x - PAD - 18.0, bar.center().y - 9.0),
+        vec2(18.0, 18.0),
+    );
+    let more_resp = ui
+        .interact(more, Id::unique("toolbar-more-settings"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr(view.lang, "设置", "Settings"));
+    if more_resp.hovered() {
+        painter.rect_filled(more, cr(5), theme::tile_hover());
+    }
+    widgets::text_ink_centered(
+        &painter,
+        more,
+        "⋯",
+        FontId::proportional(14.0),
+        theme::text_secondary(),
+        more.width(),
+    );
+    if more_resp.clicked() {
+        actions.push(EditorAction::OpenSettings);
+    }
+
     let mut hand_button = None;
     // ---------- 主工具栏（用户配置的 primary 列表） ----------
     for (idx, item) in primary.iter().enumerate() {
         let row = idx / per_row;
         let col = idx % per_row;
         let row_len = (n - row * per_row).min(per_row);
-        let row_w = row_len as f32 * TILE + row_len.saturating_sub(1) as f32 * GAP;
-        let row_x = bar.center().x - row_w / 2.0;
+        let row_start = row * per_row;
+        let row_transitions = primary[row_start + 1..row_start + row_len]
+            .iter()
+            .zip(primary[row_start..row_start + row_len - 1].iter())
+            .filter(|(a, b)| tool_group(**a) != tool_group(**b))
+            .count();
+        let row_w = row_len as f32 * TILE
+            + row_len.saturating_sub(1) as f32 * GAP
+            + row_transitions as f32 * GROUP_GAP;
+        // 行在「bar 减去末端 ⋯ 入口」的区域里居中，避免 ⋯ 与最后一格重叠。
+        let row_area_center = bar.min.x + (bar.width() - 24.0) / 2.0;
+        let row_x = row_area_center - row_w / 2.0;
         // 工具栏翻到选区上方时，第一行仍贴选区（在 bar 底边），后续行向上叠。
         let row_y = if placed_above {
             bar.max.y - PAD - TILE - row as f32 * (TILE + ROW_GAP)
         } else {
             bar.min.y + PAD + row as f32 * (TILE + ROW_GAP)
         };
+        let extra_before = primary[row_start + 1..=idx]
+            .iter()
+            .zip(primary[row_start..idx].iter())
+            .filter(|(a, b)| tool_group(**a) != tool_group(**b))
+            .count() as f32
+            * GROUP_GAP;
         let rect = ERect::from_min_size(
-            pos2(row_x + col as f32 * (TILE + GAP), row_y),
+            pos2(row_x + col as f32 * (TILE + GAP) + extra_before, row_y),
             vec2(TILE, TILE),
         );
         let enabled = item_enabled(*item, view);
@@ -231,6 +312,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         if *item == ToolbarItem::MoveSelection {
             hand_button = Some(rect);
             pan_started |= resp.drag_started_by(egui::PointerButton::Primary);
+        }
+        // 主条 4 组：选择 / 形状 / 绘制 / 内容+历史；只在同组断点画细分隔线。
+        if let Some(next) = primary.get(idx + 1) {
+            if tool_group(*item) != tool_group(*next) && (idx + 1) % per_row != 0 {
+                let x = rect.right() + GAP / 2.0 + GROUP_GAP / 2.0;
+                painter.line_segment(
+                    [pos2(x, rect.center().y - 9.0), pos2(x, rect.center().y + 9.0)],
+                    Stroke::new(1.0, theme::text_secondary().gamma_multiply(0.7)),
+                );
+            }
         }
     }
 
@@ -294,6 +385,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         } else {
             let mut sx = style_bar.min.x + PAD;
             let sy = style_bar.min.y + (style_h - 20.0) / 2.0;
+            // 马赛克/模糊只需要粒度：颜色、调色盘、线宽都不适用。
+            let mosaic_family = effective_tool.is_mosaic_family();
+            if !mosaic_family {
             for (i, c) in theme::SWATCHES.iter().enumerate() {
                 let rect = ERect::from_min_size(pos2(sx, sy), vec2(20.0, 20.0));
                 let color = theme::to_color(*c);
@@ -319,6 +413,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             sx += 6.0;
             separator(&painter, sx - 6.0, style_bar.min.y + 8.0, style_h - 16.0);
             sx += 6.0;
+            } // !mosaic_family
 
             // 线宽 / 字号滑块
             let slider_rect = ERect::from_min_size(
@@ -347,6 +442,52 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                     FontId::proportional(11.0),
                     theme::text_secondary(),
                     f32::INFINITY,
+                );
+            } else if effective_tool.is_mosaic_family() {
+                let val = slider_value(ui, slider_rect, view.block, 4.0, 32.0, Id::unique("mosaic-block"));
+                if (val - view.block).abs() > 0.01 {
+                    actions.push(EditorAction::Block(val));
+                }
+                widgets::text_ink_left(
+                    &painter,
+                    ERect::from_min_size(
+                        pos2(sx + 92.0, style_bar.center().y - 8.0),
+                        vec2(48.0, 16.0),
+                    ),
+                    &format!("{:.0}", view.block),
+                    FontId::proportional(11.0),
+                    theme::text_secondary(),
+                    f32::INFINITY,
+                );
+            } else if effective_tool == Tool::Magnifier {
+                let val = slider_value(ui, slider_rect, view.magnifier_zoom, 1.5, 8.0, Id::unique("magnifier-zoom"));
+                if (val - view.magnifier_zoom).abs() > 0.01 {
+                    actions.push(EditorAction::MagnifierZoom(val));
+                }
+                widgets::text_ink_left(
+                    &painter,
+                    ERect::from_min_size(
+                        pos2(sx + 92.0, style_bar.center().y - 8.0),
+                        vec2(48.0, 16.0),
+                    ),
+                    &format!("{:.1}×", view.magnifier_zoom),
+                    FontId::proportional(11.0),
+                    theme::text_secondary(),
+                    f32::INFINITY,
+                );
+                // 环宽独立于线宽滑块，单独给放大镜。
+                let ring_rect = ERect::from_min_size(
+                    pos2(sx + 132.0, style_bar.center().y - 2.0),
+                    vec2(64.0, 4.0),
+                );
+                let w = slider_value(ui, ring_rect, view.width, 1.0, 16.0, Id::unique("magnifier-ring"));
+                if (w - view.width).abs() > 0.01 {
+                    actions.push(EditorAction::Width(w));
+                }
+                painter.circle_stroke(
+                    pos2(sx + 210.0, style_bar.center().y),
+                    6.0,
+                    Stroke::new(view.width.max(1.0), view.color),
                 );
             } else {
                 let val = slider_value(ui, slider_rect, view.width, 1.0, 16.0, Id::unique("width"));
@@ -584,29 +725,6 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 右侧动作竖栏（padada：长截图/上传/保存/钉图/录屏/取消/确认） ----------
     let action_bar = paint_action_bar(ui, &painter, view, bars.action, &mut actions);
 
-    // ---------- 左侧竖栏（padada 没有这一条；我方保留「选择/设置」两个功能入口） ----------
-    let side = bars.side;
-    painter.rect_filled(side, cr(9), theme::toolbar_bg());
-    painter.rect_stroke(side, cr(9), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
-
-    let mut sy2 = side.min.y + PAD;
-    let sx2 = side.min.x + PAD;
-    // 橡皮擦/取色器已进主工具栏（用户可配置），这里只留「选择（移动标注）」与「设置」。
-    let side_buttons = [
-        (Icon::Select, tr(view.lang, "选择 / 移动标注", "Select / Move"), view.tool == Tool::Select && !view.hand_tool, Id::unique("side-select"), 0u8),
-        (Icon::Settings, tr(view.lang, "设置", "Settings"), false, Id::unique("side-settings"), 1u8),
-    ];
-    for (icon, tip, active, id, which) in side_buttons {
-        let rect = ERect::from_min_size(pos2(sx2, sy2), vec2(TILE, TILE));
-        if tile(ui, &painter, rect, icon, active, true, tip, id) {
-            match which {
-                0 => actions.push(EditorAction::SetTool(Tool::Select)),
-                _ => actions.push(EditorAction::OpenSettings),
-            }
-        }
-        sy2 += TILE + GAP;
-    }
-
     // ---------- 底部快捷键提示 ----------
     let hint = view
         .scale_hint
@@ -614,22 +732,27 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         .unwrap_or_else(|| {
             tr(
                 view.lang,
-                "Shift 多选 · Enter 复制 · Ctrl+S 保存 · 滚轮缩放 · Esc 取消",
-                "Shift multi-select · Enter copy · Ctrl+S save · Esc cancel",
+                "Ctrl+滚轮 缩放 · Space 拖动 · Enter 复制 · Ctrl+S 保存 · Esc 取消",
+                "Ctrl+wheel zoom · Space pan · Enter copy · Ctrl+S save · Esc cancel",
             )
         });
-    let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::text_dim());
-    // 全屏/窗口选区时工具栏贴在屏幕底部，提示文字原来画在 max.y-28，
-    // 正好被工具栏压住。与工具栏相交时整体上移到工具栏上方。
-    let hint_x = full.center().x - galley.size().x / 2.0;
-    let hint_h = galley.size().y;
+    let galley = painter.layout_no_wrap(
+        hint.to_string(),
+        FontId::proportional(11.0),
+        Color32::WHITE,
+    );
+    // 半透明深色胶囊底衬，离任务栏留出空间。
+    let chip_pad = vec2(14.0, 8.0);
+    let chip_size = galley.size() + chip_pad * 2.0;
+    let hint_x = full.center().x - chip_size.x / 2.0;
+    let hint_h = chip_size.y;
     // 避让对象 = 工具栏 + 其余所有已落位的条（动作栏可能已被挪到页面上方）。
     let blockers: Vec<ERect> = std::iter::once(bar).chain(bars.others()).collect();
-    let mut hint_y = full.max.y - 28.0;
+    let mut hint_y = full.max.y - 56.0 - chip_size.y;
     // 逐个避让：抬到工具栏上方后可能又压到样式条，必须重新检查，
     // 直到不再和任何遮挡物相交（最多几层）。
     for _ in 0..4 {
-        let rect = ERect::from_min_size(pos2(hint_x, hint_y), galley.size());
+        let rect = ERect::from_min_size(pos2(hint_x, hint_y), chip_size);
         let next = blockers
             .iter()
             .filter(|b| b.intersects(rect))
@@ -644,7 +767,15 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // 调色盘展开时不画快捷键提示：调色盘是从样式条向上展开的临时浮层，
     // 提示留着只会被它压住。收起调色盘后提示自动回来，位置不变。
     if color_panel_opt.is_none() {
-        painter.galley(pos2(hint_x, hint_y), galley, theme::text_dim());
+        let chip = ERect::from_min_size(pos2(hint_x, hint_y), chip_size);
+        painter.rect_filled(chip, cr(9), Color32::from_black_alpha(185));
+        painter.rect_stroke(
+            chip,
+            cr(9),
+            Stroke::new(1.0, Color32::from_white_alpha(28)),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(chip.min + chip_pad, galley, Color32::WHITE);
     }
 
     // ---------- toast ----------
@@ -659,6 +790,28 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         painter.galley(chip.min + vec2(12.0, 7.0), galley, theme::text());
     }
 
+    // 统一光标：画布内十字/移动/手形；工具栏等控件保留各自指针。
+    if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
+        let over_controls = bar.contains(p)
+            || bars.action.is_some_and(|r| r.contains(p))
+            || bars.style.is_some_and(|r| r.contains(p))
+            || bars.palette.is_some_and(|r| r.contains(p));
+        if !over_controls && image_rect.contains(p) {
+            let cursor = if view.hand_tool {
+                if ui.input(|i| i.pointer.primary_down()) {
+                    egui::CursorIcon::Grabbing
+                } else {
+                    egui::CursorIcon::Grab
+                }
+            } else if view.tool == Tool::Select && view.hover_bounds.is_some() {
+                egui::CursorIcon::Move
+            } else {
+                egui::CursorIcon::Crosshair
+            };
+            ui.ctx().set_cursor_icon(cursor);
+        }
+    }
+
     EditorFrame {
         actions,
         image_rect,
@@ -670,6 +823,21 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 }
 
+
+fn style_visible(tool: Tool) -> bool {
+    !matches!(tool, Tool::Select | Tool::Eraser | Tool::Spotlight | Tool::Crop)
+}
+
+/// 主条分组：0 选择、1 形状、2 绘制、3 内容与历史。
+fn tool_group(item: ToolbarItem) -> u8 {
+    use ToolbarItem::*;
+    match item {
+        Select | MoveSelection => 0,
+        Rectangle | Ellipse | Line | Arrow => 1,
+        Blur | Pen | Marker | Spotlight | Mosaic | Eraser => 2,
+        _ => 3,
+    }
+}
 
 /// 裁剪框：框外压暗 + 绿色虚线边。只画，不做任何命中/业务判断。
 fn paint_crop_draft(painter: &egui::Painter, rect: ERect, full: ERect) {
@@ -795,6 +963,7 @@ fn action_hit_rect(bar: ERect, slot: f32, index: usize, count: usize) -> ERect {
 fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
     use ToolbarItem::*;
     Some(match item {
+        Select => Tool::Select,
         Rectangle => Tool::Rect,
         Ellipse => Tool::Ellipse,
         Line => Tool::Line,
@@ -802,6 +971,7 @@ fn tool_for_item(item: ToolbarItem) -> Option<Tool> {
         Pen => Tool::Pen,
         Marker => Tool::Highlighter,
         Mosaic => Tool::Mosaic,
+        Blur => Tool::Blur,
         Spotlight => Tool::Spotlight,
         Eraser => Tool::Eraser,
         Numbered => Tool::Number,
@@ -818,19 +988,20 @@ fn item_supported(item: ToolbarItem) -> bool {
     use ToolbarItem::*;
     matches!(
         item,
-        Rectangle
+        Select
+            | Rectangle
             | Ellipse
             | Line
             | Arrow
             | Pen
             | Marker
             | Mosaic
+            | Blur
             | Spotlight
             | Eraser
             | Numbered
             | Text
             | Crop
-            | Beautify
             | InsertImage
             | Magnifier
             | Emoji
@@ -838,7 +1009,6 @@ fn item_supported(item: ToolbarItem) -> bool {
             | ScreenshotTranslate
             | Upload
             | Record
-            | ScrollCapture
             | ColorPicker
             | Undo
             | Redo
@@ -899,17 +1069,27 @@ fn item_action(item: ToolbarItem) -> Option<EditorAction> {
 }
 
 fn item_tip(item: ToolbarItem, view: &EditorView, enabled: bool) -> String {
+    let shortcut = effective_shortcut(item, view.shortcuts)
+        .map(|t| t.label_compact(view.lang, view.mac));
+    let with_shortcut = |text: String| match &shortcut {
+        Some(key) if !key.is_empty() => format!("{text}  {key}"),
+        _ => text,
+    };
     if item == ToolbarItem::MoveSelection {
-        return tr(view.lang, "手形移动 · 点选后拖动画布", "Hand tool · Select, then drag the canvas").into();
+        return with_shortcut(tr(view.lang, "手形移动 · Space", "Hand tool · Space").into());
     }
     if enabled {
-        item.title(view.lang).to_string()
+        with_shortcut(item.title(view.lang).to_string())
     } else {
-        format!(
-            "{} {}",
-            item.title(view.lang),
-            tr(view.lang, "（暂未支持）", "(not yet supported)")
-        )
+        match item {
+            ToolbarItem::Undo => with_shortcut(tr(view.lang, "没有可撤销的操作", "Nothing to undo").into()),
+            ToolbarItem::Redo => with_shortcut(tr(view.lang, "没有可重做的操作", "Nothing to redo").into()),
+            _ => format!(
+                "{} {}",
+                item.title(view.lang),
+                tr(view.lang, "（暂未支持）", "(not yet supported)")
+            ),
+        }
     }
 }
 
@@ -945,11 +1125,11 @@ fn tool_tile(
     let icon_rect = ERect::from_center_size(rect.center(), vec2(TOOL_ICON, TOOL_ICON));
     crate::tool_icons::paint(painter, icon_rect, item, color, theme::toolbar_bg());
     if active {
-        let mark_h = rect.height() * 0.44;
+        // 激活态：底边居中 2×14pt 短条，而不是左侧竖边。
         painter.rect_filled(
-            ERect::from_min_size(
-                pos2(rect.min.x + 1.0, rect.center().y - mark_h / 2.0),
-                vec2(2.0, mark_h),
+            ERect::from_center_size(
+                pos2(rect.center().x, rect.max.y - 2.0),
+                vec2(14.0, 2.0),
             ),
             cr(1),
             theme::accent(),
@@ -971,51 +1151,6 @@ fn separator(painter: &egui::Painter, x: f32, y: f32, h: f32) {
 }
 
 /// 方形工具按钮：返回是否被点击。
-fn tile(
-    ui: &mut Ui,
-    painter: &egui::Painter,
-    rect: ERect,
-    icon: Icon,
-    active: bool,
-    enabled: bool,
-    tooltip: &str,
-    id: Id,
-) -> bool {
-    let resp = ui.interact(rect, id, Sense::click());
-    let hovered = resp.hovered() && enabled;
-    if active {
-        painter.rect_filled(rect, cr(8), theme::tile_active());
-    } else if hovered {
-        painter.rect_filled(rect, cr(8), theme::tile_hover());
-    }
-    let color = if !enabled {
-        theme::text_dim().gamma_multiply(0.45)
-    } else if active {
-        theme::accent()
-    } else {
-        theme::text()
-    };
-    icons::paint(painter, icon, rect, color);
-    if active {
-        let mark_h = rect.height() * 0.44;
-        painter.rect_filled(
-            ERect::from_min_size(
-                pos2(rect.min.x + 1.0, rect.center().y - mark_h / 2.0),
-                vec2(2.0, mark_h),
-            ),
-            cr(1),
-            theme::accent(),
-        );
-    }
-    if enabled {
-        let resp = resp.on_hover_text(tooltip);
-        resp.clicked()
-    } else {
-        // 手绘格子的 response 永远是 enabled，见 tool_tile 同一说明。
-        resp.on_hover_text(tooltip);
-        false
-    }
-}
 
 fn tile_swatch(
     ui: &mut Ui,
@@ -1087,21 +1222,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_main_toolbar_fits_720pt_in_four_groups() {
+        let layout = padada_core::toolbar::ToolbarLayout::default_layout();
+        let n = layout.primary.len();
+        let groups = layout
+            .primary
+            .windows(2)
+            .filter(|w| tool_group(w[0]) != tool_group(w[1]))
+            .count();
+        // 与 show() 的 bar_w 同一公式：18 格 + 17 间隙 + 组间隙 + 末端 ⋯ 24。
+        let w = PAD * 2.0
+            + n as f32 * TILE
+            + n.saturating_sub(1) as f32 * GAP
+            + groups as f32 * GROUP_GAP
+            + 24.0;
+        assert!(w <= 720.0, "默认主条真实宽度 {w}pt 应 ≤720pt");
+        assert_eq!(n, 18);
+        assert_eq!(groups + 1, 4);
+    }
+
+    #[test]
     fn toolbar_fits_in_one_row_on_wide_screens() {
-        // 44pt 格 + 8pt 间隙：23 个工具一行约 1200pt，1536 宽的桌面仍然一行。
+        // 34pt 格 + 2pt 间隙：默认 18 个工具一行，加上组分隔与 ⋯ 仍 ≤720pt。
+        assert_eq!(toolbar_rows(18, 720.0), (18, 1));
         assert_eq!(toolbar_rows(23, 1520.0), (23, 1));
-        assert_eq!(toolbar_rows(23, 1200.0), (23, 1));
         assert_eq!(toolbar_rows(0, 800.0), (1, 1));
     }
 
     #[test]
     fn toolbar_wraps_preserving_order_when_narrow() {
-        // 800pt：k = floor((800 − 12 + 8) / 52) = 15 → 两行（15 + 8）。
-        assert_eq!(toolbar_rows(23, 800.0), (15, 2));
-        // 600pt：k = floor(596 / 52) = 11 → 三行（11 + 11 + 1）。
-        assert_eq!(toolbar_rows(23, 600.0), (11, 3));
-        // 300pt：k = floor(296 / 52) = 5 → 五行。
-        assert_eq!(toolbar_rows(23, 300.0), (5, 5));
+        // 800pt：k = floor((800 − 12 + 2) / 36) = 21 → 两行（21 + 2）。
+        assert_eq!(toolbar_rows(23, 800.0), (21, 2));
+        // 600pt：k = floor(590 / 36) = 16 → 两行（16 + 7）。
+        assert_eq!(toolbar_rows(23, 600.0), (16, 2));
+        // 300pt：k = floor(290 / 36) = 8 → 三行（8 + 8 + 7）。
+        assert_eq!(toolbar_rows(23, 300.0), (8, 3));
         // 极窄也要至少每行 1 个，不许除零。
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
     }

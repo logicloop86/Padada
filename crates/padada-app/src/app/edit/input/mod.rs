@@ -6,7 +6,7 @@
 mod drag;
 mod press;
 
-use padada_core::{AnnotationKind, Rect, Tool};
+use padada_core::{geometry, AnnotationKind, Rect, Tool};
 use padada_platform::clipboard;
 use padada_ui::editor::EditorFrame;
 use padada_ui::map::ImageMap;
@@ -17,6 +17,79 @@ use super::TextEditor;
 use crate::app::{App, Drag};
 
 impl App {
+    /// 编辑态选区微调：返回 true 表示本帧输入已被手柄消费。
+    fn editor_frame_input(
+        &mut self,
+        ctx: &Context,
+        map: &ImageMap,
+        pressed: bool,
+        released: bool,
+        pointer: Option<egui::Pos2>,
+        over_action_controls: bool,
+    ) -> bool {
+        let active = matches!(self.drag, Drag::ResizingFrame { .. });
+        if !active {
+            if !(pressed
+                && !over_action_controls
+                && self.selected.is_none()
+                && self.multi.is_empty()
+                && self.text_editor.is_none()
+                && !self.hand_tool)
+            {
+                return false;
+            }
+            let (Some(doc), Some(p)) = (self.doc.as_ref(), pointer) else {
+                return false;
+            };
+            let (dw, dh) = doc.size();
+            let full = Rect::new(0.0, 0.0, dw as f32, dh as f32);
+            for (i, h) in full.handles().iter().enumerate() {
+                if (map.to_screen(*h) - p).length() <= 8.0 {
+                    self.drag = Drag::ResizingFrame {
+                        handle: i,
+                        original: full,
+                    };
+                    self.frame_crop = Some(full);
+                    ctx.request_repaint();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        let Drag::ResizingFrame { handle, original } = self.drag else {
+            return false;
+        };
+        let Some(doc) = self.doc.as_ref() else {
+            self.drag = Drag::None;
+            self.frame_crop = None;
+            return true;
+        };
+        let (dw, dh) = doc.size();
+        let bounds = Rect::new(0.0, 0.0, dw as f32, dh as f32);
+        if let Some(p) = pointer {
+            let ip = map.to_image(p);
+            if let Some(next) = geometry::resize_by_handle(original, handle, ip, bounds, None) {
+                self.frame_crop = Some(next);
+            }
+        }
+        if released {
+            self.drag = Drag::None;
+            if let Some(crop) = self.frame_crop.take() {
+                if crop.w >= 2.0 && crop.h >= 2.0 {
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.crop(crop);
+                    }
+                    self.selected = None;
+                    self.active_id = None;
+                    self.preview_dirty = true;
+                    self.rebuild_preview(ctx);
+                }
+            }
+        }
+        true
+    }
+
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
         // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
         if self.drag.is_capture_adjustment() || self.hand_tool {
@@ -37,6 +110,11 @@ impl App {
             )
         });
         let over_action_controls = pointer.is_some_and(|p| frame.over_action_controls(p));
+
+        // 未选中标注时，选区 8 手柄优先：拖它微调范围，松手裁进文档（可撤销）。
+        if self.editor_frame_input(ctx, &map, pressed, released, pointer, over_action_controls) {
+            return;
+        }
 
         let additive = ctx.input(|i| i.modifiers.shift || i.modifiers.command);
         if pressed && additive && !over_action_controls && self.text_editor.is_none()

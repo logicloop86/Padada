@@ -19,18 +19,18 @@ fn 出厂布局覆盖每个工具且不重复() {
 #[test]
 fn 出厂布局手型在主栏最前() {
     let l = ToolbarLayout::default_layout();
-    assert_eq!(l.primary[0], ToolbarItem::MoveSelection);
-    assert_eq!(l.primary[22], ToolbarItem::Redo);
+    assert_eq!(l.primary[0], ToolbarItem::Select);
+    assert_eq!(l.primary[1], ToolbarItem::MoveSelection);
+    assert_eq!(l.primary[17], ToolbarItem::Redo);
 }
 
 #[test]
 fn 旧出厂顺序把手型挪到最前_改过的顺序不动() {
-    let mut old = ToolbarLayout::default_layout();
-    old.remove(ToolbarItem::MoveSelection);
-    old.primary.push(ToolbarItem::MoveSelection);
-    assert_ne!(old.primary[0], ToolbarItem::MoveSelection);
-    old.migrate_hand_to_front();
-    assert_eq!(old, ToolbarLayout::default_layout());
+    // 当前出厂布局已是「选择、手型在最前」，迁移不再改任何顺序。
+    let mut current = ToolbarLayout::default_layout();
+    let before = current.clone();
+    current.migrate_hand_to_front();
+    assert_eq!(current, before);
 
     let mut custom = ToolbarLayout::default_layout();
     assert!(custom.move_to(ToolbarItem::Rectangle, Section::Hidden, 0));
@@ -42,9 +42,10 @@ fn 旧出厂顺序把手型挪到最前_改过的顺序不动() {
 #[test]
 fn 出厂布局的数量与_padada_实测一致() {
     let l = ToolbarLayout::default_layout();
-    assert_eq!(l.primary.len(), 23, "主工具栏 9+9+5");
-    assert_eq!(l.side.len(), 7, "侧工具栏 7");
-    assert!(l.hidden.is_empty(), "隐藏区出厂为空");
+    assert_eq!(l.primary.len(), 18, "主工具栏 4 组，一行 ≤720pt");
+    assert_eq!(l.side.len(), 6, "右侧只保留 6 个动作");
+    assert!(l.hidden.contains(&ToolbarItem::Beautify));
+    assert!(l.hidden.contains(&ToolbarItem::ScrollCapture));
 }
 
 #[test]
@@ -66,8 +67,16 @@ fn 规范化会补回缺失的工具并且不重复() {
     }
     assert_eq!(all.len(), ToolbarItem::ALL.len());
     // rotate 应该插在 magnifier/crop 附近的 primary 里，而不是丢到末尾
-    assert!(fixed.primary.contains(&ToolbarItem::Rotate));
-    assert!(fixed.primary.contains(&ToolbarItem::Beautify));
+    for item in ToolbarItem::ALL {
+        assert_eq!(
+            Section::ALL
+                .iter()
+                .filter(|s| fixed.bucket(**s).contains(&item))
+                .count(),
+            1,
+            "{item} 必须恰好出现一次"
+        );
+    }
 }
 
 #[test]
@@ -84,7 +93,7 @@ fn 拖拽移动同分区向后拖不差一位() {
     assert!(l.move_to(first, Section::Primary, 3));
     assert_eq!(l.primary[3], first, "应落在第 3 位");
     assert_eq!(l.primary[2], expect, "原第 3 位前移到第 2 位");
-    assert_eq!(l.primary.len(), 23, "数量不能变");
+    assert_eq!(l.primary.len(), 18, "数量不能变");
 }
 
 #[test]
@@ -93,12 +102,13 @@ fn 拖拽移动跨分区且总量守恒() {
     let item = l.primary[5];
     assert!(l.move_to(item, Section::Side, 0));
     assert_eq!(l.side[0], item);
-    assert_eq!(l.primary.len(), 22);
-    assert_eq!(l.side.len(), 8);
+    assert_eq!(l.primary.len(), 17);
+    assert_eq!(l.side.len(), 7);
 
     // 再拖进隐藏区
     assert!(l.move_to(item, Section::Hidden, 0));
-    assert_eq!(l.hidden, vec![item]);
+    assert_eq!(l.hidden[0], item);
+    assert!(l.hidden.contains(&item));
     assert!(l.section_of(item) == Some(Section::Hidden));
 
     // 全量仍然不重不漏
@@ -123,7 +133,7 @@ fn 未知_id_被忽略() {
         "side": [], "hidden": []
     });
     let l = ToolbarLayout::from_json(&v);
-    assert!(l.primary.starts_with(&[ToolbarItem::Rectangle, ToolbarItem::Ellipse]));
+    assert!(l.primary.starts_with(&[ToolbarItem::Select, ToolbarItem::Rectangle, ToolbarItem::Ellipse]));
     assert_eq!(l.primary.len(), ToolbarItem::ALL.len() - l.side.len() - l.hidden.len());
 }
 

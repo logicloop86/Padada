@@ -10,6 +10,7 @@ use crate::shortcut::{Key, Trigger, MOD_META};
 /// `id()` 的字符串是**落盘格式**，一旦发布就不能改（只能新增）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ToolbarItem {
+    Select,
     Rectangle,
     Ellipse,
     Line,
@@ -18,6 +19,7 @@ pub enum ToolbarItem {
     Marker,
     Spotlight,
     Mosaic,
+    Blur,
     Eraser,
     Numbered,
     Text,
@@ -112,7 +114,8 @@ impl Section {
 
 impl ToolbarItem {
     /// 规范顺序（也是落盘的稳定顺序）。新增工具只能往这里加。
-    pub const ALL: [ToolbarItem; 30] = [
+    pub const ALL: [ToolbarItem; 32] = [
+        ToolbarItem::Select,
         ToolbarItem::Rectangle,
         ToolbarItem::Ellipse,
         ToolbarItem::Line,
@@ -121,6 +124,7 @@ impl ToolbarItem {
         ToolbarItem::Marker,
         ToolbarItem::Spotlight,
         ToolbarItem::Mosaic,
+        ToolbarItem::Blur,
         ToolbarItem::Eraser,
         ToolbarItem::Numbered,
         ToolbarItem::Text,
@@ -148,6 +152,7 @@ impl ToolbarItem {
     /// 落盘 / 配置里的稳定标识。
     pub fn id(self) -> &'static str {
         match self {
+            ToolbarItem::Select => "select",
             ToolbarItem::Rectangle => "rectangle",
             ToolbarItem::Ellipse => "ellipse",
             ToolbarItem::Line => "line",
@@ -156,6 +161,7 @@ impl ToolbarItem {
             ToolbarItem::Marker => "marker",
             ToolbarItem::Spotlight => "spotlight",
             ToolbarItem::Mosaic => "mosaic",
+            ToolbarItem::Blur => "blur",
             ToolbarItem::Eraser => "eraser",
             ToolbarItem::Numbered => "numbered",
             ToolbarItem::Text => "text",
@@ -188,6 +194,7 @@ impl ToolbarItem {
     /// 悬停提示里的名字。
     pub fn title(self, lang: Lang) -> &'static str {
         match self {
+            ToolbarItem::Select => tr(lang, "选择", "Select"),
             ToolbarItem::Rectangle => tr(lang, "矩形", "Rectangle"),
             ToolbarItem::Ellipse => tr(lang, "椭圆", "Ellipse"),
             ToolbarItem::Line => tr(lang, "直线", "Line"),
@@ -196,6 +203,7 @@ impl ToolbarItem {
             ToolbarItem::Marker => tr(lang, "荧光笔", "Highlighter"),
             ToolbarItem::Spotlight => tr(lang, "聚光灯", "Spotlight"),
             ToolbarItem::Mosaic => tr(lang, "马赛克", "Mosaic"),
+            ToolbarItem::Blur => tr(lang, "模糊", "Blur"),
             ToolbarItem::Eraser => tr(lang, "橡皮擦", "Eraser"),
             ToolbarItem::Numbered => tr(lang, "序号", "Numbered"),
             ToolbarItem::Text => tr(lang, "文字", "Text"),
@@ -224,8 +232,8 @@ impl ToolbarItem {
     pub fn kind(self) -> ItemKind {
         use ToolbarItem::*;
         match self {
-            Rectangle | Ellipse | Arrow | Line | Pen | Marker | Spotlight | Mosaic | Eraser
-            | Magnifier | Numbered | Text | Emoji => ItemKind::ToggleTool,
+            Select | Blur | Rectangle | Ellipse | Arrow | Line | Pen | Marker | Spotlight | Mosaic
+            | Eraser | Magnifier | Numbered | Text | Emoji => ItemKind::ToggleTool,
             ScrollCapture | Crop | Rotate | Beautify => ItemKind::ToggleAction,
             MoveSelection => ItemKind::DragHandle,
             InsertImage | ColorPicker | Undo | Redo | Ocr | ScreenshotTranslate | Save | Upload
@@ -237,6 +245,7 @@ impl ToolbarItem {
     pub fn default_shortcut(self) -> Option<Trigger> {
         let key = |c: char| Some(Trigger::Key { mods: 0, key: Key::Char(c) });
         match self {
+            ToolbarItem::Select => key('V'),
             ToolbarItem::Rectangle => key('R'),
             ToolbarItem::Ellipse => key('O'),
             ToolbarItem::Line => key('L'),
@@ -244,11 +253,12 @@ impl ToolbarItem {
             ToolbarItem::Pen => key('D'),
             ToolbarItem::Marker => key('H'),
             ToolbarItem::Mosaic => key('M'),
+            ToolbarItem::Blur => key('B'),
             ToolbarItem::Eraser => key('E'),
             ToolbarItem::Numbered => key('N'),
             ToolbarItem::Text => key('T'),
             // 主流习惯：V=移动、C=裁剪、I=取色（Photoshop / Snipaste 等）
-            ToolbarItem::MoveSelection => key('V'),
+            ToolbarItem::MoveSelection => None,
             ToolbarItem::Crop => key('C'),
             ToolbarItem::ColorPicker => key('I'),
             ToolbarItem::Undo => Some(Trigger::Key { mods: MOD_META, key: Key::Char('Z') }),

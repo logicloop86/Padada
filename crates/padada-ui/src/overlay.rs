@@ -188,7 +188,7 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
     if !view.confirmed {
         let hint = match view.selection {
             None => tr(view.lang, "拖拽选择区域 · 单击选中窗口 · Esc 退出", "Drag to select · Click a window · Esc to exit"),
-            Some(_) => tr(view.lang, "拖动调整 · 双击确认 · Esc 取消", "Drag to adjust · Double-click to confirm · Esc to cancel"),
+            Some(_) => tr(view.lang, "拖动调整 · 松手进入编辑 · Esc 取消", "Drag to adjust · Release to edit · Esc to cancel"),
         };
         let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(12.0), theme::text());
         let chip = egui::Rect::from_center_size(

@@ -48,6 +48,8 @@ impl App {
                         self.rounded = style.rounded;
                         self.outline = style.outline;
                         self.sketch = style.sketch;
+                        self.block = style.block;
+                        self.magnifier_zoom = style.zoom;
                     }
                 }
                 EditorAction::ToggleHandTool => {
@@ -96,6 +98,20 @@ impl App {
                         self.persist_settings();
                     }
                     self.restyle_selected(|a| a.width = w);
+                }
+                EditorAction::Block(b) => {
+                    self.block = b;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.block = b);
+                    self.restyle_selected(|a| a.block = b);
+                    self.preview_dirty = true;
+                }
+                EditorAction::MagnifierZoom(z) => {
+                    self.magnifier_zoom = z;
+                    let tool = self.style_tool();
+                    self.remember_style_toggle(tool, |s| s.zoom = z);
+                    self.restyle_selected(|a| a.zoom = z);
+                    self.preview_dirty = true;
                 }
                 EditorAction::FontSize(f) => {
                     self.font_size = f;

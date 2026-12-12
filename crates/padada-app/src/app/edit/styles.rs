@@ -43,6 +43,8 @@ impl App {
                     rounded: self.rounded,
                     outline: self.outline,
                     sketch: self.sketch,
+                    block: self.block,
+                    zoom: self.magnifier_zoom,
                 },
             );
         }

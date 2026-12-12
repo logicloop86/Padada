@@ -49,7 +49,6 @@ impl App {
         let caret_w = (font * 0.7).max(6.0);
         let max_w = (ctx.content_rect().max.x - pos.x - 8.0).max(caret_w * 2.0);
         let field_w = (text_w + caret_w * 2.0).clamp(caret_w * 2.0, max_w);
-        let field_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::proportional(font)));
 
         let mut commit = false;
         let mut cancel = false;
@@ -60,16 +59,19 @@ impl App {
             .show(ctx, |ui| {
                 let pointer_down = ui.input(|i| i.pointer.any_down());
                 let esc = ui.input(|i| i.key_pressed(Key::Escape));
-                let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                let resp = ui.add_sized(
-                    [field_w, field_h],
-                    egui::TextEdit::singleline(&mut editor.buffer)
+                // 纯 Enter 留给多行换行 / 输入法选词；Ctrl/Cmd+Enter 才提交。
+                let enter = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
+                let resp = ui.add(
+                    egui::TextEdit::multiline(&mut editor.buffer)
                         .id(field_id)
+                        .desired_width(field_w)
+                        .desired_rows(1)
                         .font(egui::FontId::proportional(font))
                         .text_color(text_color)
                         .frame(egui::Frame::NONE)
                         .margin(egui::Margin::ZERO),
                 );
+                let field_h = resp.rect.height();
 
                 // 本帧按键是在上面这个 TextEdit 里才写进 buffer 的，所以绿框必须
                 // 在**输入处理之后**按新文本重算：否则框永远慢一个字，光标露在框外
@@ -85,7 +87,7 @@ impl App {
                 });
                 let box_rect = egui::Rect::from_min_size(
                     pos,
-                    egui::vec2(text_w_now + caret_w * 2.0, field_h),
+                    egui::vec2((text_w_now + caret_w * 2.0).min(max_w), field_h),
                 )
                 // egui 画光标时会把矩形向四边各扩 1.5px（cursor_rect 里的 expand(1.5)），
                 // 框再让 2px 才能把光标整个罩住。

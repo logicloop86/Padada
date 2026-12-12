@@ -115,6 +115,18 @@ impl App {
                             }
                             dirty = true;
                         }
+                        Drag::ResizingLineEndpoint { id, endpoint } => {
+                            let bounds = doc.bounds();
+                            if let Some(a) = doc.get_mut(id) {
+                                if let Some(pt) = a.points.get_mut(endpoint) {
+                                    *pt = Pt::new(
+                                        ip.x.clamp(0.0, bounds.w),
+                                        ip.y.clamp(0.0, bounds.h),
+                                    );
+                                }
+                                dirty = true;
+                            }
+                        }
                         Drag::BendingArrow { id } => {
                             if let Some(a) = doc.get_mut(id) {
                                 a.set_bend_from_point(ip);
@@ -307,6 +319,12 @@ impl App {
                                 self.color = padada_ui::theme::to_color(a.color);
                                 self.width = a.width;
                                 self.font_size = a.font_size;
+                                if matches!(a.kind, AnnotationKind::Mosaic | AnnotationKind::Blur) {
+                                    self.block = a.block;
+                                }
+                                if matches!(a.kind, AnnotationKind::Magnifier) {
+                                    self.magnifier_zoom = a.zoom;
+                                }
                                 if a.kind.is_area() {
                                     self.filled = a.filled;
                                 }
