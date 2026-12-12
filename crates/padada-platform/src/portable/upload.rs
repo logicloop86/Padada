@@ -118,12 +118,7 @@ fn s3_compatible(req: &UploadRequest) -> Result<String, PlatformError> {
     } else {
         format!("{}/{file_name}", uri_encode(dir, false))
     };
-    let prefix = base_path.trim_end_matches('/');
-    let canonical_uri = if prefix.is_empty() {
-        format!("/{}/{}", uri_encode(bucket, false), key)
-    } else {
-        format!("{}/{}/{}", prefix, uri_encode(bucket, false), key)
-    };
+    let canonical_uri = s3_canonical_uri(&base_path, bucket, &key);
     let url = format!("{scheme}://{host}{canonical_uri}");
 
     let payload_hash = sha256_hex(&req.bytes);
@@ -166,6 +161,18 @@ fn s3_compatible(req: &UploadRequest) -> Result<String, PlatformError> {
         Ok(format!("{base}/{bucket}/{key}"))
     } else {
         Ok(format!("https://{bucket}.s3.{region}.amazonaws.com/{key}"))
+    }
+}
+
+/// S3 path-style canonical URI：无 endpoint 路径时是 `/{bucket}/{key}`，
+/// 有路径时保留前缀；绝不产生连续双斜杠。
+fn s3_canonical_uri(base_path: &str, bucket: &str, key: &str) -> String {
+    let prefix = base_path.trim_end_matches('/');
+    let bucket = uri_encode(bucket, false);
+    if prefix.is_empty() {
+        format!("/{bucket}/{key}")
+    } else {
+        format!("{prefix}/{bucket}/{key}")
     }
 }
 
@@ -623,15 +630,12 @@ mod upload_signing_tests {
 
     #[test]
     fn s3_canonical_uri_has_single_slash_without_prefix() {
-        let bucket = uri_encode("demo-bucket", false);
-        let key = uri_encode("shots/a.png", false);
-        let canonical = if "".is_empty() {
-            format!("/{}/{}", bucket, key)
-        } else {
-            format!("{}/{}/{}", "/prefix", bucket, key)
-        };
+        let canonical = s3_canonical_uri("", "demo-bucket", "shots/a.png");
         assert_eq!(canonical, "/demo-bucket/shots/a.png");
         assert!(!canonical.contains("//"));
+        let with_prefix = s3_canonical_uri("/prefix/", "demo-bucket", "shots/a.png");
+        assert_eq!(with_prefix, "/prefix/demo-bucket/shots/a.png");
+        assert!(!with_prefix.contains("//"));
     }
 
     #[test]

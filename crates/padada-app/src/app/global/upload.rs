@@ -251,7 +251,8 @@ fn upload_error_summary(err: &str, lang: padada_core::Lang) -> String {
     } else {
         tr(lang, "上传失败，请稍后重试", "upload failed; try again later")
     };
-    format!("{}：{msg}", tr(lang, "上传失败", "Upload failed"))
+    let sep = if lang == padada_core::Lang::Zh { "：" } else { ": " };
+    format!("{}{sep}{msg}", tr(lang, "上传失败", "Upload failed"))
 }
 
 #[cfg(test)]
@@ -271,7 +272,7 @@ mod upload_error_tests {
         );
         assert_eq!(
             upload_error_summary("服务端错误（HTTP 503）", Lang::En),
-            "Upload failed：image host unavailable; try later"
+            "Upload failed: image host unavailable; try later"
         );
     }
 }
