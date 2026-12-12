@@ -9,20 +9,33 @@ pub(crate) enum OcrPlan {
 }
 
 impl App {
-    /// 当前选择的 OCR 提供商；配置不全或未实现时按下一家已启用且完整的云端回退。
+    /// 当前选择的 OCR 提供商；配置不全或不可用时按下一家已启用且完整的
+    /// 云端 provider 回退（顺序同设置页）。
     pub(crate) fn ocr_plan(&self) -> Result<(String, OcrPlan), String> {
         let selected = self.settings.ocr_provider;
-        let try_endpoint = |p: padada_core::ocr::OcrProvider, require_enabled: bool| {
-            let Some(cfg) = self.settings.ocr_cloud.endpoint(p) else {
-                return None;
-            };
-            if require_enabled && !cfg.enabled {
+        let try_endpoint = |p: padada_core::ocr::OcrProvider| {
+            let cfg = self.settings.ocr_cloud.endpoint(p)?;
+            if !cfg.enabled {
                 return None;
             }
+            let need_key = !matches!(
+                p,
+                padada_core::ocr::OcrProvider::Ollama | padada_core::ocr::OcrProvider::AzureVision
+            ) || p == padada_core::ocr::OcrProvider::AzureVision;
             let complete = !cfg.base_url.trim().is_empty()
-                && !cfg.model.trim().is_empty()
-                && (p != padada_core::ocr::OcrProvider::OpenAiCompatible
-                    || !cfg.api_key.trim().is_empty());
+                && (!need_key || !cfg.api_key.trim().is_empty())
+                && (!matches!(
+                    p,
+                    padada_core::ocr::OcrProvider::Baidu
+                        | padada_core::ocr::OcrProvider::Tencent
+                ) || !cfg.api_secret.trim().is_empty())
+                && (!matches!(
+                    p,
+                    padada_core::ocr::OcrProvider::OpenAiCompatible
+                        | padada_core::ocr::OcrProvider::Ollama
+                ) || !cfg.model.trim().is_empty())
+                && (p != padada_core::ocr::OcrProvider::Tencent
+                    || !cfg.region.trim().is_empty());
             complete.then(|| {
                 (
                     p.id().to_owned(),
@@ -30,6 +43,8 @@ impl App {
                         provider: p.id().to_owned(),
                         base_url: cfg.base_url.clone(),
                         api_key: cfg.api_key.clone(),
+                        api_secret: cfg.api_secret.clone(),
+                        region: cfg.region.clone(),
                         model: cfg.model.clone(),
                         max_side: 1600,
                         jpeg_quality: self.settings.jpeg_quality,
@@ -40,15 +55,20 @@ impl App {
         if selected == padada_core::ocr::OcrProvider::Apple {
             return Ok(("apple".to_owned(), OcrPlan::Local));
         }
-        if let Some(hit) = try_endpoint(selected, true) {
+        if let Some(hit) = try_endpoint(selected) {
             return Ok(hit);
         }
         for p in [
+            padada_core::ocr::OcrProvider::Baidu,
+            padada_core::ocr::OcrProvider::Tencent,
+            padada_core::ocr::OcrProvider::GoogleVision,
+            padada_core::ocr::OcrProvider::AzureVision,
+            padada_core::ocr::OcrProvider::OcrSpace,
             padada_core::ocr::OcrProvider::OpenAiCompatible,
             padada_core::ocr::OcrProvider::Ollama,
         ] {
             if p != selected {
-                if let Some(hit) = try_endpoint(p, true) {
+                if let Some(hit) = try_endpoint(p) {
                     return Ok(hit);
                 }
             }

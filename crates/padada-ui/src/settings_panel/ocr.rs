@@ -104,16 +104,7 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
 
     // ---------------- 云端 OCR：当前实现 OpenAI 兼容 / Ollama ----------------
     use padada_core::ocr::OcrProvider;
-    let current_provider = view.settings.ocr_provider;
-    let mut providers = vec![
-        OcrProvider::Apple,
-        OcrProvider::OpenAiCompatible,
-        OcrProvider::Ollama,
-    ];
-    if !providers.contains(&current_provider) {
-        // 旧配置可能选了 C4b 才接通的 provider；先把它显示出来，别让下拉空白。
-        providers.push(current_provider);
-    }
+    let providers = OcrProvider::all().to_vec();
     let provider_label = |p: OcrProvider| {
         if p == OcrProvider::Apple && !mac {
             tr(lang, "Windows 本地 OCR（离线）", "Windows on-device OCR (offline)").to_owned()
@@ -159,6 +150,8 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
             let mut enabled = cfg.enabled;
             let mut base = cfg.base_url.clone();
             let mut key = cfg.api_key.clone();
+            let mut secret = cfg.api_secret.clone();
+            let mut region = cfg.region.clone();
             let mut model = cfg.model.clone();
             let mut changed = false;
             widgets::sep(ui);
@@ -171,40 +164,50 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                 changed = true;
             }
             widgets::sep(ui);
+            let base_label = match selected {
+                OcrProvider::AzureVision => tr(lang, "Endpoint", "Endpoint"),
+                _ => tr(lang, "接口地址", "Endpoint"),
+            };
             changed |= widgets::row_widget_h(
                 ui,
-                tr(lang, "接口地址", "Endpoint"),
+                base_label,
                 300.0,
                 widgets::ROW_H,
                 |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut base)
                             .desired_width(300.0)
-                            .hint_text("https://api.openai.com/v1"),
+                            .hint_text("https://…"),
                     )
                     .changed()
                 },
             );
-            widgets::sep(ui);
-            changed |= widgets::row_widget_h(
-                ui,
-                tr(lang, "模型", "Model"),
-                300.0,
-                widgets::ROW_H,
-                |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut model)
-                            .desired_width(300.0)
-                            .hint_text("gpt-4o-mini / llava"),
-                    )
-                    .changed()
-                },
-            );
-            if selected == OcrProvider::OpenAiCompatible {
+            if matches!(selected, OcrProvider::OpenAiCompatible | OcrProvider::Ollama) {
                 widgets::sep(ui);
                 changed |= widgets::row_widget_h(
                     ui,
-                    tr(lang, "API Key", "API Key"),
+                    tr(lang, "模型", "Model"),
+                    300.0,
+                    widgets::ROW_H,
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut model)
+                                .desired_width(300.0)
+                                .hint_text("gpt-4o-mini / llava"),
+                        )
+                        .changed()
+                    },
+                );
+            }
+            if selected != OcrProvider::Ollama {
+                let key_label = match selected {
+                    OcrProvider::Tencent => tr(lang, "SecretId", "SecretId"),
+                    _ => tr(lang, "API Key", "API Key"),
+                };
+                widgets::sep(ui);
+                changed |= widgets::row_widget_h(
+                    ui,
+                    key_label,
                     300.0,
                     widgets::ROW_H,
                     |ui| {
@@ -218,11 +221,53 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                     },
                 );
             }
+            if matches!(selected, OcrProvider::Baidu | OcrProvider::Tencent) {
+                let secret_label = if selected == OcrProvider::Baidu {
+                    tr(lang, "Secret Key", "Secret Key")
+                } else {
+                    tr(lang, "SecretKey", "SecretKey")
+                };
+                widgets::sep(ui);
+                changed |= widgets::row_widget_h(
+                    ui,
+                    secret_label,
+                    300.0,
+                    widgets::ROW_H,
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut secret)
+                                .desired_width(300.0)
+                                .password(true)
+                                .hint_text("Secret"),
+                        )
+                        .changed()
+                    },
+                );
+            }
+            if selected == OcrProvider::Tencent {
+                widgets::sep(ui);
+                changed |= widgets::row_widget_h(
+                    ui,
+                    tr(lang, "地域", "Region"),
+                    300.0,
+                    widgets::ROW_H,
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut region)
+                                .desired_width(300.0)
+                                .hint_text("ap-guangzhou"),
+                        )
+                        .changed()
+                    },
+                );
+            }
             if changed {
                 if let Some(cfg) = view.settings.ocr_cloud.endpoint_mut(selected) {
                     cfg.enabled = enabled;
                     cfg.base_url = base;
                     cfg.api_key = key;
+                    cfg.api_secret = secret;
+                    cfg.region = region;
                     cfg.model = model;
                 }
                 actions.push(SettingsAction::OcrProvider(selected));
@@ -237,17 +282,6 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                 ),
             );
         }
-        if !matches!(
-            selected,
-            OcrProvider::Apple | OcrProvider::OpenAiCompatible | OcrProvider::Ollama
-        ) {
-            ui.label(
-                tr(
-                    lang,
-                    "该提供商将在后续版本接通；当前会回退到已配置的云端 provider。",
-                    "This provider is coming in a later update; configured cloud providers are used as fallback.",
-                ),
-            );
-        }
+
     });
 }
