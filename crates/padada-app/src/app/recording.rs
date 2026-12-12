@@ -334,6 +334,8 @@ impl App {
                     let _ = std::fs::remove_file(&path);
                     self.record_manual = false;
                     self.record_default_name = None;
+                    // 临时文件已删；daily 预览缓存失效，下次进设置页重算。
+                    self.naming_daily_key = None;
                     self.toast("已取消录制");
                 } else if self.record_manual {
                     self.record_manual = false;
