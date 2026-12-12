@@ -206,8 +206,8 @@ fn prompt(target: &str, text: &str, dictionary: bool) -> String {
     if dictionary {
         format!(
             "Act as a dictionary. For the word/phrase below, return plain text with: \
-             the word, phonetic (if English), part of speech, meanings in {lang}, \
-             one short example and its {lang} translation. No markdown.\n\n{text}"
+             the word, phonetic (if English, ASCII respelling; no IPA symbols), part of speech, \
+             meanings in {lang}, one short example and its {lang} translation. No markdown.\n\n{text}"
         )
     } else {
         format!("Translate the following text to {lang}. Return only the translation.\n\n{text}")
@@ -299,6 +299,7 @@ mod tests {
         let p = prompt("zh", "resilient", true);
         assert!(p.contains("dictionary"));
         assert!(p.contains("phonetic"));
+        assert!(p.contains("ASCII"));
         assert!(p.contains("example"));
     }
 
