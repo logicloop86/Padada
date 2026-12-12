@@ -1,0 +1,233 @@
+//! 键盘与工具快捷键：Esc/Enter/Delete、工具栏绑定、复制粘贴、层级与微调。
+
+use padada_core::shortcut::Action;
+use padada_core::toolbar::{effective_shortcut, ToolbarItem};
+use padada_ui::editor::{self, EditorAction};
+use padada_ui::keymap;
+use egui::{Context, Key};
+
+use super::ShownEdit;
+use crate::app::App;
+
+impl App {
+    pub(super) fn view_edit_keys(
+        &mut self,
+        ctx: &Context,
+        shown: &ShownEdit,
+    ) -> Option<Vec<EditorAction>> {
+        let frame = &shown.frame;
+        // 编辑态**不再**从绿框/手柄起拖选区：CapCap 的编辑器没有这个交互，
+        // 缩放一介入它就会和画布抢同一根边。要改截图范围按 Esc 回框选态。
+        // （capture_resize_input 仍留给框选态使用。）
+
+        let (esc, enter, del) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::Escape),
+                i.key_pressed(Key::Enter),
+                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+            )
+        });
+
+        let mut actions = frame.actions.clone();
+        if self.text_editor.is_none() {
+            if esc {
+                self.go_hidden(&ctx);
+                return None;
+            }
+            if enter {
+                actions.push(EditorAction::Copy);
+            }
+            if del {
+                actions.push(EditorAction::DeleteSelected);
+            }
+            // 选中放大镜后 +/- 调倍率（CapCap 同款：选中即调，步长 0.5，范围 1.5–4.0）。
+            // 倍率是标注自己的属性，改完立刻重烘预览，镜片里的大小当场可见。
+            if let Some(id) = self.selected {
+                let (plus, minus) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
+                        i.key_pressed(Key::Minus),
+                    )
+                });
+                let is_magnifier = self
+                    .doc
+                    .as_ref()
+                    .and_then(|d| d.get(id))
+                    .map(|a| matches!(a.kind, padada_core::annotation::AnnotationKind::Magnifier))
+                    .unwrap_or(false);
+                if (plus || minus) && is_magnifier {
+                    use padada_core::annotation::{
+                        MAGNIFIER_ZOOM_MAX, MAGNIFIER_ZOOM_MIN, MAGNIFIER_ZOOM_STEP,
+                    };
+                    let step = if plus {
+                        MAGNIFIER_ZOOM_STEP
+                    } else {
+                        -MAGNIFIER_ZOOM_STEP
+                    };
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.snapshot();
+                        if let Some(a) = doc.get_mut(id) {
+                            a.zoom = (a.zoom + step).clamp(MAGNIFIER_ZOOM_MIN, MAGNIFIER_ZOOM_MAX);
+                        }
+                    }
+                    self.preview_dirty = true;
+                }
+            }
+
+            // 工具栏工具快捷键：与设置页「工具栏」格子上的角标是同一份绑定
+            // （effective_shortcut：覆盖表优先、缺项回落默认、空串表示显式清除）。
+            for item in ToolbarItem::ALL {
+                let Some(t) = effective_shortcut(item, &self.settings.tool_shortcuts) else {
+                    continue;
+                };
+                if keymap::pressed(&ctx, t) {
+                    if let Some(a) = editor::toolbar_action(item) {
+                        actions.push(a);
+                    }
+                }
+            }
+
+            // 编辑器内动作：这些绑定不注册成系统热键（裸逗号/裸句号会抢输入法），
+            // 但编辑窗口有焦点时必须真的生效。
+            if self.binding_pressed(&ctx, Action::CopyToClipboard) {
+                actions.push(EditorAction::Copy);
+            }
+            // Save / Pin 既是工具栏工具、又是快捷键页的动作；两处都绑同一组合时
+            // 只执行一次，避免弹两个保存对话框。
+            if self.binding_pressed(&ctx, Action::SaveToFile) && !actions.contains(&EditorAction::Save) {
+                actions.push(EditorAction::Save);
+            }
+            if self.binding_pressed(&ctx, Action::PinSelectedImage) && !actions.contains(&EditorAction::Pin) {
+                actions.push(EditorAction::Pin);
+            }
+            if self.binding_pressed(&ctx, Action::PrevCapture) {
+                self.cycle_history(&ctx, -1);
+            }
+            if self.binding_pressed(&ctx, Action::NextCapture) {
+                self.cycle_history(&ctx, 1);
+            }
+            if self.binding_pressed(&ctx, Action::Eyedropper) {
+                actions.push(EditorAction::ToggleEyedropper);
+            }
+
+            // 标注复制/粘贴：Ctrl/Cmd+C、Ctrl/Cmd+V。
+            // 文本输入框开着时已在上面的分支 return，不会抢输入法的复制粘贴。
+            let command = ctx.input(|i| i.modifiers.command);
+            if command && ctx.input(|i| i.key_pressed(Key::C)) {
+                let ids: Vec<u64> = if self.multi.is_empty() {
+                    self.selected.into_iter().collect()
+                } else {
+                    self.multi.iter().copied().collect()
+                };
+                let mut group = Vec::new();
+                if let Some(doc) = self.doc.as_ref() {
+                    for id in ids {
+                        if let Some(a) = doc.get(id) {
+                            group.push(a.clone());
+                        }
+                    }
+                }
+                if !group.is_empty() {
+                    let n = group.len();
+                    self.annotation_clipboard = Some(group);
+                    self.toast(if n == 1 {
+                        "已复制标注".to_owned()
+                    } else {
+                        format!("已复制 {n} 条标注")
+                    });
+                }
+            }
+            if command && ctx.input(|i| i.key_pressed(Key::V)) {
+                if let Some(group) = self.annotation_clipboard.clone() {
+                    let n = group.len();
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.snapshot();
+                        let mut ids = Vec::with_capacity(n);
+                        for mut a in group {
+                            a.translate(16.0, 16.0);
+                            ids.push(doc.insert_annotation(a));
+                        }
+                        self.selected = ids.last().copied();
+                        self.multi = ids.into_iter().collect();
+                        self.preview_dirty = true;
+                        self.toast(if n == 1 {
+                            "已粘贴标注".to_owned()
+                        } else {
+                            format!("已粘贴 {n} 条标注")
+                        });
+                    }
+                }
+            }
+
+            // 标注层级：Ctrl/Cmd+] 上移一层，Ctrl/Cmd+[ 下移一层。
+            if command {
+                let (raise, lower) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::CloseBracket),
+                        i.key_pressed(Key::OpenBracket),
+                    )
+                });
+                if (raise || lower) && self.selected.is_some() {
+                    let mut ids: Vec<u64> = if self.multi.is_empty() {
+                        self.selected.into_iter().collect()
+                    } else {
+                        self.multi.iter().copied().collect()
+                    };
+                    if let Some(doc) = self.doc.as_mut() {
+                        ids.sort_by_key(|id| {
+                            doc.annotations
+                                .iter()
+                                .position(|a| a.id == *id)
+                                .unwrap_or(0)
+                        });
+                        if raise {
+                            ids.reverse();
+                        }
+                        let len = doc.annotations.len();
+                        let movable = ids.iter().any(|id| {
+                            doc.annotations
+                                .iter()
+                                .position(|a| a.id == *id)
+                                .map(|i| if raise { i + 1 < len } else { i > 0 })
+                                .unwrap_or(false)
+                        });
+                        if movable {
+                            doc.snapshot();
+                            for id in ids {
+                                if raise {
+                                    doc.raise_annotation(id);
+                                } else {
+                                    doc.lower_annotation(id);
+                                }
+                            }
+                            self.preview_dirty = true;
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+            }
+
+            // 方向键微调：1px；按住 Shift 是 10px。步长按物理像素算，
+            // 与标注坐标系一致，不会因为屏幕缩放而"调不动"。
+            if self.selected.is_some() {
+                let (left, right, up, down, shift) = ctx.input(|i| {
+                    (
+                        i.key_pressed(Key::ArrowLeft),
+                        i.key_pressed(Key::ArrowRight),
+                        i.key_pressed(Key::ArrowUp),
+                        i.key_pressed(Key::ArrowDown),
+                        i.modifiers.shift,
+                    )
+                });
+                if left || right || up || down {
+                    let step = if shift { 10.0 } else { 1.0 };
+                    let dx = (right as i32 - left as i32) as f32 * step;
+                    let dy = (down as i32 - up as i32) as f32 * step;
+                    self.nudge_selected(dx, dy);
+                }
+            }
+        }
+
+        Some(actions)
+    }
+}
