@@ -300,6 +300,9 @@ impl App {
             padada_platform::emoji_font(),
         );
         theme::apply_style(ctx);
+        // 启动形态可能是隐藏（--tray）或设置窗；让外壳在第一次 about_to_wait 就应用正确的
+        // 根窗口样式（Alt-Tab / 任务栏按钮），不用等第一帧 ui。
+        padada_shell::set_root_hidden(matches!(initial, Some(Mode::Hidden)));
 
         let settings = storage::load_settings();
         // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
@@ -531,25 +534,28 @@ impl padada_shell::App for App {
     /// 关闭窗口 = 隐藏到托盘（托盘菜单“退出”才真的退进程）。
     ///
     /// 托盘图标没挂上时不能藏：低完整性目录（UIPI 拒绝 Shell_NotifyIcon）、
-    /// Explorer 未就绪等情况会让窗口从此找不回来，退回最小化到任务栏。
+    /// Explorer 未就绪等情况会让窗口再也没有入口。此时保持窗口打开并提示，
+    /// 等托盘线程的重试把图标挂上（根窗口已 skip_taskbar，最小化也没有任务栏按钮）。
     fn on_close(&mut self, ctx: &egui::Context) -> bool {
         if self.tray.icon_ready() {
             self.go_hidden(ctx);
         } else {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            // 根窗口已 skip_taskbar：「最小化到任务栏」已经没有可点的入口。
+            // 保持窗口打开，等托盘线程的 1.5s 重试把图标挂上再允许关闭。
             self.toast(padada_core::i18n::tr(
                 self.settings.lang,
-                "托盘图标不可用，已最小化到任务栏",
-                "Tray icon unavailable; minimized to the taskbar",
+                "托盘图标不可用，窗口保持打开",
+                "Tray icon unavailable; keeping the window open",
             ));
         }
         false
     }
 
-    /// 任务栏按钮/Alt-Tab 把隐藏窗口激活：把设置窗拉回屏幕并抢前台。
+    /// 窗口被激活（例如第二个实例叫醒、或外部工具切换）时，如果仍处于隐藏态，
+    /// 把设置窗拉回屏幕并抢前台。
     ///
-    /// 这是「关闭到托盘」之后唯一稳定的回程路径：Windows 11 默认把新托盘图标
-    /// 折进溢出区，只靠通知区图标用户可能找不到入口。
+    /// 隐藏态根窗口已加 `WS_EX_TOOLWINDOW`、不在任务栏 / Alt-Tab 里，
+    /// 所以这里不是用户找入口的主路径；稳定入口是托盘菜单。
     fn on_activate(&mut self, ctx: &egui::Context) {
         if self.mode == Mode::Hidden && self.pending_initial.is_none() {
             self.show_settings_window(ctx);
@@ -569,6 +575,8 @@ impl padada_shell::App for App {
     /// 根视口每帧入口。传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形。
     fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // 隐藏态：根窗口加 WS_EX_TOOLWINDOW 并删任务栏按钮；打开设置 / 编辑 / 框选时恢复。
+        padada_shell::set_root_hidden(matches!(self.mode, Mode::Hidden));
         let t_frame = Instant::now();
         // 唤醒之后的第一个帧：记下"热键 → 开始跑帧"这一段。
         timing::on_frame_start();

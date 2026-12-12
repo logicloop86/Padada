@@ -2,6 +2,34 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 2026-12-12 正常软件行为对齐（fix/behavior-align）
+
+- 侧栏「退出应用」现在真正结束进程：新增 `SettingsAction::QuitApp`，走和托盘「退出」相同的
+  `App::quit_app()`（退出前落盘设置、等录制 MP4 finalize）；设置窗口右上关闭钮与 Esc 仍是隐藏到
+  托盘，且都走同一条 `on_close` 的 `icon_ready` 判定（图标不可用时保持窗口打开 + toast）。
+  实测：侧栏点击后进程退出；关闭钮 / Esc 隐藏后窗口移到 (-8000,-8000)、进程存活，托盘菜单
+  「设置」能把它叫回。
+- 托盘单击 / 右键统一开菜单，删除双击打开设置的绑定——第一下会先开菜单、第二下通常被菜单吃掉，
+  实测不可靠。双击回调（`WM_LBUTTONDBLCLK`）不再打开设置。
+- 托盘 kick：窗口还没建好时直接返回，不在 UI 线程上 sleep 重试；显隐由 `want_visible` 原子兜底。
+- 第二个实例叫醒已有窗口时先判断 `WS_EX_TOPMOST`：本来就是置顶的窗口只重新钉一次，
+  不降回普通层（与 shell 的 `raise_to_foreground` 一致）。
+- **有意变更**：`show_menu_bar_icon` 默认值 false → true——首次启动就显示托盘图标，
+  隐藏到托盘后用户有可见入口。
+- **根窗口按显隐切换窗口样式**：隐藏态给根窗口加 `WS_EX_TOOLWINDOW` 并 `DeleteTab`，任务栏和
+  Alt-Tab 里都不出现；打开设置 / 编辑 / 框选时清掉 `WS_EX_TOOLWINDOW` 并 `AddTab`。
+  只靠创建时的 `with_skip_taskbar(true)` 不够——winit 0.30 的 `set_skip_taskbar` 走
+  `ITaskbarList`，只删任务栏按钮，不改扩展样式、也不影响 Alt-Tab。
+  **实现要点**：① 隐藏态启动时根窗口在屏幕外（2×2），收不到 `RedrawRequested`，必须在
+  `create_root` 里就应用一次；② 建窗后 winit/系统还可能把 `WS_EX_TOOLWINDOW` 清掉，所以
+  外壳在 `about_to_wait` / `RedrawRequested` 每帧读一次实际 `GWL_EXSTYLE`，不一致就补上。
+  实测：设置打开时 `GWL_EXSTYLE` 无 `WS_EX_TOOLWINDOW`；关闭钮 / Esc 隐藏后窗口在
+  (-8000,-8000)、样式含 `WS_EX_TOOLWINDOW`；托盘菜单「设置」唤回后样式清掉、窗口回到屏幕；
+  `--tray` 冷启动时窗口已带 `WS_EX_TOOLWINDOW`。
+  配套把 `on_close` 的兜底从「最小化到任务栏」改成「保持窗口打开 + toast」。
+- **隐藏态入口**：托盘菜单「设置」、重新启动应用（第二实例 show）、全局热键；
+  任务栏和 Alt-Tab 里都不再有入口。
+
 ## 最新（2026-12-11 21:40）
 
 - 分支 `fix/shell-tray-window`（从 master 拉出）修复用户报的四项 + 两个后续：
@@ -16,8 +44,9 @@
   **稳定入口 = 任务栏 P 按钮**（根窗口常驻 + `on_activate`）。要让托盘图标可见，用户在
   「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开 padada，或把它从 `^` 拖出来。
 - 关键结论（都已在本机复现过，别再试回去）：
-  - winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，**不会删除已经存在的任务栏按钮**；
-    运行期切换不可靠。现在根窗口创建时就不 skip，隐藏到托盘后按钮常驻，点按钮走 `on_activate` 把设置窗拉回屏幕。
+  - ~~winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，不会删除已经存在的任务栏按钮~~
+    （2026-12-12 更正：winit 0.30.13 走 `ITaskbarList::DeleteTab`，只删任务栏按钮、不改扩展样式；
+    本轮已改为按显隐切换，见上节）。
   - 窗口必须在创建后显式 `set_window_icon`，不能只靠 exe 资源；图标由 app 从品牌 PNG 解码后经
     `WindowOptions.icon` 传给 shell。
   - 托盘消息窗口用 0×0 顶层 `WS_POPUP|WS_EX_TOOLWINDOW`（不要 `HWND_MESSAGE`，收不到
@@ -26,8 +55,8 @@
     并在 `about_to_wait` 里每 16ms 重试，不能只依赖 `RedrawRequested`（屏幕外窗口收不到）。
 - 实测：`--tray` 启动窗口在 -4000,-4000 2×2；写 `padada.show.req` 后 2s 内到 388,200（1520×1120），
   z 序在 Chrome / DeepSeek 之上；任务栏 P 图标常驻。托盘图标在 `^` 里，见上。
-- 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 243 条全过
-  （core 117 / app 21 / platform 29 / ui 66 / render 10）。构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
+- 验证：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 248 条全过。
+  构建用独立 target：`CARGO_TARGET_DIR=D:\padada-build-fix`。
 - 生产包仍按约定覆盖 `dist/padada-0.1.0-win64/`（版本 0.1.0 不递增）。本轮已覆盖：
   exe SHA256 `AE3D6C5A…B77B`，zip SHA256 `A20CAEE3…8719`（双击 Ctrl 钩子 + exe 资源托盘图标，未签名）。
 - **并发注意**：本机同一 checkout 里有别的 agent 的编译缓存/未提交改动；共享 `target/` 曾出现

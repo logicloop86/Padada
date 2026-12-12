@@ -196,9 +196,12 @@ fn raise_running_window() {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId,
-        SetForegroundWindow, SetWindowPos, ShowWindow, SW_RESTORE,
+        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowLongPtrW,
+        GetWindowThreadProcessId, SetForegroundWindow, SetWindowPos, ShowWindow, SW_RESTORE,
     };
+
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TOPMOST: isize = 0x0000_0008;
 
     let path = crate::storage::data_dir().join(lock_file_name());
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -232,8 +235,13 @@ fn raise_running_window() {
         SetForegroundWindow(pick.best);
         BringWindowToTop(pick.best);
         const FLAGS: u32 = 0x0001 | 0x0002 | 0x0040;
+        // 与 shell::raise_to_foreground 同一口径：本来就是置顶的窗口只重新钉一次，
+        // 不能再按普通层放回，否则会把框选态（always-on-top）降下来。
+        let topmost = GetWindowLongPtrW(pick.best, GWL_EXSTYLE) & WS_EX_TOPMOST != 0;
         SetWindowPos(pick.best, (-1isize) as HWND, 0, 0, 0, 0, FLAGS);
-        SetWindowPos(pick.best, (-2isize) as HWND, 0, 0, 0, 0, FLAGS);
+        if !topmost {
+            SetWindowPos(pick.best, (-2isize) as HWND, 0, 0, 0, 0, FLAGS);
+        }
         if attached {
             AttachThreadInput(fg_thread, ours, 0);
         }
