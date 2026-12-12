@@ -38,11 +38,9 @@ impl App {
                 self.ocr_rx = None;
                 if text.trim().is_empty() {
                     self.toast("没有识别到文字");
-                } else if let Err(e) = padada_platform::clipboard::copy_text(&text) {
-                    self.toast(format!("识别成功，但复制失败：{e}"));
                 } else {
                     self.debug_log(&format!("ocr ok chars={}", text.chars().count()));
-                    self.toast_copied("已识别并复制文字");
+                    self.ocr_panel = Some(crate::app::edit::ocr_panel::OcrPanel { text });
                 }
             }
             Ok(Err(e)) => {
