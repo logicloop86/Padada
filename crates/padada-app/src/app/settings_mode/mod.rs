@@ -327,7 +327,9 @@ impl App {
                 }
                 SettingsAction::Close => {
                     self.persist_settings();
-                    padada_shell::App::on_close(self, &ctx);
+                    if !self.resume_edit_after_settings(&ctx) {
+                        padada_shell::App::on_close(self, &ctx);
+                    }
                 }
                 SettingsAction::QuitApp => {
                     // 侧栏「退出应用」：走和托盘菜单相同的退出路径（落盘 / 录制收尾都在里面）。

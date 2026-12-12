@@ -16,6 +16,12 @@ use super::App;
 pub(crate) enum PinCommand {
     /// 把这张图重新放进编辑器。
     Edit(image::RgbaImage),
+    /// 对这张钉图做 OCR。
+    Ocr(image::RgbaImage),
+    /// 另存为 PNG。
+    SaveAs(image::RgbaImage),
+    /// 关闭全部钉图。
+    CloseAll,
 }
 
 /// 一张已经钉住的图。
@@ -274,6 +280,36 @@ impl App {
         for cmd in commands {
             match cmd {
                 PinCommand::Edit(image) => self.open_image_doc(ctx, image),
+                PinCommand::Ocr(image) => {
+                    self.open_image_doc(ctx, image);
+                    self.start_ocr(ctx);
+                }
+                PinCommand::SaveAs(image) => {
+                    let path = rfd::FileDialog::new()
+                        .set_file_name("padada-pin.png")
+                        .add_filter("PNG", &["png"])
+                        .save_file();
+                    if let Some(path) = path {
+                        let path = if path
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+                        {
+                            path
+                        } else {
+                            path.with_extension("png")
+                        };
+                        match image::DynamicImage::ImageRgba8(image.clone()).save(&path) {
+                            Ok(()) => self.toast(format!("已保存：{}", path.display())),
+                            Err(e) => self.toast(format!("保存失败：{e}")),
+                        }
+                    }
+                }
+                PinCommand::CloseAll => {
+                    for pin in &self.pins {
+                        pin.alive.store(false, Ordering::Relaxed);
+                        ctx.send_viewport_cmd_to(pin.id, ViewportCommand::Close);
+                    }
+                }
             }
         }
     }
@@ -334,12 +370,24 @@ impl App {
                                     let mut a = *alpha.lock().unwrap_or_else(|e| e.into_inner());
                                     a = (a + scroll * 0.0015).clamp(0.2, 1.0);
                                     *alpha.lock().unwrap_or_else(|e| e.into_inner()) = a;
+                                    *status.lock().unwrap_or_else(|e| e.into_inner()) =
+                                        Some((format!("透明度 {:.0}%", a * 100.0), Instant::now()));
                                     let _ = padada_platform::window_pin::set_window_alpha(&title, a);
                                 } else {
+                                    let base = pin_fit_size(
+                                        image.width(),
+                                        image.height(),
+                                        ui.ctx().pixels_per_point().max(0.1),
+                                        PIN_MAX_POINTS,
+                                    );
                                     let scale = (1.0 + scroll * 0.0015).clamp(0.5, 2.0);
                                     let w = (size.x * scale).clamp(80.0, 1400.0);
                                     size = vec2(w, (w / aspect).max(40.0));
                                     *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = size;
+                                    *status.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+                                        format!("{:.0}%", (size.x / base.x.max(1.0)) * 100.0),
+                                        Instant::now(),
+                                    ));
                                     ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(size));
                                 }
                                 ui.ctx().request_repaint();
@@ -385,6 +433,33 @@ impl App {
                                         .lock()
                                         .unwrap_or_else(|e| e.into_inner())
                                         .push(PinCommand::Edit((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "OCR 这张钉图", "OCR this pin"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::Ocr((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "另存为…", "Save as…"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::SaveAs((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "关闭全部钉图", "Close all pins"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::CloseAll);
                                 }
                                 if ui
                                     .button(padada_core::i18n::tr(lang, "重置 1:1", "Reset 1:1"))

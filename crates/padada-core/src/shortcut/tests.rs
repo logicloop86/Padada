@@ -7,12 +7,12 @@ use super::*;
 
 #[test]
 fn 动作数量与_padada_一致() {
-    assert_eq!(Action::ALL.len(), 20);
+    assert_eq!(Action::ALL.len(), 23);
     // id 必须唯一，否则落盘会互相覆盖
     let mut ids: Vec<&str> = Action::ALL.iter().map(|a| a.id()).collect();
     ids.sort();
     ids.dedup();
-    assert_eq!(ids.len(), 20);
+    assert_eq!(ids.len(), 23);
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn 绑定文本可以往返() {
 #[test]
 fn 默认绑定与出厂一致() {
     let d = default_bindings();
-    assert_eq!(d.len(), 17);
+    assert_eq!(d.len(), 20);
     assert_eq!(d.get("capture").map(|s| s.as_str()), Some("double:meta"));
     assert_eq!(d.get("save_to_file").map(|s| s.as_str()), Some("cmd+s"));
     assert_eq!(d.get("next_capture").map(|s| s.as_str()), Some("."));
@@ -44,6 +44,9 @@ fn 默认绑定与出厂一致() {
     // 编辑器内
     assert_eq!(d.get("pin_selected_image").map(|s| s.as_str()), Some("cmd+p"));
     assert_eq!(d.get("eyedropper").map(|s| s.as_str()), Some("shift+cmd+i"));
+    assert_eq!(d.get("undo").map(|s| s.as_str()), Some("cmd+z"));
+    assert_eq!(d.get("redo").map(|s| s.as_str()), Some("shift+cmd+z"));
+    assert_eq!(d.get("delete_selected").map(|s| s.as_str()), Some("delete"));
 }
 
 #[test]

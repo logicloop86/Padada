@@ -22,7 +22,7 @@ impl App {
 
         // Esc 只在 OCR 面板开着时消费；画布文字编辑器的取消仍要看到 key_pressed。
         let ocr_open = self.ocr_panel.is_some() || self.translate_panel.is_some();
-        let (esc, enter, del) = ctx.input_mut(|i| {
+        let (esc, enter) = ctx.input_mut(|i| {
             (
                 if ocr_open {
                     i.consume_key(egui::Modifiers::NONE, Key::Escape)
@@ -30,7 +30,6 @@ impl App {
                     i.key_pressed(Key::Escape)
                 },
                 i.key_pressed(Key::Enter),
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
             )
         });
 
@@ -77,9 +76,6 @@ impl App {
             }
             if enter {
                 actions.push(EditorAction::Copy);
-            }
-            if del {
-                actions.push(EditorAction::DeleteSelected);
             }
             // 选中放大镜后 +/- 调倍率（CapCap 同款：选中即调，步长 0.5，范围 1.5–4.0）。
             // 倍率是标注自己的属性，改完立刻重烘预览，镜片里的大小当场可见。
@@ -149,6 +145,17 @@ impl App {
             }
             if self.binding_pressed(&ctx, Action::Eyedropper) {
                 actions.push(EditorAction::ToggleEyedropper);
+            }
+            if self.binding_pressed(&ctx, Action::Undo) {
+                actions.push(EditorAction::Undo);
+            }
+            if self.binding_pressed(&ctx, Action::Redo) {
+                actions.push(EditorAction::Redo);
+            }
+            if self.binding_pressed(&ctx, Action::DeleteSelected)
+                && !actions.contains(&EditorAction::DeleteSelected)
+            {
+                actions.push(EditorAction::DeleteSelected);
             }
 
             // 标注复制/粘贴：Ctrl/Cmd+C、Ctrl/Cmd+V。

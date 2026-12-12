@@ -105,6 +105,21 @@ impl super::App {
     ///
     /// 注意不能用 `Visible(false)`：Windows 下窗口不可见后，这扇窗的重绘回调会停。
     /// 热键和剪贴板改由自己的消息循环叫醒事件循环，但窗口本身仍要留着。
+    /// 从编辑器打开设置后关闭设置：恢复全屏编辑器与草稿。
+    pub(crate) fn resume_edit_after_settings(&mut self, ctx: &Context) -> bool {
+        if !self.resume_edit_after_settings {
+            return false;
+        }
+        self.resume_edit_after_settings = false;
+        if self.doc.is_some() {
+            self.mode = Mode::Edit;
+            self.fill_screen(ctx, self.screen_bounds);
+            self.rebuild_preview(ctx);
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn go_hidden(&mut self, ctx: &Context) {
         // 退出编辑会丢掉当前文档，OCR 结果面板不再有效；钉住的文字是独立窗口，保留。
         self.translate_panel = None;
@@ -171,6 +186,9 @@ impl super::App {
     /// 以常规窗口打开设置界面（居中、可缩放、带边框）。
     pub(crate) fn show_settings_window(&mut self, ctx: &Context) {
         self.debug_log("show_settings_window");
+        if self.mode == Mode::Edit && self.doc.is_some() {
+            self.resume_edit_after_settings = true;
+        }
         self.mode = Mode::Settings;
         self.load_history();
         // 缩略图**不在这里预载**：61 条历史要占 30MB 级纹理，打开「通用」页用不到。

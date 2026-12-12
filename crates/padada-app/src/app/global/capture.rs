@@ -158,6 +158,7 @@ impl App {
 
     /// 把一张外部图片放进编辑器（剪贴板 / 文件 / 历史共用）。
     pub(crate) fn open_image_doc(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
+        self.stash_editor_draft();
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;
@@ -181,6 +182,7 @@ impl App {
         self.active_id = None;
         self.selected = None;
         self.current_history = None;
+        self.resume_edit_after_settings = false;
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
     }
