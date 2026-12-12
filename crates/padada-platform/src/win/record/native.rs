@@ -131,23 +131,48 @@ fn run(
         .context("first capture frame unavailable")?;
     let mut origin = previous.timestamp;
     // 音频用「拿到第一帧时」的性能计数器做零点，不和采集帧的绝对时戳直接相减。
-    let audio_zero = audio::now();
+    let mut audio_zero = audio::now();
     if let Some(audio) = audio.as_mut() {
         audio.drain(&writer, audio_zero)?;
     }
     let mut time = Duration::ZERO;
     // 暂停期间只消费采集帧、不写样本；恢复后用绝对时间戳重新定基准。
     let mut resync = false;
+    let mut pause_started: Option<Duration> = None;
+    // 恢复后先丢弃约 5 个采集周期的音频，滤掉跨暂停边界的残留包。
+    let mut audio_mute_frames = 0u32;
     while matches!(stop.try_recv(), Err(mpsc::TryRecvError::Empty)) {
         if paused.load(Ordering::Acquire) {
             if let Some(frame) = capture.wait_frame(interval)? {
+                if pause_started.is_none() {
+                    pause_started = Some(frame.timestamp);
+                }
                 previous = frame;
                 resync = true;
             }
             continue;
         }
+        // 刚恢复：重开音频端点（丢掉暂停期间设备里堆积的包），并把音频零点后移到恢复点。
+        if let Some(start) = pause_started.take() {
+            if let Some(audio) = audio.as_mut() {
+                audio.restart()?;
+                audio_mute_frames = 5;
+            }
+            if let Some(frame) = capture.wait_frame(interval)? {
+                if let Some(zero) = audio_zero.as_mut() {
+                    *zero += frame.timestamp.saturating_sub(start);
+                }
+                previous = frame;
+                resync = true;
+            }
+        }
         if let Some(audio) = audio.as_mut() {
-            audio.drain(&writer, audio_zero)?;
+            if audio_mute_frames > 0 {
+                audio.drop_pending()?;
+                audio_mute_frames -= 1;
+            } else {
+                audio.drain(&writer, audio_zero)?;
+            }
         }
         if let Some(frame) = capture.wait_frame(interval)? {
             let mut next = frame.timestamp.saturating_sub(origin);

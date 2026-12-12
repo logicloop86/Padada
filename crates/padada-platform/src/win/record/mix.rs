@@ -19,6 +19,8 @@ pub(super) struct Mix {
     tracks: Vec<Track>,
     rate: u32,
     cursor: Duration,
+    system_audio: bool,
+    mic: Option<String>,
 }
 
 impl Mix {
@@ -45,6 +47,8 @@ impl Mix {
             tracks,
             rate,
             cursor: Duration::ZERO,
+            system_audio,
+            mic: mic.map(str::to_owned),
         })
     }
 
@@ -60,6 +64,25 @@ impl Mix {
         self.pull(audio_zero)?;
         self.catch_up_lags();
         self.emit(writer)
+    }
+
+    /// 恢复时重开采集端点，彻底丢掉暂停期间设备里堆积的音频。
+    /// 丢弃当前缓冲的音频包，但不改变 cursor（用于恢复后的短暂静音窗口）。
+    pub(super) fn drop_pending(&mut self) -> Result<()> {
+        for track in &mut self.tracks {
+            while track.endpoint.pull()?.is_some() {}
+            track.timeline = Timeline::default();
+            track.phase = 0.0;
+        }
+        Ok(())
+    }
+
+    pub(super) fn restart(&mut self) -> Result<()> {
+        let cursor = self.cursor;
+        let mut next = Mix::open(self.system_audio, self.mic.as_deref())?;
+        next.cursor = cursor;
+        *self = next;
+        Ok(())
     }
 
     pub(super) fn pad_to(&mut self, writer: &VideoWriter, end: Duration) -> Result<()> {
