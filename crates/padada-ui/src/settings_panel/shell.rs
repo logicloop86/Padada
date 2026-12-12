@@ -123,9 +123,16 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             .layout(Layout::top_down(Align::LEFT)),
         |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            ui.spacing_mut().scroll.floating = false;
+            ui.spacing_mut().scroll.bar_width = 4.0;
+            ui.spacing_mut().scroll.bar_inner_margin = 0.0;
+            ui.spacing_mut().scroll.bar_outer_margin = 2.0;
             egui::ScrollArea::vertical()
                 .id_salt("settings-nav")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                // 默认 640 高装得下；窗口缩到 560 时出现极细滚动条。
+                .scroll_bar_visibility(
+                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                )
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);

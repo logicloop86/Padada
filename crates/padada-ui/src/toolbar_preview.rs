@@ -11,8 +11,8 @@ use padada_core::toolbar::{IconRole, ToolbarItem, ToolbarLayout};
 use egui::{pos2, vec2, Color32, Painter, Rect, Shape, Stroke, Ui};
 
 use crate::layout::tool_grid::{
-    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD, MOCK_BLOCK_X1, MOCK_PILL_DY,
-    MOCK_PILL_H, MOCK_PILL_X0, MOCK_PILL_X1, PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM, SEL_LEFT,
+    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD,
+    PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM, SEL_LEFT,
     SEL_RIGHT, SEL_TOP, SIDE_MIN_H,
 };
 use crate::theme::{self, cr};
@@ -56,19 +56,6 @@ pub fn show(ui: &mut Ui, rect: Rect, layout: &ToolbarLayout) {
 fn paint_backdrop(p: &Painter, rect: Rect) {
     crate::widgets::paint_vertical_gradient(p, rect, theme::preview_top(), theme::preview_bottom());
     crate::widgets::paint_corner_arcs(p, rect, PREVIEW_RADIUS as f32, theme::tool_card_bg());
-
-    // 示例图底部的两块浅色：真机预览图里就有，缺了它们下半部会显得空荡，
-    // 而且用户圈出来的那一条正好压在它们上面（实测位置见 `layout::tool_grid::MOCK_PILL_*`）。
-    let pill = Rect::from_min_size(
-        pos2(rect.min.x + MOCK_PILL_X0, rect.min.y + MOCK_PILL_DY),
-        vec2(MOCK_PILL_X1 - MOCK_PILL_X0, MOCK_PILL_H),
-    );
-    p.rect_filled(pill, cr(5), theme::preview_mock_pill());
-    let block = Rect::from_min_max(
-        pos2(pill.max.x, pill.min.y),
-        pos2(rect.min.x + MOCK_BLOCK_X1, pill.max.y + 1.0),
-    );
-    p.rect_filled(block, cr(3), theme::preview_mock_block());
 }
 
 /// 选区：绿色虚线框 + 8 个手柄圆点。

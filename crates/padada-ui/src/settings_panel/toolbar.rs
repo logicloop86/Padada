@@ -181,7 +181,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let overrides = &view.settings.tool_shortcuts;
     let shortcut_of = |item: ToolbarItem| -> String {
         match padada_core::toolbar::effective_shortcut(item, overrides) {
-            Some(t) => t.label(lang),
+            Some(t) => t.label_compact(lang, view.window_controls_left),
             None => crate::tool_grid::unbound_label(lang).to_string(),
         }
     };

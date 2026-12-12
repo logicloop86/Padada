@@ -145,6 +145,32 @@ impl Trigger {
         }
     }
 
+    /// 紧凑键帽（工具栏角标用）：Windows 不出现 ⌘，且长度受控。
+    ///
+    /// macOS 沿用原 glyph；Windows 用 `^` Ctrl、`!` Alt、`+` Shift，如 `^Z`、`+^6`。
+    pub fn label_compact(self, lang: Lang, mac: bool) -> String {
+        if mac {
+            return self.label(lang);
+        }
+        match self {
+            Trigger::DoubleMod(m) => win_mod_name(m).to_owned(),
+            Trigger::Key { mods, key } => {
+                let mut out = String::new();
+                if mods & (MOD_CTRL | MOD_META) != 0 {
+                    out.push('^');
+                }
+                if mods & MOD_ALT != 0 {
+                    out.push('!');
+                }
+                if mods & MOD_SHIFT != 0 {
+                    out.push('+');
+                }
+                out.push_str(&win_key_glyph(key));
+                out
+            }
+        }
+    }
+
     /// 是否与另一个绑定冲突（同键同修饰）。
     pub fn same_chord(self, other: Trigger) -> bool {
         self == other
@@ -302,5 +328,7 @@ mod platform_label_tests {
             .label_platform(Lang::En, false)
             .contains("Ctrl"));
         assert_eq!(t.label_platform(Lang::En, true), "⌃s");
+        assert_eq!(t.label_compact(Lang::En, false), "^S");
+        assert!(!t.label_compact(Lang::En, false).contains('⌘'));
     }
 }

@@ -396,6 +396,7 @@ impl App {
                 }
                 SettingsAction::ToolbarShortcutsReset => {
                     self.settings.tool_shortcuts.clear();
+                    self.recording_tool = None;
                     self.persist_settings();
                 }
                 SettingsAction::ToolbarLayout(layout) => {
@@ -403,9 +404,9 @@ impl App {
                     self.persist_settings();
                 }
                 SettingsAction::ToolbarReset => {
-                    self.settings.toolbar = padada_core::toolbar::ToolbarLayout::default_layout();
-                    self.settings.tool_shortcuts.clear();
-                    self.recording_tool = None;
+                    // 规范：布局重置只恢复排序与显隐，不碰工具快捷键。
+                    self.settings.toolbar =
+                        padada_core::toolbar::ToolbarLayout::default_layout();
                     self.persist_settings();
                 }
                 SettingsAction::ToolbarMenuOpen { item, at } => {

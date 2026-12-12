@@ -215,6 +215,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         pv,
         view.settings.window_shadow,
         view.settings.shadow_size,
+        view.window_controls_left,
     );
 
     let hint2 = Rect::from_center_size(
@@ -287,7 +288,13 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 /// 投影预览插图：浅色渐变底 + 一枚带柔和投影的小窗口。
 ///
 /// 关掉「窗口截图阴影」时只去掉投影，圆角与标题栏保留 —— 与开关联动，这也是真机行为。
-fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool, shadow_size: u32) {
+fn paint_shadow_preview(
+    p: &egui::Painter,
+    rect: Rect,
+    shadow_on: bool,
+    shadow_size: u32,
+    mac: bool,
+) {
     use crate::layout::capture as c;
     widgets::paint_vertical_gradient(
         p,
@@ -299,8 +306,12 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool, shadow_s
     // 一眼就和右边那条"贴边的方块"不同。和侧栏同一套做法：先铺直角渐变，
     // 再用卡片底色把四个角削圆。
     widgets::paint_corner_arcs(p, rect, c::PREVIEW_RADIUS as f32, theme::card_bg());
+    // 窗口在预览框内水平居中（Step 3：卡片变宽后不再沿用固定左偏）。
     let win = Rect::from_min_size(
-        rect.min + vec2(c::WIN_X, c::WIN_Y),
+        pos2(
+            rect.center().x - c::WIN_W / 2.0,
+            rect.min.y + c::WIN_Y,
+        ),
         vec2(c::WIN_W, c::WIN_H),
     );
     // 注意：开关只控制**投影**，圆角与标题栏始终存在（真机实测关闭后窗口仍是圆角带红绿灯）
@@ -339,16 +350,36 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool, shadow_s
             theme::capture_preview_bar(),
         );
     }
-    // 三个红绿灯
-    let dot_r = c::DOT_D / 2.0;
-    // 真机是降饱和的系统色（实测圆心像素），不是纯红黄绿
-    let colors = [
-        theme::capture_dot_close(),
-        theme::capture_dot_min(),
-        theme::capture_dot_zoom(),
-    ];
-    for (i, col) in colors.into_iter().enumerate() {
-        let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);
-        p.circle_filled(pos2(cx, win.top() + c::DOT_TOP + dot_r), dot_r, col);
+    if mac {
+        // macOS：三个红黄绿圆点。
+        let dot_r = c::DOT_D / 2.0;
+        let colors = [
+            theme::capture_dot_close(),
+            theme::capture_dot_min(),
+            theme::capture_dot_zoom(),
+        ];
+        for (i, col) in colors.into_iter().enumerate() {
+            let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);
+            p.circle_filled(pos2(cx, win.top() + c::DOT_TOP + dot_r), dot_r, col);
+        }
+    } else {
+        // Windows：标题栏右侧简洁控制符（最小化横线 + 关闭 ×），不画 macOS 红绿灯。
+        let cy = win.top() + c::WIN_BAR_H / 2.0;
+        let ink = theme::text_muted();
+        let s = 1.0;
+        let min_c = pos2(win.right() - 38.0, cy);
+        p.line_segment(
+            [pos2(min_c.x - 4.0, min_c.y), pos2(min_c.x + 4.0, min_c.y)],
+            Stroke::new(1.0, ink),
+        );
+        let close_c = pos2(win.right() - 18.0, cy);
+        p.line_segment(
+            [pos2(close_c.x - s * 3.5, close_c.y - s * 3.5), pos2(close_c.x + s * 3.5, close_c.y + s * 3.5)],
+            Stroke::new(1.0, ink),
+        );
+        p.line_segment(
+            [pos2(close_c.x - s * 3.5, close_c.y + s * 3.5), pos2(close_c.x + s * 3.5, close_c.y - s * 3.5)],
+            Stroke::new(1.0, ink),
+        );
     }
 }

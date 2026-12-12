@@ -61,21 +61,25 @@ WORK_DIR = tempfile.gettempdir()
 # ---- 已验收的期望值（改布局就要同步改这里，并说明理由）----
 EXPECT_W, EXPECT_H = 880, 640
 NAV_ROW_TOL = 2
-# 侧栏 11 项（Windows 隐藏权限页）+ 退出；按新侧栏（34pt 行高）实测。
-NAV_ROWS = [
-    (110, 123),
-    (146, 159),
-    (182, 195),
-    (234, 247),
-    (270, 283),
-    (322, 335),
-    (358, 371),
-    (394, 407),
-    (446, 459),
-    (483, 495),
-    (519, 531),
+# 侧栏行锚点：Windows 11 项 + 退出；macOS 12 项（含权限）+ 退出。
+# 34pt 行高、17pt 组标题；macOS 列表高度 492，640 高下仍留 4px 余量。
+NAV_ROWS_WINDOWS = [
+    (109, 122),
+    (145, 158),
+    (181, 194),
+    (232, 245),
+    (268, 281),
+    (319, 332),
+    (355, 368),
+    (391, 404),
+    (442, 455),
+    (479, 491),
+    (515, 527),
     (596, 609),
 ]
+NAV_ROWS_MAC = NAV_ROWS_WINDOWS[:-1] + [(551, 563), (596, 609)]
+NAV_ROWS = NAV_ROWS_MAC if sys.platform == "darwin" else NAV_ROWS_WINDOWS
+
 CARD_TOL = 2
 CARD_X = (252, 845)
 PANEL_X = (228, 867)
@@ -215,9 +219,9 @@ def check_tab(tab, skin, backend, keep):
             backend.kill(proc.pid)
     im = Image.open(path).convert("RGB")
     fails, rows = [], []
-    # ink 判定阈值保持 40：Windows 截图是 2x 物理像素折回逻辑点，细描边会淡一档，
-    # 但把阈值调低反而会把角标文字框量宽（实测 25 时 badge ink 421..436）。
-    # 因此「角标/图标 ink」两项在 Windows 上只作参考，精确值仍以 macOS 1x 截图为准。
+    # ink 判定阈值保持 40：Windows 截图是 2x 物理像素折回逻辑点，细描边会淡一档。
+    # 因此「图标 ink」一项在 Windows 上只作参考，精确值仍以 macOS 1x 截图为准；
+    # 角标 ink 断言已随完整预览改版移除。
     ink_thr = 40
 
     def ok(name, cond, detail=""):
@@ -379,11 +383,11 @@ def check_tab(tab, skin, backend, keep):
         iy = [
             y
             for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
-            if any(abs(lum(px[x, y]) - tile_bg) > 40 for x in range(274, 306))
+            if any(abs(lum(px[x, y]) - tile_bg) > 40 for x in range(272, 300))
         ]
         ix = [
             x
-            for x in range(274, 306)
+            for x in range(272, 300)
             if any(
                 abs(lum(px[x, y]) - tile_bg) > 40
                 for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)

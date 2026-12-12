@@ -80,6 +80,7 @@ pub const NAV_SEP_DY: f32 = -2.0;
 pub const SEARCH_H: f32 = 26.0;
 pub const SEARCH_GAP: f32 = 8.0;
 /// 分组小标题行高。
-pub const GROUP_LABEL_H: f32 = 18.0;
+/// 分组小标题行高。17pt 保证 macOS 12 项在 640 高下列表仍有余量（496 → 492）。
+pub const GROUP_LABEL_H: f32 = 17.0;
 /// 「退出应用」行高（沿用导航项）。
 pub const QUIT_H: f32 = 34.0;
