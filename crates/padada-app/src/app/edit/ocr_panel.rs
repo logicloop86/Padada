@@ -108,33 +108,33 @@ impl App {
                         .fill(theme::bg_input())
                         .corner_radius(theme::cr(6))
                         .inner_margin(8.0);
-                    let text_resp = text_frame
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(190.0)
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::TextEdit::multiline(&mut panel.text)
-                                            .frame(egui::Frame::NONE)
-                                            .desired_width(f32::INFINITY)
-                                            .desired_rows(8)
-                                            .hint_text(padada_core::i18n::tr(
-                                                lang,
-                                                "识别结果可编辑",
-                                                "Recognition text is editable",
-                                            )),
-                                    )
-                                })
-                                .inner
-                        })
-                        .inner;
+                    let frame_resp = text_frame.show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(190.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut panel.text)
+                                        .frame(egui::Frame::NONE)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(8)
+                                        .hint_text(padada_core::i18n::tr(
+                                            lang,
+                                            "识别结果可编辑",
+                                            "Recognition text is editable",
+                                        )),
+                                )
+                            })
+                            .inner
+                    });
+                    let text_resp = frame_resp.inner;
+                    let outer = frame_resp.response.rect;
                     let (stroke_w, stroke_color) = if text_resp.has_focus() {
                         (1.5, theme::border_focus())
                     } else {
                         (1.0, theme::border_input())
                     };
                     ui.painter().rect_stroke(
-                        text_resp.rect,
+                        outer,
                         theme::cr(6),
                         egui::Stroke::new(stroke_w, stroke_color),
                         egui::StrokeKind::Inside,

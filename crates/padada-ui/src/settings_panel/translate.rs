@@ -44,11 +44,26 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     // ---------------- 目标语言卡（9 项下拉） ----------------
     {
         let (rect, p) = card(ui, 56.0);
+        // 9 项里 Español/Русский 较长：菜单宽度按最长选项算，不能只用触发框宽。
+        let mut field_w: f32 = 140.0;
+        for t in padada_core::translate::TargetLang::ALL {
+            let w = ui.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    t.label(lang).to_owned(),
+                    theme::text_body(),
+                    theme::text(),
+                )
+                .size()
+                .x
+            });
+            field_w = field_w.max(w + 28.0);
+        }
+        let field_w = field_w.min(240.0);
         widgets::text_ink_left(
             &p,
             Rect::from_min_max(
                 pos2(rect.min.x + PAD_X, rect.center().y - 10.0),
-                pos2(rect.max.x - 180.0, rect.center().y + 10.0),
+                pos2(rect.max.x - field_w - 30.0, rect.center().y + 10.0),
             ),
             tr(lang, "目标语言", "Target language"),
             theme::text_body_medium(),
@@ -56,7 +71,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             f32::INFINITY,
         );
         let field = Rect::from_min_max(
-            pos2(rect.max.x - 154.0, rect.min.y + 16.0),
+            pos2(rect.max.x - 14.0 - field_w, rect.min.y + 16.0),
             pos2(rect.max.x - 14.0, rect.min.y + 40.0),
         );
         let picked = view.settings.translate.target_lang;

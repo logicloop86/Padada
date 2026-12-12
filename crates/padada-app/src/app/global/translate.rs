@@ -142,7 +142,7 @@ impl App {
             Ok(Err(e)) => {
                 self.translate_rx = None;
                 self.debug_log(&format!("translate fail {e}"));
-                self.toast(translate_error_summary(&e));
+                self.toast(translate_error_summary(&e, self.settings.lang));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(80));
@@ -156,23 +156,36 @@ impl App {
 }
 
 /// 失败 Toast 只给 1 行分类提示；完整 URL/错误码进诊断日志，避免顶出 Toast 框。
-fn translate_error_summary(err: &str) -> String {
+fn translate_error_summary(err: &str, lang: padada_core::Lang) -> String {
+    use padada_core::i18n::tr;
     let msg = if err.contains("鉴权失败") {
-        "API Key 无效或未授权"
+        tr(lang, "API Key 无效或未授权", "invalid or unauthorized API key")
     } else if err.contains("请求限流") {
-        "请求过于频繁，请稍后再试"
+        tr(lang, "请求过于频繁，请稍后再试", "too many requests; try again later")
     } else if err.contains("超时") {
-        "翻译请求超时，请检查网络"
+        tr(lang, "翻译请求超时，请检查网络", "translation timed out; check your network")
     } else if err.contains("网络错误") {
-        "网络无法连接，请检查接口地址/网络"
+        tr(
+            lang,
+            "网络无法连接，请检查接口地址/网络",
+            "cannot connect; check the endpoint and network",
+        )
     } else if err.contains("内容错误") {
-        "翻译内容无效或为空"
+        tr(
+            lang,
+            "翻译内容无效或为空",
+            "the translation content is empty or invalid",
+        )
     } else if err.contains("服务端错误") {
-        "翻译服务暂时不可用，请稍后重试"
+        tr(
+            lang,
+            "翻译服务暂时不可用，请稍后重试",
+            "translation service unavailable; try later",
+        )
     } else {
-        "翻译失败，请稍后重试"
+        tr(lang, "翻译失败，请稍后重试", "translation failed; try again later")
     };
-    format!("翻译失败：{msg}")
+    format!("{}：{msg}", tr(lang, "翻译失败", "Translation failed"))
 }
 
 /// 词典模式只对单个英文词/缩略词生效；整句仍走普通翻译。
@@ -207,29 +220,37 @@ mod error_summary_tests {
 
     #[test]
     fn failure_toast_is_short_and_classified() {
+        use padada_core::Lang;
         assert_eq!(
-            translate_error_summary("网络错误：http://127.0.0.1:1/x Connection refused"),
+            translate_error_summary(
+                "网络错误：http://127.0.0.1:1/x Connection refused",
+                Lang::Zh
+            ),
             "翻译失败：网络无法连接，请检查接口地址/网络"
         );
         assert_eq!(
-            translate_error_summary("鉴权失败（HTTP 401）：bad key"),
+            translate_error_summary("鉴权失败（HTTP 401）：bad key", Lang::Zh),
             "翻译失败：API Key 无效或未授权"
         );
         assert_eq!(
-            translate_error_summary("请求限流（HTTP 429）"),
+            translate_error_summary("请求限流（HTTP 429）", Lang::Zh),
             "翻译失败：请求过于频繁，请稍后再试"
         );
         assert_eq!(
-            translate_error_summary("超时：timed out"),
+            translate_error_summary("超时：timed out", Lang::Zh),
             "翻译失败：翻译请求超时，请检查网络"
         );
         assert_eq!(
-            translate_error_summary("服务端错误（HTTP 503）"),
+            translate_error_summary("服务端错误（HTTP 503）", Lang::Zh),
             "翻译失败：翻译服务暂时不可用，请稍后重试"
         );
         assert_eq!(
-            translate_error_summary("内容错误：响应里没有翻译结果"),
+            translate_error_summary("内容错误：响应里没有翻译结果", Lang::Zh),
             "翻译失败：翻译内容无效或为空"
+        );
+        assert_eq!(
+            translate_error_summary("network error", Lang::En),
+            "Translation failed：translation failed; try again later"
         );
     }
 }

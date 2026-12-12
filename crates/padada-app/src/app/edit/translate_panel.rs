@@ -99,12 +99,18 @@ impl App {
                     }
                     ui.add_space(6.0);
                     // 源文只读摘要，避免长选区把面板撑爆。
-                    let mut lines: Vec<&str> = panel.source.lines().take(2).collect();
+                    let mut lines: Vec<String> = panel
+                        .source
+                        .lines()
+                        .take(2)
+                        .map(str::to_owned)
+                        .collect();
                     if panel.source.lines().count() > 2 {
-                        lines.push("…");
+                        if let Some(last) = lines.last_mut() {
+                            last.push('…');
+                        }
                     }
-                    let src: String = lines.join("
-").chars().take(160).collect();
+                    let src: String = lines.join("\n").chars().take(160).collect();
                     ui.add(
                         egui::Label::new(
                             RichText::new(format!(
@@ -122,28 +128,28 @@ impl App {
                         .fill(theme::bg_input())
                         .corner_radius(theme::cr(6))
                         .inner_margin(8.0);
-                    let text_resp = text_frame
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(220.0)
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::TextEdit::multiline(&mut panel.result)
-                                            .frame(egui::Frame::NONE)
-                                            .desired_width(f32::INFINITY)
-                                            .desired_rows(9),
-                                    )
-                                })
-                                .inner
-                        })
-                        .inner;
+                    let frame_resp = text_frame.show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut panel.result)
+                                        .frame(egui::Frame::NONE)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(9),
+                                )
+                            })
+                            .inner
+                    });
+                    let text_resp = frame_resp.inner;
+                    let outer = frame_resp.response.rect;
                     let (w, c) = if text_resp.has_focus() {
                         (1.5, theme::border_focus())
                     } else {
                         (1.0, theme::border_input())
                     };
                     ui.painter().rect_stroke(
-                        text_resp.rect,
+                        outer,
                         theme::cr(6),
                         egui::Stroke::new(w, c),
                         egui::StrokeKind::Inside,
