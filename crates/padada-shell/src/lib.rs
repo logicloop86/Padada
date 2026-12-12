@@ -48,6 +48,72 @@ extern "system" {
     ) -> i32;
 }
 
+/// 退出路径用的阻塞式消息框。
+///
+/// 不用 `rfd::MessageDialog`：它只在调用的线程上用 `MessageBoxW`，而退出时根窗口已在屏幕外，
+/// 实测对话框会以「没有 WS_VISIBLE」的状态创建——进程阻塞，用户却看不到。这里改到独立线程里
+/// 弹，并加 `MB_TOPMOST | MB_SETFOREGROUND`，保证在隐藏态/全屏窗口之上也能看到。
+#[derive(Clone, Copy, Debug)]
+pub enum MessageKind {
+    Info,
+    Warning,
+    Error,
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn MessageBoxW(
+        hwnd: *mut core::ffi::c_void,
+        text: *const u16,
+        caption: *const u16,
+        utype: u32,
+    ) -> i32;
+}
+
+/// 显示一个阻塞到用户确认的消息框。非 Windows 平台写到 stderr，不阻塞。
+pub fn show_message_box(title: &str, text: &str, kind: MessageKind) {
+    #[cfg(windows)]
+    {
+        const MB_OK: u32 = 0x0000_0000;
+        const MB_ICONERROR: u32 = 0x0000_0010;
+        const MB_ICONWARNING: u32 = 0x0000_0030;
+        const MB_ICONINFORMATION: u32 = 0x0000_0040;
+        const MB_TOPMOST: u32 = 0x0004_0000;
+        const MB_SETFOREGROUND: u32 = 0x0001_0000;
+
+        let icon = match kind {
+            MessageKind::Info => MB_ICONINFORMATION,
+            MessageKind::Warning => MB_ICONWARNING,
+            MessageKind::Error => MB_ICONERROR,
+        };
+        let title = title.to_owned();
+        let text = text.to_owned();
+        // 在独立线程里弹：退出路径是在 winit 回调/帧内调用的，根窗口又在屏幕外，
+        // 直接在 UI 线程调 MessageBoxW 实测会创建出「没有 WS_VISIBLE」的对话框。
+        let _ = std::thread::spawn(move || {
+            let wide = |s: &str| -> Vec<u16> {
+                s.encode_utf16().chain(std::iter::once(0)).collect()
+            };
+            let text = wide(&text);
+            let caption = wide(&title);
+            unsafe {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    text.as_ptr(),
+                    caption.as_ptr(),
+                    MB_OK | icon | MB_TOPMOST | MB_SETFOREGROUND,
+                );
+            }
+        })
+        .join();
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("[{title}] {text:?} ({kind:?})");
+    }
+}
+
 #[cfg(windows)]
 const GWL_EXSTYLE: i32 = -20;
 #[cfg(windows)]

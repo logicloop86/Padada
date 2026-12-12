@@ -575,8 +575,6 @@ impl padada_shell::App for App {
     /// 根视口每帧入口。传入的 `Ui` 无内边距、无背景，正好等于整个窗口矩形。
     fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        // 隐藏态：根窗口加 WS_EX_TOOLWINDOW 并删任务栏按钮；打开设置 / 编辑 / 框选时恢复。
-        padada_shell::set_root_hidden(matches!(self.mode, Mode::Hidden));
         let t_frame = Instant::now();
         // 唤醒之后的第一个帧：记下"热键 → 开始跑帧"这一段。
         timing::on_frame_start();
@@ -591,6 +589,9 @@ impl padada_shell::App for App {
                 Mode::Edit | Mode::Countdown | Mode::Scroll => {}
             }
         }
+        // 必须放在 pending_initial.take() 之后：--settings 启动时首帧 mode 还是 Hidden，
+        // 先写标记会让设置窗先闪一帧「隐藏态」（WS_EX_TOOLWINDOW / 删任务栏按钮）。
+        padada_shell::set_root_hidden(matches!(self.mode, Mode::Hidden));
         self.start_hotkeys();
         let mut hotkey_batch = Vec::new();
         if let Some(hotkeys) = self.hotkeys.as_ref() {

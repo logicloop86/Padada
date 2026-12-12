@@ -2,6 +2,18 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 2026-12-12 行为对齐收尾（fix/behavior-polish）
+
+- `set_root_hidden` 的首帧时序：调用挪到 `pending_initial.take()` 之后。此前 `--settings` 启动时
+  首帧 mode 仍是 Hidden，会先把窗口按隐藏态处理一帧（`WS_EX_TOOLWINDOW` / 删任务栏按钮），
+  第二帧才清掉。
+- 退出时录制收尾（`quit_app` → `finish_recording_on_exit`）：结束录制并等 MP4 finalize（最多 10s）；
+  手动保存模式弹出保存位置对话框（取消则删除临时文件）；自动保存模式用原生消息框显示
+  「录制已保存到：<路径>」；finalize 失败或超时也用消息框说明，不再把结果丢掉。
+  退出前尚未开始的录制（`pending_record`）直接丢弃。
+  消息框走 `padada_shell::show_message_box`（`MessageBoxW` + `MB_TOPMOST`，独立线程里弹）：
+  退出时根窗口在屏幕外，直接在 UI 线程调 `MessageBox` 实测会创建不可见的对话框。
+
 ## 2026-12-12 正常软件行为对齐（fix/behavior-align）
 
 - 侧栏「退出应用」现在真正结束进程：新增 `SettingsAction::QuitApp`，走和托盘「退出」相同的
@@ -41,8 +53,9 @@
 - **托盘图标（未完全解决）**：`NIM_ADD=1`、图标确实注册上了，但 Win11 把它放进 `^` 溢出区；
   `Shell_NotifyIconGetRect` 返回溢出槽位。`IsPromoted=1` + 重启 Explorer 在本机仍未进可见区；
   试过未公开 `ITrayNotify`（回调不触发），已撤回，不把死代码留在仓库。
-  **稳定入口 = 任务栏 P 按钮**（根窗口常驻 + `on_activate`）。要让托盘图标可见，用户在
-  「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开 padada，或把它从 `^` 拖出来。
+  ~~**稳定入口 = 任务栏 P 按钮**（根窗口常驻 + `on_activate`）~~（2026-12-12 已改：隐藏态不进
+  任务栏 / Alt-Tab，入口改为托盘菜单「设置」，见上节「正常软件行为对齐」）。要让托盘图标可见，
+  用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开 padada，或把它从 `^` 拖出来。
 - 关键结论（都已在本机复现过，别再试回去）：
   - ~~winit `set_skip_taskbar(true)` 只改 `WS_EX_TOOLWINDOW`，不会删除已经存在的任务栏按钮~~
     （2026-12-12 更正：winit 0.30.13 走 `ITaskbarList::DeleteTab`，只删任务栏按钮、不改扩展样式；
