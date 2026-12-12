@@ -172,6 +172,17 @@ impl super::App {
         );
         let (x, y, vw, vh) = viewport_points(rect, scale, ctx.pixels_per_point());
 
+        // 重开设置窗 = 回到已保存值：清掉翻译页跨帧草稿。
+        let draft_ids: Vec<egui::Id> = padada_core::translate::providers()
+            .iter()
+            .map(|p| egui::Id::unique(("tr-draft", p.id)))
+            .collect();
+        ctx.data_mut(|d| {
+            for id in draft_ids {
+                d.remove_temp::<padada_core::translate::ProviderForm>(id);
+            }
+        });
+
         // padada 设置窗口没有系统标题栏，顶栏由界面自绘
         self.reset_recording_window(ctx);
         // 从托盘/任务栏回来时窗口可能还是最小化状态，先还原再定位。

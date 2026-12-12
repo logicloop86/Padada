@@ -210,6 +210,20 @@ fn blend_over(fg: Color32, bg: Color32, a: f32) -> Color32 {
 /// （真机 `[11:55:59] 缺少必填字段: accessKeyId, secretAccessKey,`
 /// 换行后 `accountId, bucket` 与 `缺少` 左对齐）。早先顶格回绕，续行会跑到
 /// `[` 下面，和真机差一条时间戳的宽度。
+/// 日志内容哈希（长度 + 各字节），用于判断是否需要重新贴底。
+fn lines_hash(lines: &[String]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for line in lines {
+        for b in line.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h ^ lines.len() as u64
+}
+
 pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
     let p = ui.painter();
     p.rect_filled(rect, cr(6), theme::log_bg());
@@ -252,23 +266,24 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
     let view_h = (rect.height() - 14.0).max(1.0);
     let max_off = (total - view_h).max(0.0);
     let key = egui::Id::unique(("ih-log-scroll", id));
-    let (mut offset, last_line): (f32, Option<String>) = ui
+    let (mut offset, stored_hash): (f32, u64) = ui
         .ctx()
         .data(|d| d.get_temp(key))
-        .unwrap_or((max_off, None));
-    // 新日志到达时自动贴底（最多保留 64 行，len 会封顶，所以比较最后一行内容）；
-    // 否则保留用户滚动位置。
-    let now_last = lines.last().cloned();
-    if now_last != last_line {
+        .unwrap_or((max_off, 0));
+    // 新日志到达时自动贴底：用整段内容的哈希（行数封顶 64 后仍能识别变化）。
+    let hash = lines_hash(lines);
+    if hash != stored_hash {
         offset = max_off;
     }
     if max_off > 0.0 && ui.rect_contains_pointer(rect) {
         let delta = ui.input(|i| i.smooth_scroll_delta.y);
         if delta.abs() > 0.0 {
-            offset = (offset - delta).clamp(0.0, max_off);
-            // 消费滚轮，避免同一帧外层页面跟着滚。
-            ui.ctx()
-                .input_mut(|i| i.smooth_scroll_delta.y = 0.0);
+            let next = (offset - delta).clamp(0.0, max_off);
+            // 只有 offset 真的变化才消费；到顶/到底继续滚时留给外层页面。
+            if (next - offset).abs() > f32::EPSILON {
+                offset = next;
+                ui.ctx().input_mut(|i| i.smooth_scroll_delta.y = 0.0);
+            }
         }
     }
     let clip = ui.painter().with_clip_rect(rect.shrink(1.0));
@@ -286,7 +301,7 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
         }
         y += h;
     }
-    ui.ctx().data_mut(|d| d.insert_temp(key, (offset, now_last)));
+    ui.ctx().data_mut(|d| d.insert_temp(key, (offset, hash)));
 }
 
 /// 眼睛图标（显示/隐藏密钥）：**全项目唯一实现**。

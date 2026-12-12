@@ -364,10 +364,14 @@ impl App {
                     }
                 }
                 SettingsAction::SelectAllHistory => {
-                    self.history_selected = self.filtered_history_ids().into_iter().collect();
+                    // 增量选中当前筛选结果，保留隐藏项已有的选择。
+                    self.history_selected.extend(self.filtered_history_ids());
                 }
                 SettingsAction::ClearHistorySelection => {
-                    self.history_selected.clear();
+                    // 只取消当前筛选结果里的选择，隐藏项保留。
+                    let visible: std::collections::BTreeSet<String> =
+                        self.filtered_history_ids().into_iter().collect();
+                    self.history_selected.retain(|id| !visible.contains(id));
                 }
                 SettingsAction::DeleteSelectedHistory => {
                     // 只删除当前筛选结果里选中的项，隐藏项不受影响。
@@ -379,14 +383,15 @@ impl App {
                         .filter(|id| visible.contains(*id))
                         .cloned()
                         .collect();
-                    for id in ids {
-                        if let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() {
+                    for id in &ids {
+                        if let Some(entry) = self.history.iter().find(|e| &e.id == id).cloned() {
                             storage::delete_history(&entry);
-                            self.history.retain(|e| e.id != id);
-                            self.thumbs.remove(&id);
+                            self.history.retain(|e| &e.id != id);
+                            self.thumbs.remove(id);
                         }
                     }
-                    self.history_selected.clear();
+                    // 只移除被删除项的选择；隐藏项的选中保留。
+                    self.history_selected.retain(|id| !ids.contains(id));
                 }
                 SettingsAction::ToggleHistoryStar(id) => {
                     if let Some(starred) = storage::toggle_history_star(&id) {

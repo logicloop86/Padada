@@ -5,8 +5,6 @@ use crate::app::App;
 
 impl App {
     pub(crate) fn start_upload(&mut self, ctx: &egui::Context) {
-        // 正常上传绝不能沿用上一次「测试上传」的标记。
-        self.upload_is_test = false;
         if self.upload_rx.is_some() {
             return;
         }
@@ -63,6 +61,8 @@ impl App {
             let out = padada_platform::upload::upload_image(&req).map_err(|e| e.to_string());
             let _ = tx.send(out);
         });
+        // 真正发起正常上传时才清掉测试标记；测试仍在跑时上面的 early-return 不会误清。
+        self.upload_is_test = false;
         self.upload_rx = Some(rx);
         self.upload_provider = Some(provider.id().to_owned());
         self.toast("正在上传…");

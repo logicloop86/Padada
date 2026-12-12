@@ -46,7 +46,7 @@ impl HistoryEntry {
 
 /// 按本地时区偏移格式化。`offset_secs` 由平台层给出（东八区 = 28800）。
 ///
-/// 注：当前实现用进程启动时的当前偏移；历史条目跨 DST 切换（如欧美）可能差 1 小时，
+/// 注：当前实现用当前偏移（每次打开设置时计算）；历史条目跨 DST 切换（如欧美）可能差 1 小时，
 /// 中国无夏令时不受影响。需要精确历史时区时再引入平台本地时间转换。
 pub fn format_time_offset(unix: u64, offset_secs: i64) -> String {
     let t = unix as i64 + offset_secs;
