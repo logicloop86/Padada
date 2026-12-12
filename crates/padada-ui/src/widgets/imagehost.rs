@@ -22,14 +22,14 @@ pub fn ih_text_field(
     secret: bool,
 ) -> egui::Response {
     let p = ui.painter();
-    // 真机输入框**没有描边**，只有一块 23 高的圆角底（R0 实测：233..255 全是 (35,34,33)，
-    // 上下都没有亮线）。我方以前多画了一圈 `input_stroke`，上下各吃掉 1px，
-    // 于是框看起来矮 2px、还多出一道边。
-    p.rect_filled(rect, cr(crate::layout::control::RADIUS), theme::input_bg());
-
+    p.rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
+    // 密文字段右侧预留 28pt 给眼睛，避免文字被图标压住。
     let inner = Rect::from_min_max(
         pos2(rect.min.x + 6.0, rect.min.y + 1.0),
-        pos2(rect.max.x - 6.0, rect.max.y - 1.0),
+        pos2(
+            rect.max.x - if secret { 28.0 } else { 6.0 },
+            rect.max.y - 1.0,
+        ),
     );
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -51,7 +51,58 @@ pub fn ih_text_field(
                 .color(theme::text_dim()),
         )
         .desired_width(inner.width());
-    edit.show(&mut child).response.response
+    let resp = edit.show(&mut child).response.response;
+    let focused = resp.has_focus();
+    ui.painter().rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        egui::Stroke::new(
+            if focused { 1.5 } else { 1.0 },
+            if focused {
+                theme::border_focus()
+            } else {
+                theme::border_input()
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    resp
+}
+
+/// 眼睛按钮占用的矩形（唯一几何，测试与命中共用）。
+pub fn eye_rect(field: Rect) -> Rect {
+    Rect::from_center_size(
+        pos2(field.max.x - 10.0, field.center().y),
+        Vec2::splat(20.0),
+    )
+}
+
+/// 带可点击眼睛的密文输入框：显示/隐藏状态仅存于本帧上下文，不落盘。
+pub fn ih_secret_field(
+    ui: &mut Ui,
+    rect: Rect,
+    id: egui::Id,
+    text: &mut String,
+    placeholder: &str,
+) -> egui::Response {
+    let key = id.with("revealed");
+    let revealed = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(key))
+        .unwrap_or(false);
+    let resp = ih_text_field(ui, rect, id, text, placeholder, !revealed);
+    let er = ui
+        .interact(eye_rect(rect), id.with("eye"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if er.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(key, !revealed));
+    }
+    paint_eye(
+        ui.painter(),
+        eye_rect(rect).center(),
+        !revealed,
+    );
+    resp
 }
 
 /// 小号按钮（高可指定）：图床展开卡里的「清空 / 保存 / 设为默认」。
@@ -223,5 +274,19 @@ pub fn paint_eye(p: &egui::Painter, center: Pos2, open: bool) {
             [pos2(cx - w, cy + h), pos2(cx + w, cy - h)],
             egui::Stroke::new(1.0, color),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eye_hit_stays_inside_field() {
+        let field = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 23.0));
+        let eye = eye_rect(field);
+        assert!(field.contains(eye.center()), "眼睛中心必须在框内");
+        assert!(eye.left() > field.left() + 200.0, "眼睛应贴右端");
+        assert!(field.contains_rect(eye), "命中框不能超出输入框");
     }
 }

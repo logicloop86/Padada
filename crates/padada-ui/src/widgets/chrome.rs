@@ -14,20 +14,24 @@ use super::{card, paint_corner_arcs, paint_vertical_gradient, text_ink_centered,
 /// 大号次级按钮（高 34，用于页面底部「重置…」之类）。
 pub fn wide_button(ui: &mut Ui, text: &str, width: f32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-    let painter = ui.painter();
-    let bg = if resp.hovered() {
-        theme::control_disabled()
+    let state = if !ui.is_enabled() {
+        super::ButtonState::Disabled
+    } else if resp.is_pointer_button_down_on() {
+        super::ButtonState::Active
+    } else if resp.hovered() {
+        super::ButtonState::Hover
+    } else if resp.has_focus() {
+        super::ButtonState::Focus
     } else {
-        theme::control_bg()
+        super::ButtonState::Normal
     };
-    painter.rect_filled(rect, cr(7), bg);
-    text_ink_centered(
-        painter,
+    super::paint_button(
+        ui.painter(),
         rect,
         text,
-        theme::text_body(),
-        theme::text(),
-        rect.width(),
+        super::ButtonVariant::Secondary,
+        super::ButtonSize::Md,
+        state,
     );
     resp.clicked()
 }
@@ -155,13 +159,18 @@ pub fn paint_nav_sep(p: &Painter, left: f32, right: f32, y: f32) {
 }
 
 pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
-    let bg = if hovered {
-        theme::control_disabled()
-    } else {
-        theme::control_bg()
-    };
-    p.rect_filled(rect, cr(6), bg);
-    text_ink_centered(p, rect, text, theme::text_body(), theme::text(), rect.width());
+    super::paint_button(
+        p,
+        rect,
+        text,
+        super::ButtonVariant::Secondary,
+        super::ButtonSize::Md,
+        if hovered {
+            super::ButtonState::Hover
+        } else {
+            super::ButtonState::Normal
+        },
+    );
 }
 
 /// 宽度随文字自适应的胶囊按钮（底部「重置…」这类）。

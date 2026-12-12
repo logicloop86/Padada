@@ -1,7 +1,7 @@
 //! 输入与模板控件：跳转行、模板输入框、预览行、变量胶囊。
 
 use egui::{
-    pos2, vec2, Color32, Rect, Response, Sense, Stroke, Ui,
+    pos2, vec2, Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui,
 };
 
 use crate::theme::{self, cr};
@@ -113,16 +113,31 @@ pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> b
             .max_rect(inner)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    egui::TextEdit::singleline(value)
+    let resp = egui::TextEdit::singleline(value)
         .id(ui.scope_id().with(id))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .font(theme::text_caption_mono())
-        .text_color(theme::text())
+        .text_color(theme::text_primary())
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child)
-        .response
-        .changed()
+        .response;
+    // 规范 3.5：输入框常显 1px border_input，聚焦切 1.5 border_focus。
+    let focused = resp.has_focus();
+    ui.painter().rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        Stroke::new(
+            if focused { 1.5 } else { 1.0 },
+            if focused {
+                theme::border_focus()
+            } else {
+                theme::border_input()
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    resp.changed()
 }
 
 /// 模板行：标题 + 输入框 + 下面一行灰字预览（真机行高 63/64）。

@@ -2270,6 +2270,7 @@ dependencies = [
  "egui-winit",
  "image",
  "padada-render",
+ "padada-ui",
  "softbuffer",
  "winit",
 ]

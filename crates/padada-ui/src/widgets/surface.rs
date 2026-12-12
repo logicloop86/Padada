@@ -12,6 +12,42 @@ pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, s
     }
 }
 
+/// 浮层投影层级（规范 3.4）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Elevation {
+    None,
+    Low,
+    Float,
+}
+
+/// 投影层参数：`(dy, grow, alpha)`，从内到外 alpha 递减。
+///
+/// 纯函数便于单测；实际绘制只是同心圆角矩形扩张，不做高斯模糊。
+pub fn elevation_layers(level: Elevation, dark: bool) -> &'static [(f32, f32, u8)] {
+    match (level, dark) {
+        (Elevation::None, _) => &[],
+        (Elevation::Low, true) => &[(3.0, 1.0, 32), (6.0, 3.0, 16)],
+        (Elevation::Low, false) => &[(3.0, 1.0, 18), (6.0, 3.0, 8)],
+        (Elevation::Float, true) => &[(4.0, 1.0, 40), (8.0, 3.0, 22), (14.0, 5.0, 10)],
+        (Elevation::Float, false) => &[(4.0, 1.0, 22), (8.0, 3.0, 12), (14.0, 5.0, 6)],
+    }
+}
+
+/// 在浮层下方画轻量投影（2–3 层同心圆角矩形，性能开销 < 0.05ms）。
+pub fn paint_elevation(painter: &Painter, rect: Rect, radius: u8, level: Elevation) {
+    for (dy, grow, alpha) in elevation_layers(level, theme::is_dark()) {
+        let layer = Rect::from_min_max(
+            pos2(rect.min.x - grow, rect.min.y - grow + dy),
+            pos2(rect.max.x + grow, rect.max.y + grow + dy),
+        );
+        painter.rect_filled(
+            layer,
+            cr((radius as f32 + grow) as u8),
+            Color32::from_rgba_unmultiplied(0, 0, 0, *alpha),
+        );
+    }
+}
+
 /// 卡片底：纯色 `bg_card` + 1px `border_card`（规范 3.4：卡片一律 `card_flat`）。
 pub fn paint_card(painter: &Painter, rect: Rect, radius: u8) {
     paint_surface(
@@ -148,5 +184,31 @@ pub fn paint_dashed_surface(
             pts.push(center + vec2(r * t.cos(), r * t.sin()));
         }
         painter.add(egui::Shape::line(pts, stroke));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elevation_layer_counts_and_falloff() {
+        assert!(elevation_layers(Elevation::None, true).is_empty());
+        assert_eq!(elevation_layers(Elevation::Low, true).len(), 2);
+        assert_eq!(elevation_layers(Elevation::Float, true).len(), 3);
+        for dark in [true, false] {
+            for level in [Elevation::Low, Elevation::Float] {
+                let layers = elevation_layers(level, dark);
+                assert!(
+                    layers.windows(2).all(|w| w[1].2 <= w[0].2),
+                    "投影必须由内到外递减：{layers:?}"
+                );
+                assert!(layers.windows(2).all(|w| w[0].1 <= w[1].1));
+            }
+        }
+        // 深色底需要更强的影子才看得出来。
+        let d: u8 = elevation_layers(Elevation::Low, true)[0].2;
+        let l: u8 = elevation_layers(Elevation::Low, false)[0].2;
+        assert!(d > l);
     }
 }

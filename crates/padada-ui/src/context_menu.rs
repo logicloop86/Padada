@@ -74,7 +74,7 @@ fn text_width(ctx: &Context, text: &str) -> f32 {
     ctx.fonts_mut(|f| {
         f.layout_no_wrap(
             text.to_owned(),
-            crate::theme::font(metrics::FONT_SIZE),
+            crate::theme::text_body(),
             egui::Color32::WHITE,
         )
         .rect
@@ -108,8 +108,20 @@ pub fn show(
         .show(ctx, |ui: &mut Ui| {
             let (area, _) = ui.allocate_exact_size(rect.size(), Sense::hover());
             let painter = ui.painter();
-            // 底：纯色圆角，无描边。真机没有找到 1px 描边，加了反而"浮起来一圈"
+            // 规范 3.4：浮层统一 1px 高对比描边 + 轻柔投影。
+            crate::widgets::paint_elevation(
+                painter,
+                area,
+                metrics::RADIUS,
+                crate::widgets::Elevation::Low,
+            );
             painter.rect_filled(area, crate::theme::cr(metrics::RADIUS), crate::theme::popup_bg());
+            painter.rect_stroke(
+                area,
+                crate::theme::cr(metrics::RADIUS),
+                egui::Stroke::new(1.0, crate::theme::border_popover()),
+                egui::StrokeKind::Inside,
+            );
 
             let pointer = ui.ctx().pointer_latest_pos();
             for (i, label) in labels.iter().enumerate() {
@@ -137,8 +149,8 @@ pub fn show(
                         row.max,
                     ),
                     label,
-                    crate::theme::font(metrics::FONT_SIZE),
-                    crate::theme::text(),
+                    crate::theme::text_body(),
+                    crate::theme::text_primary(),
                     f32::INFINITY,
                 );
 

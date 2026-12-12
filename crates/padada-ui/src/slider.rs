@@ -163,8 +163,13 @@ pub fn show_in_ticks(
 }
 
 /// 唯一的绘制实现：轨道 → 填充（仅 `Plain`）→ 刻度（仅 `Tickmarks`）→ 把手。
+/// 绘制裁剪框：必须能容纳 0%/100% 时伸到轨道端点外的整颗把手。
+pub fn paint_clip_rect(rect: Rect) -> Rect {
+    rect.expand(KNOB_D / 2.0 + 1.0)
+}
+
 fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style, ticks: Ticks) {
-    let p = ui.painter().with_clip_rect(rect.expand(2.0));
+    let p = ui.painter().with_clip_rect(paint_clip_rect(rect));
     let cy = rect.center().y;
     let track = Rect::from_min_max(
         pos2(rect.left(), cy - TRACK_H / 2.0),
@@ -224,6 +229,17 @@ fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style, ticks: Ticks) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handle_is_not_clipped_at_both_ends() {
+        let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(300.0, H));
+        let clip = paint_clip_rect(rect);
+        // Plain 样式把手中心可落在 rect.left/right，半径 KNOB_D/2 必须完整可见。
+        assert!(clip.left() <= rect.left() - KNOB_D / 2.0);
+        assert!(clip.right() >= rect.right() + KNOB_D / 2.0);
+        assert!(clip.top() <= rect.top() - KNOB_D / 2.0);
+        assert!(clip.bottom() >= rect.bottom() + KNOB_D / 2.0);
+    }
 
     #[test]
     fn knob_positions_match_measured() {
