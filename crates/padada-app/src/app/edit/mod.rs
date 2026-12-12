@@ -4,6 +4,7 @@
 
 mod actions;
 mod input;
+pub(crate) mod ocr_panel;
 mod preview;
 mod selection;
 mod styles;

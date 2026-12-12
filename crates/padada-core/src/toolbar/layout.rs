@@ -28,15 +28,14 @@ impl ToolbarLayout {
                 Select, MoveSelection, Rectangle, Ellipse, Line, Arrow, Blur, Pen, Marker,
                 Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
             ],
-            // 右侧只保留 6 个动作，竖条高度稳定在常规选区高度内。
-            side: vec![Upload, Save, Pin, Record, Close, Confirm],
+            // 右侧 7 个动作：OCR 已接通，入口恢复可见。
+            side: vec![Ocr, Upload, Save, Pin, Record, Close, Confirm],
             // 主条放不下的已实现工具 + 未实现入口统一收起，避免右侧长条。
             hidden: vec![
                 InsertImage,
                 Rotate,
                 Emoji,
                 ColorPicker,
-                Ocr,
                 ScreenshotTranslate,
                 Beautify,
                 ScrollCapture,
@@ -114,6 +113,15 @@ impl ToolbarLayout {
             || normalized == Self::legacy_intermediate_12().normalized()
         {
             *self = Self::default_layout();
+        }
+    }
+
+    /// OCR 已实现：旧配置里放在 hidden 的入口挪回侧栏；已在主/侧栏的只从 hidden 去掉。
+    pub fn ensure_ocr_visible(&mut self) {
+        use ToolbarItem::*;
+        self.hidden.retain(|i| *i != Ocr);
+        if !self.primary.contains(&Ocr) && !self.side.contains(&Ocr) {
+            self.side.insert(0, Ocr);
         }
     }
 

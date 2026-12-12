@@ -79,7 +79,7 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ⬜ |
+| 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ✅ 2026-12-12 |
 | 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | ⬜ |
 | 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ⬜ |
 | 49 | 翻译 Provider | DeepL/DeepLX/OpenAI 兼容 | platform::translate | ⬜ |

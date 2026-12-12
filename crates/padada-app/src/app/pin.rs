@@ -36,6 +36,8 @@ pub(crate) struct PinWindow {
     pub(crate) alpha: Arc<Mutex<f32>>,
     pub(crate) pos: Option<egui::Pos2>,
     pub(crate) alive: Arc<AtomicBool>,
+    /// Some = 文本贴图（OCR 钉住）；None = 普通图片贴图。
+    pub(crate) text: Option<Arc<String>>,
 }
 
 const PIN_MAX_W: u32 = 1400;
@@ -230,12 +232,29 @@ impl App {
                 })
             },
             alive: Arc::new(AtomicBool::new(true)),
+            text: None,
         });
         if pin_all {
             std::thread::spawn(move || pin_title_when_ready(title, true));
         }
         self.toast("已钉在屏幕上");
         ctx.request_repaint();
+    }
+
+    /// 把一段文字钉成文本贴图：复用图片贴图窗口，正文只读可划选。
+    pub(crate) fn pin_text(&mut self, ctx: &Context, text: &str) {
+        let img = padada_core::export::text_card(text);
+        self.pin_image(ctx, &img);
+        if let Some(pin) = self.pins.last_mut() {
+            pin.text = Some(Arc::new(text.to_owned()));
+            // 文本贴图用固定可读尺寸；图片贴图仍按图片比例。
+            let size = egui::vec2(420.0, 260.0);
+            *pin.size.lock().unwrap_or_else(|e| e.into_inner()) = size;
+            pin.aspect = 420.0 / 260.0;
+        }
+        if self.recorder.is_none() {
+            self.go_hidden(ctx);
+        }
     }
 
     /// 设置页切换「在所有桌面显示」时，对所有已有贴图重设。
@@ -281,6 +300,7 @@ impl App {
             let pin_pos = pin.pos;
             let commands = commands.clone();
             let alive = pin.alive.clone();
+            let pin_text = pin.text.clone();
             let mut builder = egui::ViewportBuilder::default()
                 .with_title(title.clone())
                 .with_decorations(false)
@@ -301,6 +321,10 @@ impl App {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
+                            if let Some(text) = pin_text.clone() {
+                                text_pin_ui(ui, &text, &alive, seq, lang);
+                                return;
+                            }
                             let rect = ui.max_rect();
                             let mut size = *size_handle.lock().unwrap_or_else(|e| e.into_inner());
                             // 滚轮缩放（保持比例）；Ctrl+滚轮调透明度。
@@ -744,5 +768,126 @@ mod tests {
             assert!((s.x / s.y - want).abs() < 0.001, "{w}x{h} -> {s:?}");
             assert!(s.x <= 560.0 + 0.01 && s.y <= 560.0 + 0.01);
         }
+    }
+}
+
+/// 文本贴图正文：复用 pin 视口，只读可划选；拖动顶栏移动，Esc/× 关闭。
+fn text_pin_ui(
+    ui: &mut egui::Ui,
+    text: &str,
+    alive: &Arc<AtomicBool>,
+    seq: u64,
+    lang: Lang,
+) {
+    let full = ui.max_rect();
+    ui.painter()
+        .rect_filled(full, egui::CornerRadius::ZERO, padada_ui::theme::bg_popover());
+    ui.painter().rect_stroke(
+        full,
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(1.0, padada_ui::theme::border_popover()),
+        egui::StrokeKind::Inside,
+    );
+    let header_h = 34.0;
+    let header = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), header_h));
+    let close_rect = egui::Rect::from_center_size(
+        egui::pos2(full.right() - 18.0, full.top() + 17.0),
+        egui::vec2(24.0, 24.0),
+    );
+    let drag_rect = egui::Rect::from_min_max(
+        header.min,
+        egui::pos2(close_rect.left() - 4.0, header.max.y),
+    );
+    let drag = ui.interact(
+        drag_rect,
+        egui::Id::unique(("pin-text-drag", seq)),
+        egui::Sense::drag(),
+    );
+    if drag.drag_started() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    ui.painter().text(
+        egui::pos2(header.left() + 12.0, header.center().y),
+        egui::Align2::LEFT_CENTER,
+        padada_core::i18n::tr(lang, "已钉住的文字", "Pinned OCR text"),
+        egui::FontId::proportional(13.0),
+        padada_ui::theme::text_secondary(),
+    );
+    if ui
+        .put(
+            close_rect,
+            egui::Button::new(
+                egui::RichText::new("×")
+                    .size(16.0)
+                    .color(padada_ui::theme::text_secondary()),
+            )
+            .frame(false),
+        )
+        .clicked()
+    {
+        alive.store(false, Ordering::Relaxed);
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    ui.painter().line_segment(
+        [
+            egui::pos2(full.left(), header.bottom()),
+            egui::pos2(full.right(), header.bottom()),
+        ],
+        egui::Stroke::new(1.0, padada_ui::theme::border_divider()),
+    );
+
+    let body = egui::Rect::from_min_max(
+        egui::pos2(full.left() + 12.0, header.bottom() + 8.0),
+        egui::pos2(full.right() - 12.0, full.bottom() - 8.0),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+        let text_frame = egui::Frame::NONE
+            .fill(padada_ui::theme::bg_input())
+            .stroke(egui::Stroke::new(1.0, padada_ui::theme::border_input()))
+            .corner_radius(egui::CornerRadius::same(6))
+            .inner_margin(8.0);
+        let mut buffer = text.to_owned();
+        let resp = text_frame
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height((body.height() - 40.0).max(40.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut buffer)
+                                .frame(egui::Frame::NONE)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(6),
+                        )
+                    })
+                    .inner
+            })
+            .inner;
+        let (w, color) = if resp.has_focus() {
+            (1.5, padada_ui::theme::border_focus())
+        } else {
+            (1.0, padada_ui::theme::border_input())
+        };
+        ui.painter().rect_stroke(
+            resp.rect,
+            egui::CornerRadius::same(6),
+            egui::Stroke::new(w, color),
+            egui::StrokeKind::Inside,
+        );
+        ui.add_space(6.0);
+        if padada_ui::widgets::button_enabled(
+            ui,
+            padada_core::i18n::tr(lang, "复制全部", "Copy all"),
+            padada_ui::widgets::ButtonVariant::Secondary,
+            padada_ui::widgets::ButtonSize::Sm,
+            true,
+        )
+        .clicked()
+        {
+            let _ = padada_platform::clipboard::copy_text(text);
+        }
+    });
+    if ui.input(|i| i.key_pressed(Key::Escape)) {
+        alive.store(false, Ordering::Relaxed);
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
     }
 }

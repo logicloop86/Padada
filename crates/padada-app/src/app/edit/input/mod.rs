@@ -109,7 +109,9 @@ impl App {
                 i.pointer.primary_released(),
             )
         });
-        let over_action_controls = pointer.is_some_and(|p| frame.over_action_controls(p));
+        let over_action_controls = pointer.is_some_and(|p| {
+            frame.over_action_controls(p) || self.ocr_panel_rect.is_some_and(|r| r.contains(p))
+        });
 
         // 未选中标注时，选区 8 手柄优先：拖它微调范围，松手裁进文档（可撤销）。
         if self.editor_frame_input(ctx, &map, pressed, released, pointer, over_action_controls) {

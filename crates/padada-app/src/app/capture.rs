@@ -59,6 +59,10 @@ impl App {
 
     /// 抓指定的一块屏并进入框选态（倒计时结束后走这条，避免指针移动换了屏）。
     pub(crate) fn begin_capture_on(&mut self, ctx: &Context, bounds: Rect) {
+        // 新的截图会话不复用上一张图的 OCR 结果面板。
+        self.ocr_panel = None;
+        self.ocr_panel_rect = None;
+        self.ocr_panel_pos = None;
         // 窗口枚举和抓屏互不依赖。枚举放后台，抓屏在主线程，两边重叠。
         // 抓屏通常更慢，等它返回时窗口列表多半已经在通道里。
         let (tx, rx) = std::sync::mpsc::channel();

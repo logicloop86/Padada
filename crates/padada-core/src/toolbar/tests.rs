@@ -43,7 +43,7 @@ fn 旧出厂顺序把手型挪到最前_改过的顺序不动() {
 fn 出厂布局的数量与_padada_实测一致() {
     let l = ToolbarLayout::default_layout();
     assert_eq!(l.primary.len(), 18, "主工具栏 4 组，一行 ≤720pt");
-    assert_eq!(l.side.len(), 6, "右侧只保留 6 个动作");
+    assert_eq!(l.side.len(), 7, "右侧 7 个动作（OCR 恢复可见）");
     assert!(l.hidden.contains(&ToolbarItem::Beautify));
     assert!(l.hidden.contains(&ToolbarItem::ScrollCapture));
 }
@@ -103,7 +103,7 @@ fn 拖拽移动跨分区且总量守恒() {
     assert!(l.move_to(item, Section::Side, 0));
     assert_eq!(l.side[0], item);
     assert_eq!(l.primary.len(), 17);
-    assert_eq!(l.side.len(), 7);
+    assert_eq!(l.side.len(), 8);
 
     // 再拖进隐藏区
     assert!(l.move_to(item, Section::Hidden, 0));
@@ -150,4 +150,15 @@ fn 每个工具的_id_可反查() {
     for item in ToolbarItem::ALL {
         assert_eq!(ToolbarItem::from_id(item.id()), Some(item));
     }
+}
+
+#[test]
+fn ocr_entry_is_moved_out_of_hidden_once_implemented() {
+    use crate::toolbar::{ToolbarItem, ToolbarLayout};
+    let mut l = ToolbarLayout::default_layout();
+    l.side.retain(|i| *i != ToolbarItem::Ocr);
+    l.hidden.push(ToolbarItem::Ocr);
+    l.ensure_ocr_visible();
+    assert!(l.side.contains(&ToolbarItem::Ocr));
+    assert!(!l.hidden.contains(&ToolbarItem::Ocr));
 }
