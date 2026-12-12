@@ -233,16 +233,19 @@ fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
             DestroyMenu(old);
         }
         let menu = CreatePopupMenu();
+        // 4 组：截图 / 工具 / 录制与历史 / 应用。
         append(menu, ID_SHOT, &labels.screenshot);
         append(menu, ID_FULL, &labels.fullscreen);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_MERGE, &labels.merge);
         append(menu, ID_QR, &labels.qrcode);
         append(menu, ID_UPLOAD, &labels.upload);
-        append(menu, ID_RECORD, &labels.record);
         append(menu, ID_CLIP, &labels.clipboard_image);
-        append(menu, ID_HISTORY, &labels.history);
-        append(menu, ID_SETTINGS, &labels.settings);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        append(menu, ID_RECORD, &labels.record);
+        append(menu, ID_HISTORY, &labels.history);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        append(menu, ID_SETTINGS, &labels.settings);
         append(menu, ID_QUIT, &labels.quit);
         menu
     }

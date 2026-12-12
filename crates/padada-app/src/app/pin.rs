@@ -33,11 +33,25 @@ pub(crate) struct PinWindow {
     pub(crate) aspect: f32,
     /// 图内工具栏的短暂状态（已复制/已保存/失败）。
     pub(crate) status: Arc<Mutex<Option<(String, Instant)>>>,
+    pub(crate) alpha: Arc<Mutex<f32>>,
+    pub(crate) pos: Option<egui::Pos2>,
     pub(crate) alive: Arc<AtomicBool>,
 }
 
 const PIN_MAX_W: u32 = 1400;
 const PIN_MAX_POINTS: f32 = 560.0;
+
+/// 钉图初始窗口尺寸：宽高同时受上限约束，始终保持原图长宽比。
+fn pin_fit_size(w: u32, h: u32, ppp: f32, max_points: f32) -> egui::Vec2 {
+    let max_px = max_points * ppp;
+    let scale = (max_px / w.max(1) as f32)
+        .min(max_px / h.max(1) as f32)
+        .min(1.0);
+    egui::vec2(
+        w.max(1) as f32 * scale / ppp,
+        h.max(1) as f32 * scale / ppp,
+    )
+}
 
 /// 窗口是 deferred viewport 创建的，HWND 可能晚于首帧；按标题重试。
 fn pin_title_when_ready(title: String, pinned: bool) {
@@ -53,6 +67,73 @@ fn pin_title_when_ready(title: String, pinned: bool) {
         }
     }
     eprintln!("[pin] 跨桌面显示设置失败：{title} pinned={pinned}");
+}
+
+/// 贴图悬停条的矢量图标（统一线宽/圆头，不依赖字体字形）。
+fn paint_pin_icon(p: &egui::Painter, r: egui::Rect, kind: u8, color: Color32) {
+    let c = r.center();
+    let s = r.width().min(r.height()) * 0.32;
+    let stroke = egui::Stroke::new(1.4, color);
+    match kind {
+        0 => {
+            // 铅笔：斜置笔身 + 笔尖三角 + 顶部橡皮短线。
+            let body = vec![
+                pos2(c.x - s * 0.75, c.y + s * 0.15),
+                pos2(c.x + s * 0.25, c.y - s * 0.85),
+                pos2(c.x + s * 0.55, c.y - s * 0.55),
+                pos2(c.x - s * 0.45, c.y + s * 0.45),
+            ];
+            p.add(egui::Shape::convex_polygon(body, color, egui::Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    pos2(c.x - s * 0.75, c.y + s * 0.15),
+                    pos2(c.x - s * 0.45, c.y + s * 0.45),
+                    pos2(c.x - s * 0.98, c.y + s * 0.98),
+                ],
+                color,
+                egui::Stroke::NONE,
+            ));
+            p.line_segment([
+                pos2(c.x + s * 0.0, c.y - s * 0.6),
+                pos2(c.x + s * 0.2, c.y - s * 0.4),
+            ], stroke);
+        }
+        1 => {
+            let b = egui::Rect::from_center_size(c, vec2(s * 1.7, s * 1.5));
+            p.rect_stroke(b, 2.0, stroke, egui::StrokeKind::Inside);
+            for dy in [-s * 0.35, 0.0, s * 0.35] {
+                p.line_segment([pos2(b.left() + 3.0, c.y + dy), pos2(b.right() - 3.0, c.y + dy)], stroke);
+            }
+        }
+        2 => {
+            let a = egui::Rect::from_center_size(pos2(c.x - s * 0.15, c.y - s * 0.15), vec2(s * 1.3, s * 1.3));
+            let b = egui::Rect::from_center_size(pos2(c.x + s * 0.35, c.y + s * 0.35), vec2(s * 1.3, s * 1.3));
+            p.rect_stroke(a, 1.5, stroke, egui::StrokeKind::Inside);
+            p.rect_stroke(b, 1.5, stroke, egui::StrokeKind::Inside);
+        }
+        3 => {
+            for (ax, ay) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                let tip = pos2(c.x + ax * s, c.y + ay * s);
+                p.line_segment([c, tip], stroke);
+                let (px, py) = (-ay, ax);
+                p.line_segment([tip, pos2(tip.x - ax * 4.0 + px * 3.0, tip.y - ay * 4.0 + py * 3.0)], stroke);
+                p.line_segment([tip, pos2(tip.x - ax * 4.0 - px * 3.0, tip.y - ay * 4.0 - py * 3.0)], stroke);
+            }
+        }
+        4 => {
+            p.line_segment([pos2(c.x, c.y - s), pos2(c.x, c.y + s * 0.3)], stroke);
+            p.line_segment([pos2(c.x - s * 0.45, c.y - s * 0.1), pos2(c.x, c.y + s * 0.35)], stroke);
+            p.line_segment([pos2(c.x + s * 0.45, c.y - s * 0.1), pos2(c.x, c.y + s * 0.35)], stroke);
+            let b = egui::Rect::from_center_size(pos2(c.x, c.y + s * 0.75), vec2(s * 1.6, s * 0.5));
+            p.line_segment([pos2(b.left(), b.top()), pos2(b.left(), b.bottom())], stroke);
+            p.line_segment([pos2(b.left(), b.bottom()), pos2(b.right(), b.bottom())], stroke);
+            p.line_segment([pos2(b.right(), b.bottom()), pos2(b.right(), b.top())], stroke);
+        }
+        _ => {
+            p.line_segment([pos2(c.x - s, c.y - s), pos2(c.x + s, c.y + s)], stroke);
+            p.line_segment([pos2(c.x + s, c.y - s), pos2(c.x - s, c.y + s)], stroke);
+        }
+    }
 }
 
 impl App {
@@ -88,10 +169,7 @@ impl App {
         let texture = tex::upload(ctx, format!("pin-{seq}"), thumb);
 
         let ppp = ctx.pixels_per_point().max(0.1);
-        let size = vec2(
-            (thumb.width() as f32 / ppp).min(PIN_MAX_POINTS),
-            (thumb.height() as f32 / ppp).min(PIN_MAX_POINTS),
-        );
+        let size = pin_fit_size(thumb.width(), thumb.height(), ppp, PIN_MAX_POINTS);
         let aspect = if size.y > 1.0 { size.x / size.y } else { 1.0 };
         self.pins.push(PinWindow {
             id,
@@ -103,6 +181,54 @@ impl App {
             size: Arc::new(Mutex::new(size)),
             aspect,
             status: Arc::new(Mutex::new(None)),
+            alpha: Arc::new(Mutex::new(1.0)),
+            pos: {
+                let point = if matches!(self.mode, super::Mode::Edit) {
+                    self.selection.map(|sel| {
+                        let s = self.screen_scale.max(0.0001);
+                        pos2(
+                            self.screen_bounds.x + sel.x / s,
+                            self.screen_bounds.y + sel.y / s,
+                        )
+                    })
+                } else {
+                    None
+                }
+                .or_else(|| ctx.input(|i| i.pointer.hover_pos()).map(|p| p - size * 0.5));
+                // 用包含目标点的显示器做钳制；副屏/异倍率下不能回主屏。
+                let mon = point
+                    .and_then(|p| {
+                        padada_platform::monitors()
+                            .into_iter()
+                            .find(|m| {
+                                p.x >= m.bounds.x
+                                    && p.x <= m.bounds.right()
+                                    && p.y >= m.bounds.y
+                                    && p.y <= m.bounds.bottom()
+                            })
+                            .map(|m| m.bounds)
+                    })
+                    .or_else(|| (self.screen_bounds.w > 0.0).then_some(self.screen_bounds))
+                    .or_else(|| {
+                        padada_platform::monitors()
+                            .into_iter()
+                            .find(|m| m.primary)
+                            .map(|m| m.bounds)
+                    })
+                    .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+                point.map(|p| {
+                    pos2(
+                        p.x.clamp(
+                            mon.x + 4.0,
+                            (mon.right() - size.x - 4.0).max(mon.x + 4.0),
+                        ),
+                        p.y.clamp(
+                            mon.y + 4.0,
+                            (mon.bottom() - size.y - 4.0).max(mon.y + 4.0),
+                        ),
+                    )
+                })
+            },
             alive: Arc::new(AtomicBool::new(true)),
         });
         if pin_all {
@@ -151,29 +277,114 @@ impl App {
             let size_handle = pin.size.clone();
             let aspect = pin.aspect.max(0.01);
             let status = pin.status.clone();
+            let alpha = pin.alpha.clone();
+            let pin_pos = pin.pos;
             let commands = commands.clone();
             let alive = pin.alive.clone();
+            let mut builder = egui::ViewportBuilder::default()
+                .with_title(title.clone())
+                .with_decorations(false)
+                .with_always_on_top()
+                .with_inner_size(size)
+                .with_taskbar(false)
+                .with_resizable(false);
+            if let Some(pos) = pin_pos {
+                builder = builder.with_position(pos);
+            }
             ctx.show_viewport_deferred(
                 pin.id,
-                egui::ViewportBuilder::default()
-                    .with_title(title.clone())
-                    .with_decorations(false)
-                    .with_always_on_top()
-                    .with_inner_size(size)
-                    .with_taskbar(false)
-                    .with_resizable(false),
+                builder,
                 move |ctx, _class| {
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        alive.store(false, Ordering::Relaxed);
+                    }
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             let rect = ui.max_rect();
                             let mut size = *size_handle.lock().unwrap_or_else(|e| e.into_inner());
+                            // 滚轮缩放（保持比例）；Ctrl+滚轮调透明度。
+                            let (scroll, ctrl) = ui.input(|i| (i.smooth_scroll_delta.y, i.modifiers.command));
+                            if scroll.abs() > 0.01 && rect.contains(ui.ctx().pointer_hover_pos().unwrap_or(pos2(-1.0, -1.0))) {
+                                if ctrl {
+                                    let mut a = *alpha.lock().unwrap_or_else(|e| e.into_inner());
+                                    a = (a + scroll * 0.0015).clamp(0.2, 1.0);
+                                    *alpha.lock().unwrap_or_else(|e| e.into_inner()) = a;
+                                    let _ = padada_platform::window_pin::set_window_alpha(&title, a);
+                                } else {
+                                    let scale = (1.0 + scroll * 0.0015).clamp(0.5, 2.0);
+                                    let w = (size.x * scale).clamp(80.0, 1400.0);
+                                    size = vec2(w, (w / aspect).max(40.0));
+                                    *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = size;
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(size));
+                                }
+                                ui.ctx().request_repaint();
+                            }
+                            // 1px 描边，窄窗也清楚边界。
+                            ui.painter().rect_stroke(
+                                rect,
+                                0,
+                                egui::Stroke::new(1.0, Color32::from_white_alpha(70)),
+                                egui::StrokeKind::Inside,
+                            );
                             ui.painter().image(
                                 texture.id(),
                                 rect,
                                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                                 Color32::WHITE,
                             );
+
+                            // 右键菜单：复制 / 关闭（后续可加保存）。
+                            let canvas = ui.interact(
+                                rect,
+                                Id::unique(("pin-canvas", seq)),
+                                Sense::click(),
+                            );
+                            canvas.context_menu(|ui| {
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "复制图片", "Copy image"))
+                                    .clicked()
+                                {
+                                    let msg = match padada_platform::clipboard::copy_image(&image) {
+                                        Ok(()) => padada_core::i18n::tr(lang, "已复制", "Copied").to_owned(),
+                                        Err(e) => format!("复制失败：{e}"),
+                                    };
+                                    *status.lock().unwrap_or_else(|e| e.into_inner()) =
+                                        Some((msg, Instant::now()));
+
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "编辑", "Edit"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::Edit((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "重置 1:1", "Reset 1:1"))
+                                    .clicked()
+                                {
+                                    let s = pin_fit_size(
+                                        image.width(),
+                                        image.height(),
+                                        ui.ctx().pixels_per_point().max(0.1),
+                                        PIN_MAX_POINTS,
+                                    );
+                                    size = s;
+                                    *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = s;
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(s));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "关闭贴图", "Close pin"))
+                                    .clicked()
+                                {
+                                    alive.store(false, Ordering::Relaxed);
+                                    ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                }
+                            });
 
                             // 指针在悬浮工具条上时，画布不再抢点击/拖动：
                             // 否则 click_and_drag 会先占住指针，条上的按钮永远点不到。
@@ -251,7 +462,7 @@ impl App {
                                 ];
                                 let shown = &items[6 - count..];
                                 let mut x = bar.min.x + 3.0;
-                                for (i, (glyph, tip_zh, tip_en, kind)) in shown.iter().enumerate() {
+                                for (i, (_glyph, tip_zh, tip_en, kind)) in shown.iter().enumerate() {
                                     let btn_rect = egui::Rect::from_min_size(
                                         pos2(x, bar.min.y + 2.0),
                                         vec2(btn, 26.0),
@@ -278,14 +489,7 @@ impl App {
                                     } else {
                                         Color32::WHITE
                                     };
-                                    padada_ui::widgets::text_ink_centered(
-                                        &painter,
-                                        btn_rect,
-                                        glyph,
-                                        egui::FontId::proportional(14.0),
-                                        fg,
-                                        btn,
-                                    );
+                                    paint_pin_icon(&painter, btn_rect, *kind, fg);
                                     if *kind == 3 && r.drag_started() {
                                         if let Err(e) =
                                             padada_platform::drag::drag_out(&title, &image)
@@ -343,27 +547,36 @@ impl App {
                                                 ui.ctx().request_repaint();
                                             }
                                             4 => {
+                                                // 异步保存：文件对话框 + 写盘都在后台线程，UI 不冻结。
                                                 let dir = padada_platform::storage::default_save_dir();
-                                                if let Some(path) = rfd::FileDialog::new()
-                                                    .set_directory(&dir)
-                                                    .set_file_name(format!("padada-pin-{seq}.png"))
-                                                    .add_filter("PNG", &["png"])
-                                                    .save_file()
-                                                {
-                                                    let path = if path.extension().is_none() {
-                                                        path.with_extension("png")
+                                                let img = image.clone();
+                                                let st = status.clone();
+                                                let name = format!("padada-pin-{seq}.png");
+                                                std::thread::spawn(move || {
+                                                    let dest = pollster::block_on(
+                                                        rfd::AsyncFileDialog::new()
+                                                            .set_directory(&dir)
+                                                            .set_file_name(&name)
+                                                            .add_filter("PNG", &["png"])
+                                                            .save_file(),
+                                                    )
+                                                    .map(|h| h.path().to_path_buf());
+                                                    let Some(dest) = dest else { return };
+                                                    let dest = if dest.extension().is_none() {
+                                                        dest.with_extension("png")
                                                     } else {
-                                                        path
+                                                        dest
                                                     };
-                                                    let msg = match image.save(&path) {
+                                                    let msg = match img.save(&dest) {
                                                         Ok(()) => tr(lang, "已保存", "Saved").to_owned(),
                                                         Err(e) => format!("保存失败：{e}"),
                                                     };
-                                                    *status
-                                                        .lock()
-                                                        .unwrap_or_else(|e| e.into_inner()) =
+                                                    *st.lock().unwrap_or_else(|e| e.into_inner()) =
                                                         Some((msg, Instant::now()));
-                                                }
+                                                });
+                                                ui.ctx().request_repaint_after(
+                                                    std::time::Duration::from_millis(150),
+                                                );
                                             }
                                             5 => {
                                                 alive.store(false, Ordering::Relaxed);
@@ -401,18 +614,33 @@ impl App {
                             if in_bar {
                                 if let Some(p) = pointer {
                                     if ui.input(|i| i.pointer.any_pressed()) {
+                                        let avail = (rect.width() - 16.0).max(0.0);
+                                        let count: usize = if avail >= 184.0 { 6 } else if avail >= 154.0 { 5 } else if avail >= 124.0 { 4 } else { 3 };
                                         let close_rect = egui::Rect::from_min_size(
                                             pos2(
-                                                rect.min.x + 8.0 + 3.0 + 5.0 * 30.0,
+                                                rect.min.x + 8.0 + 3.0 + (count.saturating_sub(1)) as f32 * 30.0,
                                                 rect.min.y + 8.0 + 2.0,
                                             ),
                                             vec2(28.0, 26.0),
                                         );
                                         if close_rect.contains(p) {
                                             alive.store(false, Ordering::Relaxed);
+                                            ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
                                             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                                         }
                                     }
+                                }
+                            }
+
+                            // 整窗 LWA_ALPHA：平时用当前不透明度；悬停条显示时拉回 1 保证可读。
+                            {
+                                let opacity = *alpha.lock().unwrap_or_else(|e| e.into_inner());
+                                let target = if bar_hover { 1.0 } else { opacity };
+                                let aid = egui::Id::unique(("pin-alpha-target", seq));
+                                let last: Option<f32> = ui.data(|d| d.get_temp(aid));
+                                if last != Some(target) {
+                                    let _ = padada_platform::window_pin::set_window_alpha(&title, target);
+                                    ui.data_mut(|d| d.insert_temp(aid, target));
                                 }
                             }
 
@@ -421,18 +649,11 @@ impl App {
                             let resp = if in_bar {
                                 None
                             } else {
-                                Some(
-                                    ui.interact(
-                                        rect,
-                                        Id::unique("pin-surface"),
-                                        Sense::click_and_drag(),
-                                    )
-                                    .on_hover_text(tr(
-                                        lang,
-                                        "Ctrl+拖动可拖出到其他应用",
-                                        "Ctrl+drag to drag out",
-                                    )),
-                                )
+                                Some(ui.interact(
+                                    rect,
+                                    Id::unique("pin-surface"),
+                                    Sense::click_and_drag(),
+                                ))
                             };
 
                             // 右下角缩放手柄：保持原图宽高比。
@@ -461,26 +682,24 @@ impl App {
                                 *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = size;
                                 ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(size));
                             }
-                            let a = if rz.hovered() || rz.dragged() {
-                                padada_ui::theme::accent()
-                            } else {
-                                Color32::from_white_alpha(170)
-                            };
-                            let p = ui.painter();
-                            p.line_segment(
-                                [
-                                    pos2(grip.max.x - 4.0, grip.max.y - 14.0),
-                                    pos2(grip.max.x - 14.0, grip.max.y - 4.0),
-                                ],
-                                egui::Stroke::new(1.5, a),
-                            );
-                            p.line_segment(
-                                [
-                                    pos2(grip.max.x - 4.0, grip.max.y - 8.0),
-                                    pos2(grip.max.x - 8.0, grip.max.y - 4.0),
-                                ],
-                                egui::Stroke::new(1.5, a),
-                            );
+                            if rz.hovered() || rz.dragged() {
+                                let a = padada_ui::theme::accent();
+                                let p = ui.painter();
+                                p.line_segment(
+                                    [
+                                        pos2(grip.max.x - 4.0, grip.max.y - 14.0),
+                                        pos2(grip.max.x - 14.0, grip.max.y - 4.0),
+                                    ],
+                                    egui::Stroke::new(1.5, a),
+                                );
+                                p.line_segment(
+                                    [
+                                        pos2(grip.max.x - 4.0, grip.max.y - 8.0),
+                                        pos2(grip.max.x - 8.0, grip.max.y - 4.0),
+                                    ],
+                                    egui::Stroke::new(1.5, a),
+                                );
+                            }
 
                             if resp.as_ref().is_some_and(|r| r.drag_started())
                                 && !rz.hovered()
@@ -511,5 +730,19 @@ impl App {
             );
         }
         self.pins.retain(|p| p.alive.load(Ordering::Relaxed));
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pin_fit_size_keeps_aspect_for_wide_and_tall() {
+        for (w, h) in [(2400u32, 600u32), (600, 2400), (1000, 1000)] {
+            let s = pin_fit_size(w, h, 2.0, 560.0);
+            let want = w as f32 / h as f32;
+            assert!((s.x / s.y - want).abs() < 0.001, "{w}x{h} -> {s:?}");
+            assert!(s.x <= 560.0 + 0.01 && s.y <= 560.0 + 0.01);
+        }
     }
 }

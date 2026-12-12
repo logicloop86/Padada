@@ -162,9 +162,10 @@ impl App {
                         // 反馈改由独立小浮窗承担（它不随编辑器一起消失）。
                         if self.settings.copy_toast {
                             self.toast_view_text = Some("已复制到剪贴板".to_owned());
+                            self.toast_view_level = 1;
                             self.toast_view_until = Some(
                                 std::time::Instant::now()
-                                    + std::time::Duration::from_millis(1100),
+                                    + std::time::Duration::from_millis(1800),
                             );
                         }
                         self.go_hidden(ctx);

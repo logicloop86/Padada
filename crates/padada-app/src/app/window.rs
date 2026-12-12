@@ -113,6 +113,16 @@ impl super::App {
         self.reset_recording_window(ctx);
         self.move_window_offscreen(ctx);
         self.mode = Mode::Hidden;
+        // Q6/D20：首次隐藏到托盘时提示一次入口（持久化 tray_guide_shown）。
+        if self.tray.icon_ready() && !self.settings.tray_guide_shown {
+            self.settings.tray_guide_shown = true;
+            self.persist_settings();
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "啪嗒已在后台运行：双击 Ctrl 截图；托盘图标若在右下角「^」内，可拖出固定",
+                "Padada is running in the background: double-tap Ctrl to capture. If the tray icon is under \"^\", drag it out to pin it",
+            ));
+        }
         self.reset_canvas_pan();
         self.selection = None;
         self.selection_is_window = false;

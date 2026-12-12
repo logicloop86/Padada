@@ -381,7 +381,8 @@ impl App {
             lang: self.settings.lang,
             eyedropper: self.eyedropper,
             color_panel: self.color_panel,
-            toast: self.toast_text(),
+            // 全局 Toast 视口负责所有模式，画布内不再重复绘制。
+            toast: None,
             scale_hint: zoom_hint,
         };
         let frame = editor::show(ui, &view);

@@ -219,6 +219,7 @@ pub struct App {
     pub(crate) copy_rx: Option<Receiver<Result<(), String>>>,
     /// 复制提示浮窗：编辑器已经立刻收起，提示改用独立小窗口显示到点为止。
     pub(crate) toast_view_until: Option<std::time::Instant>,
+    pub(crate) toast_view_level: u8,
     pub(crate) toast_view_text: Option<String>,
     /// 后台写历史（PNG 编码 + 缩略图）完成后回传条目。
     pub(crate) history_done_tx: std::sync::mpsc::Sender<padada_core::history::HistoryEntry>,
@@ -466,6 +467,7 @@ impl App {
             save_rx: None,
             copy_rx: None,
             toast_view_until: None,
+            toast_view_level: 0,
             toast_view_text: None,
             history_done_tx,
             history_done_rx,

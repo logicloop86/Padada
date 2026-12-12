@@ -45,6 +45,30 @@ pub fn set_root_hidden(hidden: bool) {
 }
 
 #[cfg(windows)]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut core::ffi::c_void,
+        attr: u32,
+        value: *const core::ffi::c_void,
+        size: u32,
+    ) -> i32;
+    fn DwmExtendFrameIntoClientArea(
+        hwnd: *mut core::ffi::c_void,
+        margins: *const Margins,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct Margins {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+}
+
+#[cfg(windows)]
 #[link(name = "user32")]
 extern "system" {
     fn GetWindowLongPtrW(hwnd: *mut core::ffi::c_void, index: i32) -> isize;
@@ -255,6 +279,8 @@ struct Viewport {
     state: egui_winit::State,
     info: ViewportInfo,
     cb: Option<Arc<DeferredViewportUiCallback>>,
+    /// 这个视口是否需要键盘焦点（Toast 等 active=false 不抢焦点）。
+    active: bool,
 }
 
 struct RootWindow {
@@ -539,6 +565,49 @@ impl<A: App> Shell<A> {
         map
     }
 
+    /// Win11 圆角：DWM 圆角偏好（Toast/倒计时/录屏条/贴图），
+    /// softbuffer 本身不透明，圆角由 DWM 在合成层裁。
+    #[cfg(windows)]
+    fn round_corners(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        unsafe {
+            let pref: u32 = 2; // DWMWCP_ROUND
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                33, // DWMWA_WINDOW_CORNER_PREFERENCE
+                &pref as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    /// 无边框贴图：扩 1px DWM 帧，换取系统投影（普通视口不扩，避免 Toast 带阴影）。
+    #[cfg(windows)]
+    fn pin_shadow(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
+        unsafe { let _ = DwmExtendFrameIntoClientArea(hwnd, &margins); }
+    }
+
+    /// 提示浮窗：点击穿透 + 不激活。
+    #[cfg(windows)]
+    fn set_click_through(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, -20);
+            SetWindowLongPtrW(hwnd, -20, ex | 0x20 | 0x0800_0000); // TRANSPARENT | NOACTIVATE
+        }
+    }
+
     fn create_root(&mut self, event_loop: &ActiveEventLoop) {
         if self.root.is_some() {
             return;
@@ -578,6 +647,7 @@ impl<A: App> Shell<A> {
         };
         // 显式给窗口图标：任务栏/Alt-Tab 不再依赖 exe 资源是否被 Explorer 认出来。
         window.set_window_icon(self.icon.clone());
+        Self::round_corners(&window);
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
             ViewportId::ROOT,
@@ -598,6 +668,7 @@ impl<A: App> Shell<A> {
         };
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
+        Self::round_corners(&window);
         self.windows.insert(window.id(), ViewportId::ROOT);
         self.root = Some(RootWindow {
             surface,
@@ -657,6 +728,13 @@ impl<A: App> Shell<A> {
             }
         };
         window.set_window_icon(self.icon.clone());
+        Self::round_corners(&window);
+        if builder.title.as_deref().is_some_and(|t| t.contains("-pin-")) {
+            Self::pin_shadow(&window);
+        }
+        if builder.active == Some(false) {
+            Self::set_click_through(&window);
+        }
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
             id,
@@ -681,6 +759,7 @@ impl<A: App> Shell<A> {
             state,
             info,
             cb: Some(cb),
+            active: builder.active.unwrap_or(true),
         })
     }
 
@@ -1027,7 +1106,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         } else if let Some(vp) = self.viewports.get_mut(&target) {
             // 贴图窗口是 topmost，但从后台创建时 Windows 常常不给前台激活；
             // 指针进入的瞬间主动要一次焦点，第一次点击才不会被“激活窗口”吃掉。
-            if matches!(event, WindowEvent::CursorEntered { .. }) {
+            if vp.active && matches!(event, WindowEvent::CursorEntered { .. }) {
                 window.focus_window();
             }
             let resp = vp.state.on_window_event(&window, &event);

@@ -470,6 +470,7 @@ impl App {
                         self.recording = None;
                     }
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 SettingsAction::ShortcutsReset => {
                     self.settings.shortcuts = padada_core::shortcut::default_bindings();
@@ -477,6 +478,7 @@ impl App {
                     self.recording = None;
                     self.recording_tool = None;
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 SettingsAction::ToolbarShortcutsReset => {
                     self.settings.tool_shortcuts.clear();
@@ -632,6 +634,16 @@ impl App {
                             self.toast_copied("已复制文件引用");
                         }
                         Err(e) => self.toast(format!("复制失败：{e}")),
+                    }
+                }
+            } else if e.kind == padada_core::history::HistoryKind::Text {
+                if let Some(text) = &e.text {
+                    match padada_platform::clipboard::copy_text(text) {
+                        Ok(()) => {
+                            copied = true;
+                            self.toast_copied("已复制文本");
+                        }
+                        Err(err) => self.toast(format!("复制失败：{err}")),
                     }
                 }
             } else if let Some(img) = storage::load_history_image(e) {

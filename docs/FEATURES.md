@@ -507,7 +507,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 | D19 | `Ctrl+Shift+3` 全屏直进编辑器 | 画布按「1 图像像素 = 1 屏幕点」铺开：3072×1920 的图在 1536×960 窗口里只露左上 1/4，尺寸标签写 3072×1920，动作栏压在画面上 | 与框选路径一致：按 `screen_scale` 缩到整屏 | `target/fullshot_base.png`（基线同样如此，**非本轮引入**） | ⬜ 待修 |
-| D20 | Win11 通知区图标默认位置 | 新 exe 路径首次注册时被折进 `^` 溢出面板；`NIM_ADD=1`、`Shell_NotifyIconGetRect` 落在溢出槽位；`IsPromoted=1` + 重启 Explorer 在本机仍未把它拉到可见区 | 用户期望打开即在任务栏可见区 | 本机 `tray-after-explorer.png` | 🟡 稳定入口是托盘菜单；隐藏态根窗口已加 `WS_EX_TOOLWINDOW` 并删任务栏按钮（`fix/behavior-align`），不再靠任务栏按钮兜底。托盘图标仍注册、菜单可用；要进可见区需用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开，或把它从 `^` 拖出。**改版目标（Step 7 落地）**：关窗彻底隐藏任务栏图标（保持 `with_skip_taskbar(true)`），首次隐藏到托盘时弹一次性引导 Toast；届时按新口径更新本行，当前 Step 1 不改行为 |
+| D20 | Win11 通知区图标默认位置 | 新 exe 路径首次注册时被折进 `^` 溢出面板；`NIM_ADD=1`、`Shell_NotifyIconGetRect` 落在溢出槽位；`IsPromoted=1` + 重启 Explorer 在本机仍未把它拉到可见区 | 用户期望打开即在任务栏可见区 | 本机 `tray-after-explorer.png` | 🟡 稳定入口是托盘菜单；隐藏态根窗口已加 `WS_EX_TOOLWINDOW` 并删任务栏按钮（`fix/behavior-align`），不再靠任务栏按钮兜底。托盘图标仍注册、菜单可用；要进可见区需用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开，或把它从 `^` 拖出。**已落地（Step 7）**：保持 `with_skip_taskbar(true)` 关窗彻底隐藏任务栏图标；首次隐藏到托盘弹一次性引导 Toast（`tray_guide_shown` 持久化）。 |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 padada 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
@@ -566,3 +566,11 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用，画面包含鼠标光标 |
 | 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | 🟡 无声、系统声、麦克风和双路混音的 H.264/AAC MP4 已接，画面包含鼠标光标。GIF 未接。框选回放仍待验收（历史采集曾返回 `0x80070005`） |
 | 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | 🟡 Windows 系统声与麦克风已混成一条 AAC。macOS 麦克风和长录音画同步仍待接 |
+
+
+## Step 7 已知缺口（后续）
+
+- 钉图右键菜单：OCR、另存为、关闭全部尚未接；缩放胶囊（125%/80%）未加。
+- 顶部停靠条：底部再收紧 12–16pt、裸滚轮横向滚动未改。
+- macOS 托盘：`macos/tray.rs` 仍为 unsupported，4 组菜单无法实机实现，待 macOS 接入状态栏项后按 Windows 同结构补。
+- 钉图 Ctrl+滚轮为整窗 LWA_ALPHA（桌面可透出），悬停条显示时 alpha=1；若与个别 DWM 组合冲突则退回图片不透明度并记录。

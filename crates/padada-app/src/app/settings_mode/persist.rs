@@ -62,6 +62,27 @@ impl App {
         ctx.request_repaint();
     }
 
+    /// 隐藏态历史弹窗没有主窗口帧循环，异步 poll 跑不起来；无后台任务时每帧同步补 16 张。
+    pub(crate) fn load_thumbs_now(&mut self, ctx: &Context) {
+        let mut budget = 16usize;
+        for entry in &self.history {
+            if budget == 0 { break; }
+            if self.thumbs.contains_key(&entry.id) || entry.thumb.is_empty() {
+                continue;
+            }
+            if let Ok(img) = image::open(storage::thumb_path(entry)) {
+                let handle = tex::upload_owned(
+                    ctx,
+                    format!("thumb-{}", entry.id),
+                    img.to_rgba8(),
+                    egui::TextureOptions::LINEAR,
+                );
+                self.thumbs.insert(entry.id.clone(), handle);
+                budget -= 1;
+            }
+        }
+    }
+
     /// 非阻塞收缩略图解码结果并上传纹理；解码期间定时唤醒。
     pub(crate) fn poll_thumbs(&mut self, ctx: &Context) {
         let Some(rx) = self.thumb_rx.as_ref() else {

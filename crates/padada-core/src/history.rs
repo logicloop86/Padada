@@ -35,6 +35,9 @@ pub struct HistoryEntry {
     /// 文件历史的原始路径（仅 HistoryKind::File）。
     #[serde(default)]
     pub path: Option<String>,
+    /// 文字历史的原文（可直接复制纯文本）。
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 impl HistoryEntry {

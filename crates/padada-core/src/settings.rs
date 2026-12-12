@@ -171,6 +171,9 @@ pub struct Settings {
     pub copy_toast: bool,
     /// 显示菜单栏（托盘）图标
     pub show_menu_bar_icon: bool,
+    /// 首次隐藏到托盘的一次性引导是否已显示。
+    #[serde(default)]
+    pub tray_guide_shown: bool,
     /// 快捷键绑定：动作 id → 绑定文本（见 `core::shortcut`）。缺项 = 未设置
     pub shortcuts: std::collections::BTreeMap<String, String>,
     /// 历史记录开关
@@ -280,6 +283,7 @@ impl Default for Settings {
             aspect_lock: None,
             copy_toast: true,
             show_menu_bar_icon: true,
+            tray_guide_shown: false,
             shortcuts: crate::shortcut::default_bindings(),
             history_enabled: true,
             history_limit: 10,
@@ -549,6 +553,18 @@ mod tests {
             .insert("moveSelection".to_owned(), "v".to_owned());
         s.clamp();
         assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("v"));
+    }
+
+    #[test]
+    fn tray_guide_flag_round_trips() {
+        let mut s = Settings::default();
+        assert!(!s.tray_guide_shown);
+        s.tray_guide_shown = true;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.tray_guide_shown);
+        // 旧配置缺字段默认 false，只会在首次隐藏时弹一次。
+        let old: Settings = serde_json::from_str(r#"{"lang":"Zh"}"#).unwrap();
+        assert!(!old.tray_guide_shown);
     }
 
     #[test]

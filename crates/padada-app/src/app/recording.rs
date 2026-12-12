@@ -130,6 +130,7 @@ impl App {
                 self.record_frame = req
                     .region
                     .and_then(padada_platform::record_frame::show);
+                self.sync_tray();
                 self.show_recording_window(ctx);
                 ctx.request_repaint();
             }
@@ -209,6 +210,7 @@ impl App {
             repaint.request_repaint_of(egui::ViewportId::ROOT);
         });
         self.record_rx = Some(rx);
+        self.sync_tray();
         self.toast("正在保存录制…");
         ctx.request_repaint_after(Duration::from_millis(80));
     }

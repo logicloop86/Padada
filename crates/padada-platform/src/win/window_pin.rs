@@ -20,7 +20,9 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow};
 use windows052::Win32::Foundation::HWND as HWND52;
-use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, LWA_ALPHA,
+};
 
 use crate::api::{Capability, PlatformError, WindowPinBackend};
 
@@ -29,6 +31,21 @@ pub struct WinWindowPin;
 impl WindowPinBackend for WinWindowPin {
     fn supported(&self) -> bool {
         true
+    }
+
+    fn set_alpha(&self, title: &str, alpha: f32) -> Result<(), PlatformError> {
+        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let raw = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
+        if raw.is_null() {
+            return Err(PlatformError::Failed(anyhow::Error::msg("窗口尚未创建，稍后重试")));
+        }
+        unsafe {
+            let ex = GetWindowLongPtrW(raw, -20);
+            SetWindowLongPtrW(raw, -20, ex | 0x0008_0000); // WS_EX_LAYERED
+            let a = (alpha.clamp(0.2, 1.0) * 255.0) as u8;
+            SetLayeredWindowAttributes(raw, 0, a, LWA_ALPHA);
+        }
+        Ok(())
     }
 
     fn set_pinned(&self, title: &str, pinned: bool) -> Result<(), PlatformError> {

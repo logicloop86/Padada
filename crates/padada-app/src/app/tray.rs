@@ -9,18 +9,36 @@ use super::{App, Mode};
 impl App {
     /// 按当前设置把托盘显示或收起。文案跟界面语言走。
     pub(crate) fn sync_tray(&self) {
+        use padada_core::shortcut::{default_bindings, Action, Trigger};
         let lang = self.settings.lang;
+        let binds = default_bindings();
+        let cut = |action: Action| {
+            self.settings
+                .shortcuts
+                .get(action.id())
+                .or_else(|| binds.get(action.id()))
+                .and_then(|raw| Trigger::parse(raw))
+                .map(|t| format!("  {}", t.label_platform(lang, cfg!(target_os = "macos"))))
+                .unwrap_or_default()
+        };
+        let with_cut = |text: &str, action: Action| format!("{text}{}", cut(action));
+        let recording = self.recorder.is_some();
+        let record = if recording {
+            tr(lang, "停止录制", "Stop recording")
+        } else {
+            tr(lang, "开始录制", "Start recording")
+        };
         self.tray.set_visible(
             self.settings.show_menu_bar_icon,
             tray::TrayLabels {
-                screenshot: tr(lang, "截图", "Screenshot").to_owned(),
-                fullscreen: tr(lang, "截全屏", "Capture full screen").to_owned(),
-                merge: tr(lang, "合并图片", "Merge images").to_owned(),
+                screenshot: with_cut(tr(lang, "截图", "Screenshot"), Action::Capture),
+                fullscreen: with_cut(tr(lang, "截全屏", "Capture full screen"), Action::CaptureFullScreen),
+                merge: with_cut(tr(lang, "合并图片", "Merge images"), Action::MergeImages),
                 qrcode: tr(lang, "文本二维码", "Text QR code").to_owned(),
-                upload: tr(lang, "上传当前截图", "Upload current capture").to_owned(),
-                record: tr(lang, "开始/停止录制", "Start/stop recording").to_owned(),
-                clipboard_image: tr(lang, "编辑剪贴板图片", "Edit clipboard image").to_owned(),
-                history: tr(lang, "历史面板", "History panel").to_owned(),
+                upload: with_cut(tr(lang, "上传当前截图", "Upload current capture"), Action::UploadFile),
+                record: format!("{record}{}", cut(Action::Record)),
+                clipboard_image: with_cut(tr(lang, "编辑剪贴板图片", "Edit clipboard image"), Action::EditClipboardImage),
+                history: with_cut(tr(lang, "历史面板", "History panel"), Action::HistoryPanel),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
             },
@@ -69,17 +87,7 @@ impl App {
                     }
                 }
                 TrayAction::Record => self.toggle_recording_from_global(ctx),
-                TrayAction::History => {
-                    if self.history_popup {
-                        self.close_history_popup(ctx);
-                    } else {
-                        self.load_history();
-                        self.load_thumbs(ctx);
-                        self.history_popup_cursor = 0;
-                        self.history_popup_pos = None;
-                        self.history_popup = true;
-                    }
-                }
+                TrayAction::History => self.toggle_history_popup(ctx),
                 TrayAction::ClipboardImage => {
                     match padada_platform::clipboard::read_clipboard_image() {
                         Ok(Some(img)) => self.open_image_doc(ctx, img),

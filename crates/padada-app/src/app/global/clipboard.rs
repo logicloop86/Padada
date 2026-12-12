@@ -18,10 +18,11 @@ impl App {
             trimmed.to_owned()
         };
         let img = padada_core::export::text_card(&short);
-        if let Ok(entry) = padada_platform::storage::push_history_kind(
+        if let Ok(entry) = padada_platform::storage::push_history_kind_text(
             &img,
             self.settings.history_text_limit,
             padada_core::history::HistoryKind::Text,
+            Some(&short),
         ) {
             self.history.insert(0, entry);
             // 缩略图不在这里上传：隐藏态/其它页看不到历史，等真正打开历史页再懒加载。
