@@ -55,3 +55,30 @@ impl ProviderForm {
         self.missing(provider).is_empty()
     }
 }
+
+#[cfg(test)]
+mod required_tests {
+    use super::*;
+    use crate::imagehost::Provider;
+
+    #[test]
+    fn access_keys_are_required_for_cos_and_oss() {
+        for (provider, key) in [
+            (Provider::TencentCos, "secretId"),
+            (Provider::AliyunOss, "accessKeyId"),
+        ] {
+            let mut form = ProviderForm::default();
+            assert!(!form.is_valid(provider), "{provider:?} 缺 {key} 不应有效");
+            assert!(form.missing(provider).contains(&key));
+            // 填满其余必填、只差 key。
+            for f in provider.fields() {
+                if f.required && f.key != key {
+                    form.set(f.key, "x".to_owned());
+                }
+            }
+            assert!(!form.is_valid(provider));
+            form.set(key, "x".to_owned());
+            assert!(form.is_valid(provider));
+        }
+    }
+}

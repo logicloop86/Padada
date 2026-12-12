@@ -254,7 +254,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             SettingsTab::History => history_tab(ui, view, &mut actions),
             SettingsTab::Files => files_tab(ui, view, &mut actions),
             SettingsTab::ImageHost => imagehost_tab(ui, view, &mut actions),
-            SettingsTab::About => about(ui, view),
+            SettingsTab::About => about(ui, view, &mut actions),
             SettingsTab::Permission => permission_tab(ui, view, &mut actions),
             SettingsTab::Ocr => ocr_tab(ui, view, &mut actions),
             SettingsTab::Translate => translate_tab(ui, view, &mut actions),

@@ -229,6 +229,13 @@ pub enum SettingsAction {
     OcrProvider(padada_core::ocr::OcrProvider),
     /// 图床页有改动（开关 / 字段 / 保存 / 设为默认）需要立刻落盘
     ImageHostSaved,
+    /// 图床页：用 64×64 测试图真实上传一次。
+    ImageHostTest(padada_core::imagehost::Provider),
+    /// 复制一段文本（关于页版本信息等）。
+    CopyText(String),
+    /// 打开数据目录 / 日志目录。
+    OpenDataDir,
+    OpenLogDir,
     /// 「询问保存位置」开关
     AskSavePath(bool),
     /// 截图质量：上传 / 保存到文件 / 复制到剪贴板
@@ -239,6 +246,8 @@ pub enum SettingsAction {
     FileNaming,
     /// 历史记录页：图片 / 文本条数滑杆改动，需要立刻落盘
     HistoryLimit,
+    /// 历史记录页：两个开关改动，需要立刻落盘。
+    HistorySettingsChanged,
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(padada_core::settings::RecordFormat),
     RecordSystemAudio(bool),
@@ -314,4 +323,7 @@ pub struct SettingsView<'a> {
     /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。
     /// 由 app 层问平台注入，UI 不写平台判断（铁律五）。
     pub window_controls_left: bool,
+    /// 本地时区相对 UTC 的秒数（东八区 = 28800），由 app 层计算注入。
+    /// 历史条目的时间必须按它换算成本地时间。
+    pub local_offset_secs: i64,
 }

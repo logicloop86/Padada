@@ -26,16 +26,24 @@ pub fn row_link(
     bottom_sep: bool,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(
+            rect.shrink2(vec2(1.0, 1.0)),
+            cr(crate::layout::grid::RADIUS_SM),
+            theme::tile_hover(),
+        );
+    }
 
-    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_body_medium(), theme::text());
+    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_body_medium(), theme::text_primary());
     p.galley(
         pos2(
             rect.min.x + ROW_PAD,
             rect.min.y + crate::layout::row::LINK_TITLE_DY + dy - title_galley.size().y / 2.0,
         ),
         title_galley.clone(),
-        theme::text(),
+        theme::text_primary(),
     );
 
     if let Some((text, fg, bg)) = badge {

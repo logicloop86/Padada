@@ -138,6 +138,8 @@ pub struct App {
     pub(crate) history_selected: BTreeSet<String>,
     /// 历史页搜索词（仅视图过滤，不落盘）。
     pub(crate) history_query: String,
+    /// 本地时区偏移（秒），历史列表的键盘导航/全选按本地时间过滤时使用。
+    pub(crate) history_offset_secs: i64,
     /// 历史键盘光标（条目 id）。
     pub(crate) history_cursor: Option<String>,
     /// 历史来源筛选；None = 全部。
@@ -199,6 +201,8 @@ pub struct App {
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
+    /// 当前上传是否是设置页的「测试上传」（成功不复制链接）。
+    pub(crate) upload_is_test: bool,
     /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
     /// 后台复制（压缩 + 剪贴板 + 历史）的完成信号。
@@ -392,6 +396,7 @@ impl App {
             multi: BTreeSet::new(),
             history_selected: BTreeSet::new(),
             history_query: String::new(),
+            history_offset_secs: 0,
             history_cursor: None,
             history_kind: None,
             // 调试：PADADA_DEBUG_HISTORY=1 启动即打开历史面板，便于截图核对缩略图。
@@ -433,6 +438,7 @@ impl App {
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,
+            upload_is_test: false,
             save_rx: None,
             copy_rx: None,
             toast_view_until: None,

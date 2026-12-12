@@ -16,6 +16,32 @@ impl App {
     // 视图
     // ------------------------------------------------------------------
 
+    /// 当前搜索/分类筛选后的历史条目 id（本地时间参与搜索）。
+    fn filtered_history_ids(&self) -> Vec<String> {
+        let q = self.history_query.trim().to_lowercase();
+        self.history
+            .iter()
+            .filter(|e| {
+                let kind_ok = self.history_kind.map_or(true, |k| e.kind == k);
+                let time = padada_core::history::format_time_offset(
+                    e.created_at,
+                    self.history_offset_secs,
+                )
+                .to_lowercase();
+                let size = format!("{}x{}", e.width, e.height);
+                let size2 = format!("{} × {}", e.width, e.height);
+                let path = e.path.as_deref().unwrap_or("").to_lowercase();
+                kind_ok
+                    && (q.is_empty()
+                        || time.contains(&q)
+                        || size.contains(&q)
+                        || size2.contains(&q)
+                        || path.contains(&q))
+            })
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
     pub(crate) fn view_settings(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         // 最小尺寸兜底：有的窗口管理器允许程序绕过 WM_GETMINMAXINFO 改尺寸，
@@ -111,8 +137,24 @@ impl App {
         let mic_devices = &self.mic_device_names;
 
         // 图床页日志要的是墙上时钟；查时间属平台层职责，UI 只拿字符串。
-        let clock = padada_platform::local_now();
-        let clock = format!("{:02}:{:02}:{:02}", clock.hour, clock.minute, clock.second);
+        let now_local = padada_platform::local_now();
+        let clock = format!(
+            "{:02}:{:02}:{:02}",
+            now_local.hour, now_local.minute, now_local.second
+        );
+        // 历史条目存的是 Unix 秒；换算本地时间只需当前时区偏移（同一进程运行期间足够）。
+        let local_offset_secs = padada_core::history::unix_from_civil(
+            now_local.year as i64,
+            now_local.month,
+            now_local.day,
+            now_local.hour,
+            now_local.minute,
+            now_local.second,
+        ) - std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.history_offset_secs = local_offset_secs;
 
         let actions = {
             let mut view = SettingsView {
@@ -146,6 +188,7 @@ impl App {
                 record_microphone_available,
                 clock: &clock,
                 window_controls_left: padada_platform::window_controls_on_left(),
+                local_offset_secs,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -203,6 +246,33 @@ impl App {
                 | SettingsAction::HistoryLimit => {
                     self.persist_settings();
                 }
+                SettingsAction::HistorySettingsChanged => {
+                    self.persist_settings();
+                }
+                SettingsAction::ImageHostTest(provider) => {
+                    self.start_test_upload(&ctx, provider);
+                }
+                SettingsAction::CopyText(text) => {
+                    if let Err(e) = padada_platform::clipboard::copy_text(&text) {
+                        self.toast(format!("复制失败：{e}"));
+                    } else {
+                        self.toast("已复制");
+                    }
+                }
+                SettingsAction::OpenDataDir => {
+                    if let Err(e) = padada_platform::shell::open_in_file_manager(&self.data_dir)
+                    {
+                        self.toast(format!("{e}"));
+                    }
+                }
+                SettingsAction::OpenLogDir => {
+                    let _ = std::fs::create_dir_all(&self.data_dir);
+                    if let Err(e) =
+                        padada_platform::shell::open_in_file_manager(&self.data_dir)
+                    {
+                        self.toast(format!("{e}"));
+                    }
+                }
                 SettingsAction::RefreshMicDevices => {
                     // 下一帧重新枚举（系统调用仍由平台层在页面入口做，不塞在这里）。
                     self.mic_devices_ready = false;
@@ -238,20 +308,21 @@ impl App {
                 SettingsAction::CopyHistory(id) => self.copy_history(&id),
                 SettingsAction::HistoryCursor(id) => self.history_cursor = Some(id),
                 SettingsAction::HistoryMove(delta) => {
-                    let len = self.history.len();
+                    let ids = self.filtered_history_ids();
+                    let len = ids.len();
                     if len == 0 {
                         self.history_cursor = None;
                     } else {
                         let idx = self
                             .history_cursor
                             .as_ref()
-                            .and_then(|id| self.history.iter().position(|e| &e.id == id));
+                            .and_then(|id| ids.iter().position(|x| x == id));
                         let next = match idx {
                             Some(i) => (i as i32 + delta).clamp(0, len as i32 - 1) as usize,
                             None if delta >= 0 => 0,
                             None => len - 1,
                         };
-                        self.history_cursor = Some(self.history[next].id.clone());
+                        self.history_cursor = Some(ids[next].clone());
                     }
                 }
                 SettingsAction::SetHistoryKind(kind) => {
@@ -293,21 +364,34 @@ impl App {
                     }
                 }
                 SettingsAction::SelectAllHistory => {
-                    self.history_selected = self.history.iter().map(|e| e.id.clone()).collect();
+                    // 增量选中当前筛选结果，保留隐藏项已有的选择。
+                    self.history_selected.extend(self.filtered_history_ids());
                 }
                 SettingsAction::ClearHistorySelection => {
-                    self.history_selected.clear();
+                    // 只取消当前筛选结果里的选择，隐藏项保留。
+                    let visible: std::collections::BTreeSet<String> =
+                        self.filtered_history_ids().into_iter().collect();
+                    self.history_selected.retain(|id| !visible.contains(id));
                 }
                 SettingsAction::DeleteSelectedHistory => {
-                    let ids: Vec<String> = self.history_selected.iter().cloned().collect();
-                    for id in ids {
-                        if let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() {
+                    // 只删除当前筛选结果里选中的项，隐藏项不受影响。
+                    let visible: std::collections::BTreeSet<String> =
+                        self.filtered_history_ids().into_iter().collect();
+                    let ids: Vec<String> = self
+                        .history_selected
+                        .iter()
+                        .filter(|id| visible.contains(*id))
+                        .cloned()
+                        .collect();
+                    for id in &ids {
+                        if let Some(entry) = self.history.iter().find(|e| &e.id == id).cloned() {
                             storage::delete_history(&entry);
-                            self.history.retain(|e| e.id != id);
-                            self.thumbs.remove(&id);
+                            self.history.retain(|e| &e.id != id);
+                            self.thumbs.remove(id);
                         }
                     }
-                    self.history_selected.clear();
+                    // 只移除被删除项的选择；隐藏项的选中保留。
+                    self.history_selected.retain(|id| !ids.contains(id));
                 }
                 SettingsAction::ToggleHistoryStar(id) => {
                     if let Some(starred) = storage::toggle_history_star(&id) {
