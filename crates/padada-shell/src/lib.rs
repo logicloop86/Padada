@@ -24,6 +24,18 @@ use winit::window::{Window, WindowId};
 #[cfg(windows)]
 static ROOT_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// 根窗口当前的物理 x（由外壳在 `about_to_wait` 从 winit 读回）。
+/// 长截图要判断「状态窗是否真的已经移出屏幕」，不能只信状态机。
+static ROOT_X: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// 根窗口是否已经在屏幕外（物理像素 x <= -3000）。
+///
+/// 长截图「状态窗压住选区」时会把窗口移到 (-4000,-4000)；抓屏前用它复核，
+/// 避免预览/其它视口命令把窗口挪回来之后还把状态窗拍进长图。
+pub fn root_is_offscreen() -> bool {
+    ROOT_X.load(std::sync::atomic::Ordering::Acquire) <= -3000
+}
+
 /// 设置根窗口的隐藏样式（Windows）。其他平台是空实现。
 pub fn set_root_hidden(hidden: bool) {
     #[cfg(windows)]
@@ -1066,6 +1078,12 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         if self.pending_close {
             event_loop.exit();
             return;
+        }
+        // 回归给 app：长截图要确认根窗口确实移到了屏幕外才抓屏。
+        if let Some(root) = &self.root {
+            if let Ok(pos) = root.window.outer_position() {
+                ROOT_X.store(pos.x, std::sync::atomic::Ordering::Release);
+            }
         }
         #[cfg(windows)]
         self.apply_root_hidden_style();
