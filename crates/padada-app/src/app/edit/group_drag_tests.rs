@@ -202,3 +202,145 @@ fn dragging_a_stroke_handle_scales_every_point() {
     assert_eq!(a.width, 4.0, "stroke width stays constant");
     assert_eq!(app.selected, Some(id));
 }
+
+#[test]
+fn group_resize_maps_every_point_linearly_without_drift() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(400, 300));
+    let a = doc.create(Tool::Rect, vec![Pt::new(40.0, 60.0), Pt::new(64.0, 90.0)], [255; 4], 2.0, 12.0).unwrap();
+    let b = doc.create(Tool::Rect, vec![Pt::new(200.0, 60.0), Pt::new(224.0, 90.0)], [255; 4], 2.0, 12.0).unwrap();
+    app.doc = Some(doc);
+    app.selected = Some(a);
+    app.multi.insert(a);
+    app.multi.insert(b);
+    app.tool = Tool::Select;
+    let frame = EditorFrame {
+        actions: vec![],
+        image_rect: egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    };
+    let tick = |app: &mut App, x, y, button: Option<bool>| {
+        let pos = pos2(x, y);
+        let mut raw = egui::RawInput::default();
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
+            .textures_delta
+            .clear();
+    };
+    // 群组左上角手柄（selection_handles 外扩 3pt）→ 拖到 (20,30)。
+    tick(&mut app, 37.0, 57.0, Some(true));
+    tick(&mut app, 20.0, 30.0, None);
+    tick(&mut app, 20.0, 30.0, Some(false));
+    let doc = app.doc.as_ref().unwrap();
+    let pb = &doc.get(b).unwrap().points;
+    // 右下角固定 (224,90)，新包围盒 204×60；b 左上按线性映射到 (197.39,30)。
+    assert!((pb[0].x - 197.3913).abs() < 0.05, "b.x 漂移: {pb:?}");
+    assert!((pb[0].y - 30.0).abs() < 0.05, "b.y 漂移: {pb:?}");
+    assert!((pb[1].x - 224.0).abs() < 0.05 && (pb[1].y - 90.0).abs() < 0.05);
+}
+
+#[test]
+fn line_endpoint_handle_moves_only_that_endpoint() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(400, 300));
+    let id = doc.create(
+        Tool::Line,
+        vec![Pt::new(50.0, 50.0), Pt::new(150.0, 100.0)],
+        [255; 4],
+        2.0,
+        12.0,
+    ).unwrap();
+    app.doc = Some(doc);
+    app.selected = Some(id);
+    app.tool = Tool::Select;
+    let frame = EditorFrame {
+        actions: vec![],
+        image_rect: egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    };
+    let tick = |app: &mut App, x, y, button: Option<bool>| {
+        let pos = pos2(x, y);
+        let mut raw = egui::RawInput::default();
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
+            .textures_delta
+            .clear();
+    };
+    tick(&mut app, 50.0, 50.0, Some(true));
+    tick(&mut app, 30.0, 20.0, None);
+    tick(&mut app, 30.0, 20.0, Some(false));
+    let pts = &app.doc.as_ref().unwrap().get(id).unwrap().points;
+    assert!((pts[0].x - 30.0).abs() < 0.01 && (pts[0].y - 20.0).abs() < 0.01, "{pts:?}");
+    assert!((pts[1].x - 150.0).abs() < 0.01 && (pts[1].y - 100.0).abs() < 0.01, "{pts:?}");
+}
+
+#[test]
+fn editor_frame_handles_crop_document_and_undo_restores() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(400, 300));
+    let ann = doc.create(Tool::Rect, vec![Pt::new(100.0, 80.0), Pt::new(160.0, 140.0)], [255; 4], 2.0, 12.0).unwrap();
+    app.doc = Some(doc);
+    app.selected = None;
+    app.tool = Tool::Rect;
+    let frame = EditorFrame {
+        actions: vec![],
+        image_rect: egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    };
+    let tick = |app: &mut App, x, y, button: Option<bool>| {
+        let pos = pos2(x, y);
+        let mut raw = egui::RawInput::default();
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
+            .textures_delta
+            .clear();
+    };
+    tick(&mut app, 1.0, 1.0, Some(true));
+    tick(&mut app, 50.0, 40.0, None);
+    tick(&mut app, 50.0, 40.0, Some(false));
+    let doc = app.doc.as_ref().unwrap();
+    assert_eq!(doc.size(), (350, 260), "选区手柄应裁掉左上 50×40");
+    let p = &doc.get(ann).unwrap().points[0];
+    assert!((p.x - 50.0).abs() < 0.01 && (p.y - 40.0).abs() < 0.01, "标注应随原点平移: {p:?}");
+    assert!(app.doc.as_mut().unwrap().undo());
+    assert_eq!(app.doc.as_ref().unwrap().size(), (400, 300), "Ctrl+Z 应恢复原图");
+}

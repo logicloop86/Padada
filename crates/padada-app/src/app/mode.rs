@@ -120,6 +120,8 @@ pub enum Drag {
         start_angle: f32,
         start_rotation: f32,
     },
+    /// 拖直线/箭头端点手柄。
+    ResizingLineEndpoint { id: u64, endpoint: usize },
     /// 拖箭头/直线的中点手柄，弯曲。
     BendingArrow {
         id: u64,

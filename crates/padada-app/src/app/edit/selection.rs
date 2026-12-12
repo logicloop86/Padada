@@ -167,7 +167,24 @@ impl App {
         screen: egui::Pos2,
     ) -> Option<(usize, Rect, Vec<(u64, Vec<Pt>, f32)>)> {
         let doc = self.doc.as_ref()?;
-        let bounds = self.multi_bounds(doc)?;
+        // 用**原始点集**包围盒做缩放基准：`bounds()` 含描边/旋转 padding，
+        // 拿它当坐标系去映射未加 padding 的点，会按比例放大偏移（多选缩放漂移）。
+        let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
+        let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for id in &self.multi {
+            if let Some(a) = doc.get(*id) {
+                for p in &a.points {
+                    min.x = min.x.min(p.x);
+                    min.y = min.y.min(p.y);
+                    max.x = max.x.max(p.x);
+                    max.y = max.y.max(p.y);
+                }
+            }
+        }
+        if !min.x.is_finite() || !max.x.is_finite() {
+            return None;
+        }
+        let bounds = Rect::from_points(min, max);
         if bounds.w < 2.0 || bounds.h < 2.0 {
             return None;
         }

@@ -115,6 +115,18 @@ impl App {
                             }
                             dirty = true;
                         }
+                        Drag::ResizingLineEndpoint { id, endpoint } => {
+                            let bounds = doc.bounds();
+                            if let Some(a) = doc.get_mut(id) {
+                                if let Some(pt) = a.points.get_mut(endpoint) {
+                                    *pt = Pt::new(
+                                        ip.x.clamp(0.0, bounds.w),
+                                        ip.y.clamp(0.0, bounds.h),
+                                    );
+                                }
+                                dirty = true;
+                            }
+                        }
                         Drag::BendingArrow { id } => {
                             if let Some(a) = doc.get_mut(id) {
                                 a.set_bend_from_point(ip);
