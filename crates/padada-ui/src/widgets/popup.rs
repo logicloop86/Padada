@@ -196,7 +196,7 @@ pub fn move_highlight(current: usize, rows: usize, key: egui::Key) -> usize {
     }
 }
 
-/// 弹出式单选框。外观与 padada 一致：宽 `width`、高 26、圆角 6、
+/// 弹出式单选框。外观：宽 `width`、高 28、圆角 6、
 /// 右侧 ⇕ 箭头，点开在下方弹出列表。
 ///
 /// **全项目只有这一份**：任何页面都不许再用 `egui::ComboBox` 自绘，
@@ -371,7 +371,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                 // 顶层先占住菜单矩形：下层开关/按钮收不到这次点击，修掉点击穿透。
                 let _block = ui.allocate_rect(menu_rect, egui::Sense::click());
                 let p = ui.painter();
-                super::paint_elevation(p, menu_rect, 10, super::Elevation::Low);
+                super::paint_elevation(p, menu_rect, MENU_RADIUS, super::Elevation::Low);
                 p.rect_filled(menu_rect, cr(MENU_RADIUS), theme::bg_popover());
                 p.rect_stroke(
                     menu_rect,
@@ -407,7 +407,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                             Rect::from_min_size(pos2(x, cy - 10.0), vec2(row_rect.width(), 20.0)),
                             "✓",
                             theme::text_body(),
-                            theme::text_primary(),
+                            theme::accent(),
                             f32::INFINITY,
                         );
                     }

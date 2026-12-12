@@ -182,7 +182,7 @@ pub struct SliderRow<'a> {
     pub title: &'a str,
     pub value: f32,
     pub range: (f32, f32),
-    pub style: crate::slider::Style,
+    pub filled: bool,
     pub ticks: crate::slider::Ticks,
     pub h: f32,
     pub title_dy: f32,
@@ -222,8 +222,16 @@ impl SliderRow<'_> {
             pos2(rect.max.x - ROW_PAD, rect.min.y + self.slider_dy + crate::slider::metrics::H),
         );
         let mut v = self.value;
-        let (_, changed) = crate::slider::show_in_ticks(
-            ui, self.id, track, &mut v, self.range, self.style, self.ticks,
+        let (_, changed) = crate::slider::show_in_opts(
+            ui,
+            self.id,
+            track,
+            &mut v,
+            self.range,
+            crate::slider::Options {
+                filled: self.filled,
+                ticks: Some(self.ticks),
+            },
         );
         (changed, v)
     }

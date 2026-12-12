@@ -148,7 +148,7 @@ impl App for Gallery {
             padada_ui::theme::text_secondary(),
         );
         let s1 = Rect::from_min_size(pos2(x + 80.0, y), vec2(300.0, 18.0));
-        padada_ui::slider::show_in(ui, "gallery-s1", s1, &mut self.slider, (0.0, 100.0), padada_ui::slider::Style::Plain);
+        padada_ui::slider::show_in(ui, "gallery-s1", s1, &mut self.slider, (0.0, 100.0));
         y += 30.0;
         p.text(
             pos2(x, y + 2.0),
@@ -158,7 +158,7 @@ impl App for Gallery {
             padada_ui::theme::text_secondary(),
         );
         let s2 = Rect::from_min_size(pos2(x + 80.0, y), vec2(300.0, 18.0));
-        padada_ui::slider::show_in(ui, "gallery-s2", s2, &mut self.ticks, (0.0, 100.0), padada_ui::slider::Style::Tickmarks);
+        padada_ui::slider::show_in_opts(ui, "gallery-s2", s2, &mut self.ticks, (0.0, 100.0), padada_ui::slider::Options { filled: false, ticks: Some(padada_ui::slider::Ticks::default_metrics()) });
         y += 40.0;
 
         // 折叠卡头

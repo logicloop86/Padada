@@ -49,7 +49,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             title: tr(lang, "图片与媒体历史数量", "Image & media history"),
             value: view.settings.history_limit as f32,
             range: (10.0, 200.0),
-            style: crate::slider::Style::Tickmarks,
+            filled: false,
             ticks: crate::slider::Ticks::new(h::TICK_INSET, h::TICK_SPAN, h::TICK_COUNT),
             h: h::ROW_B_H,
             title_dy: h::TITLE_DY,
@@ -82,7 +82,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             // 真机值 100 时把手正好压在轨道左 +48（第 2 个刻度点），反推上限 ≈800，
             // 不是 500：500 会让把手落在 +73，与真机差 25px。
             range: (10.0, 800.0),
-            style: crate::slider::Style::TickmarksFilled,
+            filled: true,
             ticks: crate::slider::Ticks::new(h::TICK_INSET, h::TICK_SPAN, h::TICK_COUNT2),
             h: h::ROW_D_H,
             title_dy: h::TITLE_DY,
