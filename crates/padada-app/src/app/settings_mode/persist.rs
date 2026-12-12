@@ -108,10 +108,13 @@ pub(super) fn default_record_dir() -> std::path::PathBuf {
 }
 
 pub(super) fn user_path_label(p: &std::path::Path) -> String {
-    if let Some(home) = std::env::var_os("HOME") {
+    // Windows 的 HOME 可能是 `C:\Users\x`，直接拼 "~/" 会得到
+    // `~/Documents\screenshots` 混用正反斜杠；分隔符跟随平台。
+    let sep = std::path::MAIN_SEPARATOR;
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         let home = std::path::PathBuf::from(home);
         if let Ok(rest) = p.strip_prefix(&home) {
-            return format!("~/{}", rest.display());
+            return format!("~{sep}{}", rest.display());
         }
     }
     p.display().to_string()

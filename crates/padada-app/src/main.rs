@@ -282,6 +282,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(how) => eprintln!("[{}] 皮肤已应用（{how}）：{spec}", padada_core::brand::NAME),
             Err(e) => eprintln!("[{}] 皮肤未应用：{e}（继续用默认深色）", padada_core::brand::NAME),
         }
+    } else {
+        // 没有 --skin / 环境变量 / theme.json 时，按设置里的外观主题启动。
+        let pref = padada_platform::storage::load_settings().theme;
+        let spec = match pref {
+            padada_core::ThemePref::Light => "light",
+            padada_core::ThemePref::Dark => "dark",
+            padada_core::ThemePref::System => {
+                if padada_platform::system_theme_dark().unwrap_or(true) {
+                    "dark"
+                } else {
+                    "light"
+                }
+            }
+        };
+        let _ = padada_ui::theme::apply_skin(spec);
     }
 
     let initial = initial_mode();
@@ -294,6 +309,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut options = padada_shell::WindowOptions {
         title: padada_core::brand::NAME.to_owned(),
         inner_size: (220.0, 120.0),
+        min_inner_size: None,
         position: Some((-4000.0, -4000.0)),
         decorations: false,
         resizable: false,
@@ -309,6 +325,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|m| m.bounds)
             .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
         options.inner_size = (w, h);
+        options.min_inner_size = Some((
+            padada_ui::layout::WINDOW_MIN_W,
+            padada_ui::layout::WINDOW_MIN_H,
+        ));
+        options.resizable = true;
         options.position = Some((
             bounds.x + bounds.w / 2.0 - w / 2.0,
             bounds.y + bounds.h / 2.0 - h / 2.0,

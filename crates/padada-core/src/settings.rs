@@ -132,10 +132,22 @@ impl ToolStyle {
     }
 }
 
+/// 外观主题（Q7）：跟随系统 / 浅色 / 深色。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub lang: Lang,
+    /// 外观主题，持久化；启动时据此应用皮肤。
+    #[serde(default)]
+    pub theme: ThemePref,
     /// 框选时显示放大镜镜片
     pub magnifier: bool,
     /// 放大镜倍率
@@ -250,6 +262,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             lang: Lang::Zh,
+            theme: ThemePref::System,
             magnifier: true,
             magnifier_zoom: 8.0,
             show_size_label: true,
@@ -579,5 +592,22 @@ mod tests {
                 .unwrap();
         assert!(t.translate.forms["deepseek"].expanded);
         assert!(t.translate.dictionary_mode);
+    }
+}
+
+#[cfg(test)]
+mod theme_pref_tests {
+    use super::*;
+
+    #[test]
+    fn theme_defaults_to_system_and_roundtrips() {
+        let s = Settings::default();
+        assert_eq!(s.theme, ThemePref::System);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"theme\":\"System\""));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.theme, ThemePref::System);
+        let dark = serde_json::from_str::<Settings>(r#"{"theme":"Dark"}"#).unwrap();
+        assert_eq!(dark.theme, ThemePref::Dark);
     }
 }

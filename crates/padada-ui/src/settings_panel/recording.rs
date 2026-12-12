@@ -25,8 +25,8 @@ pub(super) fn recording_tab(
     let lang = view.settings.lang;
     let fmt_label = |f: &RecordFormat| -> String {
         match f {
-            RecordFormat::Manual => tr(lang, "手动选择", "Choose when saving").to_owned(),
-            RecordFormat::Mp4 => "MP4".to_owned(),
+            RecordFormat::Manual => tr(lang, "录制后选择保存位置", "Choose location when saving").to_owned(),
+            RecordFormat::Mp4 => tr(lang, "自动保存为 MP4", "Save as MP4 automatically").to_owned(),
         }
     };
 
@@ -65,7 +65,7 @@ pub(super) fn recording_tab(
         let f = view.settings.record_format;
         if let Some(next) = widgets::row_widget_h(
             ui,
-            tr(lang, "录制格式", "Format"),
+            tr(lang, "录制保存方式", "Save after recording"),
             rl::SELECT_W,
             rl::ROW_H1,
             |ui| {
@@ -139,9 +139,19 @@ pub(super) fn recording_tab(
             let picked = widgets::row_widget_h(
                 ui,
                 tr(lang, "麦克风输入设备", "Microphone input"),
-                rl::SELECT_W,
+                rl::SELECT_W + 56.0,
                 rl::ROW_H4,
                 |ui| {
+                    if widgets::button(
+                        ui,
+                        tr(lang, "刷新", "Refresh"),
+                        widgets::ButtonVariant::Secondary,
+                        widgets::ButtonSize::Sm,
+                    )
+                    .clicked()
+                    {
+                        actions.push(SettingsAction::RefreshMicDevices);
+                    }
                     widgets::popup_choice(
                         ui,
                         "rec-mic-device",

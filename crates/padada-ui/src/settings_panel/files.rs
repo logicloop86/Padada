@@ -53,9 +53,14 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             actions.push(SettingsAction::AskSavePath(view.settings.ask_save_path));
         }
         widgets::sep(ui);
+        let reveal_title = if view.window_controls_left {
+            tr(lang, "在 Finder 中显示", "Show in Finder")
+        } else {
+            tr(lang, "在文件资源管理器中显示", "Show in File Explorer")
+        };
         if widgets::row_toggle_h(
             ui,
-            tr(lang, "在 Finder 中显示", "Show in Finder"),
+            reveal_title,
             None,
             crate::layout::files::TOGGLE_H,
             &mut view.settings.show_in_finder,
@@ -248,9 +253,15 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             (padada_core::naming::VAR_SIZE, tr(lang, "尺寸", "Size").to_owned()),
         ];
         let refs: Vec<(&'static str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let target_name = if *view.naming_target == 0 {
+            tr(lang, "图片模板", "image template")
+        } else {
+            tr(lang, "录制模板", "recording template")
+        };
+        let vars_title = format!("{}（{}：{}）", tr(lang, "变量", "Variables"), tr(lang, "插入到", "for"), target_name);
         if let Some(var) = widgets::row_chips(
             ui,
-            tr(lang, "变量", "Variables"),
+            &vars_title,
             &refs,
             crate::layout::files::ROW_VAR_H,
         ) {

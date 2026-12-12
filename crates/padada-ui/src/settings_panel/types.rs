@@ -99,9 +99,53 @@ impl SettingsTab {
         SettingsTab::ALL.into_iter().find(|t| t.id() == id)
     }
 
-    /// 是否为新一组的首项（组前多留 GROUP_GAP）。
-    pub(super) fn starts_group(self) -> bool {
-        matches!(self, SettingsTab::Capture | SettingsTab::About)
+    /// 侧栏分组（规范 §2.3：基础 / 捕捉与录制 / 历史与输出 / 扩展与系统）。
+    pub fn group(self) -> usize {
+        match self {
+            SettingsTab::General | SettingsTab::Shortcuts | SettingsTab::Toolbar => 0,
+            SettingsTab::Capture | SettingsTab::Recording => 1,
+            SettingsTab::History | SettingsTab::Files | SettingsTab::ImageHost => 2,
+            SettingsTab::Ocr
+            | SettingsTab::Translate
+            | SettingsTab::Permission
+            | SettingsTab::About => 3,
+        }
+    }
+
+    /// 是否为组首项（组标题再画一次）。
+    pub fn starts_group(self) -> bool {
+        matches!(
+            self,
+            SettingsTab::General | SettingsTab::Capture | SettingsTab::History | SettingsTab::Ocr
+        )
+    }
+
+    /// 分组小标题。
+    pub fn group_title(group: usize, lang: Lang) -> &'static str {
+        match group {
+            0 => tr(lang, "基础", "Basics"),
+            1 => tr(lang, "捕捉与录制", "Capture & Recording"),
+            2 => tr(lang, "历史与输出", "History & Output"),
+            _ => tr(lang, "扩展与系统", "Extensions & System"),
+        }
+    }
+
+    /// 搜索关键词（标题之外提供少量同义词，便于侧栏搜索命中）。
+    pub fn keywords(self) -> &'static str {
+        match self {
+            SettingsTab::General => "theme skin appearance language tray 外观 主题 语言 托盘",
+            SettingsTab::Shortcuts => "hotkey key binding 热键 键位 冲突",
+            SettingsTab::Toolbar => "tool layout preview 工具 布局 预览",
+            SettingsTab::Capture => "shadow pin countdown 阴影 贴图 倒计时",
+            SettingsTab::Recording => "record video mic 录制 麦克风",
+            SettingsTab::History => "history clipboard 历史 剪贴板",
+            SettingsTab::Files => "save path template output 保存 路径 模板 输出",
+            SettingsTab::ImageHost => "upload oss cos s3 图床 上传",
+            SettingsTab::Ocr => "ocr text 文字识别",
+            SettingsTab::Translate => "translate 翻译",
+            SettingsTab::Permission => "permission privacy 权限 授权",
+            SettingsTab::About => "about version log 关于 版本 日志",
+        }
     }
 }
 
@@ -151,6 +195,8 @@ pub enum SettingsAction {
     ResetSaveDir,
     OpenSaveDir,
     Lang(Lang),
+    /// 外观主题（跟随系统 / 浅色 / 深色），立即应用并持久化。
+    Theme(padada_core::ThemePref),
     AutoStart(bool),
     ShowMenuBarIcon(bool),
     /// 「复制成功后显示提示」。关掉后不再弹剪贴板成功提示，错误提示仍走 `toast`。
@@ -165,6 +211,8 @@ pub enum SettingsAction {
     ToolbarLayout(Box<padada_core::toolbar::ToolbarLayout>),
     /// 工具栏布局恢复出厂
     ToolbarReset,
+    /// 只重置编辑器工具快捷键（不能误删全局快捷键）。
+    ToolbarShortcutsReset,
     /// 打开系统设置里某一项授权面板
     OpenPermission(PermissionKind),
     /// 文件与输出页：选择截图保存目录 / 在 Finder 中显示截图目录
@@ -196,6 +244,8 @@ pub enum SettingsAction {
     RecordSystemAudio(bool),
     RecordMic(bool),
     MicDevice(Option<String>),
+    /// 重新枚举麦克风设备（热插拔后的手动刷新）。
+    RefreshMicDevices,
     /// 录制某个工具的快捷键
     ToolbarShortcutRecord(padada_core::toolbar::ToolbarItem),
     /// 清除某个工具的快捷键

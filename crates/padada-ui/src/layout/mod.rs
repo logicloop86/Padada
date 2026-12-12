@@ -20,11 +20,14 @@
 
 // ===================== 窗口 =====================
 
-/// 设置窗口逻辑尺寸（实测 padada 760×560，不可缩放）
-pub const WINDOW_W: f32 = 760.0;
-pub const WINDOW_H: f32 = 560.0;
-/// 窗口外轮廓圆角
-pub const WINDOW_RADIUS: u8 = 10;
+/// 设置窗口默认逻辑尺寸（规范 Q2：880×640，可缩放）
+pub const WINDOW_W: f32 = 880.0;
+pub const WINDOW_H: f32 = 640.0;
+/// 最小窗口尺寸（规范 Q2）
+pub const WINDOW_MIN_W: f32 = 780.0;
+pub const WINDOW_MIN_H: f32 = 560.0;
+/// 窗口外轮廓圆角（规范 radius LG）
+pub const WINDOW_RADIUS: u8 = 12;
 
 
 pub mod grid;
@@ -75,7 +78,10 @@ pub fn quit_row() -> (f32, f32, f32, f32) {
 
 /// 卡片（设置页内容卡）的水平范围
 pub fn card_x() -> (f32, f32) {
-    (side::PAD + side::W + content::X, WINDOW_W - content::RIGHT)
+    (
+        side::PAD + side::W + content::PANEL_X + content::PANEL_PAD,
+        WINDOW_W - content::PANEL_RIGHT - content::PANEL_PAD,
+    )
 }
 
 #[cfg(test)]

@@ -643,3 +643,34 @@ pub fn trim_working_set() {
 
 #[cfg(not(windows))]
 pub fn trim_working_set() {}
+
+
+/// 系统外观是否为深色（设置「跟随系统」用）。读不到时返回 None。
+pub fn system_theme_dark() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        crate::win::theme::system_dark()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // `defaults read -g AppleInterfaceStyle`：键存在且为 Dark 即深色；
+        // 键不存在（浅色）时命令返回非 0，也视为 Some(false)。仅启动/切换主题时调用。
+        let out = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleInterfaceStyle"])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            Some(
+                String::from_utf8_lossy(&out.stdout)
+                    .to_ascii_lowercase()
+                    .contains("dark"),
+            )
+        } else {
+            Some(false)
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
+}

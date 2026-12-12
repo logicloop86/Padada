@@ -18,6 +18,7 @@ use crate::layout::tool_grid::{
     ICON_CENTER_DY, ICON_SIZE,
 };
 use crate::theme::{self, cr};
+use padada_core::Lang;
 use crate::{tool_icons, widgets};
 
 /// 一段网格里发生的事。
@@ -97,6 +98,7 @@ pub fn show(
     items: &[ToolbarItem],
     shortcut_of: &dyn Fn(ToolbarItem) -> String,
     recording: Option<ToolbarItem>,
+    lang: Lang,
 ) -> GridResponse {
     let width = ui.available_width();
     let columns = columns_for(width);
@@ -128,6 +130,11 @@ pub fn show(
             ui.scope_id().with((salt, index, item.id())),
             Sense::click_and_drag(),
         );
+        let resp = resp.on_hover_text(format!(
+            "{}  {}",
+            item.title(lang),
+            shortcut_of(*item)
+        ));
         let hovered = resp.hovered();
         if hovered {
             out.hovered = Some(*item);

@@ -175,9 +175,10 @@ pub fn search_field_at(
         Stroke::new(1.2, icon),
     );
     let clear = !value.is_empty();
+    // 文字相对放大镜低 2pt（行盒与 ink 的偏差），整体下移但不出框。
     let inner = Rect::from_min_max(
-        pos2(rect.min.x + 26.0, rect.min.y + 1.0),
-        pos2(rect.max.x - if clear { 26.0 } else { 8.0 }, rect.max.y - 1.0),
+        pos2(rect.min.x + 26.0, rect.min.y + 3.0),
+        pos2(rect.max.x - if clear { 26.0 } else { 8.0 }, rect.max.y + 1.0),
     );
     let mut child = ui.new_child(
         egui::UiBuilder::new()

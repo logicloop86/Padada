@@ -7,8 +7,7 @@ use padada_platform::monitors;
 use super::{Drag, Mode};
 
 const HIDDEN_POS: f32 = -4000.0;
-/// 设置窗口固定尺寸：与真机实测一致（`layout::WINDOW_W/H`，760×560，不可缩放）。
-/// 界面按这个尺寸做逐像素对齐，因此不提供缩放，避免布局漂移。
+/// 设置窗口默认尺寸与最小尺寸（规范 Q2：880×640，最小 780×560，可缩放）。
 const SETTINGS_SIZE: (f32, f32) = (padada_ui::layout::WINDOW_W, padada_ui::layout::WINDOW_H);
 
 impl super::App {
@@ -26,6 +25,8 @@ impl super::App {
             padada_ui::recording::title(self.settings.lang).into(),
         ));
         ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
@@ -55,6 +56,7 @@ impl super::App {
         let (x, y, w, h) = viewport_points(bounds, self.screen_scale, ctx.pixels_per_point());
         self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
@@ -139,6 +141,8 @@ impl super::App {
 
     pub(crate) fn move_window_offscreen(&self, ctx: &Context) {
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(2.0, 2.0)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(HIDDEN_POS, HIDDEN_POS)));
     }
@@ -172,7 +176,11 @@ impl super::App {
         self.reset_recording_window(ctx);
         // 从托盘/任务栏回来时窗口可能还是最小化状态，先还原再定位。
         ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(
+            padada_ui::layout::WINDOW_MIN_W,
+            padada_ui::layout::WINDOW_MIN_H,
+        )));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));

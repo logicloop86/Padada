@@ -84,11 +84,19 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     widgets::text_ink_left(
         ui.painter(),
         hint1,
-        tr(
-            lang,
-            "按住 ⌥ Option 后双击 ⌘ 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
-            "Hold ⌥ Option and double-press ⌥ or use the capture shortcut to start a countdown; press Esc to cancel",
-        ),
+        if view.window_controls_left {
+            tr(
+                lang,
+                "按住 ⌥ Option 后双击 ⌘ 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
+                "Hold ⌥ and double-press ⌘ (or use the capture shortcut) to start a countdown; press Esc to cancel",
+            )
+        } else {
+            tr(
+                lang,
+                "按住 Alt 后双击 Ctrl 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
+                "Hold Alt and double-press Ctrl (or use the capture shortcut) to start a countdown; press Esc to cancel",
+            )
+        },
         // 真机这行说明墨迹 380 宽（中文 24 字），text_sub(11.5) 会排到 401 宽
         theme::text_caption(),
         theme::text_dim(),
@@ -136,8 +144,8 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         sub2,
         tr(
             lang,
-            "点选窗口截图时自动裁出圆角，并加上 macOS 风格的投影",
-            "Rounded corners and a macOS-style drop shadow are applied to window captures",
+            "点选窗口截图时自动裁出圆角，并加上柔和投影",
+            "Rounded corners and a soft drop shadow are applied to window captures",
         ),
         theme::text_sub(),
         theme::text_dim(),
@@ -177,14 +185,19 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         vec2(inner2.width(), crate::slider::H),
     );
     let mut shadow = view.settings.shadow_size as f32;
-    let (_, shadow_changed) = crate::slider::show_in_opts(
-        ui,
-        "shadow-slider",
-        s2,
-        &mut shadow,
-        (1.0, 70.0),
-        crate::slider::Options::default(),
-    );
+    let shadow_changed = ui
+        .add_enabled_ui(view.settings.window_shadow, |ui| {
+            let (_, changed) = crate::slider::show_in_opts(
+                ui,
+                "shadow-slider",
+                s2,
+                &mut shadow,
+                (1.0, 70.0),
+                crate::slider::Options::default(),
+            );
+            changed
+        })
+        .inner;
     if shadow_changed {
         view.settings.shadow_size = shadow as u32;
         actions.push(SettingsAction::ShadowSize(shadow as u32));
@@ -197,7 +210,13 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         pos2(card2.left() + c::PREVIEW_PAD, card2.top() + c::C2_PREVIEW_TOP),
         vec2(card2.width() - c::PREVIEW_PAD * 2.0, c::C2_PREVIEW_H),
     );
-    paint_shadow_preview(ui.painter(), pv, view.settings.window_shadow);
+    paint_shadow_preview(
+        ui.painter(),
+        pv,
+        view.settings.window_shadow,
+        view.settings.shadow_size,
+        view.window_controls_left,
+    );
 
     let hint2 = Rect::from_center_size(
         pos2(inner2.center().x, card2.top() + c::C2_HINT_DY),
@@ -254,7 +273,11 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         sub3,
         tr(
             lang,
-            "开启后新贴图会出现在所有桌面与全屏空间",
+            if view.window_controls_left {
+                "开启后新贴图会出现在所有桌面与全屏空间"
+            } else {
+                "开启后新贴图会出现在所有虚拟桌面"
+            },
             "New pins will appear on every desktop and full-screen space",
         ),
         theme::text_sub(),
@@ -265,7 +288,13 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 /// 投影预览插图：浅色渐变底 + 一枚带柔和投影的小窗口。
 ///
 /// 关掉「窗口截图阴影」时只去掉投影，圆角与标题栏保留 —— 与开关联动，这也是真机行为。
-fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
+fn paint_shadow_preview(
+    p: &egui::Painter,
+    rect: Rect,
+    shadow_on: bool,
+    shadow_size: u32,
+    mac: bool,
+) {
     use crate::layout::capture as c;
     widgets::paint_vertical_gradient(
         p,
@@ -277,19 +306,23 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
     // 一眼就和右边那条"贴边的方块"不同。和侧栏同一套做法：先铺直角渐变，
     // 再用卡片底色把四个角削圆。
     widgets::paint_corner_arcs(p, rect, c::PREVIEW_RADIUS as f32, theme::card_bg());
+    // 窗口在预览框内水平居中（Step 3：卡片变宽后不再沿用固定左偏）。
     let win = Rect::from_min_size(
-        rect.min + vec2(c::WIN_X, c::WIN_Y),
+        pos2(
+            rect.center().x - c::WIN_W / 2.0,
+            rect.min.y + c::WIN_Y,
+        ),
         vec2(c::WIN_W, c::WIN_H),
     );
     // 注意：开关只控制**投影**，圆角与标题栏始终存在（真机实测关闭后窗口仍是圆角带红绿灯）
     let radius = c::WIN_RADIUS;
 
     if shadow_on {
-        // 投影：由内到外 8 层渐隐纯黑，向下偏 4px。
-        // 真机最暗处距窗口底 1px 时比预览底暗 60（≈ 黑 35%），往外 20px 衰减到 0。
+        // 投影随「投影大小」实时变化：以 22 为基准缩放扩散距离，alpha 同步。
+        let scale = (shadow_size.max(1) as f32 / 22.0).clamp(0.15, 3.2);
         for k in 0..8u8 {
-            let grow = 1.0 + k as f32 * 2.2;
-            let alpha = 40u8.saturating_sub(k * 5);
+            let grow = (1.0 + k as f32 * 2.2) * scale;
+            let alpha = (40u8.saturating_sub(k * 5) as f32 * scale.min(1.6)).min(70.0) as u8;
             // 真机的投影主要**向下**扩散，两侧只有一点点：直接 expand 会在左边留下一条暗边
             let r = Rect::from_min_max(
                 pos2(win.left() - grow * 0.35, win.top() + grow * 0.25),
@@ -317,16 +350,36 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
             theme::capture_preview_bar(),
         );
     }
-    // 三个红绿灯
-    let dot_r = c::DOT_D / 2.0;
-    // 真机是降饱和的系统色（实测圆心像素），不是纯红黄绿
-    let colors = [
-        theme::capture_dot_close(),
-        theme::capture_dot_min(),
-        theme::capture_dot_zoom(),
-    ];
-    for (i, col) in colors.into_iter().enumerate() {
-        let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);
-        p.circle_filled(pos2(cx, win.top() + c::DOT_TOP + dot_r), dot_r, col);
+    if mac {
+        // macOS：三个红黄绿圆点。
+        let dot_r = c::DOT_D / 2.0;
+        let colors = [
+            theme::capture_dot_close(),
+            theme::capture_dot_min(),
+            theme::capture_dot_zoom(),
+        ];
+        for (i, col) in colors.into_iter().enumerate() {
+            let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);
+            p.circle_filled(pos2(cx, win.top() + c::DOT_TOP + dot_r), dot_r, col);
+        }
+    } else {
+        // Windows：标题栏右侧简洁控制符（最小化横线 + 关闭 ×），不画 macOS 红绿灯。
+        let cy = win.top() + c::WIN_BAR_H / 2.0;
+        let ink = theme::text_muted();
+        let s = 1.0;
+        let min_c = pos2(win.right() - 38.0, cy);
+        p.line_segment(
+            [pos2(min_c.x - 4.0, min_c.y), pos2(min_c.x + 4.0, min_c.y)],
+            Stroke::new(1.0, ink),
+        );
+        let close_c = pos2(win.right() - 18.0, cy);
+        p.line_segment(
+            [pos2(close_c.x - s * 3.5, close_c.y - s * 3.5), pos2(close_c.x + s * 3.5, close_c.y + s * 3.5)],
+            Stroke::new(1.0, ink),
+        );
+        p.line_segment(
+            [pos2(close_c.x - s * 3.5, close_c.y + s * 3.5), pos2(close_c.x + s * 3.5, close_c.y - s * 3.5)],
+            Stroke::new(1.0, ink),
+        );
     }
 }
