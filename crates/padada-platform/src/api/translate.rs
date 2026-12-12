@@ -14,6 +14,8 @@ pub struct TranslateRequest {
     pub text: String,
     /// 目标语言：zh / en
     pub target_lang: String,
+    /// 是否词典模式（单词/短语查词）；由调用方按设置与文本判定。
+    pub dictionary: bool,
     /// 该提供商在设置页里填的字段（API Key、模型、地址等）。
     pub values: BTreeMap<String, String>,
 }

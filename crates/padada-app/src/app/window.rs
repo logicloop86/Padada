@@ -107,6 +107,9 @@ impl super::App {
     /// 热键和剪贴板改由自己的消息循环叫醒事件循环，但窗口本身仍要留着。
     pub(crate) fn go_hidden(&mut self, ctx: &Context) {
         // 退出编辑会丢掉当前文档，OCR 结果面板不再有效；钉住的文字是独立窗口，保留。
+        self.translate_panel = None;
+        self.translate_panel_rect = None;
+        self.translate_panel_pos = None;
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;

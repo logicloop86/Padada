@@ -5,6 +5,7 @@
 mod actions;
 mod input;
 pub(crate) mod ocr_panel;
+pub(crate) mod translate_panel;
 mod preview;
 mod selection;
 mod styles;

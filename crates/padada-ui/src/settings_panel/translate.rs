@@ -41,10 +41,104 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         (rect, p)
     };
 
-    // ---------------- 提供商：Apple 仅 macOS；词典模式未接通，整块隐藏 ----------------
+    // ---------------- 目标语言卡（9 项下拉） ----------------
+    {
+        let (rect, p) = card(ui, 56.0);
+        // 9 项里 Español/Русский 较长：菜单宽度按最长选项算，不能只用触发框宽。
+        let mut field_w: f32 = 140.0;
+        for t in padada_core::translate::TargetLang::ALL {
+            let w = ui.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    t.label(lang).to_owned(),
+                    theme::text_body(),
+                    theme::text(),
+                )
+                .size()
+                .x
+            });
+            field_w = field_w.max(w + 28.0);
+        }
+        let field_w = field_w.min(240.0);
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(rect.min.x + PAD_X, rect.center().y - 10.0),
+                pos2(rect.max.x - field_w - 30.0, rect.center().y + 10.0),
+            ),
+            tr(lang, "目标语言", "Target language"),
+            theme::text_body_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        let field = Rect::from_min_max(
+            pos2(rect.max.x - 14.0 - field_w, rect.min.y + 16.0),
+            pos2(rect.max.x - 14.0, rect.min.y + 40.0),
+        );
+        let picked = view.settings.translate.target_lang;
+        let next = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "tr-target-lang",
+                    field.width(),
+                    &picked,
+                    &padada_core::translate::TargetLang::ALL,
+                    |t| t.label(lang).to_owned(),
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            })
+            .inner;
+        if let Some(next) = next {
+            view.settings.translate.target_lang = next;
+            actions.push(SettingsAction::TranslateChanged);
+        }
+        ui.add_space(GAP);
+    }
+
+    // ---------------- 词典模式卡 ----------------
+    {
+        let (rect, p) = card(ui, 84.0);
+        let title = tr(lang, "词典模式", "Dictionary mode");
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(rect.min.x + PAD_X, rect.min.y + 12.0),
+                pos2(rect.max.x - 14.0, rect.min.y + 32.0),
+            ),
+            title,
+            theme::text_body_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        let desc = T::TranslateSettings::dictionary_desc(lang);
+        p.text(
+            pos2(rect.min.x + PAD_X, rect.min.y + 46.0),
+            egui::Align2::LEFT_TOP,
+            desc,
+            theme::text_caption(),
+            theme::text_desc(),
+        );
+        let trect = Rect::from_center_size(
+            pos2(rect.max.x - 14.0 - TOGGLE_W / 2.0, rect.center().y),
+            vec2(TOGGLE_W, TOGGLE_H),
+        );
+        let mut on = view.settings.translate.dictionary_mode;
+        if widgets::toggle_at(ui, trect, "tr-dictionary-mode", &mut on) {
+            view.settings.translate.dictionary_mode = on;
+            actions.push(SettingsAction::TranslateChanged);
+        }
+        ui.add_space(GAP);
+    }
+
+    // ---------------- 提供商 ----------------
+    // Apple Translation 的后端尚未接通，先不展示，避免「能填能开却永远不被选中」。
     let providers: Vec<&T::Provider> = T::providers()
         .iter()
-        .filter(|p| view.window_controls_left || p.id != "apple")
+        .filter(|p| p.id != "apple")
         .collect();
     for (idx, prov) in providers.iter().enumerate() {
         let prov = *prov;

@@ -21,7 +21,7 @@ impl App {
         // （capture_resize_input 仍留给框选态使用。）
 
         // Esc 只在 OCR 面板开着时消费；画布文字编辑器的取消仍要看到 key_pressed。
-        let ocr_open = self.ocr_panel.is_some();
+        let ocr_open = self.ocr_panel.is_some() || self.translate_panel.is_some();
         let (esc, enter, del) = ctx.input_mut(|i| {
             (
                 if ocr_open {
@@ -36,9 +36,14 @@ impl App {
 
         let mut actions = frame.actions.clone();
         // OCR 面板优先消费 Esc：先关面板，不要把整个应用藏掉。
-        if esc && self.ocr_panel.is_some() {
-            self.ocr_panel = None;
-            self.ocr_panel_rect = None;
+        if esc && (self.ocr_panel.is_some() || self.translate_panel.is_some()) {
+            if self.ocr_panel.is_some() {
+                self.ocr_panel = None;
+                self.ocr_panel_rect = None;
+            } else {
+                self.translate_panel = None;
+                self.translate_panel_rect = None;
+            }
             return None;
         }
         // 任何 egui 文本输入获得焦点时（OCR 面板、画布文字编辑器），

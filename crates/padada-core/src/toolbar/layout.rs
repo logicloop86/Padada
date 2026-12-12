@@ -29,14 +29,13 @@ impl ToolbarLayout {
                 Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
             ],
             // 右侧 7 个动作：OCR 已接通，入口恢复可见。
-            side: vec![Ocr, Upload, Save, Pin, Record, Close, Confirm],
+            side: vec![Ocr, ScreenshotTranslate, Upload, Save, Pin, Record, Close, Confirm],
             // 主条放不下的已实现工具 + 未实现入口统一收起，避免右侧长条。
             hidden: vec![
                 InsertImage,
                 Rotate,
                 Emoji,
                 ColorPicker,
-                ScreenshotTranslate,
                 Beautify,
                 ScrollCapture,
             ],
@@ -122,6 +121,23 @@ impl ToolbarLayout {
         self.hidden.retain(|i| *i != Ocr);
         if !self.primary.contains(&Ocr) && !self.side.contains(&Ocr) {
             self.side.insert(0, Ocr);
+        }
+    }
+
+    /// 截图翻译已接通：旧配置 hidden 里的入口挪回侧栏。
+    pub fn ensure_translate_visible(&mut self) {
+        use ToolbarItem::*;
+        self.hidden.retain(|i| *i != ScreenshotTranslate);
+        if !self.primary.contains(&ScreenshotTranslate)
+            && !self.side.contains(&ScreenshotTranslate)
+        {
+            let at = self
+                .side
+                .iter()
+                .position(|i| *i == Ocr)
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            self.side.insert(at, ScreenshotTranslate);
         }
     }
 

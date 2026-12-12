@@ -12,7 +12,7 @@ pub(crate) struct OcrPanel {
     pub(crate) text: String,
 }
 
-fn popover_frame() -> egui::Frame {
+pub(crate) fn popover_frame() -> egui::Frame {
     egui::Frame::NONE
         .fill(theme::bg_popover())
         .stroke(egui::Stroke::new(1.0, theme::border_popover()))
@@ -40,6 +40,7 @@ impl App {
         let mut open = true;
         let mut close_clicked = false;
         let mut copy = false;
+        let mut translate_clicked = false;
         let mut pin = false;
         let mut panel_rect = None;
         if let Some(panel) = self.ocr_panel.as_mut() {
@@ -105,36 +106,35 @@ impl App {
                     ui.add_space(8.0);
                     let text_frame = egui::Frame::NONE
                         .fill(theme::bg_input())
-                        .stroke(egui::Stroke::new(1.0, theme::border_input()))
                         .corner_radius(theme::cr(6))
                         .inner_margin(8.0);
-                    let text_resp = text_frame
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(190.0)
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::TextEdit::multiline(&mut panel.text)
-                                            .frame(egui::Frame::NONE)
-                                            .desired_width(f32::INFINITY)
-                                            .desired_rows(8)
-                                            .hint_text(padada_core::i18n::tr(
-                                                lang,
-                                                "识别结果可编辑",
-                                                "Recognition text is editable",
-                                            )),
-                                    )
-                                })
-                                .inner
-                        })
-                        .inner;
+                    let frame_resp = text_frame.show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(190.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut panel.text)
+                                        .frame(egui::Frame::NONE)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(8)
+                                        .hint_text(padada_core::i18n::tr(
+                                            lang,
+                                            "识别结果可编辑",
+                                            "Recognition text is editable",
+                                        )),
+                                )
+                            })
+                            .inner
+                    });
+                    let text_resp = frame_resp.inner;
+                    let outer = frame_resp.response.rect;
                     let (stroke_w, stroke_color) = if text_resp.has_focus() {
                         (1.5, theme::border_focus())
                     } else {
                         (1.0, theme::border_input())
                     };
                     ui.painter().rect_stroke(
-                        text_resp.rect,
+                        outer,
                         theme::cr(6),
                         egui::Stroke::new(stroke_w, stroke_color),
                         egui::StrokeKind::Inside,
@@ -151,6 +151,17 @@ impl App {
                         .clicked()
                         {
                             copy = true;
+                        }
+                        if widgets::button_enabled(
+                            ui,
+                            padada_core::i18n::tr(lang, "翻译", "Translate"),
+                            widgets::ButtonVariant::Secondary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            translate_clicked = true;
                         }
                         if widgets::button_enabled(
                             ui,
@@ -215,6 +226,12 @@ impl App {
                         padada_core::i18n::tr(lang, "复制失败", "Copy failed")
                     )),
                 }
+            }
+        }
+        if translate_clicked {
+            if let Some(panel) = self.ocr_panel.take() {
+                self.ocr_panel_rect = None;
+                self.start_translate_text(ctx, &panel.text);
             }
         }
         if pin {
