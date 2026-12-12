@@ -210,21 +210,23 @@ fn blend_over(fg: Color32, bg: Color32, a: f32) -> Color32 {
 /// （真机 `[11:55:59] 缺少必填字段: accessKeyId, secretAccessKey,`
 /// 换行后 `accountId, bucket` 与 `缺少` 左对齐）。早先顶格回绕，续行会跑到
 /// `[` 下面，和真机差一条时间戳的宽度。
-pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
+pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
+    let p = ui.painter();
     p.rect_filled(rect, cr(6), theme::log_bg());
     let inset = 7.0;
     let avail = rect.width() - 14.0;
-    let mut y = rect.min.y + 7.0;
+    // 先排版：悬挂缩进（续行对齐到时间戳之后）。
+    let mut rows = Vec::new();
+    let mut total = 0.0f32;
     for line in lines {
-        // `[HH:MM:SS] ` 前缀：悬挂缩进的宽度就是它的墨迹宽度。
         let (prefix, rest) = match line.find("] ") {
             Some(i) => line.split_at(i + 2),
             None => ("", line.as_str()),
         };
-        let mut x0 = rect.min.x + inset;
-        let mut first_w = avail;
+        let mut pw = 0.0;
+        let mut pg = None;
         if !prefix.is_empty() {
-            let pg = p.ctx().fonts_mut(|f| {
+            let g = p.ctx().fonts_mut(|f| {
                 f.layout(
                     prefix.to_owned(),
                     theme::text_caption_mono(),
@@ -232,24 +234,54 @@ pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
                     f32::INFINITY,
                 )
             });
-            let pw = pg.size().x;
-            p.galley(pos2(x0, y), pg, theme::status_warn());
-            x0 += pw;
-            first_w -= pw;
+            pw = g.size().x;
+            pg = Some(g);
         }
-        // 整段按「去掉前缀后的可用宽」排版，然后整体画在 x0：
-        // 首行紧跟时间戳，续行左沿也落在 x0 —— 这就是悬挂缩进。
         let g = p.ctx().fonts_mut(|f| {
             f.layout(
                 rest.to_owned(),
                 theme::text_caption_mono(),
                 theme::status_warn(),
-                first_w.max(40.0),
+                (avail - pw).max(40.0),
             )
         });
-        p.galley(pos2(x0, y), g.clone(), theme::status_warn());
-        y += g.size().y + 2.0;
+        let h = g.size().y + 2.0;
+        total += h;
+        rows.push((pg, g, pw, h));
     }
+    let view_h = (rect.height() - 14.0).max(1.0);
+    let max_off = (total - view_h).max(0.0);
+    let key = egui::Id::unique(("ih-log-scroll", id));
+    let (mut offset, last_count): (f32, usize) = ui
+        .ctx()
+        .data(|d| d.get_temp(key))
+        .unwrap_or((max_off, 0));
+    // 新日志到达时自动贴底；否则保留用户滚动位置。
+    if lines.len() != last_count {
+        offset = max_off;
+    }
+    if ui.rect_contains_pointer(rect) {
+        let delta = ui.input(|i| i.smooth_scroll_delta.y);
+        if delta.abs() > 0.0 {
+            offset = (offset - delta).clamp(0.0, max_off);
+        }
+    }
+    let clip = ui.painter().with_clip_rect(rect.shrink(1.0));
+    let mut y = rect.min.y + 7.0 - offset;
+    for (pg, g, pw, h) in rows {
+        if y + h >= rect.min.y && y <= rect.max.y {
+            if let Some(pg) = pg {
+                clip.galley(pos2(rect.min.x + inset, y), pg, theme::status_warn());
+            }
+            clip.galley(
+                pos2(rect.min.x + inset + pw, y),
+                g,
+                theme::status_warn(),
+            );
+        }
+        y += h;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(key, (offset, lines.len())));
 }
 
 /// 眼睛图标（显示/隐藏密钥）：**全项目唯一实现**。

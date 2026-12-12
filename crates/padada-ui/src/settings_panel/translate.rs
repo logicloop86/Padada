@@ -41,67 +41,24 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         (rect, p)
     };
 
-    // ---------------- 卡 1：词典模式 ----------------
-    {
-        let (rect, p) = card(ui, 84.0);
-        let on = view.settings.translate.dictionary_mode;
-        widgets::text_ink_left(
-            &p,
-            Rect::from_min_max(
-                pos2(rect.min.x + PAD_X, rect.min.y + 9.5),
-                pos2(rect.max.x - 70.0, rect.min.y + 29.5),
-            ),
-            tr(lang, "词典模式", "Dictionary mode"),
-            theme::text_body_medium(),
-            theme::text(),
-            f32::INFINITY,
-        );
-        let subs: [&str; 2] = match lang {
-            padada_core::i18n::Lang::Zh => [
-                "开启后，截图翻译识别出单个英文单词时，显示词条、音标、释义、例句",
-                "和难度",
-            ],
-            padada_core::i18n::Lang::En => [
-                "When on, translating a single English word shows the entry, phonetics,",
-                "meanings, examples and level",
-            ],
-        };
-        for (i, line) in subs.iter().enumerate() {
-            widgets::text_ink_left(
-                &p,
-                Rect::from_min_max(
-                    pos2(rect.min.x + PAD_X, rect.min.y + 33.0 + i as f32 * 14.0),
-                    pos2(rect.max.x - 70.0, rect.min.y + 49.0 + i as f32 * 14.0),
-                ),
-                line,
-                theme::text_caption(),
-                theme::text_desc(),
-                f32::INFINITY,
-            );
-        }
-        let trect = Rect::from_center_size(
-            pos2(rect.max.x - 14.0 - 22.0, rect.center().y),
-            vec2(TOGGLE_W, TOGGLE_H),
-        );
-        let mut dict_on = on;
-        if widgets::toggle_at(ui, trect, "tr-dict", &mut dict_on) {
-            view.settings.translate.dictionary_mode = dict_on;
-            actions.push(SettingsAction::TranslateChanged);
-        }
-    }
-
-    ui.add_space(GAP);
-
-    // ---------------- 卡 2..8：提供商 ----------------
-    for (idx, prov) in T::providers().iter().enumerate() {
+    // ---------------- 提供商：Apple 仅 macOS；词典模式未接通，整块隐藏 ----------------
+    let providers: Vec<&T::Provider> = T::providers()
+        .iter()
+        .filter(|p| view.window_controls_left || p.id != "apple")
+        .collect();
+    for (idx, prov) in providers.iter().enumerate() {
+        let prov = *prov;
+        // 草稿：字段/开关改动只留在本地，点「保存」才写回 settings。
         let mut form = view.settings.translate.form(prov.id);
+        let saved = view.settings.translate.form(prov.id);
+        let mut dirty = form != saved;
         let has_fields = !prov.fields.is_empty();
         // 展开高度只由字段数决定：48（标题区）+ 28n（框 23 + 间距 5）+ 21 + 20（按钮）+ 12
         // = 28n + 96。n=3 → 180，与真机 DeepSeek 卡 339..519 一致；n=2 → 152。
         let h = if has_fields && form.expanded {
             28.0 * prov.fields.len() as f32 + 96.0
-        } else if idx == 0 {
-            64.0 // Apple Translation（折叠态带一行说明）
+        } else if prov.desc(lang).is_some() && !has_fields {
+            64.0 // 带一行说明的折叠卡
         } else {
             60.0
         };
@@ -159,13 +116,19 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         let fold = widgets::fold_header(ui, &geom, &head, prov.id, &mut en);
         if fold.toggled && has_fields {
             form.expanded = !form.expanded;
-            view.settings.translate.forms.insert(prov.id.to_owned(), form.clone());
+            // 展开/收起是纯 UI 状态，立即落盘；只写 expanded，不能把草稿字段一起保存。
+            let saved = view
+                .settings
+                .translate
+                .forms
+                .entry(prov.id.to_owned())
+                .or_default();
+            saved.expanded = form.expanded;
             actions.push(SettingsAction::TranslateChanged);
         }
         if fold.toggle_changed {
             form.enabled = en;
-            view.settings.translate.forms.insert(prov.id.to_owned(), form.clone());
-            actions.push(SettingsAction::TranslateChanged);
+            dirty = true;
         }
 
         // 展开：字段 + 「清空 / 保存」
@@ -206,8 +169,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 };
                 if resp.changed() || val != form.value(f.key) {
                     form.values.insert(f.key.to_owned(), val);
-                    view.settings.translate.forms.insert(prov.id.to_owned(), form.clone());
-                    actions.push(SettingsAction::TranslateChanged);
+                    dirty = true;
                 }
                 cursor_y += 23.0 + 5.0;
             }
@@ -225,17 +187,19 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             );
             if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {
                 form.clear();
-                view.settings.translate.forms.insert(prov.id.to_owned(), form.clone());
-                actions.push(SettingsAction::TranslateChanged);
+                dirty = true;
             }
-            // 真机「保存」在这里**恒为启用态**（有底、亮字）：缺 api_key 也不置灰，
-            // 与图床页「缺必填就置灰」不同，这一点已用 4x 放大图确认，不要"统一"成禁用。
-            if widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), true) {
+            // 草稿有改动时「保存」才进入激活态；点击后写回并落盘。
+            if widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), dirty) {
+                view.settings
+                    .translate
+                    .forms
+                    .insert(prov.id.to_owned(), form.clone());
                 actions.push(SettingsAction::TranslateChanged);
             }
         }
 
-        if idx + 1 < T::providers().len() {
+        if idx + 1 < providers.len() {
             ui.add_space(GAP);
         }
     }

@@ -7,9 +7,13 @@ use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};
 use crate::theme::{self, cr};
 use crate::widgets;
 
-use super::SettingsView;
+use super::{SettingsAction, SettingsView};
 
-pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
+pub(super) fn about(
+    ui: &mut Ui,
+    view: &SettingsView,
+    actions: &mut Vec<SettingsAction>,
+) {
     let lang = view.settings.lang;
     ui.spacing_mut().item_spacing.y = 0.0;
 
@@ -20,7 +24,7 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
     const LIST_TOP: f32 = 100.0;
     // Step 1 起全站卡片统一 grid::card_width（上限 620）；旧真机本页 706/434 已废止。
     let w = crate::layout::grid::card_width(ui.available_width());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 444.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 272.0), Sense::hover());
     let p = ui.painter().clone();
     let (x0, y0) = (rect.min.x, rect.min.y);
 
@@ -111,6 +115,47 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
             theme::text_dim(),
             w - 130.0 - 15.0,
         );
+        // 版本 / 数据目录整行可点：复制版本信息 / 打开数据目录。
+        let row_rect = Rect::from_min_size(pos2(x0, top), vec2(w, h));
+        let resp = ui
+            .interact(row_rect, ui.scope_id().with(("about-row", i)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.hovered() {
+            p.rect_filled(
+                row_rect.shrink2(vec2(1.0, 1.0)),
+                egui::CornerRadius::from(6),
+                theme::tile_hover(),
+            );
+            // 悬停底压在文字下会盖住它，重画一次文字。
+            widgets::text_ink_left(
+                &p,
+                Rect::from_min_max(pos2(x0 + 14.0, cy - 6.0), pos2(x0 + 120.0, cy + 12.0)),
+                label,
+                theme::text_body_medium(),
+                theme::text_primary(),
+                f32::INFINITY,
+            );
+            widgets::text_ink_right(
+                &p,
+                Rect::from_min_max(pos2(x0 + 130.0, cy - 6.0), pos2(x0 + w - 15.0, cy + 10.0)),
+                value,
+                theme::text_body(),
+                theme::text_secondary(),
+                w - 130.0 - 15.0,
+            );
+        }
+        if resp.clicked() {
+            if i == 0 {
+                actions.push(SettingsAction::CopyText(format!(
+                    "{}
+v{}",
+                    brand::display(lang),
+                    view.version
+                )));
+            } else {
+                actions.push(SettingsAction::OpenDataDir);
+            }
+        }
     }
 
     // ---- 错误日志卡
@@ -132,5 +177,42 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
         theme::text_dim(),
         f32::INFINITY,
     );
-    widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_dim());
+    widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_secondary());
+    let log_resp = ui
+        .interact(c3, ui.scope_id().with("about-log"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if log_resp.hovered() {
+        widgets::paint_card(&p, c3, crate::layout::grid::RADIUS_LG);
+        p.rect_filled(
+            c3.shrink2(vec2(1.0, 1.0)),
+            egui::CornerRadius::from(10),
+            theme::tile_hover(),
+        );
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(x0 + 14.0, c3.center().y - 6.0),
+                pos2(x0 + w - 180.0, c3.center().y + 12.0),
+            ),
+            tr(lang, "错误日志", "Error log"),
+            theme::text_body_medium(),
+            theme::text_primary(),
+            f32::INFINITY,
+        );
+        widgets::text_ink_right(
+            &p,
+            Rect::from_min_max(
+                pos2(x0 + 14.0, c3.center().y - 6.0),
+                pos2(x0 + w - 28.0, c3.center().y + 10.0),
+            ),
+            tr(lang, "打开日志目录", "Open log folder"),
+            theme::text_body(),
+            theme::text_secondary(),
+            f32::INFINITY,
+        );
+        widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_primary());
+    }
+    if log_resp.clicked() {
+        actions.push(SettingsAction::OpenLogDir);
+    }
 }

@@ -85,12 +85,12 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     // （真机是 SwiftUI 自动换行，宽度一变换行点就变；这里窗口宽度固定 760）。
     let subs = match lang {
         padada_core::i18n::Lang::Zh => [
-            "开启后上传完成自动复制 Markdown 图片格式 ([![链接])，关闭则复制",
+            "开启后上传完成自动复制 Markdown 图片格式 ![链接](图片地址)，关闭则复制",
             "普通 URL。历史面板中，点击云图片按此设置复制，也可用悬浮按钮选",
             "择 MD 或普通链接",
         ],
         padada_core::i18n::Lang::En => [
-            "When on, an upload copies a Markdown image ([![link]); when off it",
+            "When on, an upload copies a Markdown image ![alt](url); when off it",
             "copies the plain URL. In the history panel, clicking a cloud image",
             "uses this setting; the floating button also lets you pick MD or URL.",
         ],
@@ -320,6 +320,12 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         bx -= save_w + 9.0;
         let clear_w = 42.0;
         let clear_rect = Rect::from_min_size(pos2(bx - clear_w, sy - bh / 2.0), vec2(clear_w, bh));
+        bx -= clear_w + 9.0;
+        let test_w = 42.0;
+        let test_rect = Rect::from_min_size(pos2(bx - test_w, sy - bh / 2.0), vec2(test_w, bh));
+        if widgets::ih_button(ui, test_rect, tr(lang, "测试", "Test"), valid) {
+            actions.push(SettingsAction::ImageHostTest(prov));
+        }
 
         if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {
             view.settings.imagehost.form_mut(prov).clear();
@@ -361,6 +367,6 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             ),
         );
         let log = view.settings.imagehost.log_of(prov.id()).to_vec();
-        widgets::log_box(&p, log_rect, &log);
+        widgets::log_box(ui, prov.id(), log_rect, &log);
     }
 }

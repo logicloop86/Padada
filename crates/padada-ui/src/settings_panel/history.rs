@@ -32,7 +32,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     }
 
     widgets::card_w(ui, card_w, |ui| {
-        widgets::row_toggle_h2(
+        if widgets::row_toggle_h2(
             ui,
             tr(lang, "缓存截图", "Cache captures"),
             Some(tr(
@@ -44,7 +44,9 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             h::TITLE_CY,
             h::SUB_CY,
             &mut view.settings.history_enabled,
-        );
+        ) {
+            actions.push(SettingsAction::HistorySettingsChanged);
+        }
         let row = widgets::SliderRow {
             title: tr(lang, "图片与媒体历史数量", "Image & media history"),
             value: view.settings.history_limit as f32,
@@ -62,7 +64,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             actions.push(SettingsAction::HistoryLimit);
         }
 
-        widgets::row_toggle_h2(
+        if widgets::row_toggle_h2(
             ui,
             tr(lang, "记录剪贴板文本与文件", "Record clipboard text & files"),
             Some(tr(
@@ -74,7 +76,9 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             h::TITLE_CY,
             h::SUB_CY,
             &mut view.settings.history_clipboard,
-        );
+        ) {
+            actions.push(SettingsAction::HistorySettingsChanged);
+        }
 
         let row = widgets::SliderRow {
             title: tr(lang, "文本 / 文件历史数量", "Text / file history"),
@@ -117,7 +121,11 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         widgets::text_ink_centered(
             ui.painter(),
             notch_chip,
-            tr(lang, "刘海", "Notch"),
+            if view.window_controls_left {
+                tr(lang, "刘海", "Notch")
+            } else {
+                tr(lang, "顶部停靠条", "Top dock")
+            },
             theme::text_caption(),
             egui::Color32::WHITE,
             60.0,
@@ -154,14 +162,18 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ),
         tr(
             lang,
-            "选择通过弹窗或刘海查看历史记录",
-            "Choose popup or notch to browse history",
+            if view.window_controls_left {
+                "选择通过弹窗或刘海查看历史记录"
+            } else {
+                "选择通过弹窗或顶部停靠条查看历史记录"
+            },
+            "Choose popup or top dock to browse history",
         ),
         theme::font(theme::size::SUB),
         theme::text_dim(),
         f32::INFINITY,
     );
-    crate::history_preview::show(p, card2);
+    crate::history_preview::show(p, card2, notch);
 
     // ================= 卡 3：最近截图列表 =================
     ui.add_space(12.0);
@@ -173,7 +185,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         .filter(|e| {
             view.history_kind.map_or(true, |k| e.kind == k)
                 && (query.is_empty()
-                    || e.time_label().to_lowercase().contains(&query)
+                    || padada_core::history::format_time_offset(
+                        e.created_at,
+                        view.local_offset_secs,
+                    )
+                    .to_lowercase()
+                    .contains(&query)
                     || format!("{}x{}", e.width, e.height).contains(&query)
                     || format!("{} × {}", e.width, e.height).contains(&query)
                     || e.path
@@ -270,13 +287,11 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter()
             .rect_filled(lock, egui::CornerRadius::from(5), theme::tile_hover());
     }
-    widgets::text_ink_centered(
+    paint_lock_icon(
         p,
         lock,
-        if locked { "锁" } else { "开" },
-        theme::text_caption(),
-        if locked { egui::Color32::WHITE } else { theme::text_dim() },
-        22.0,
+        if locked { theme::text_on_accent() } else { theme::text_secondary() },
+        locked,
     );
     if resp
         .on_hover_text(tr(lang, "锁定历史：暂停新增", "Lock history: pause new entries"))
@@ -317,10 +332,42 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             pos2(card3.right() - h::LIST_PAD - 56.0, card3.top() + 10.0),
             vec2(56.0, 24.0),
         );
+        let confirm_id = egui::Id::unique("history-clear-confirm");
+        let pending: Option<std::time::Instant> = ui
+            .ctx()
+            .data(|d| d.get_temp::<Option<std::time::Instant>>(confirm_id))
+            .flatten();
+        let confirm = pending
+            .filter(|t| t.elapsed() < std::time::Duration::from_secs(4))
+            .is_some();
+        if pending.is_some() && !confirm {
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(confirm_id, None::<std::time::Instant>));
+        }
         let resp = ui.interact(clear, ui.scope_id().with("history-clear"), Sense::click());
-        widgets::paint_chip(p, clear, tr(lang, "清空", "Clear"), resp.hovered());
+        if confirm {
+            p.rect_filled(clear, egui::CornerRadius::from(5), theme::danger_bg());
+            widgets::text_ink_centered(
+                p,
+                clear,
+                tr(lang, "确认清空", "Confirm"),
+                theme::text_caption(),
+                theme::danger_fg(),
+                clear.width(),
+            );
+        } else {
+            widgets::paint_chip(p, clear, tr(lang, "清空", "Clear"), resp.hovered());
+        }
         if resp.clicked() {
-            actions.push(SettingsAction::ClearHistory);
+            if confirm {
+                actions.push(SettingsAction::ClearHistory);
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(confirm_id, None::<std::time::Instant>));
+            } else {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(confirm_id, Some(std::time::Instant::now()))
+                });
+            }
         }
 
         let all = view.history_selected.len() >= rows;
@@ -489,9 +536,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             p,
             Rect::from_min_max(
                 pos2(tx, row.top() + 14.0),
-                pos2(row.right() - 248.0, row.top() + 32.0),
+                pos2(row.right() - 120.0, row.top() + 32.0),
             ),
-            &entry.time_label(),
+            &padada_core::history::format_time_offset(
+                entry.created_at,
+                view.local_offset_secs,
+            ),
             theme::text_body(),
             theme::text(),
             f32::INFINITY,
@@ -500,7 +550,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             p,
             Rect::from_min_max(
                 pos2(tx, row.top() + 34.0),
-                pos2(row.right() - 248.0, row.top() + 52.0),
+                pos2(row.right() - 120.0, row.top() + 52.0),
             ),
             &if file_row {
                 entry
@@ -517,33 +567,52 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             f32::INFINITY,
         );
 
-        let star = if entry.starred { "★" } else { "☆" };
-        let labels = [
-            (tr(lang, "复制", "Copy"), 0u8),
-            (tr(lang, "编辑", "Edit"), 1),
-            (tr(lang, "删除", "Delete"), 2),
-            (star, 3u8),
+        let btn = 24.0;
+        let gap = 4.0;
+        let n_btn = 4.0;
+        let right = row.right() - h::LIST_PAD;
+        let actions_list = [
+            HistAction::Copy,
+            HistAction::Edit,
+            HistAction::Delete,
+            HistAction::Star(entry.starred),
         ];
-        for (j, (label, kind)) in labels.iter().enumerate() {
-            let btn = Rect::from_min_size(
+        for (idx, kind) in actions_list.iter().enumerate() {
+            let r = Rect::from_min_size(
                 pos2(
-                    row.right() - h::LIST_PAD - (3 - j) as f32 * (h::LIST_BTN_W + 6.0),
-                    row.center().y - h::LIST_BTN_H / 2.0,
+                    right - n_btn * btn - (n_btn - 1.0) * gap + idx as f32 * (btn + gap),
+                    row.center().y - btn / 2.0,
                 ),
-                vec2(h::LIST_BTN_W, h::LIST_BTN_H),
+                vec2(btn, btn),
             );
+            let tip = match kind {
+                HistAction::Copy => tr(lang, "复制", "Copy"),
+                HistAction::Edit => tr(lang, "编辑", "Edit"),
+                HistAction::Delete => tr(lang, "删除", "Delete"),
+                HistAction::Star(true) => tr(lang, "取消星标", "Unstar"),
+                HistAction::Star(false) => tr(lang, "星标", "Star"),
+            };
             let resp = ui.interact(
-                btn,
-                ui.scope_id().with(("history-btn", &entry.id, *kind)),
+                r,
+                ui.scope_id().with(("history-btn", &entry.id, idx)),
                 Sense::click(),
-            );
-            widgets::paint_chip(p, btn, label, resp.hovered());
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tip);
+            if resp.hovered() {
+                p.rect_filled(r, egui::CornerRadius::from(5), theme::tile_hover());
+            }
+            paint_history_icon(p, r, *kind);
             if resp.clicked() {
                 match kind {
-                    0 => actions.push(SettingsAction::CopyHistory(entry.id.clone())),
-                    1 => actions.push(SettingsAction::EditHistory(entry.id.clone())),
-                    2 => actions.push(SettingsAction::DeleteHistory(entry.id.clone())),
-                    _ => actions.push(SettingsAction::ToggleHistoryStar(entry.id.clone())),
+                    HistAction::Copy => actions.push(SettingsAction::CopyHistory(entry.id.clone())),
+                    HistAction::Edit => actions.push(SettingsAction::EditHistory(entry.id.clone())),
+                    HistAction::Delete => {
+                        actions.push(SettingsAction::DeleteHistory(entry.id.clone()))
+                    }
+                    HistAction::Star(_) => {
+                        actions.push(SettingsAction::ToggleHistoryStar(entry.id.clone()))
+                    }
                 }
             }
         }
@@ -556,5 +625,93 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 egui::Stroke::new(1.0, theme::row_sep()),
             );
         }
+    }
+}
+#[derive(Clone, Copy)]
+enum HistAction {
+    Copy,
+    Edit,
+    Delete,
+    Star(bool),
+}
+
+/// 历史行尾的矢量图标（复制 / 编辑 / 删除 / 星标），24×24 内居中。
+fn paint_history_icon(p: &egui::Painter, rect: Rect, kind: HistAction) {
+    let c = rect.center();
+    let color = match kind {
+        HistAction::Delete => theme::danger_fg(),
+        HistAction::Star(true) => theme::warning_fg(),
+        HistAction::Star(false) => theme::text_secondary(),
+        _ => theme::text_secondary(),
+    };
+    let s = egui::Stroke::new(1.2, color);
+    match kind {
+        HistAction::Copy => {
+            let a = Rect::from_min_size(pos2(c.x - 5.0, c.y - 4.0), vec2(8.0, 9.0));
+            let b = Rect::from_min_size(pos2(c.x - 1.0, c.y - 6.0), vec2(8.0, 9.0));
+            p.rect_stroke(a, egui::CornerRadius::from(2), s, egui::StrokeKind::Inside);
+            p.rect_stroke(b, egui::CornerRadius::from(2), s, egui::StrokeKind::Inside);
+        }
+        HistAction::Edit => {
+            p.line_segment([pos2(c.x - 5.0, c.y + 5.0), pos2(c.x + 4.0, c.y - 4.0)], s);
+            p.line_segment([pos2(c.x + 2.0, c.y - 6.0), pos2(c.x + 6.0, c.y - 2.0)], s);
+        }
+        HistAction::Delete => {
+            p.line_segment([pos2(c.x - 5.0, c.y - 3.0), pos2(c.x + 5.0, c.y - 3.0)], s);
+            p.rect_stroke(
+                Rect::from_min_size(pos2(c.x - 3.5, c.y - 1.0), vec2(7.0, 8.0)),
+                egui::CornerRadius::from(1),
+                s,
+                egui::StrokeKind::Inside,
+            );
+        }
+        HistAction::Star(_) => {
+            let mut pts = Vec::with_capacity(10);
+            for i in 0..10 {
+                let r = if i % 2 == 0 { 6.0 } else { 2.6 };
+                let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+                pts.push(pos2(c.x + r * a.cos(), c.y + r * a.sin()));
+            }
+            if matches!(kind, HistAction::Star(true)) {
+                // 五角星是凹多边形：从中心三角化后逐块填充。
+                for i in 0..10 {
+                    p.add(egui::Shape::convex_polygon(
+                        vec![c, pts[i], pts[(i + 1) % 10]],
+                        color,
+                        egui::Stroke::NONE,
+                    ));
+                }
+            } else {
+                p.add(egui::Shape::closed_line(pts, s));
+            }
+        }
+    }
+}
+
+/// 锁 / 解锁图标（矢量，替代中文「锁/开」）。
+fn paint_lock_icon(p: &egui::Painter, rect: Rect, color: egui::Color32, locked: bool) {
+    let c = rect.center();
+    let s = egui::Stroke::new(1.3, color);
+    p.rect_stroke(
+        Rect::from_min_size(pos2(c.x - 4.5, c.y - 1.0), vec2(9.0, 7.0)),
+        egui::CornerRadius::from(2),
+        s,
+        egui::StrokeKind::Inside,
+    );
+    let arc_center = pos2(c.x, c.y - 1.0);
+    let (a0, a1) = if locked {
+        (std::f32::consts::PI, std::f32::consts::TAU)
+    } else {
+        (std::f32::consts::PI * 0.85, std::f32::consts::PI * 1.55)
+    };
+    let steps = 10;
+    let mut prev = None;
+    for i in 0..=steps {
+        let a = a0 + (a1 - a0) * i as f32 / steps as f32;
+        let pt = pos2(arc_center.x + 3.2 * a.cos(), arc_center.y + 3.2 * a.sin());
+        if let Some(q) = prev {
+            p.line_segment([q, pt], s);
+        }
+        prev = Some(pt);
     }
 }

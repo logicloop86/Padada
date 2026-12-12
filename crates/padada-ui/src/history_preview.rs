@@ -15,20 +15,28 @@ use crate::theme::{self, cr};
 /// 在卡 2 里画出「屏幕 + 黑面板 + 两行药丸」。
 ///
 /// `card` 是卡 2 的外框（含描边），屏幕从 `SCREEN_DY` 一直贴到卡底。
-pub fn show(p: &Painter, card: Rect) {
+pub fn show(p: &Painter, card: Rect, notch: bool) {
     let screen = Rect::from_min_max(
         pos2(card.left() + 1.0, card.top() + L::SCREEN_DY),
         pos2(card.right() - 1.0, card.bottom() - 1.0),
     );
     p.rect_filled(screen, L::SCREEN_RADIUS, theme::history_screen());
 
-    let panel = Rect::from_min_size(
-        pos2(
-            screen.center().x - L::PANEL_W / 2.0,
-            screen.bottom() - L::PANEL_BOTTOM - L::PANEL_H,
-        ),
-        vec2(L::PANEL_W, L::PANEL_H),
-    );
+    // 弹窗：浮在屏幕中下方；顶部停靠条/刘海：贴屏幕顶部的一条宽面板。
+    let panel = if notch {
+        Rect::from_min_size(
+            pos2(screen.left() + 10.0, screen.top() + 8.0),
+            vec2(screen.width() - 20.0, L::PANEL_H * 0.62),
+        )
+    } else {
+        Rect::from_min_size(
+            pos2(
+                screen.center().x - L::PANEL_W / 2.0,
+                screen.bottom() - L::PANEL_BOTTOM - L::PANEL_H,
+            ),
+            vec2(L::PANEL_W, L::PANEL_H),
+        )
+    };
     p.rect_filled(panel, L::PANEL_RADIUS, theme::history_panel());
 
     for (i, (dx, w)) in L::PILL_ROW1.iter().enumerate() {

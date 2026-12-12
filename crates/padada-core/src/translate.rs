@@ -197,7 +197,7 @@ pub fn providers() -> &'static [Provider] {
 }
 
 /// 单家提供商的界面状态。
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProviderForm {
     /// 缺省 false：手写/旧版 settings.json 里只写了 expanded 时不能让整条反序列化失败，
