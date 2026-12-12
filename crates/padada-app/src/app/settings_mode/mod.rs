@@ -456,6 +456,8 @@ impl App {
                     ctx.request_repaint();
                 }
                 SettingsAction::ShortcutRecord(action) => {
+                    // 开始录制前丢掉旧的钩子双击缓存，避免录到一个陈旧按键。
+                    self.pending_mod_tap = None;
                     if self.recording == Some(action) {
                         self.recording = None;
                     } else {
@@ -669,6 +671,10 @@ impl App {
     }
 
     fn double_mod_record(&mut self, ctx: &egui::Context) -> Option<Trigger> {
+        // 平台钩子能看见 Win 键，优先用它上报的双击修饰位。
+        if let Some(bits) = self.pending_mod_tap.take() {
+            return Some(Trigger::DoubleMod(bits));
+        }
         let m = ctx.input(|i| i.modifiers);
         // Windows 上 Ctrl 会同时置 ctrl 与 command；存 META 才能与出厂默认
         // 的「双击 ⌘」显示一致。macOS 上 ctrl 与 command 是两个键，分开存。

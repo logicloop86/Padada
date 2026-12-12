@@ -52,3 +52,11 @@ fn 标签可读() {
     assert_eq!(t.label(Lang::Zh), "⇧⌘4");
     assert_eq!(Trigger::DoubleMod(MOD_META).label(Lang::Zh), "双击 ⌘");
 }
+
+#[test]
+fn win_double_modifier_round_trips() {
+    use super::*;
+    let trigger = Trigger::DoubleMod(MOD_WIN);
+    assert_eq!(trigger.to_id(), "double:win");
+    assert_eq!(Trigger::parse("double:win"), Some(trigger));
+}

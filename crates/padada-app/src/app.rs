@@ -61,6 +61,8 @@ pub struct App {
     hotkey_wake: Arc<dyn Fn() + Send + Sync>,
     /// 上一次真正注册到系统的绑定，避免滑块每动一下都重注册。
     pub(crate) hotkey_bound: std::collections::BTreeMap<String, String>,
+    /// 平台钩子最近一次双击修饰键（设置页录制用）。
+    pub(crate) pending_mod_tap: Option<u8>,
     pub(crate) tray: TrayControl,
     pub(crate) tray_events: Receiver<padada_platform::tray::TrayAction>,
     pub(crate) settings: Settings,
@@ -374,6 +376,7 @@ impl App {
             hotkeys: None,
             hotkey_wake,
             hotkey_bound: settings.shortcuts.clone(),
+            pending_mod_tap: None,
             tray,
             tray_events,
             tool: Tool::Rect,
@@ -632,10 +635,32 @@ impl padada_shell::App for App {
         padada_shell::set_root_hidden(matches!(self.mode, Mode::Hidden));
         self.start_hotkeys();
         let mut hotkey_batch = Vec::new();
+        let mut hotkey_errors = Vec::new();
         if let Some(hotkeys) = self.hotkeys.as_ref() {
             while let Ok(ev) = hotkeys.events.try_recv() {
                 hotkey_batch.push(ev);
             }
+            while let Ok(tap) = hotkeys.mod_taps.try_recv() {
+                self.pending_mod_tap = Some(tap);
+            }
+            while let Ok(err) = hotkeys.errors.try_recv() {
+                hotkey_errors.push(err);
+            }
+        }
+        for err in hotkey_errors {
+            let lang = self.settings.lang;
+            let name = padada_core::shortcut::Action::ALL
+                .iter()
+                .find(|a| a.id() == err.action_id)
+                .map(|a| a.name(lang))
+                .unwrap_or("快捷键");
+            let keys = padada_core::shortcut::Trigger::parse(&err.trigger)
+                .map(|t| t.label_platform(lang, cfg!(target_os = "macos")))
+                .unwrap_or(err.trigger);
+            self.toast(format!(
+                "{name} {keys} {}",
+                padada_core::i18n::tr(lang, "注册失败，可能被其它程序占用", "could not be registered (already in use)")
+            ));
         }
         for ev in hotkey_batch {
             if !self.image_picker.is_pending() {

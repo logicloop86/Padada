@@ -7,6 +7,8 @@ pub const MOD_ALT: u8 = 2;
 pub const MOD_SHIFT: u8 = 4;
 /// macOS 的 ⌘ / Windows 的 Win 键
 pub const MOD_META: u8 = 8;
+/// Windows 键（Super）。macOS 不使用。
+pub const MOD_WIN: u8 = 16;
 
 /// 键位。只列截图工具真正用得上的键，不做全键盘枚举。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +55,9 @@ impl Trigger {
                 if mods & MOD_SHIFT != 0 {
                     prefix.push_str("shift+");
                 }
+                if mods & MOD_WIN != 0 {
+                    prefix.push_str("win+");
+                }
                 if mods & MOD_META != 0 {
                     prefix.push_str("cmd+");
                 }
@@ -74,6 +79,7 @@ impl Trigger {
                 "alt" => mods |= MOD_ALT,
                 "shift" => mods |= MOD_SHIFT,
                 "cmd" | "meta" => mods |= MOD_META,
+                "win" | "super" => mods |= MOD_WIN,
                 other => key = parse_key_token(other),
             }
         }
@@ -98,6 +104,9 @@ impl Trigger {
                 }
                 if mods & MOD_SHIFT != 0 {
                     out.push('⇧');
+                }
+                if mods & MOD_WIN != 0 {
+                    out.push('⊞');
                 }
                 if mods & MOD_META != 0 {
                     out.push('⌘');
@@ -134,6 +143,9 @@ impl Trigger {
                 if mods & MOD_SHIFT != 0 {
                     parts.push("Shift");
                 }
+                if mods & MOD_WIN != 0 {
+                    parts.push("Win");
+                }
                 let mut out = String::new();
                 for p in parts {
                     out.push_str(p);
@@ -165,6 +177,9 @@ impl Trigger {
                 if mods & MOD_SHIFT != 0 {
                     out.push('+');
                 }
+                if mods & MOD_WIN != 0 {
+                    out.push('⊞');
+                }
                 out.push_str(&win_key_glyph(key));
                 out
             }
@@ -182,6 +197,7 @@ fn mod_token(m: u8) -> &'static str {
         MOD_CTRL => "ctrl",
         MOD_ALT => "alt",
         MOD_SHIFT => "shift",
+        MOD_WIN => "win",
         _ => "meta",
     }
 }
@@ -192,6 +208,7 @@ fn parse_mod_token(s: &str) -> Option<u8> {
         "alt" => MOD_ALT,
         "shift" => MOD_SHIFT,
         "meta" | "cmd" => MOD_META,
+        "win" | "super" => MOD_WIN,
         _ => return None,
     })
 }
@@ -201,6 +218,7 @@ fn mod_glyphs(m: u8, _lang: Lang) -> &'static str {
         MOD_CTRL => "⌃",
         MOD_ALT => "⌥",
         MOD_SHIFT => "⇧",
+        MOD_WIN => "⊞",
         _ => "⌘",
     }
 }
@@ -287,6 +305,7 @@ fn win_mod_name(m: u8) -> &'static str {
         MOD_CTRL | MOD_META => "Ctrl",
         MOD_ALT => "Alt",
         MOD_SHIFT => "Shift",
+        MOD_WIN => "Win",
         _ => "Ctrl",
     }
 }

@@ -33,7 +33,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 mod keys;
 use keys::{alt_down, logical_mod, mod_down, vk_for, win_mods, ModBits};
 
-use crate::api::{HotkeyBackend, HotkeyControl, HotkeyEvent, HotkeyService};
+use crate::api::{HotkeyBackend, HotkeyControl, HotkeyError, HotkeyEvent, HotkeyService};
 
 const DOUBLE_TAP_MS: u128 = 420;
 const POLL_MS: u64 = 15;
@@ -66,6 +66,8 @@ impl HotkeyBackend for WinHotkey {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> HotkeyService {
         let (events_tx, events) = channel::<HotkeyEvent>();
+        let (mod_taps_tx, mod_taps) = channel::<u8>();
+        let (errors_tx, errors) = channel::<HotkeyError>();
         let (updates_tx, updates) = channel::<BTreeMap<String, String>>();
         let slot = Arc::new(AtomicIsize::new(0));
         let posted = slot.clone();
@@ -78,11 +80,13 @@ impl HotkeyBackend for WinHotkey {
         let initial = bindings.clone();
         thread::Builder::new()
             .name("padada-hotkey".into())
-            .spawn(move || run(initial, updates, events_tx, wake, slot))
+            .spawn(move || run(initial, updates, events_tx, mod_taps_tx, errors_tx, wake, slot))
             .ok();
         HotkeyService {
             control: HotkeyControl::with_kick(updates_tx, kick),
             events,
+            mod_taps,
+            errors,
         }
     }
 }
@@ -100,6 +104,7 @@ struct HookState {
     bound: Vec<Bound>,
     taps: [Tap; 4],
     events: Sender<HotkeyEvent>,
+    mod_taps: Sender<u8>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -116,6 +121,7 @@ impl HookState {
             &mut self.taps,
             alt,
             &self.events,
+            &self.mod_taps,
             &self.wake,
         );
     }
@@ -139,6 +145,8 @@ fn run(
     initial: BTreeMap<String, String>,
     updates: Receiver<BTreeMap<String, String>>,
     events: Sender<HotkeyEvent>,
+    mod_taps: Sender<u8>,
+    errors: Sender<HotkeyError>,
     wake: Arc<dyn Fn() + Send + Sync>,
     slot: Arc<AtomicIsize>,
 ) {
@@ -146,15 +154,17 @@ fn run(
     trace(&format!("create_window hwnd={hwnd:?}"));
     if hwnd.is_null() {
         trace("create_window failed -> polling");
-        run_polling(initial, updates, events, wake);
+        run_polling(initial, updates, events, mod_taps, errors, wake);
         return;
     }
     slot.store(hwnd as isize, Ordering::Release);
     let mut bound = parse_bindings(&initial);
-    let mut registered = register(hwnd, &bound);
+    let mut registered = register(hwnd, &bound, Some(&errors));
     let mut taps = [Tap::default(); 4];
     // 窗口句柄公布之前到达的重绑定，在进入阻塞之前先消化掉。
-    apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps);
+    apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps, Some(&errors));
+    // 让 app 跑一帧，把初始注册失败的事件读出来弹 Toast。
+    wake();
 
     let hook = unsafe {
         SetWindowsHookExW(
@@ -167,11 +177,11 @@ fn run(
     if hook.is_null() {
         trace("keyboard hook failed -> polling");
         unregister(hwnd, &registered);
-        run_polling(initial, updates, events, wake);
+        run_polling(initial, updates, events, mod_taps, errors, wake);
         return;
     }
     trace("keyboard hook installed");
-    install_hook_state(&bound, &taps, &events, &wake);
+    install_hook_state(&bound, &taps, &events, &mod_taps, &wake);
 
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
@@ -182,7 +192,8 @@ fn run(
             break;
         }
         if msg.message == WM_RELOAD {
-            apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps);
+            apply_updates(hwnd, &updates, &mut bound, &mut registered, &mut taps, Some(&errors));
+            wake();
             continue;
         }
         if msg.message == WM_HOTKEY {
@@ -227,6 +238,7 @@ fn install_hook_state(
     bound: &[Bound],
     taps: &[Tap; 4],
     events: &Sender<HotkeyEvent>,
+    mod_taps: &Sender<u8>,
     wake: &Arc<dyn Fn() + Send + Sync>,
 ) {
     HOOK_STATE.with(|slot| {
@@ -235,6 +247,7 @@ fn install_hook_state(
             bound: bound.to_vec(),
             taps: *taps,
             events: events.clone(),
+            mod_taps: mod_taps.clone(),
             wake: wake.clone(),
         });
     });
@@ -255,6 +268,7 @@ fn apply_updates(
     bound: &mut Vec<Bound>,
     registered: &mut Vec<(i32, Action)>,
     taps: &mut [Tap; 4],
+    errors: Option<&Sender<HotkeyError>>,
 ) {
     let mut latest = None;
     while let Ok(next) = updates.try_recv() {
@@ -265,7 +279,7 @@ fn apply_updates(
     };
     unregister(hwnd, registered);
     *bound = parse_bindings(&next);
-    *registered = register(hwnd, bound);
+    *registered = register(hwnd, bound, errors);
     *taps = [Tap::default(); 4];
     sync_hook_state(bound, taps);
 }
@@ -319,18 +333,20 @@ fn run_polling(
     initial: BTreeMap<String, String>,
     updates: Receiver<BTreeMap<String, String>>,
     events: Sender<HotkeyEvent>,
+    mod_taps: Sender<u8>,
+    errors: Sender<HotkeyError>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
     let mut bound = parse_bindings(&initial);
-    let mut registered = register(std::ptr::null_mut(), &bound);
+    let mut registered = register(std::ptr::null_mut(), &bound, Some(&errors));
     let mut taps = [Tap::default(); 4];
     loop {
-        apply_updates(std::ptr::null_mut(), &updates, &mut bound, &mut registered, &mut taps);
+        apply_updates(std::ptr::null_mut(), &updates, &mut bound, &mut registered, &mut taps, Some(&errors));
         drain_hotkeys(&registered, &events, &wake);
         let downs = [mod_down(0), mod_down(1), mod_down(2), mod_down(3)];
         for i in 0..4 {
             if downs[i] && !taps[i].was_down {
-                note_press(i, &bound, &mut taps, alt_down(), &events, &wake);
+                note_press(i, &bound, &mut taps, alt_down(), &events, &mod_taps, &wake);
             }
             taps[i].was_down = downs[i];
         }
@@ -338,7 +354,7 @@ fn run_polling(
     }
 }
 
-fn register(hwnd: HWND, bound: &[Bound]) -> Vec<(i32, Action)> {
+fn register(hwnd: HWND, bound: &[Bound], errors: Option<&Sender<HotkeyError>>) -> Vec<(i32, Action)> {
     let mut out = Vec::new();
     for (i, b) in bound.iter().enumerate() {
         if !b.action.is_global() {
@@ -358,6 +374,12 @@ fn register(hwnd: HWND, bound: &[Bound]) -> Vec<(i32, Action)> {
         } else {
             let err = std::io::Error::last_os_error();
             trace(&format!("reg FAIL id={id} vk={vk:#04x} mods={mods:#04x} action={} err={err}", b.action.id()));
+            if let Some(tx) = errors {
+                let _ = tx.send(HotkeyError {
+                    action_id: b.action.id().to_owned(),
+                    trigger: b.trigger.to_id(),
+                });
+            }
         }
     }
     out
@@ -420,6 +442,7 @@ fn note_press(
     taps: &mut [Tap; 4],
     alt_held: bool,
     events: &Sender<HotkeyEvent>,
+    mod_taps: &Sender<u8>,
     wake: &Arc<dyn Fn() + Send + Sync>,
 ) {
     let tap = &mut taps[index];
@@ -427,6 +450,8 @@ fn note_press(
     let fire = tap.last_press.is_some_and(|prev| now.duration_since(prev).as_millis() <= DOUBLE_TAP_MS);
     if fire {
         tap.last_press = None;
+        // 设置页录制需要原始双击修饰键，不管当前有没有绑定。
+        emit_mod_tap(index, mod_taps);
         for b in bound {
             if let Trigger::DoubleMod(m) = b.trigger {
                 if logical_mod(m) == index {
@@ -441,5 +466,53 @@ fn note_press(
         }
     } else {
         tap.last_press = Some(now);
+    }
+}
+
+/// 逻辑修饰键下标 → 可落盘的修饰位。Windows 上 Ctrl 存 META（与默认双击 ⌘/Ctrl 一致）。
+fn emit_mod_tap(index: usize, tx: &Sender<u8>) {
+    let bits = match index {
+        0 => padada_core::shortcut::MOD_META,
+        1 => padada_core::shortcut::MOD_ALT,
+        2 => padada_core::shortcut::MOD_SHIFT,
+        _ => padada_core::shortcut::MOD_WIN,
+    };
+    let _ = tx.send(bits);
+}
+
+#[cfg(test)]
+mod tap_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn double_tap_reports_action_and_modifier_bits() {
+        let (events_tx, events) = channel();
+        let (taps_tx, taps) = channel();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let bound = vec![Bound {
+            action: Action::Capture,
+            trigger: Trigger::DoubleMod(padada_core::shortcut::MOD_META),
+        }];
+        let mut tap_state = [Tap::default(); 4];
+        note_press(0, &bound, &mut tap_state, false, &events_tx, &taps_tx, &wake);
+        note_press(0, &bound, &mut tap_state, false, &events_tx, &taps_tx, &wake);
+        assert_eq!(
+            taps.try_recv().ok(),
+            Some(padada_core::shortcut::MOD_META),
+            "双击修饰键应上报可录制位"
+        );
+        assert_eq!(events.try_recv().ok().map(|e| e.action), Some(Action::Capture));
+    }
+
+    #[test]
+    fn double_win_reports_win_bit_even_without_binding() {
+        let (events_tx, _events) = channel();
+        let (taps_tx, taps) = channel();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut tap_state = [Tap::default(); 4];
+        note_press(3, &[], &mut tap_state, false, &events_tx, &taps_tx, &wake);
+        note_press(3, &[], &mut tap_state, false, &events_tx, &taps_tx, &wake);
+        assert_eq!(taps.try_recv().ok(), Some(padada_core::shortcut::MOD_WIN));
     }
 }
