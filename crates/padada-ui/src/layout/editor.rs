@@ -24,9 +24,7 @@ pub const ACTION_H: f32 = ACTION_PAD * 2.0 + ACTION_COUNT * ACTION_SLOT;
 
 /// 主工具栏一格的点击边长。
 ///
-/// 真机量到的是 32pt，图标 16pt。那个尺寸在 Windows 上要点得很准，
-/// 而且一排小图标不容易认。这里放到 44pt，图标 22pt，大约是原来的 1.4 倍，
-/// 1536 宽的桌面仍然能把默认 23 个工具排成一行。
+/// 2+1 收敛后定为 34pt，图标 19pt；默认 18 个工具 + 4 组分隔一行 ≤720pt。
 pub const TOOL_TILE: f32 = 34.0;
 /// 相邻两格的间隙。比格子放大得少，避免一排按钮糊成一块。
 pub const TOOL_GAP: f32 = 4.0;

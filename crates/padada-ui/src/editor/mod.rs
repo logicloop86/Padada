@@ -97,10 +97,14 @@ pub struct EditorView<'a> {
     pub frame_crop: Option<padada_core::Rect>,
     /// 用户配置的工具栏布局：主工具栏（bottom）与侧工具栏（右侧竖栏）。
     pub toolbar: &'a ToolbarLayout,
+    pub shortcuts: &'a std::collections::BTreeMap<String, String>,
+    pub mac: bool,
     pub tool: Tool,
     pub color: Color32,
     pub width: f32,
     pub font_size: f32,
+    /// 正在就地编辑的文字标注 id：不要再画它的占位符/旧内容。
+    pub text_editing: Option<u64>,
     pub block: f32,
     pub magnifier_zoom: f32,
     /// 矩形/椭圆是否填充。

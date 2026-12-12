@@ -87,7 +87,7 @@ impl App {
                 });
                 let box_rect = egui::Rect::from_min_size(
                     pos,
-                    egui::vec2(text_w_now + caret_w * 2.0, field_h),
+                    egui::vec2((text_w_now + caret_w * 2.0).min(max_w), field_h),
                 )
                 // egui 画光标时会把矩形向四边各扩 1.5px（cursor_rect 里的 expand(1.5)），
                 // 框再让 2px 才能把光标整个罩住。

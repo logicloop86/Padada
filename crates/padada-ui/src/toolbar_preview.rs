@@ -177,8 +177,9 @@ fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, ru
 
 /// 预览图推荐高度（当前侧工具栏条数决定；原版 range 188..）。
 pub fn preferred_height(layout: &ToolbarLayout) -> f32 {
-    let side_run = capsule_run(layout.side.len());
-    let content = side_run.clamp(116.0, capsule_run(7));
+    // 预览框高度固定，不随侧栏项数变化（设置页锚点/网格位置保持稳定）。
+    let _ = layout;
+    let content = capsule_run(7);
     (bar_thickness() + 16.0 + crate::layout::tool_grid::SEL_TOP + content).max(188.0)
 }
 

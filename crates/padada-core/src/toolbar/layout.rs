@@ -28,13 +28,19 @@ impl ToolbarLayout {
                 Select, MoveSelection, Rectangle, Ellipse, Line, Arrow, Blur, Pen, Marker,
                 Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
             ],
-            // 右侧动作条 + 仍可用但不进主条的工具。
-            side: vec![
-                InsertImage, Rotate, Emoji, ColorPicker, Ocr, ScreenshotTranslate, Upload, Save, Pin,
-                Record, Close, Confirm,
+            // 右侧只保留 6 个动作，竖条高度稳定在常规选区高度内。
+            side: vec![Upload, Save, Pin, Record, Close, Confirm],
+            // 主条放不下的已实现工具 + 未实现入口统一收起，避免右侧长条。
+            hidden: vec![
+                InsertImage,
+                Rotate,
+                Emoji,
+                ColorPicker,
+                Ocr,
+                ScreenshotTranslate,
+                Beautify,
+                ScrollCapture,
             ],
-            // Q3：未实现入口不再出现在工具栏。
-            hidden: vec![Beautify, ScrollCapture],
         }
     }
 
@@ -98,16 +104,25 @@ impl ToolbarLayout {
 
     /// 2026-12-08 之前的出厂顺序：手型在主栏末尾。
     /// 由当前出厂布局反推，避免两份列表各写一遍以后对不齐。
-    fn factory_with_hand_last() -> Self {
-        let mut layout = Self::default_layout();
-        layout.remove(ToolbarItem::MoveSelection);
-        layout.primary.push(ToolbarItem::MoveSelection);
-        layout
-    }
 
     /// 仍是旧出厂顺序时，把手型挪到主栏最前。已经改过的顺序保持原样。
     pub fn migrate_hand_to_front(&mut self) {
-        if *self == Self::factory_with_hand_last() {
+        // 旧出厂布局（主 23 / 侧 7 / 无隐藏，或 normalize 后的近似形态）一次性迁到 2+1。
+        let intermediate_side = [
+            ToolbarItem::InsertImage,
+            ToolbarItem::Rotate,
+            ToolbarItem::Emoji,
+            ToolbarItem::ColorPicker,
+            ToolbarItem::Ocr,
+            ToolbarItem::ScreenshotTranslate,
+        ]
+        .iter()
+        .any(|item| self.side.contains(item));
+        let legacy = self.side.contains(&ToolbarItem::ScrollCapture)
+            || self.primary.contains(&ToolbarItem::Beautify)
+            || intermediate_side
+            || (!self.primary.contains(&ToolbarItem::Select) && self.primary.len() >= 23);
+        if legacy {
             *self = Self::default_layout();
         }
     }

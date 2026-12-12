@@ -342,8 +342,11 @@ impl Settings {
         self.default_font_size = self.default_font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
         // 只迁一次：仍是「手型在末尾」的旧出厂顺序时挪到主栏最前。
         // 之后用户再把工具拖走，不会被下一次启动拽回来。
+        // 旧出厂布局随时迁一次（迁移后不再是 legacy，幂等）；用户自定义不受影响。
+        self.toolbar.migrate_hand_to_front();
+        // 手形不再占用 V（V 归选择工具）；清掉旧配置里的 moveSelection=V，避免撞车。
+        self.tool_shortcuts.remove("moveSelection");
         if self.toolbar_rev < 1 {
-            self.toolbar.migrate_hand_to_front();
             self.toolbar_rev = 1;
         }
         // 比例必须为正；非法值退回自由框选，避免除零
@@ -461,8 +464,8 @@ mod tests {
         use crate::toolbar::{ToolbarItem, ToolbarLayout};
 
         let mut legacy = ToolbarLayout::default_layout();
-        legacy.remove(ToolbarItem::MoveSelection);
-        legacy.primary.push(ToolbarItem::MoveSelection);
+        legacy.hidden.retain(|i| *i != ToolbarItem::ScrollCapture);
+        legacy.side.insert(0, ToolbarItem::ScrollCapture);
         let mut saved = Settings {
             toolbar: legacy,
             toolbar_rev: 0,

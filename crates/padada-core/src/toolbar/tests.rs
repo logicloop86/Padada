@@ -43,8 +43,9 @@ fn 旧出厂顺序把手型挪到最前_改过的顺序不动() {
 fn 出厂布局的数量与_padada_实测一致() {
     let l = ToolbarLayout::default_layout();
     assert_eq!(l.primary.len(), 18, "主工具栏 4 组，一行 ≤720pt");
-    assert_eq!(l.side.len(), 12, "右侧动作条 + 可用工具");
-    assert_eq!(l.hidden, vec![ToolbarItem::Beautify, ToolbarItem::ScrollCapture]);
+    assert_eq!(l.side.len(), 6, "右侧只保留 6 个动作");
+    assert!(l.hidden.contains(&ToolbarItem::Beautify));
+    assert!(l.hidden.contains(&ToolbarItem::ScrollCapture));
 }
 
 #[test]
@@ -102,12 +103,12 @@ fn 拖拽移动跨分区且总量守恒() {
     assert!(l.move_to(item, Section::Side, 0));
     assert_eq!(l.side[0], item);
     assert_eq!(l.primary.len(), 17);
-    assert_eq!(l.side.len(), 13);
+    assert_eq!(l.side.len(), 7);
 
     // 再拖进隐藏区
     assert!(l.move_to(item, Section::Hidden, 0));
     assert_eq!(l.hidden[0], item);
-    assert_eq!(l.hidden.len(), 3, "隐藏区原有 Beautify/ScrollCapture");
+    assert!(l.hidden.contains(&item));
     assert!(l.section_of(item) == Some(Section::Hidden));
 
     // 全量仍然不重不漏

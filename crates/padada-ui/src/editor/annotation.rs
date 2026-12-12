@@ -114,6 +114,7 @@ pub fn paint_annotation(
     to_screen: &impl Fn(Pt) -> egui::Pos2,
     spx: f32,
     color_hint: Color32,
+    lang: padada_core::Lang,
     image_rect: ERect,
     canvas: Option<CanvasTexture>,
 ) {
@@ -472,7 +473,7 @@ pub fn paint_annotation(
             if let Some(anchor) = a.points.first() {
                 let pos = to_screen(*anchor);
                 let fs = (a.font_size * spx).max(6.0);
-                let display = if t.is_empty() { "输入文字…" } else { t.as_str() };
+                let display = if t.is_empty() { tr(lang, "输入文字…", "Type text…") } else { t.as_str() };
                 let c = if t.is_empty() { color.gamma_multiply(0.6) } else { color };
                 let font = if a.bold {
                     theme::title_font(fs)
@@ -776,6 +777,7 @@ mod tests {
                     &|pt: Pt| egui::pos2(pt.x, pt.y),
                     1.0,
                     Color32::WHITE,
+                    padada_core::Lang::Zh,
                     screen,
                     None,
                 );
@@ -882,6 +884,7 @@ mod miter_tests {
                     &|pt: Pt| egui::pos2(pt.x, pt.y),
                     1.0,
                     Color32::WHITE,
+                    padada_core::Lang::Zh,
                     screen,
                     None,
                 );
@@ -961,6 +964,7 @@ mod lens_tests {
                     &|pt: Pt| egui::pos2(pt.x, pt.y),
                     1.0,
                     Color32::WHITE,
+                    padada_core::Lang::Zh,
                     image,
                     canvas,
                 );

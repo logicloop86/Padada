@@ -185,6 +185,12 @@ impl App {
                                             self.color = padada_ui::theme::to_color(a.color);
                                             self.width = a.width;
                                             self.font_size = a.font_size;
+                                            if matches!(a.kind, AnnotationKind::Mosaic | AnnotationKind::Blur) {
+                                                self.block = a.block;
+                                            }
+                                            if matches!(a.kind, AnnotationKind::Magnifier) {
+                                                self.magnifier_zoom = a.zoom;
+                                            }
                                             if a.kind.is_area() {
                                                 self.filled = a.filled;
                                             }
