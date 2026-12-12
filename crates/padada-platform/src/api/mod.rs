@@ -34,7 +34,7 @@ pub use elevation::{ElevationBackend, RESTART_FLAG};
 // 与上面的 `UnsupportedInput` 同理压掉。
 #[allow(unused_imports)]
 pub use elevation::UnsupportedElevation;
-pub use hotkey::{HotkeyControl, HotkeyEvent, HotkeyService};
+pub use hotkey::{HotkeyControl, HotkeyError, HotkeyEvent, HotkeyService};
 #[allow(unused_imports)]
 pub use input::{InputBackend, UnsupportedInput};
 pub use ocr::OcrBackend;

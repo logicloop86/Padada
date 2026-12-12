@@ -9,6 +9,10 @@ impl App {
     /// 全局快捷键（任何窗口状态下都可能到达）。
     pub(crate) fn handle_hotkey(&mut self, ctx: &egui::Context, ev: HotkeyEvent) {
         self.debug_log(&format!("hotkey {:?} mode={:?}", ev.action, self.mode));
+        // 录制中只允许「录制」本身（停止），其余全局热键屏蔽，避免触发截图等干扰。
+        if self.recorder.is_some() && ev.action != Action::Record {
+            return;
+        }
         use Action::*;
         match ev.action {
             Capture => {

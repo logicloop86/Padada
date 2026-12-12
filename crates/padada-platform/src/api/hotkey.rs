@@ -20,6 +20,13 @@ pub struct HotkeyEvent {
     pub countdown: bool,
 }
 
+/// 系统热键注册失败（被其它程序占用/系统拒绝）。带 action id 与触发文本，由 app 本地化提示。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HotkeyError {
+    pub action_id: String,
+    pub trigger: String,
+}
+
 /// 重新注册绑定（设置页改完快捷键后调用）。
 pub struct HotkeyControl {
     updates: Option<Sender<BTreeMap<String, String>>>,
@@ -68,6 +75,10 @@ impl HotkeyControl {
 pub struct HotkeyService {
     pub control: HotkeyControl,
     pub events: Receiver<HotkeyEvent>,
+    /// 双击修饰键的原始逻辑位（MOD_CTRL/META、ALT、SHIFT、WIN），用于设置页录制。
+    pub mod_taps: Receiver<u8>,
+    /// 注册失败事件（只影响该键）。
+    pub errors: Receiver<HotkeyError>,
 }
 
 /// 不支持的平台共用：控制端空实现、事件通道立即关闭。
@@ -75,8 +86,12 @@ pub struct HotkeyService {
 #[allow(dead_code)]
 pub fn closed_hotkey_service() -> HotkeyService {
     let (_tx, rx) = channel::<HotkeyEvent>();
+    let (_tap_tx, mod_taps) = channel::<u8>();
+    let (_err_tx, errors) = channel::<HotkeyError>();
     HotkeyService {
         control: HotkeyControl::none(),
         events: rx,
+        mod_taps,
+        errors,
     }
 }
