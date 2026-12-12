@@ -44,8 +44,11 @@ impl App {
         if !self.history_popup {
             return;
         }
-        // 打开期间按需补齐缩略图（后台解码，主线程只收结果）。
+        // 打开期间按需补齐缩略图；隐藏态没有主帧循环，首次打开同步补一次。
         self.load_thumbs(ctx);
+        if self.thumbs.is_empty() && !self.history.is_empty() {
+            self.load_thumbs_now(ctx);
+        }
         let entries = self.history.clone();
         let thumbs = self.thumbs.clone();
         let lang = self.settings.lang;

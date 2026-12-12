@@ -13,8 +13,10 @@ impl App {
         let lang = self.settings.lang;
         let binds = default_bindings();
         let cut = |action: Action| {
-            binds
+            self.settings
+                .shortcuts
                 .get(action.id())
+                .or_else(|| binds.get(action.id()))
                 .and_then(|raw| Trigger::parse(raw))
                 .map(|t| format!("  {}", t.label_platform(lang, cfg!(target_os = "macos"))))
                 .unwrap_or_default()

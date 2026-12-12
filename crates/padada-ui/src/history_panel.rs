@@ -337,13 +337,52 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
         ui.painter(),
         Rect::from_min_max(
             pos2(full.left() + h::PAD, full.top() + 8.0),
-            pos2(all.left() - 6.0, full.top() + h::NOTCH_HEADER_H),
+            pos2(full.left() + h::PAD + 78.0, full.top() + h::NOTCH_HEADER_H),
         ),
-        tr(view.lang, "历史", "History"),
-        theme::title_font(15.0),
+        tr(view.lang, "顶部停靠条", "Top dock"),
+        theme::title_font(14.0),
         theme::text(),
         f32::INFINITY,
     );
+    let nqid = ui.scope_id().with("hn-query");
+    let nkid = ui.scope_id().with("hn-kind");
+    let mut nquery = ui.data(|d| d.get_temp::<String>(nqid)).unwrap_or_default();
+    let mut nkind = ui.data(|d| d.get_temp::<u8>(nkid)).unwrap_or(0);
+    let search = Rect::from_min_size(
+        pos2(full.left() + h::PAD + 82.0, full.top() + 9.0),
+        vec2(170.0, 22.0),
+    );
+    ui.put(
+        search,
+        egui::TextEdit::singleline(&mut nquery)
+            .hint_text(tr(view.lang, "搜索…", "Search…"))
+            .font(theme::font(10.0)),
+    );
+    let nfilter = Rect::from_min_size(pos2(search.right() + 4.0, search.min.y), vec2(60.0, 22.0));
+    let flabel = match nkind {
+        1 => tr(view.lang, "截图", "Images"),
+        2 => tr(view.lang, "文字", "Text"),
+        3 => tr(view.lang, "文件", "Files"),
+        _ => tr(view.lang, "全部", "All"),
+    };
+    let fresp = ui.interact(nfilter, ui.scope_id().with("hn-kind-chip"), Sense::click());
+    widgets::paint_chip(ui.painter(), nfilter, flabel, fresp.hovered());
+    if fresp.clicked() { nkind = (nkind + 1) % 4; }
+    ui.data_mut(|d| { d.insert_temp(nqid, nquery.clone()); d.insert_temp(nkid, nkind); });
+    let nq = nquery.to_lowercase();
+    let nfiltered: Vec<(usize, &HistoryEntry)> = view.entries.iter().enumerate().filter(|(_, e)| {
+        let kok = match nkind {
+            1 => e.kind == padada_core::history::HistoryKind::Screenshot,
+            2 => e.kind == padada_core::history::HistoryKind::Text,
+            3 => e.kind == padada_core::history::HistoryKind::File,
+            _ => true,
+        };
+        let tok = nq.is_empty()
+            || e.time_label().to_lowercase().contains(&nq)
+            || e.text.as_deref().is_some_and(|s| s.to_lowercase().contains(&nq))
+            || e.path.as_deref().is_some_and(|s| s.to_lowercase().contains(&nq));
+        kok && tok
+    }).collect();
     let close = Rect::from_min_size(
         pos2(full.right() - 30.0, full.top() + 8.0),
         vec2(20.0, 20.0),
@@ -377,7 +416,9 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
         .show(&mut child, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = h::NOTCH_GAP;
-                for (index, entry) in view.entries.iter().enumerate() {
+                for (index, entry) in &nfiltered {
+                    let index = *index;
+                    let entry = *entry;
                     let (card, resp) = ui.allocate_exact_size(
                         vec2(h::NOTCH_CARD_W, h::NOTCH_CARD_H),
                         Sense::click(),
@@ -428,9 +469,32 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                             .and_then(|p| std::path::Path::new(p).file_name())
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_else(|| tr(view.lang, "文件", "File").to_owned())
+                    } else if entry.kind == padada_core::history::HistoryKind::Text {
+                        entry.text.clone().unwrap_or_else(|| format!("{} × {}", entry.width, entry.height))
                     } else {
                         format!("{} × {}", entry.width, entry.height)
                     };
+                    let pin = Rect::from_min_size(
+                        pos2(card.right() - 24.0, card.top() + 8.0),
+                        vec2(18.0, 18.0),
+                    );
+                    let presp = ui
+                        .interact(pin, ui.scope_id().with(("hn-pin", index)), Sense::click())
+                        .on_hover_text(tr(view.lang, "钉图", "Pin"));
+                    if presp.hovered() {
+                        ui.painter().rect_filled(pin, egui::CornerRadius::from(4), theme::tile_hover());
+                    }
+                    widgets::text_ink_centered(
+                        ui.painter(),
+                        pin,
+                        "⤴",
+                        theme::font(12.0),
+                        theme::accent(),
+                        16.0,
+                    );
+                    if presp.clicked() {
+                        actions.push(HistoryPanelAction::Pin(entry.id.clone()));
+                    }
                     widgets::text_ink_left(
                         ui.painter(),
                         Rect::from_min_max(
@@ -452,7 +516,7 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                 }
             });
         });
-    if view.entries.is_empty() {
+    if nfiltered.is_empty() {
         widgets::text_ink_centered(
             ui.painter(),
             list,

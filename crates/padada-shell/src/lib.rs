@@ -53,6 +53,19 @@ extern "system" {
         value: *const core::ffi::c_void,
         size: u32,
     ) -> i32;
+    fn DwmExtendFrameIntoClientArea(
+        hwnd: *mut core::ffi::c_void,
+        margins: *const Margins,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct Margins {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
 }
 
 #[cfg(windows)]
@@ -569,6 +582,17 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// 无边框贴图：扩 1px DWM 帧，换取系统投影（普通视口不扩，避免 Toast 带阴影）。
+    #[cfg(windows)]
+    fn pin_shadow(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
+        unsafe { let _ = DwmExtendFrameIntoClientArea(hwnd, &margins); }
+    }
+
     /// 提示浮窗：点击穿透 + 不激活。
     #[cfg(windows)]
     fn set_click_through(window: &winit::window::Window) {
@@ -703,6 +727,9 @@ impl<A: App> Shell<A> {
         };
         window.set_window_icon(self.icon.clone());
         Self::round_corners(&window);
+        if builder.title.as_deref().is_some_and(|t| t.contains("-pin-")) {
+            Self::pin_shadow(&window);
+        }
         if builder.active == Some(false) {
             Self::set_click_through(&window);
         }

@@ -69,6 +69,55 @@ fn pin_title_when_ready(title: String, pinned: bool) {
     eprintln!("[pin] 跨桌面显示设置失败：{title} pinned={pinned}");
 }
 
+/// 贴图悬停条的矢量图标（统一线宽/圆头，不依赖字体字形）。
+fn paint_pin_icon(p: &egui::Painter, r: egui::Rect, kind: u8, color: Color32) {
+    let c = r.center();
+    let s = r.width().min(r.height()) * 0.32;
+    let stroke = egui::Stroke::new(1.4, color);
+    match kind {
+        0 => {
+            p.line_segment([pos2(c.x - s, c.y + s), pos2(c.x + s, c.y - s)], stroke);
+            p.line_segment([pos2(c.x + s * 0.35, c.y - s), pos2(c.x + s, c.y - s)], stroke);
+            p.line_segment([pos2(c.x + s, c.y - s), pos2(c.x + s, c.y - s * 0.35)], stroke);
+        }
+        1 => {
+            let b = egui::Rect::from_center_size(c, vec2(s * 1.7, s * 1.5));
+            p.rect_stroke(b, 2.0, stroke, egui::StrokeKind::Inside);
+            for dy in [-s * 0.35, 0.0, s * 0.35] {
+                p.line_segment([pos2(b.left() + 3.0, c.y + dy), pos2(b.right() - 3.0, c.y + dy)], stroke);
+            }
+        }
+        2 => {
+            let a = egui::Rect::from_center_size(pos2(c.x - s * 0.15, c.y - s * 0.15), vec2(s * 1.3, s * 1.3));
+            let b = egui::Rect::from_center_size(pos2(c.x + s * 0.35, c.y + s * 0.35), vec2(s * 1.3, s * 1.3));
+            p.rect_stroke(a, 1.5, stroke, egui::StrokeKind::Inside);
+            p.rect_stroke(b, 1.5, stroke, egui::StrokeKind::Inside);
+        }
+        3 => {
+            for (ax, ay) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                let tip = pos2(c.x + ax * s, c.y + ay * s);
+                p.line_segment([c, tip], stroke);
+                let (px, py) = (-ay, ax);
+                p.line_segment([tip, pos2(tip.x - ax * 4.0 + px * 3.0, tip.y - ay * 4.0 + py * 3.0)], stroke);
+                p.line_segment([tip, pos2(tip.x - ax * 4.0 - px * 3.0, tip.y - ay * 4.0 - py * 3.0)], stroke);
+            }
+        }
+        4 => {
+            p.line_segment([pos2(c.x, c.y - s), pos2(c.x, c.y + s * 0.3)], stroke);
+            p.line_segment([pos2(c.x - s * 0.45, c.y - s * 0.1), pos2(c.x, c.y + s * 0.35)], stroke);
+            p.line_segment([pos2(c.x + s * 0.45, c.y - s * 0.1), pos2(c.x, c.y + s * 0.35)], stroke);
+            let b = egui::Rect::from_center_size(pos2(c.x, c.y + s * 0.75), vec2(s * 1.6, s * 0.5));
+            p.line_segment([pos2(b.left(), b.top()), pos2(b.left(), b.bottom())], stroke);
+            p.line_segment([pos2(b.left(), b.bottom()), pos2(b.right(), b.bottom())], stroke);
+            p.line_segment([pos2(b.right(), b.bottom()), pos2(b.right(), b.top())], stroke);
+        }
+        _ => {
+            p.line_segment([pos2(c.x - s, c.y - s), pos2(c.x + s, c.y + s)], stroke);
+            p.line_segment([pos2(c.x + s, c.y - s), pos2(c.x - s, c.y + s)], stroke);
+        }
+    }
+}
+
 impl App {
     /// 把当前编辑结果钉到屏幕上。
     pub(crate) fn pin_current(&mut self, ctx: &Context) {
@@ -327,7 +376,7 @@ impl App {
                                 ];
                                 let shown = &items[6 - count..];
                                 let mut x = bar.min.x + 3.0;
-                                for (i, (glyph, tip_zh, tip_en, kind)) in shown.iter().enumerate() {
+                                for (i, (_glyph, tip_zh, tip_en, kind)) in shown.iter().enumerate() {
                                     let btn_rect = egui::Rect::from_min_size(
                                         pos2(x, bar.min.y + 2.0),
                                         vec2(btn, 26.0),
@@ -354,14 +403,7 @@ impl App {
                                     } else {
                                         Color32::WHITE
                                     };
-                                    padada_ui::widgets::text_ink_centered(
-                                        &painter,
-                                        btn_rect,
-                                        glyph,
-                                        egui::FontId::proportional(14.0),
-                                        fg,
-                                        btn,
-                                    );
+                                    paint_pin_icon(&painter, btn_rect, *kind, fg);
                                     if *kind == 3 && r.drag_started() {
                                         if let Err(e) =
                                             padada_platform::drag::drag_out(&title, &image)
