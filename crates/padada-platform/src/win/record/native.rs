@@ -1,10 +1,11 @@
 //! Windows Graphics Capture session and Media Foundation writer lifetime.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::audio;
 use super::capture::Capture;
@@ -17,16 +18,19 @@ use crate::api::{Capability, PlatformError, RecordRequest, Recorder};
 pub(super) struct NativeRecorder {
     stop: Option<Sender<()>>,
     task: Option<JoinHandle<Result<PathBuf>>>,
+    paused: Arc<AtomicBool>,
 }
 
 impl NativeRecorder {
     pub(super) fn start(request: RecordRequest) -> Result<Self, PlatformError> {
         let (stop, stop_rx) = mpsc::channel();
         let (ready, started) = mpsc::sync_channel(0);
+        let paused = Arc::new(AtomicBool::new(false));
+        let paused_worker = paused.clone();
         let task = thread::Builder::new()
             .name("padada-native-record".into())
             .spawn(move || {
-                let result = run(request, &stop_rx, &ready);
+                let result = run(request, &stop_rx, &ready, &paused_worker);
                 if let Err(error) = &result {
                     let _ = ready.send(Err(start_error(error)));
                 }
@@ -37,6 +41,7 @@ impl NativeRecorder {
             Ok(Ok(())) => Ok(Self {
                 stop: Some(stop),
                 task: Some(task),
+                paused,
             }),
             Ok(Err(error)) => {
                 let _ = task.join();
@@ -48,6 +53,20 @@ impl NativeRecorder {
 }
 
 impl Recorder for NativeRecorder {
+    fn pause(&mut self) -> Result<(), PlatformError> {
+        self.paused.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    fn resume(&mut self) -> Result<(), PlatformError> {
+        self.paused.store(false, Ordering::Release);
+        Ok(())
+    }
+
+    fn pause_supported(&self) -> bool {
+        true
+    }
+
     fn stop(&mut self) -> Result<PathBuf, PlatformError> {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -92,6 +111,7 @@ fn run(
     request: RecordRequest,
     stop: &mpsc::Receiver<()>,
     ready: &mpsc::SyncSender<Result<(), PlatformError>>,
+    paused: &AtomicBool,
 ) -> Result<PathBuf> {
     let _media = MediaFoundation::startup().context("Media Foundation initialization")?;
     let fps = request.fps.clamp(1, 60);
@@ -106,23 +126,37 @@ fn run(
     let output = PartialOutput::create(&request.output)?;
     let writer = VideoWriter::open(&output.0, width, height, fps, audio.as_ref().map(|a| a.rate()))?;
     ready.send(Ok(()))?;
-    let started = Instant::now();
     let mut previous = capture
         .wait_frame(Duration::from_secs(3))?
         .context("first capture frame unavailable")?;
-    let origin = previous.timestamp;
+    let mut origin = previous.timestamp;
     // 音频用「拿到第一帧时」的性能计数器做零点，不和采集帧的绝对时戳直接相减。
     let audio_zero = audio::now();
     if let Some(audio) = audio.as_mut() {
         audio.drain(&writer, audio_zero)?;
     }
     let mut time = Duration::ZERO;
+    // 暂停期间只消费采集帧、不写样本；恢复后用绝对时间戳重新定基准。
+    let mut resync = false;
     while matches!(stop.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+        if paused.load(Ordering::Acquire) {
+            if let Some(frame) = capture.wait_frame(interval)? {
+                previous = frame;
+                resync = true;
+            }
+            continue;
+        }
         if let Some(audio) = audio.as_mut() {
             audio.drain(&writer, audio_zero)?;
         }
         if let Some(frame) = capture.wait_frame(interval)? {
-            let next = frame.timestamp.saturating_sub(origin);
+            let mut next = frame.timestamp.saturating_sub(origin);
+            if resync {
+                // origin 前移，使 next 落在 time + 一个帧间隔，不把暂停时长写进成片。
+                origin = frame.timestamp.saturating_sub(time + interval);
+                next = time + interval;
+                resync = false;
+            }
             if next.saturating_sub(time) >= interval.saturating_sub(Duration::from_millis(1)) {
                 writer.write(&previous.bgra, time, next - time)?;
                 time = next;
@@ -134,7 +168,8 @@ fn run(
     if let Some(audio) = audio.as_mut() {
         audio.drain(&writer, audio_zero)?;
     }
-    let tail = started.elapsed().saturating_sub(time).max(interval);
+    // 用固定一帧收尾：不能再用墙钟，否则暂停时长会被补成冻结帧。
+    let tail = interval;
     writer.write(&previous.bgra, time, tail)?;
     if let Some(audio) = audio.as_mut() {
         audio.pad_to(&writer, time + tail)?;

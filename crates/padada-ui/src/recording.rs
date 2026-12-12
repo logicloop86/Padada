@@ -11,10 +11,13 @@ use crate::widgets;
 pub enum RecordingAction {
     Stop,
     Cancel,
+    TogglePause,
 }
 
 pub struct RecordingView<'a> {
     pub elapsed: Option<Duration>,
+    pub paused: bool,
+    pub pause_supported: bool,
     pub system_audio: bool,
     pub mic: bool,
     pub lang: Lang,
@@ -99,22 +102,63 @@ pub fn show(ui: &mut Ui, view: &RecordingView<'_>) -> Option<RecordingAction> {
         x += 38.0;
     }
 
-    // 暂停：当前录制后端没有暂停能力，按钮置灰并说明。
+    // 暂停/继续：后端支持时可用；不支持时置灰说明。
     let pause = Rect::from_center_size(pos2(pill.max.x - 92.0, pill.center().y), vec2(26.0, 26.0));
     let pause_resp = ui
         .interact(pause, ui.scope_id().with("rec-pause"), Sense::click())
-        .on_hover_text(tr(
-            view.lang,
-            "当前录制后端暂不支持暂停",
-            "Pause is not supported by the recording backend yet",
+        .on_hover_cursor(if view.pause_supported {
+            egui::CursorIcon::PointingHand
+        } else {
+            egui::CursorIcon::NotAllowed
+        })
+        .on_hover_text(if view.pause_supported {
+            if view.paused {
+                tr(view.lang, "继续录制", "Resume recording")
+            } else {
+                tr(view.lang, "暂停录制", "Pause recording")
+            }
+        } else {
+            tr(
+                view.lang,
+                "当前录制后端暂不支持暂停",
+                "Pause is not supported by the recording backend yet",
+            )
+        });
+    let (bg, fg) = if view.pause_supported {
+        (theme::control_bg(), theme::text_primary())
+    } else {
+        (theme::control_disabled(), theme::text_disabled())
+    };
+    painter.circle_filled(pause.center(), 10.0, bg);
+    if view.paused {
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                pos2(pause.center().x - 2.5, pause.center().y - 4.5),
+                pos2(pause.center().x + 4.5, pause.center().y),
+                pos2(pause.center().x - 2.5, pause.center().y + 4.5),
+            ],
+            fg,
+            Stroke::NONE,
         ));
-    painter.circle_filled(pause.center(), 10.0, theme::control_disabled());
-    painter.rect_filled(
-        Rect::from_center_size(pause.center(), vec2(6.0, 2.0)),
-        1,
-        theme::text_disabled(),
-    );
-    let _ = pause_resp;
+    } else {
+        for dx in [-3.0_f32, 1.5] {
+            painter.rect_filled(
+                Rect::from_center_size(pos2(pause.center().x + dx, pause.center().y), vec2(2.0, 8.0)),
+                1,
+                fg,
+            );
+        }
+    }
+    if view.paused {
+        widgets::text_ink_left(
+            &painter,
+            Rect::from_min_max(pos2(pill.min.x + 150.0, pill.min.y), pos2(pill.max.x - 110.0, pill.max.y)),
+            tr(view.lang, "已暂停", "Paused"),
+            theme::text_micro(),
+            theme::warning_fg(),
+            f32::INFINITY,
+        );
+    }
 
     // 停止：红色圆钮 + 白色方块。
     let stop = Rect::from_center_size(pos2(pill.max.x - 58.0, pill.center().y), vec2(26.0, 26.0));
@@ -150,6 +194,8 @@ pub fn show(ui: &mut Ui, view: &RecordingView<'_>) -> Option<RecordingAction> {
         Some(RecordingAction::Stop)
     } else if cancel_resp.clicked() {
         Some(RecordingAction::Cancel)
+    } else if pause_resp.clicked() && view.pause_supported {
+        Some(RecordingAction::TogglePause)
     } else {
         None
     }

@@ -27,7 +27,9 @@ impl super::App {
         ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
-        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        // 调试：PADADA_DEBUG_RECORD_BAR_VISIBLE=1 允许截屏拍控制条，便于 UI 复核。
+        let protected = std::env::var_os("PADADA_DEBUG_RECORD_BAR_VISIBLE").is_none();
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(protected));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));

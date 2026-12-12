@@ -114,6 +114,15 @@ pub mod record {
     };
 }
 
+/// 录制区红虚线框（独立透明点击穿透置顶层；非 Windows 返回 None）。
+pub mod record_frame {
+    pub use crate::api::RecordRegion;
+    #[cfg(windows)]
+    pub use crate::win::record_frame::{show, RecordFrame};
+    #[cfg(not(windows))]
+    pub use crate::stub::record_frame::{show, RecordFrame};
+}
+
 /// 图床上传。
 pub mod upload {
     pub use crate::api::UploadRequest;

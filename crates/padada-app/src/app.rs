@@ -248,6 +248,10 @@ pub struct App {
     /// 手动保存的异步文件对话框结果。
     pub(crate) record_save_rx: Option<Receiver<Option<PathBuf>>>,
     pub(crate) record_save_meta: Option<(PathBuf, String)>,
+    /// 录制区红虚线覆盖窗（平台能力；Drop 即关闭）。
+    pub(crate) record_frame: Option<padada_platform::record_frame::RecordFrame>,
+    pub(crate) record_paused_at: Option<Instant>,
+    pub(crate) record_paused_total: Duration,
     /// 剪贴板文本变化（后台线程轮询，主线程只收结果）。
     pub(crate) clipboard_rx: Receiver<ClipboardEvent>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
@@ -476,6 +480,9 @@ impl App {
             record_discard: false,
             record_save_rx: None,
             record_save_meta: None,
+            record_frame: None,
+            record_paused_at: None,
+            record_paused_total: Duration::ZERO,
             clipboard_rx,
             current_history: None,
             pins: Vec::new(),

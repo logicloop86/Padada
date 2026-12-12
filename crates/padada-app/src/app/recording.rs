@@ -124,7 +124,12 @@ impl App {
                 self.go_hidden(ctx);
                 self.recorder = Some(rec);
                 self.record_started = Some(Instant::now());
+                self.record_paused_at = None;
+                self.record_paused_total = Duration::ZERO;
                 self.record_output = Some(req.output);
+                self.record_frame = req
+                    .region
+                    .and_then(padada_platform::record_frame::show);
                 self.show_recording_window(ctx);
                 ctx.request_repaint();
             }
@@ -191,8 +196,11 @@ impl App {
         let Some(mut rec) = self.recorder.take() else {
             return;
         };
+        self.record_frame = None;
         self.record_discard = discard;
         self.record_started = None;
+        self.record_paused_at = None;
+        self.record_paused_total = Duration::ZERO;
         let (tx, rx) = std::sync::mpsc::channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {
@@ -206,9 +214,21 @@ impl App {
     }
 
     pub(crate) fn view_recording(&mut self, ui: &mut egui::Ui) {
-        let elapsed = self.record_started.map(|started| started.elapsed());
+        let elapsed = self.record_started.map(|started| {
+            effective_elapsed(
+                started.elapsed(),
+                self.record_paused_total,
+                self.record_paused_at.map(|t| t.elapsed()),
+            )
+        });
+        let pause_supported = self
+            .recorder
+            .as_ref()
+            .is_some_and(|rec| rec.pause_supported());
         let view = padada_ui::recording::RecordingView {
             elapsed,
+            paused: self.record_paused_at.is_some(),
+            pause_supported,
             system_audio: self.settings.record_system_audio,
             mic: self.settings.record_mic,
             lang: self.settings.lang,
@@ -221,8 +241,28 @@ impl App {
             Some(padada_ui::recording::RecordingAction::Cancel) => {
                 self.stop_recording_discard(&ui.ctx().clone());
             }
+            Some(padada_ui::recording::RecordingAction::TogglePause) => {
+                self.toggle_record_pause(&ui.ctx().clone());
+            }
             None => {}
         }
+    }
+
+    /// 暂停/继续：计时按实际录制时长剔除暂停段。
+    fn toggle_record_pause(&mut self, ctx: &egui::Context) {
+        let Some(rec) = self.recorder.as_mut() else {
+            return;
+        };
+        if self.record_paused_at.is_some() {
+            if rec.resume().is_ok() {
+                if let Some(at) = self.record_paused_at.take() {
+                    self.record_paused_total += at.elapsed();
+                }
+            }
+        } else if rec.pause().is_ok() {
+            self.record_paused_at = Some(Instant::now());
+        }
+        ctx.request_repaint();
     }
 
     pub(crate) fn poll_record(&mut self, ctx: &egui::Context) {
@@ -330,5 +370,35 @@ impl App {
         {
             self.go_hidden(ctx);
         }
+    }
+}
+
+/// 实际录制时长：墙钟减去已结束和正在进行的暂停段。
+fn effective_elapsed(
+    wall: Duration,
+    paused_total: Duration,
+    paused_now: Option<Duration>,
+) -> Duration {
+    wall.saturating_sub(paused_total + paused_now.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::effective_elapsed;
+    use std::time::Duration;
+
+    #[test]
+    fn pause_excludes_paused_span_from_timer() {
+        let wall = Duration::from_secs(10);
+        assert_eq!(effective_elapsed(wall, Duration::ZERO, None), wall);
+        assert_eq!(
+            effective_elapsed(wall, Duration::from_secs(3), None),
+            Duration::from_secs(7)
+        );
+        // 正在暂停：墙钟继续走，显示仍停在暂停那一刻。
+        assert_eq!(
+            effective_elapsed(wall, Duration::from_secs(3), Some(Duration::from_secs(2))),
+            Duration::from_secs(5)
+        );
     }
 }
