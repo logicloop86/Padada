@@ -302,6 +302,8 @@ impl App {
                         if let Some(entry) = done.history {
                             self.history.insert(0, entry);
                         }
+                        // 新文件会改变预览里的 daily，下次进设置页重算一次。
+                        self.naming_daily_key = None;
                         self.toast(format!("已保存：{}", path.display()));
                         if self.settings.show_in_finder {
                             let _ = padada_platform::shell::reveal_in_file_manager(&path);

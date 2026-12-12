@@ -303,6 +303,9 @@ pub struct App {
     /// 目录（选目录 / 恢复默认）下一帧自动重算，不需要在每个写入点记得手动失效。
     pub(crate) dir_labels: Option<(String, String)>,
     pub(crate) dir_labels_src: (Option<String>, Option<String>),
+    /// 文件名预览的 daily 计数缓存（保存目录, 录制目录）与缓存键（两目录+日期）。
+    pub(crate) naming_daily: (u32, u32),
+    pub(crate) naming_daily_key: Option<(String, String, String)>,
 }
 
 impl App {
@@ -463,6 +466,8 @@ impl App {
             perf_probe: None,
             dir_labels: None,
             dir_labels_src: (None, None),
+            naming_daily: (1, 1),
+            naming_daily_key: None,
             naming_target: 0,
             last_capture_size: None,
             countdown_until: None,
@@ -728,6 +733,7 @@ impl padada_shell::App for App {
         if !self.image_picker.is_pending() {
             // 文件请求与命名事件两条路都算；事件不依赖数据目录可写。
             let mut show_now = padada_platform::single_instance::take_show_pending();
+            let mut open_image = false;
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {
                     self.show_req_seen = Some(t);
@@ -736,10 +742,17 @@ impl padada_shell::App for App {
                     if let Ok(body) = std::fs::read_to_string(req) {
                         if let Some(path) = body.strip_prefix("open:") {
                             self.pending_image = Some(std::path::PathBuf::from(path));
+                            open_image = true;
                         }
                     }
-                    show_now = true;
+                    show_now = !open_image;
                 }
+            }
+            if open_image {
+                // 下一帧 pending_image 直接进编辑器，不要先闪设置窗；
+                // 第二实例的命名事件已经负责把它拉到前台。
+                show_now = false;
+                ctx.request_repaint();
             }
             if show_now {
                 if self.mode != Mode::Settings {

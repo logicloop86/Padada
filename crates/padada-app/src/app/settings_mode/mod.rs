@@ -115,10 +115,23 @@ impl App {
         // 预览与真实保存共用同一展开逻辑；daily 用目标目录已有同日文件数 +1。
         let preview_date = now.date_stamp();
         let seed = (now.second as u64) * 977 + now.minute as u64;
+        // daily 要数目录文件，不能每帧 read_dir：按（保存目录, 录制目录, 日期）缓存。
+        let daily_key = (
+            save_path.display().to_string(),
+            record_path.display().to_string(),
+            preview_date.clone(),
+        );
+        if self.naming_daily_key.as_ref() != Some(&daily_key) {
+            self.naming_daily = (
+                super::output::count_dated_files(&save_path, &preview_date) + 1,
+                super::output::count_dated_files(&record_path, &preview_date) + 1,
+            );
+            self.naming_daily_key = Some(daily_key);
+        }
         let naming = padada_core::naming::ExpandCtx {
             date: preview_date.clone(),
             time: now.time_stamp(),
-            daily: super::output::count_dated_files(&save_path, &preview_date) + 1,
+            daily: self.naming_daily.0,
             seed,
             width: pw,
             height: ph,
@@ -126,7 +139,7 @@ impl App {
         let naming_record = padada_core::naming::ExpandCtx {
             date: preview_date,
             time: now.time_stamp(),
-            daily: super::output::count_dated_files(&record_path, &now.date_stamp()) + 1,
+            daily: self.naming_daily.1,
             seed,
             width: pw,
             height: ph,

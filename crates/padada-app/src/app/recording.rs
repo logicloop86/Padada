@@ -292,6 +292,7 @@ impl App {
                             };
                             match move_file(&temp, &dest) {
                                 Ok(()) => {
+                                    self.naming_daily_key = None;
                                     self.toast(format!("已保存录制：{}", dest.display()));
                                     if self.settings.show_in_finder {
                                         let _ = padada_platform::shell::reveal_in_file_manager(
@@ -342,6 +343,7 @@ impl App {
                         .unwrap_or_else(|| "padada-rec".to_owned());
                     self.start_manual_save(ctx, &path, &stem);
                 } else {
+                    self.naming_daily_key = None;
                     self.toast(format!("已保存录制：{}", path.display()));
                     if self.settings.show_in_finder {
                         let _ = padada_platform::shell::reveal_in_file_manager(&path);

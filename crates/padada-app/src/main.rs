@@ -168,7 +168,7 @@ fn image_path_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<std::
             .is_some_and(|e| {
                 matches!(
                     e.to_ascii_lowercase().as_str(),
-                    "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif"
+                    "png" | "jpg" | "jpeg"
                 )
             });
         if is_image && path.is_file() {
