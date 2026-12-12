@@ -147,7 +147,8 @@
 
 ```bash
 ./target/debug/padada --settings --tab=toolbar --scroll=0 --bench   # 每 2 秒打一行
-python3 tools/ui_check.py                                          # 含静态规则扫描
+python3 tools/ui_check.py                                          # 截图锚点（macOS/Windows）
+python3 tools/ui_check_static.py                                   # 静态规则（任何平台）
 ```
 
 ## 性能优化路线（2026-12-11 立项）
@@ -360,6 +361,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 
 ## 推进记录
 
+- 2026-12-12（R3/R7：ui_check 跨平台，分支 `chore/ui-check-cross`）：`tools/ui_check.py` 拆为 `ui_check_platform.py`（找窗口/截图/结束进程）、`ui_check_static.py`（静态规则）与 `ui_check.py`（锚点比对，CLI/输出不变）。macOS 保留 Quartz + `screencapture -l` + `pkill`；Windows 用 user32 `EnumWindows`/`GetWindowRect` + Pillow `ImageGrab` + `taskkill`；进程显式声明 per-monitor DPI aware（`SetProcessDpiAwarenessContext(-4)`），窗口 rect 与截屏都按物理像素，截图后按 `GetDpiForWindow` 面积平均折回 760×560 逻辑点。静态规则可在任何平台单独跑，`std::thread::sleep` 区分 UI 帧与后台线程（函数体含 spawn 自动放行；`pin_title_when_ready`、`main` 单实例重试按文件+函数允许）。Windows 实跑（200% DPI）：静态规则 3 项全过；深色三页只有 2 项 FAIL——侧栏第 7 行（已知 D14 基准偏差）与「格 1 图标 ink 宽 13 vs 16」（2x 折回逻辑点的量测精度，非渲染错误）；`--skin light` 只有 D14 与「内容面板上下边界」偏 5px（浅色描边对比度低）。布局锚点、配色层级、滚动条、工具栏预览、网格、皮肤切换在 Windows 均可用；只有 macOS 仍独有的是 Quartz 窗口级截图与 1x 精确 ink 量测。
 - 2026-12-12（正常软件行为对齐，分支 `fix/behavior-align`）：①侧栏「退出应用」改真退进程（`SettingsAction::QuitApp` → `quit_app()`，退出前落盘并等录制 MP4 finalize）；右上关闭钮与 Esc 仍隐藏到托盘，且都走 `on_close` 的 `icon_ready` 判定。②托盘删除双击绑定（第一下开菜单会吃掉第二下），单击/右键统一开菜单；kick 不再在 UI 线程 sleep 等窗口句柄。③根窗口按显隐切换 `WS_EX_TOOLWINDOW` + `ITaskbarList` 任务栏按钮：隐藏态不进任务栏 / Alt-Tab，打开设置/编辑/框选时恢复；`on_close` 兜底改为保持窗口打开 + toast；隐藏态入口只剩托盘菜单、重新启动应用（第二实例 show）与全局热键。④第二个实例叫醒窗口前判断 `WS_EX_TOPMOST`，置顶窗口不被降层。⑤`show_menu_bar_icon` 默认 false → true。测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 248 条全过。
 - 2026-12-10（拖动已画好的图形/线段卡顿）：根因是「移动既有标注」每帧都整图重烘。`Drag::MovingAnnotations` 每帧置 `preview_dirty`，而移动不会新增标注（`n == baked`、没有 pending 后缀），烘焙判定直接落到「现在重烘」：整图 tiny-skia 光栅 6.4ms（3072×1920）+ 8px 量化目标触发的整图 Triangle 重采样 134ms（2937×1652→2944×1656 实测；上采样到 3840×2400 实测 1041ms）+ 24MB 纹理上传，鼠标一动就是每帧百毫秒。新画标注不卡，是因为它走「空闲 150ms 再烘」。修法：拖动/旋转/缩放中的标注改由 UI 矢量叠加实时绘制，并从烘焙纹理里排除（`core::export::render_excluding`），只在手势开始/结束各烘一次；另把「8px 量化的目标与原生尺寸差 ≤8px」视为同一尺寸，不再为这几像素白卡一百多毫秒。回归断言：`render_excluding` 3 条 + 烘焙判定 5 条 + 拖拽 id 2 条 + 叠加层顺序 3 条。`cargo test --workspace` 全过、`cargo check --workspace` 0 warning。
 - 2026-12-07：设置侧栏改为拍嗒自己的菜单（7 项、自绘线标、顶栏产品名 + 关闭）。未实现的录制/图床/文字识别/翻译/权限不再出现在菜单里，页面代码仍可用 `--tab=` 打开。设置窗改为不透明，框选与编辑去掉空转 60fps 重绘。
@@ -499,7 +501,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D11 | 开关形状 | 全站统一 44×20 轨道 + ⌀16 圆把手 | 真机按 controlSize 分 34×20 圆把手 / 42×21 胶囊把手 | 用户反馈 2026-12-07 | ✅ 有意统一（产品决定：同页开关形状必须一致） |
 | D12 | 编辑器右侧竖排动作栏 | 保存/钉图/取消/确认在右侧竖栏（长截图/上传/录屏置灰） | padada 是选区右侧竖排（保存/钉图/×/✓ 等 7 项） | padada `images/editor.png` | ✅ 已对齐（2026-12-07） |
 | D13 | 编辑工具栏工具集 | 底部工具栏改为渲染 `settings.toolbar.primary`（默认 23 项，顺序与 padada 一致）；已接行为：矩形/椭圆/直线/箭头/画笔/荧光笔/聚光灯/马赛克/橡皮/序号/文字/取色/撤销/重做/旋转/保存/钉图/取消/确认/移动选区；置灰：表情/插入图片/放大镜/美化/裁剪/文字识别/翻译；侧栏渲染 `side`（默认滚动截图/上传/保存/钉图/录制/取消/确认） | padada 同一份布局 | padada `images/editor.png` + 设置页工具栏模型 | 🟡 布局已对齐；7 个工具行为待实现 |
-| D14 | 通用页侧栏第 7 行回归锚点 | 深浅两套实测 y=446..459 | `ui_check.py` 基准 y=462..472 | `/tmp/padada_check_general_dark.png`、`/tmp/padada_check_general_light.png` | ⬜ 原始 `master` 也有此差异，待对照原版判断是布局还是量测口径 |
+| D14 | 通用页侧栏第 7 行回归锚点 | 深浅两套实测 y=446..459 | `ui_check.py` 基准 y=462..472 | 系统临时目录（`tempfile.gettempdir()`）下的 `padada_check_general_dark.png`、`padada_check_general_light.png` | ⬜ 原始 `master` 也有此差异，待对照原版判断是布局还是量测口径；Windows 实测同样是 446..459 |
 | D14 | 旋转后再拖选区手柄 | 会把底图重新从冻结帧裁切，旋转结果丢失 | 旋转应作为画布编辑保留 | 本轮实现 | ✅ 旋转已纳入文档撤销栈；拖手柄重裁仍会以冻结帧为准，属已知交互取舍 |
 | D16 | 预览描边 vs 导出 | 倒角 + 平头，与导出的 Round/Round 差半格 | 同形（圆角连接 + 圆头） | 本轮 | ✅ 已对齐（7ba1fc7→27869b4，含 5 条回归测试） |
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |

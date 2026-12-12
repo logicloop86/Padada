@@ -2,6 +2,30 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 2026-12-12 ui_check 跨平台化（chore/ui-check-cross，R3/R7 收尾）
+
+- 拆层：`tools/ui_check.py` 只保留锚点比对；平台动作进 `tools/ui_check_platform.py`，
+  静态规则进 `tools/ui_check_static.py`。CLI（`--skin` / `--keep`）与 PASS/FAIL 输出保持不变。
+- 平台后端：
+  - macOS：Quartz 找窗口、`screencapture -l` 截窗口、`pkill` 结束（原实现原样搬入）。
+  - Windows：user32 `EnumWindows` / `GetWindowRect` 找窗口、Pillow `ImageGrab` 截屏、
+    `taskkill` 结束。进程显式声明 per-monitor DPI aware（Pillow 按物理像素截屏），
+    截图后按 `GetDpiForWindow` 用面积平均折回 760×560 逻辑点；截图前临时置顶 + 拉前台，
+    避免截到压在上面的终端 / IDE。临时截图目录统一 `tempfile.gettempdir()`（Windows 即 `%TEMP%`）。
+- 静态规则：`python3 tools/ui_check_static.py` 任何平台都能单独跑，`ui_check.py` 会调用它。
+  `std::thread::sleep` 区分 UI 帧与后台线程：函数体含 `thread::spawn` / `Builder` 自动放行；
+  `pin_title_when_ready`（调用点 spawn）与 `main`（单实例重试，事件循环未起）按
+  「文件后缀 + 函数名」允许并写明理由。
+- Windows 实跑（本机 200% DPI，debug 构建）：
+  - 静态规则：3 项全过（放行 3 处后台 sleep）。
+  - 深色 `general / shortcuts / toolbar`：仅 2 项 FAIL——侧栏第 7 行（已知 D14 基准偏差，
+    实测 446..459 vs 基准 462..472，master 上同样存在）与「格 1 图标 ink 宽 13 vs 16」
+    （2x 折回逻辑点后细描边被平均掉，属量测精度，不是渲染错误）。
+  - `--skin light`：仅 D14 与「内容面板上下边界 38..540」（浅色 1px 描边对比度低，
+    边缘扫描偏 5px）；其余布局 / 配色 / 滚动条 / 预览 / 网格全部通过。
+- 结论：Windows 可用——布局锚点、配色层级、滚动条、工具栏预览、网格、皮肤切换；
+  仍以 macOS 1x 截图为准的是「角标 / 图标 ink 到像素」这类精确墨迹量测。
+
 ## 2026-12-12 行为对齐收尾（fix/behavior-polish）
 
 - `set_root_hidden` 的首帧时序：调用挪到 `pending_initial.take()` 之后。此前 `--settings` 启动时

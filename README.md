@@ -104,7 +104,11 @@ padada --no-elevate               本次不请求管理员权限
   已经保存的图片或录像。
 
 要彻底清理：关掉开机自启、清空历史、再删 `%LOCALAPPDATA%\padada`；已保存的截图另需自行处理。
-UI 回归脚本 `tools/ui_check.py` 只能在 macOS 上跑（依赖 Quartz / `screencapture`），用于像素级回归。
+UI 回归脚本 `tools/ui_check.py` 支持 macOS 与 Windows（macOS 用 Quartz / `screencapture`，
+Windows 用 user32 + Pillow），用于像素级回归；静态规则 `tools/ui_check_static.py`
+任何平台都能单独跑。Windows 上目前有 2 项已知偏差（D14 侧栏第 7 行基准、图标 ink
+的 2x 折回量测），脚本仍会 exit 1；布局/配色/滚动条/工具栏预览/网格均可用。
+跑之前必须先退出托盘里的 padada，或在管理员终端运行。
 
 ## 开发规范
 
@@ -128,9 +132,8 @@ UI 回归脚本 `tools/ui_check.py` 只能在 macOS 上跑（依赖 Quartz / `sc
 - 主干：`master`；**禁止**在 `master` 上直接提交功能代码。
 - 分支命名：`feat/<模块>-<功能>`、`fix/<模块>-<问题>`、`docs/<主题>`、`chore/<主题>`；
   一律从最新 `master` 拉出，一个分支只做一件事。
-- 完成条件：编译 0 warning + 手动验收；涉及 UI 的改动再做像素回归（`tools/ui_check.py`
-  目前只能在 macOS 上跑，依赖 Quartz / `screencapture`，Windows 上不可用）；审查通过后
-  `git merge --no-ff` 合回 `master`，再删除已合并分支。
+- 完成条件：编译 0 warning + 手动验收；涉及 UI 的改动再做像素回归（`tools/ui_check.py`，
+  macOS 与 Windows 都能跑）；审查通过后 `git merge --no-ff` 合回 `master`，再删除已合并分支。
 - 当前仓库没有配置远程，走本地分支流程，不开 GitHub PR。
 
 ## 许可
