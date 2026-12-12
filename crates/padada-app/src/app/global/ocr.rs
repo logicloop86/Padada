@@ -116,7 +116,7 @@ impl App {
             Ok(Err(e)) => {
                 self.ocr_rx = None;
                 self.debug_log(&format!("ocr fail {e}"));
-                self.toast(ocr_error_summary(&e));
+                self.toast(ocr_error_summary(&e, self.settings.lang));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(80));
@@ -131,23 +131,43 @@ impl App {
 
 }
 
-fn ocr_error_summary(err: &str) -> String {
+fn ocr_error_summary(err: &str, lang: padada_core::Lang) -> String {
+    use padada_core::i18n::tr;
     let msg = if err.contains("鉴权失败") {
-        "鉴权失败，请检查 API Key"
+        tr(lang, "鉴权失败，请检查 API Key", "authentication failed; check the API key")
     } else if err.contains("请求限流") {
-        "请求过于频繁，请稍后再试"
+        tr(lang, "请求过于频繁，请稍后再试", "too many requests; try again later")
     } else if err.contains("超时") {
-        "识别超时，请检查网络"
+        tr(lang, "识别超时，请检查网络", "OCR timed out; check your network")
     } else if err.contains("网络错误") {
-        "网络无法连接，请检查接口地址/网络"
+        tr(lang, "网络无法连接，请检查接口地址/网络", "cannot connect; check the endpoint and network")
     } else if err.contains("内容错误") {
-        "识别内容无效或为空"
+        tr(lang, "识别内容无效或为空", "the OCR result is empty or invalid")
     } else if err.contains("服务端错误") {
-        "OCR 服务暂时不可用，请稍后重试"
+        tr(lang, "OCR 服务暂时不可用，请稍后重试", "OCR service unavailable; try later")
     } else {
-        "识别失败，请稍后重试"
+        tr(lang, "识别失败，请稍后重试", "OCR failed; try again later")
     };
-    format!("识别失败：{msg}")
+    let sep = if lang == padada_core::Lang::Zh { "：" } else { ": " };
+    format!("{}{sep}{msg}", tr(lang, "识别失败", "OCR failed"))
+}
+
+#[cfg(test)]
+mod error_summary_tests {
+    use super::ocr_error_summary;
+
+    #[test]
+    fn failure_toast_is_localized_and_short() {
+        use padada_core::Lang;
+        assert_eq!(
+            ocr_error_summary("网络错误：http://x refused", Lang::Zh),
+            "识别失败：网络无法连接，请检查接口地址/网络"
+        );
+        assert_eq!(
+            ocr_error_summary("鉴权失败（HTTP 401）", Lang::En),
+            "OCR failed: authentication failed; check the API key"
+        );
+    }
 }
 
 #[cfg(test)]

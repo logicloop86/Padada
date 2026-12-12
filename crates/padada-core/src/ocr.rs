@@ -86,7 +86,7 @@ pub enum OcrProvider {
     AzureVision,
     OcrSpace,
     /// 任何 OpenAI 兼容的多模态接口
-    #[serde(rename = "openai-compatible")]
+    #[serde(rename = "openai-compatible", alias = "open-ai-compatible")]
     OpenAiCompatible,
     Ollama,
 }

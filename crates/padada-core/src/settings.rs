@@ -747,3 +747,22 @@ mod output_quality_tests {
         assert_eq!(back.png_compression, 9);
     }
 }
+
+#[cfg(test)]
+mod ocr_legacy_id_tests {
+    use super::*;
+
+    #[test]
+    fn old_open_ai_compatible_id_keeps_other_settings() {
+        let s: Settings = serde_json::from_str(
+            r#"{"lang":"En","magnifier":false,"history_limit":42,"ocr_provider":"open-ai-compatible"}"#,
+        )
+        .unwrap();
+        assert_eq!(s.ocr_provider, crate::ocr::OcrProvider::OpenAiCompatible);
+        assert_eq!(s.lang, Lang::En);
+        assert!(!s.magnifier);
+        assert_eq!(s.history_limit, 42);
+        let back = serde_json::to_string(&s.ocr_provider).unwrap();
+        assert_eq!(back, r#""openai-compatible""#);
+    }
+}

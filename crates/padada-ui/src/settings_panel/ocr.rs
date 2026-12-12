@@ -104,11 +104,23 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
 
     // ---------------- 云端 OCR：当前实现 OpenAI 兼容 / Ollama ----------------
     use padada_core::ocr::OcrProvider;
-    let providers = [
+    let current_provider = view.settings.ocr_provider;
+    let mut providers = vec![
         OcrProvider::Apple,
         OcrProvider::OpenAiCompatible,
         OcrProvider::Ollama,
     ];
+    if !providers.contains(&current_provider) {
+        // 旧配置可能选了 C4b 才接通的 provider；先把它显示出来，别让下拉空白。
+        providers.push(current_provider);
+    }
+    let provider_label = |p: OcrProvider| {
+        if p == OcrProvider::Apple && !mac {
+            tr(lang, "Windows 本地 OCR（离线）", "Windows on-device OCR (offline)").to_owned()
+        } else {
+            p.label(lang)
+        }
+    };
     widgets::card(ui, |ui| {
         widgets::group_label(ui, tr(lang, "云端 OCR", "Cloud OCR"));
         widgets::sep(ui);
@@ -125,7 +137,7 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                     230.0,
                     &current,
                     &providers,
-                    |p| p.label(lang),
+                    |p: &OcrProvider| provider_label(*p),
                     None,
                 )
                 .and_then(|p| match p {
@@ -222,6 +234,18 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                     lang,
                     "当前使用系统本机 OCR；选 OpenAI 兼容或 Ollama 可切换到云端。",
                     "Using the on-device OCR. Choose OpenAI-compatible or Ollama for cloud OCR.",
+                ),
+            );
+        }
+        if !matches!(
+            selected,
+            OcrProvider::Apple | OcrProvider::OpenAiCompatible | OcrProvider::Ollama
+        ) {
+            ui.label(
+                tr(
+                    lang,
+                    "该提供商将在后续版本接通；当前会回退到已配置的云端 provider。",
+                    "This provider is coming in a later update; configured cloud providers are used as fallback.",
                 ),
             );
         }
