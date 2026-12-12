@@ -268,6 +268,8 @@ pub struct Settings {
     /// OCR 提供商（真机下拉默认 Apple · 本地识别）
     #[serde(default)]
     pub ocr_provider: crate::ocr::OcrProvider,
+    #[serde(default)]
+    pub ocr_cloud: crate::ocr::OcrCloudSettings,
 
     // ---- 翻译页 ----
     /// 翻译提供商与词典模式
@@ -329,6 +331,7 @@ impl Default for Settings {
             show_in_finder: true,
             translate: crate::translate::TranslateSettings::default(),
             ocr_provider: crate::ocr::OcrProvider::default(),
+            ocr_cloud: crate::ocr::OcrCloudSettings::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }

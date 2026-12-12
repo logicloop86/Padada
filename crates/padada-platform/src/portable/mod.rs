@@ -11,6 +11,7 @@ mod clock;
 mod clipboard;
 pub(crate) mod clipboard_watch;
 mod screen;
+mod ocr_cloud;
 mod translate;
 mod upload;
 // 窗口枚举只在非 Windows 走 xcap：Windows 的 xcap 枚举不到 Chrome /
@@ -23,6 +24,7 @@ pub use clock::unix_local_now;
 pub use clipboard::PortableClipboard;
 pub use screen::PortableScreen;
 pub(crate) use screen::GrabbedFrame;
+pub use ocr_cloud::{recognize as recognize_cloud_ocr, CloudOcrRequest};
 pub use translate::PortableTranslate;
 pub use upload::PortableUpload;
 #[cfg(not(windows))]
