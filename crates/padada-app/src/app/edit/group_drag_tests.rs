@@ -1,4 +1,8 @@
-use super::*;
+use egui::{pos2, Context};
+use padada_core::{Pt, Tool};
+use padada_ui::editor::{EditorAction, EditorFrame};
+
+use crate::app::App;
 
 #[test]
 fn group_moves_after_marquee_reselect_overlap_and_modified_press() {
