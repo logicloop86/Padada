@@ -123,6 +123,8 @@ pub struct ToolStyle {
 
 fn block_default() -> f32 { 10.0 }
 fn zoom_default() -> f32 { 2.0 }
+fn jpeg_quality_default() -> u8 { 82 }
+fn png_compression_default() -> u8 { 6 }
 
 impl ToolStyle {
     /// 缺项时的回落样式：默认红 + 默认线宽 + 不填充 + 默认字号 + 开关全关。
@@ -200,6 +202,12 @@ pub struct Settings {
     pub quality_save: OutputQuality,
     /// 复制到剪贴板时的图片质量
     pub quality_clipboard: OutputQuality,
+    /// 压缩档 JPEG 质量（1–100）。
+    #[serde(default = "jpeg_quality_default")]
+    pub jpeg_quality: u8,
+    /// 原图 PNG 压缩等级（0–9，越大越慢/越小）。
+    #[serde(default = "png_compression_default")]
+    pub png_compression: u8,
     /// 文件名预设（改模板后自动变 Custom）
     pub name_preset: NamePreset,
     /// 图片文件名模板（不含扩展名）
@@ -296,6 +304,8 @@ impl Default for Settings {
             quality_upload: OutputQuality::Original,
             quality_save: OutputQuality::Original,
             quality_clipboard: OutputQuality::Original,
+            jpeg_quality: 82,
+            png_compression: 6,
             name_preset: NamePreset::Short,
             image_template: "padada-{date}-{time}".into(),
             record_template: "padada-rec-{date}-{time}".into(),
@@ -349,6 +359,8 @@ impl Settings {
         self.history_limit = self.history_limit.clamp(10, 200);
         self.history_text_limit = self.history_text_limit.clamp(10, 800);
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
+        self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
+        self.png_compression = self.png_compression.min(9);
         self.default_width = self.default_width.clamp(1.0, 16.0);
         for style in self.tool_styles.values_mut() {
             style.width = style.width.clamp(1.0, 16.0);
@@ -703,5 +715,24 @@ mod theme_pref_tests {
         assert_eq!(back.theme, ThemePref::System);
         let dark = serde_json::from_str::<Settings>(r#"{"theme":"Dark"}"#).unwrap();
         assert_eq!(dark.theme, ThemePref::Dark);
+    }
+}
+
+#[cfg(test)]
+mod output_quality_tests {
+    use super::*;
+
+    #[test]
+    fn quality_params_default_for_old_settings_and_roundtrip() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.jpeg_quality, 82);
+        assert_eq!(old.png_compression, 6);
+
+        let mut s = Settings::default();
+        s.jpeg_quality = 95;
+        s.png_compression = 9;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.jpeg_quality, 95);
+        assert_eq!(back.png_compression, 9);
     }
 }

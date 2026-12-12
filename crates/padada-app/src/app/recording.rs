@@ -292,6 +292,7 @@ impl App {
                             };
                             match move_file(&temp, &dest) {
                                 Ok(()) => {
+                                    self.naming_daily_key = None;
                                     self.toast(format!("已保存录制：{}", dest.display()));
                                     if self.settings.show_in_finder {
                                         let _ = padada_platform::shell::reveal_in_file_manager(
@@ -333,6 +334,8 @@ impl App {
                     let _ = std::fs::remove_file(&path);
                     self.record_manual = false;
                     self.record_default_name = None;
+                    // 临时文件已删；daily 预览缓存失效，下次进设置页重算。
+                    self.naming_daily_key = None;
                     self.toast("已取消录制");
                 } else if self.record_manual {
                     self.record_manual = false;
@@ -342,6 +345,7 @@ impl App {
                         .unwrap_or_else(|| "padada-rec".to_owned());
                     self.start_manual_save(ctx, &path, &stem);
                 } else {
+                    self.naming_daily_key = None;
                     self.toast(format!("已保存录制：{}", path.display()));
                     if self.settings.show_in_finder {
                         let _ = padada_platform::shell::reveal_in_file_manager(&path);

@@ -16,6 +16,7 @@ impl App {
         let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
             return;
         };
+        self.debug_log(&format!("ocr start {}x{}", img.width(), img.height()));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let out = padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string());
@@ -40,11 +41,13 @@ impl App {
                 } else if let Err(e) = padada_platform::clipboard::copy_text(&text) {
                     self.toast(format!("识别成功，但复制失败：{e}"));
                 } else {
+                    self.debug_log(&format!("ocr ok chars={}", text.chars().count()));
                     self.toast_copied("已识别并复制文字");
                 }
             }
             Ok(Err(e)) => {
                 self.ocr_rx = None;
+                self.debug_log(&format!("ocr fail {e}"));
                 self.toast(format!("识别失败：{e}"));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {

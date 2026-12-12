@@ -5,7 +5,9 @@
 //! - 压缩：JPEG（质量 82），复制到剪贴板前也先过一遍编码/解码，
 //!   这样剪贴板里的图与保存到文件的图是同一份像素，不会出现"复制清楚、保存模糊"。
 
-use image::{codecs::jpeg::JpegEncoder, RgbaImage};
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 
 /// 压缩档的 JPEG 质量。
 pub const JPEG_QUALITY: u8 = 82;
@@ -16,6 +18,20 @@ pub fn jpeg_bytes(img: &RgbaImage, quality: u8) -> Result<Vec<u8>, image::ImageE
     let mut out = Vec::new();
     let mut enc = JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100));
     enc.encode_image(&rgb)?;
+    Ok(out)
+}
+
+/// 原图 PNG 字节，压缩等级可配（0–9）。
+pub fn png_bytes(img: &RgbaImage, compression: u8) -> Result<Vec<u8>, image::ImageError> {
+    let mut out = Vec::new();
+    let level = CompressionType::Level(compression.min(9));
+    let enc = PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive);
+    enc.write_image(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        ExtendedColorType::Rgba8,
+    )?;
     Ok(out)
 }
 
@@ -66,6 +82,20 @@ mod tests {
         let out = compress(&img, JPEG_QUALITY);
         assert_eq!(out.dimensions(), img.dimensions());
         assert!(out.pixels().any(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn png_compression_levels_produce_valid_png() {
+        let mut img = RgbaImage::new(64, 48);
+        for p in img.pixels_mut() {
+            *p = Rgba([10, 20, 30, 255]);
+        }
+        for level in [0u8, 6, 9] {
+            let bytes = png_bytes(&img, level).unwrap();
+            assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+            let back = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap();
+            assert_eq!(back.to_rgba8().dimensions(), img.dimensions());
+        }
     }
 
     #[test]

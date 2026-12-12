@@ -115,6 +115,7 @@ impl App {
             return;
         };
         let quality = self.settings.quality_clipboard;
+        let jpeg_quality = self.settings.jpeg_quality;
         let want_history = self.settings.history_enabled && !self.settings.history_locked;
         let limit = self.settings.history_limit;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -127,7 +128,7 @@ impl App {
                 // 「压缩」档必须真的改变字节：先编码再解码，剪贴板里就是压缩后的像素。
                 let img = match quality {
                     OutputQuality::Original => img,
-                    OutputQuality::Compressed => encode::compress(&img, encode::JPEG_QUALITY),
+                    OutputQuality::Compressed => encode::compress(&img, jpeg_quality),
                 };
                 let result = clipboard::copy_image(&img).map_err(|e| e.to_string());
                 // 先回传剪贴板结果：历史 PNG/缩略图/JSON 还要几百毫秒，
@@ -213,7 +214,8 @@ impl App {
         let ask = self.settings.ask_save_path;
         let want_history = self.settings.history_enabled && !self.settings.history_locked;
         let limit = self.settings.history_limit;
-        let quality = encode::JPEG_QUALITY;
+        let jpeg_quality = self.settings.jpeg_quality;
+        let png_compression = self.settings.png_compression;
         let dir2 = dir.clone();
         let name2 = default_name.clone();
         let filter = if compressed { "JPEG" } else { "PNG" };
@@ -246,13 +248,13 @@ impl App {
                     return;
                 };
                 let result = if compressed {
-                    encode::jpeg_bytes(&img2, quality)
+                    encode::jpeg_bytes(&img2, jpeg_quality)
                         .map_err(|e| e.to_string())
                         .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
                 } else {
-                    img2
-                        .save_with_format(&path, image::ImageFormat::Png)
+                    encode::png_bytes(&img2, png_compression)
                         .map_err(|e| e.to_string())
+                        .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
                 };
                 let history = if result.is_ok() && want_history {
                     storage::push_history(&img2, limit).ok()
@@ -300,6 +302,8 @@ impl App {
                         if let Some(entry) = done.history {
                             self.history.insert(0, entry);
                         }
+                        // 新文件会改变预览里的 daily，下次进设置页重算一次。
+                        self.naming_daily_key = None;
                         self.toast(format!("已保存：{}", path.display()));
                         if self.settings.show_in_finder {
                             let _ = padada_platform::shell::reveal_in_file_manager(&path);
@@ -367,7 +371,7 @@ impl App {
 }
 
 /// 目录里文件名包含某个日期串的文件数（只数文件，不递归）。
-fn count_dated_files(dir: &Path, date: &str) -> u32 {
+pub(super) fn count_dated_files(dir: &Path, date: &str) -> u32 {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -389,7 +393,13 @@ fn sanitize_filename(name: &str) -> String {
         }
     }
     // 末尾的点和空格在 Windows 上会被静默吃掉，进而变成重名。
-    out.trim().trim_end_matches(['.', ' ']).to_string()
+    let mut s = out.trim().trim_end_matches(['.', ' ']).to_string();
+    // Windows 单段文件名上限 255；给扩展名/唯一后缀留余量，统一截到 120 字符。
+    if s.chars().count() > 120 {
+        s = s.chars().take(120).collect::<String>();
+        s = s.trim_end_matches(['.', ' ']).to_string();
+    }
+    s
 }
 
 /// 同名文件已存在时加 -2、-3……，绝不覆盖用户已有截图。
@@ -429,6 +439,8 @@ mod tests {
     fn filename_sanitizer_strips_path_separators() {
         assert_eq!(sanitize_filename("a/b:c*d?.png"), "a-b-c-d-.png");
         assert_eq!(sanitize_filename("shot  "), "shot");
+        let long = "a".repeat(300);
+        assert_eq!(sanitize_filename(&long).chars().count(), 120);
     }
 
     #[test]

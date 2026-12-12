@@ -20,6 +20,7 @@ impl App {
             self.toast("请先在设置 → 翻译中启用并填好一家提供商");
             return;
         };
+        self.debug_log(&format!("translate start provider={provider}"));
         let target = if self.settings.lang == padada_core::Lang::Zh {
             "zh"
         } else {

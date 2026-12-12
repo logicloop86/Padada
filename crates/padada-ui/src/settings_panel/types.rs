@@ -242,6 +242,9 @@ pub enum SettingsAction {
     QualityUpload(padada_core::settings::OutputQuality),
     QualitySave(padada_core::settings::OutputQuality),
     QualityClipboard(padada_core::settings::OutputQuality),
+    /// 压缩档 JPEG 质量 / 原图 PNG 压缩等级。
+    JpegQuality(u8),
+    PngCompression(u8),
     /// 文件名规则：预设 / 模板 / 变量变更（app 层直接读 settings 落盘）
     FileNaming,
     /// 历史记录页：图片 / 文本条数滑杆改动，需要立刻落盘
@@ -311,6 +314,8 @@ pub struct SettingsView<'a> {
     pub record_dir_label: &'a str,
     /// 文件名预览用的当前时刻与尺寸（app 层从平台时钟取值注入 —— UI 层不取系统时间）。
     pub naming: &'a padada_core::naming::ExpandCtx,
+    /// 录制模板预览（daily 按录制目录计数）。
+    pub naming_record: &'a padada_core::naming::ExpandCtx,
     /// 「变量」按钮把变量插进哪个输入框：0 = 图片，1 = 录制（app 层持有，跨帧记住）。
     pub naming_target: &'a mut u8,
     /// 录制页「麦克风输入设备」可选设备名（app 层从平台枚举后注入 —— UI 层不碰 CoreAudio）。
