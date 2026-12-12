@@ -634,6 +634,16 @@ impl App {
                         Err(e) => self.toast(format!("复制失败：{e}")),
                     }
                 }
+            } else if e.kind == padada_core::history::HistoryKind::Text {
+                if let Some(text) = &e.text {
+                    match padada_platform::clipboard::copy_text(text) {
+                        Ok(()) => {
+                            copied = true;
+                            self.toast_copied("已复制文本");
+                        }
+                        Err(err) => self.toast(format!("复制失败：{err}")),
+                    }
+                }
             } else if let Some(img) = storage::load_history_image(e) {
                 match padada_platform::clipboard::copy_image(&img) {
                     Ok(()) => {

@@ -162,6 +162,15 @@ pub fn push_history_with_limit(img: &RgbaImage, limit: usize) -> Result<HistoryE
 
 /// 新增一条历史并指定来源类型。
 pub fn push_history_kind(img: &RgbaImage, limit: usize, kind: HistoryKind) -> Result<HistoryEntry> {
+    push_history_kind_text(img, limit, kind, None)
+}
+
+pub fn push_history_kind_text(
+    img: &RgbaImage,
+    limit: usize,
+    kind: HistoryKind,
+    text: Option<&str>,
+) -> Result<HistoryEntry> {
     ensure(&history_dir());
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -197,6 +206,7 @@ pub fn push_history_kind(img: &RgbaImage, limit: usize, kind: HistoryKind) -> Re
         used_at: created_at,
         kind,
         path: None,
+        text: text.map(str::to_owned),
     };
 
     let mut list = list_history();
@@ -245,6 +255,7 @@ pub fn push_file_history(path: &std::path::Path, limit: usize) -> Result<History
         used_at: created_at,
         kind: HistoryKind::File,
         path: Some(path_str),
+        text: None,
     };
     list.insert(0, entry.clone());
     while list.len() > limit.clamp(1, 800) {

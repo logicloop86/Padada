@@ -14,6 +14,7 @@ pub struct HistoryPanelView<'a> {
     pub entries: &'a [HistoryEntry],
     pub thumbs: &'a HashMap<String, TextureHandle>,
     pub cursor: usize,
+    pub local_offset_secs: i64,
 }
 
 pub enum HistoryPanelAction {
@@ -23,6 +24,7 @@ pub enum HistoryPanelAction {
     OpenSettings,
     Move(i32),
     Select(usize),
+    Pin(String),
 }
 
 pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
@@ -94,17 +96,73 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
         actions.push(HistoryPanelAction::Close);
     }
 
+    // 搜索 + 分类筛选（状态放 egui 临时数据，跨帧保留）。
+    let qid = ui.scope_id().with("hp-query");
+    let kid = ui.scope_id().with("hp-kind");
+    let mut query = ui.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
+    let mut kind = ui.data(|d| d.get_temp::<u8>(kid)).unwrap_or(0);
+    let search = Rect::from_min_size(
+        pos2(full.left() + h::PAD, full.top() + h::HEADER_H - 2.0),
+        vec2((full.width() - h::PAD * 2.0 - 120.0).max(80.0), 26.0),
+    );
+    ui.put(
+        search,
+        egui::TextEdit::singleline(&mut query)
+            .hint_text(tr(view.lang, "搜索历史…", "Search history…"))
+            .font(theme::font(11.0)),
+    );
+    let chip = Rect::from_min_size(
+        pos2(search.right() + 8.0, search.min.y),
+        vec2(72.0, 26.0),
+    );
+    let kind_label = match kind {
+        1 => tr(view.lang, "截图", "Images"),
+        2 => tr(view.lang, "文字", "Text"),
+        3 => tr(view.lang, "文件", "Files"),
+        _ => tr(view.lang, "全部", "All"),
+    };
+    let kresp = ui.interact(chip, ui.scope_id().with("hp-kind-chip"), Sense::click());
+    widgets::paint_chip(ui.painter(), chip, kind_label, kresp.hovered());
+    if kresp.clicked() {
+        kind = (kind + 1) % 4;
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(qid, query.clone());
+        d.insert_temp(kid, kind);
+    });
+
     let list = Rect::from_min_max(
-        pos2(full.left() + h::PAD, full.top() + h::HEADER_H),
+        pos2(full.left() + h::PAD, full.top() + h::HEADER_H + 30.0),
         pos2(full.right() - h::PAD, full.bottom() - h::FOOTER_H),
     );
+    let q = query.to_lowercase();
+    let filtered: Vec<(usize, &HistoryEntry)> = view
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            let kind_ok = match kind {
+                1 => e.kind == padada_core::history::HistoryKind::Screenshot,
+                2 => e.kind == padada_core::history::HistoryKind::Text,
+                3 => e.kind == padada_core::history::HistoryKind::File,
+                _ => true,
+            };
+            let text_ok = q.is_empty()
+                || e.time_label().to_lowercase().contains(&q)
+                || e.text.as_deref().is_some_and(|s| s.to_lowercase().contains(&q))
+                || e.path.as_deref().is_some_and(|s| s.to_lowercase().contains(&q));
+            kind_ok && text_ok
+        })
+        .collect();
     let cursor_id = ui.scope_id().with("hp-cursor");
     let last_cursor = ui.data_mut(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(view.cursor);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            for (index, entry) in view.entries.iter().enumerate() {
+            for (index, entry) in &filtered {
+                let index = *index;
+                let entry = *entry;
                 let (row, resp) =
                     ui.allocate_exact_size(vec2(ui.available_width(), h::ROW_H), Sense::click());
                 if index == view.cursor {
@@ -149,7 +207,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                         pos2(tx, row.top() + 10.0),
                         pos2(row.right() - 8.0, row.top() + 30.0),
                     ),
-                    &entry.time_label(),
+                    &padada_core::history::format_time_offset(entry.created_at, view.local_offset_secs),
                     theme::font(12.0),
                     theme::text(),
                     f32::INFINITY,
@@ -161,6 +219,8 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                         .and_then(|p| std::path::Path::new(p).file_name())
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_else(|| tr(view.lang, "文件", "File").to_owned())
+                } else if entry.kind == padada_core::history::HistoryKind::Text {
+                    entry.text.clone().unwrap_or_else(|| format!("{} × {}", entry.width, entry.height))
                 } else {
                     format!("{} × {}", entry.width, entry.height)
                 };
@@ -175,7 +235,27 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                     theme::text_dim(),
                     f32::INFINITY,
                 );
-                if resp.double_clicked() {
+                let pin = Rect::from_center_size(
+                    pos2(row.right() - 16.0, row.center().y),
+                    vec2(24.0, 24.0),
+                );
+                let pin_resp = ui
+                    .interact(pin, ui.scope_id().with(("hp-pin", index)), Sense::click())
+                    .on_hover_text(tr(view.lang, "钉图", "Pin"));
+                if pin_resp.hovered() {
+                    ui.painter().rect_filled(pin, egui::CornerRadius::from(5), theme::tile_hover());
+                }
+                widgets::text_ink_centered(
+                    ui.painter(),
+                    pin,
+                    "⤴",
+                    theme::font(13.0),
+                    theme::text_secondary(),
+                    22.0,
+                );
+                if pin_resp.clicked() {
+                    actions.push(HistoryPanelAction::Pin(entry.id.clone()));
+                } else if resp.double_clicked() {
                     actions.push(HistoryPanelAction::Edit(entry.id.clone()));
                 } else if resp.clicked() {
                     actions.push(HistoryPanelAction::Copy(entry.id.clone()));
@@ -336,7 +416,7 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                             pos2(card.left() + 7.0, thumb.bottom() + 8.0),
                             pos2(card.right() - 5.0, thumb.bottom() + 28.0),
                         ),
-                        &entry.time_label(),
+                        &padada_core::history::format_time_offset(entry.created_at, view.local_offset_secs),
                         theme::font(10.0),
                         theme::text(),
                         f32::INFINITY,

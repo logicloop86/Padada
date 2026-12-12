@@ -53,6 +53,22 @@ impl App {
         let sink = actions.clone();
         let cursor = Arc::new(std::sync::atomic::AtomicUsize::new(self.history_popup_cursor));
         let cursor_view = cursor.clone();
+        let local_offset = if self.history_offset_secs != 0 {
+            self.history_offset_secs
+        } else {
+            let now = padada_platform::local_now();
+            padada_core::history::unix_from_civil(
+                now.year as i64,
+                now.month,
+                now.day,
+                now.hour,
+                now.minute,
+                now.second,
+            ) - std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0)
+        };
         let notch = self.settings.history_notch;
         let mut builder = egui::ViewportBuilder::default()
             .with_title(padada_core::i18n::tr(lang, "历史", "History"))
@@ -86,6 +102,7 @@ impl App {
                             entries: &entries,
                             thumbs: &thumbs,
                             cursor: cursor_view.load(std::sync::atomic::Ordering::Relaxed),
+                            local_offset_secs: local_offset,
                         };
                         let acts = if notch {
                             history_panel::show_notch(ui, &view)
@@ -139,6 +156,13 @@ impl App {
                             std::sync::atomic::Ordering::Relaxed,
                         );
                         ctx.request_repaint();
+                    }
+                }
+                HistoryPanelAction::Pin(id) => {
+                    if let Some(e) = self.history.iter().find(|e| e.id == id) {
+                        if let Some(img) = padada_platform::storage::load_history_image(e) {
+                            self.pin_image(ctx, &img);
+                        }
                     }
                 }
                 HistoryPanelAction::OpenSettings => {

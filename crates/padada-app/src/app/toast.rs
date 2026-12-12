@@ -9,7 +9,11 @@ const TOAST_MS: u64 = 1600;
 impl App {
     /// 弹一条提示。错误、保存、抓屏失败都走这里，不受「复制成功后显示提示」影响。
     pub(crate) fn toast(&mut self, msg: impl Into<String>) {
-        self.toast = Some((msg.into(), Instant::now() + Duration::from_millis(TOAST_MS)));
+        let msg = msg.into();
+        // 全局 Toast 视口：设置/框选/隐藏态也能看到，不依赖当前由谁画 UI。
+        self.toast_view_text = Some(msg.clone());
+        self.toast_view_until = Some(Instant::now() + Duration::from_millis(TOAST_MS));
+        self.toast = Some((msg, Instant::now() + Duration::from_millis(TOAST_MS)));
     }
 
     /// 复制进剪贴板成功后的提示。开关关掉时什么都不弹。
@@ -17,14 +21,6 @@ impl App {
         if self.settings.copy_toast {
             self.toast(msg);
         }
-    }
-
-    /// 取当前仍然有效的提示文本。
-    pub(crate) fn toast_text(&self) -> Option<&str> {
-        self.toast
-            .as_ref()
-            .filter(|(_, until)| *until > Instant::now())
-            .map(|(m, _)| m.as_str())
     }
 
     /// 每帧调用：到期的提示自动清除。
@@ -58,8 +54,8 @@ impl App {
             .find(|m| m.primary)
             .map(|m| m.bounds)
             .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
-        let w = 220.0f32;
-        let h = 44.0f32;
+        let w = 340.0f32;
+        let h = 56.0f32;
         // 主屏 bounds 含任务栏；再抬 96pt，避免提示压在任务栏上。
         let pos = egui::pos2(bounds.x + bounds.w - w - 24.0, bounds.y + bounds.h - h - 96.0);
         let builder = egui::ViewportBuilder::default()
@@ -82,13 +78,16 @@ impl App {
                         egui::CornerRadius::from(10),
                         egui::Color32::from_black_alpha(212),
                     );
-                    padada_ui::widgets::text_ink_centered(
-                        painter,
-                        rect,
-                        &text,
+                    let galley = painter.layout(
+                        text.clone(),
                         egui::FontId::proportional(13.0),
                         egui::Color32::WHITE,
-                        w - 20.0,
+                        rect.width() - 24.0,
+                    );
+                    painter.galley(
+                        rect.center() - galley.size() / 2.0,
+                        galley,
+                        egui::Color32::WHITE,
                     );
                 });
         });
