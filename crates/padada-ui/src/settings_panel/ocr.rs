@@ -70,7 +70,7 @@ fn field_row(
     );
     let field = Rect::from_center_size(
         pos2(row.max.x - widgets::ROW_PAD - width / 2.0, row.center().y),
-        vec2(width, 24.0),
+        vec2(width, 26.0),
     );
     let resp = if secret {
         widgets::ih_secret_field(ui, field, id, text, hint)
@@ -99,9 +99,11 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
             field_w,
             widgets::ROW_H,
             |ui| {
-                widgets::popup_choice(
+                widgets::popup_choice_sized(
                     ui,
                     "ocr-provider",
+                    field_w,
+                    widgets::CONTROL_H,
                     field_w,
                     &current,
                     &providers,
@@ -139,6 +141,12 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                     "Uses the built-in Windows OCR engine; the image never leaves the device.",
                 )
             }
+        } else if selected == OcrProvider::Ollama {
+            tr(
+                lang,
+                "通过本机或局域网 Ollama 服务识别，图片不会上传到公网；密钥只保存在本机设置中。",
+                "Uses a local or LAN Ollama service; the image is not uploaded to the public internet.",
+            )
         } else {
             tr(
                 lang,
@@ -146,7 +154,19 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                 "Cloud OCR uploads the image to the selected provider; keys stay in local settings.",
             )
         };
-        ui.add(egui::Label::new(note).wrap().selectable(false));
+        let (note_rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+        widgets::text_ink_left(
+            ui.painter(),
+            Rect::from_min_max(
+                pos2(note_rect.min.x + widgets::ROW_PAD, note_rect.min.y),
+                pos2(note_rect.max.x - widgets::ROW_PAD, note_rect.max.y),
+            ),
+            note,
+            theme::text_sub(),
+            theme::text_secondary(),
+            note_rect.width() - widgets::ROW_PAD * 2.0,
+        );
 
         if let Some(cfg) = view.settings.ocr_cloud.endpoint(selected) {
             let mut base = cfg.base_url.clone();
@@ -247,22 +267,28 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                 }
                 actions.push(SettingsAction::OcrProvider(selected));
             }
-            widgets::sep(ui);
+
+        }
+
+        widgets::sep(ui);
+        let (status, ok) = if selected == OcrProvider::Apple {
+            (tr(lang, "本机识别", "On-device"), true)
+        } else {
             let complete_now = view
                 .settings
                 .ocr_cloud
                 .endpoint(selected)
                 .map(|c| complete(selected, c))
                 .unwrap_or(false);
-            let (status, color) = if complete_now {
-                (tr(lang, "配置完整", "Configured"), theme::success_fg())
-            } else {
-                (tr(lang, "缺少必填项", "Missing required fields"), theme::warning_fg())
-            };
-            ui.label(egui::RichText::new(status).color(color));
-        }
-
-        widgets::sep(ui);
+            (
+                if complete_now {
+                    tr(lang, "配置完整", "Configured")
+                } else {
+                    tr(lang, "缺少必填项", "Missing required fields")
+                },
+                complete_now,
+            )
+        };
         let (btn_row, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
         let btn = Rect::from_min_size(
@@ -277,6 +303,13 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
             btn,
             tr(lang, "提供商文档", "Provider docs"),
             resp.hovered(),
+        );
+        widgets::status_pill(
+            ui.painter(),
+            btn.max.x + 12.0,
+            btn.center().y,
+            status,
+            ok,
         );
         if resp.clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(docs_url(selected, mac)));
