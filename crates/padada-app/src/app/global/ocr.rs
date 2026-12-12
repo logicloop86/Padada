@@ -13,9 +13,9 @@ impl App {
     /// 云端 provider 回退（顺序同设置页）。
     pub(crate) fn ocr_plan(&self) -> Result<(String, OcrPlan), String> {
         let selected = self.settings.ocr_provider;
-        let try_endpoint = |p: padada_core::ocr::OcrProvider| {
+        let try_endpoint = |p: padada_core::ocr::OcrProvider, require_enabled: bool| {
             let cfg = self.settings.ocr_cloud.endpoint(p)?;
-            if !cfg.enabled {
+            if require_enabled && !cfg.enabled {
                 return None;
             }
             let need_key = !matches!(
@@ -48,6 +48,7 @@ impl App {
                         model: cfg.model.clone(),
                         max_side: 1600,
                         jpeg_quality: self.settings.jpeg_quality,
+                        cancel: Some(self.ocr_cancel.clone()),
                     }),
                 )
             })
@@ -55,7 +56,7 @@ impl App {
         if selected == padada_core::ocr::OcrProvider::Apple {
             return Ok(("apple".to_owned(), OcrPlan::Local));
         }
-        if let Some(hit) = try_endpoint(selected) {
+        if let Some(hit) = try_endpoint(selected, false) {
             return Ok(hit);
         }
         for p in [
@@ -68,7 +69,7 @@ impl App {
             padada_core::ocr::OcrProvider::Ollama,
         ] {
             if p != selected {
-                if let Some(hit) = try_endpoint(p) {
+                if let Some(hit) = try_endpoint(p, true) {
                     return Ok(hit);
                 }
             }
@@ -84,6 +85,8 @@ impl App {
         let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
             return;
         };
+        self.ocr_cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         let (provider, plan) = match self.ocr_plan() {
             Ok(v) => v,
             Err(e) => {
@@ -113,6 +116,7 @@ impl App {
             let _ = tx.send(out);
         });
         self.ocr_rx = Some(rx);
+        self.ocr_last_provider = Some(provider.clone());
         self.toast("正在识别文字…");
         ctx.request_repaint_after(Duration::from_millis(80));
     }
@@ -130,13 +134,19 @@ impl App {
                     self.toast("没有识别到文字");
                 } else {
                     self.debug_log(&format!("ocr ok chars={}", text.chars().count()));
-                    self.ocr_panel = Some(crate::app::edit::ocr_panel::OcrPanel { text });
+                    let source = self
+                        .ocr_last_provider
+                        .take()
+                        .map(|id| ocr_source_label(&id, self.settings.lang));
+                    self.ocr_panel =
+                        Some(crate::app::edit::ocr_panel::OcrPanel { text, source });
                 }
             }
             Ok(Err(e)) => {
                 self.ocr_rx = None;
-                self.debug_log(&format!("ocr fail {e}"));
-                self.toast(ocr_error_summary(&e, self.settings.lang));
+                let summary = ocr_error_summary(&e, self.settings.lang);
+                self.debug_log(&format!("ocr fail {summary}"));
+                self.toast(summary);
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(80));
@@ -149,6 +159,24 @@ impl App {
     }
 
 
+}
+
+fn ocr_source_label(id: &str, lang: padada_core::Lang) -> String {
+    use padada_core::ocr::OcrProvider;
+    match id {
+        "apple" => {
+            if cfg!(windows) {
+                padada_core::i18n::tr(lang, "Windows 本地 OCR", "Windows on-device OCR").to_owned()
+            } else {
+                padada_core::i18n::tr(lang, "Apple 本地识别", "Apple on-device").to_owned()
+            }
+        }
+        other => OcrProvider::all()
+            .into_iter()
+            .find(|p| p.id() == other)
+            .map(|p| p.label(lang))
+            .unwrap_or_else(|| other.to_owned()),
+    }
 }
 
 fn ocr_error_summary(err: &str, lang: padada_core::Lang) -> String {
@@ -199,6 +227,7 @@ mod plan_tests {
     fn selected_cloud_uses_it_and_falls_back_to_other_enabled_endpoint() {
         let ctx = egui::Context::default();
         let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_cloud = padada_core::ocr::OcrCloudSettings::default();
         app.settings.ocr_provider = OcrProvider::OpenAiCompatible;
         app.settings.ocr_cloud.openai.enabled = true;
         app.settings.ocr_cloud.openai.api_key = "k".into();
@@ -220,6 +249,7 @@ mod plan_tests {
     fn apple_uses_local_engine() {
         let ctx = egui::Context::default();
         let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_cloud = padada_core::ocr::OcrCloudSettings::default();
         app.settings.ocr_provider = OcrProvider::Apple;
         let (provider, plan) = app.ocr_plan().unwrap();
         assert_eq!(provider, "apple");

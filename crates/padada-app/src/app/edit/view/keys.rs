@@ -35,6 +35,17 @@ impl App {
         });
 
         let mut actions = frame.actions.clone();
+        // OCR/翻译等待中按 Esc：设置取消位，不把整个应用藏掉。
+        if esc && (self.ocr_rx.is_some() || self.translate_rx.is_some()) {
+            self.ocr_cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "正在取消，请稍候…",
+                "Cancelling…",
+            ));
+            return None;
+        }
         // OCR 面板优先消费 Esc：先关面板，不要把整个应用藏掉。
         if esc && (self.ocr_panel.is_some() || self.translate_panel.is_some()) {
             if self.ocr_panel.is_some() {

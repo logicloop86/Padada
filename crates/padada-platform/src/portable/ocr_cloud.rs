@@ -3,7 +3,8 @@
 //! 请求体/响应解析拆纯函数；图片先限最长边并用 JPEG 压缩，避免超大请求。
 //! 错误按鉴权/限流/内容/服务端/网络/超时分类；密钥与图片内容不写日志。
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -22,6 +23,8 @@ pub struct CloudOcrRequest {
     /// 最长边；0 = 不缩放。
     pub max_side: u32,
     pub jpeg_quality: u8,
+    /// 用户取消标志（目前 Azure 轮询会检查）。
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 pub fn recognize(req: &CloudOcrRequest, img: &RgbaImage) -> Result<String, PlatformError> {
@@ -316,13 +319,11 @@ fn google(req: &CloudOcrRequest, base: &str, b64: &str) -> Result<String, Platfo
     if key.is_empty() {
         return Err(failed("鉴权失败：缺少 API Key"));
     }
-    let url = format!(
-        "{}?key={key}",
-        endpoint(base, "/v1/images:annotate")
-    );
+    let url = endpoint(base, "/v1/images:annotate");
     let body = google_body(b64);
     let resp = agent()
         .post(&url)
+        .set("X-Goog-Api-Key", key)
         .set("Content-Type", "application/json")
         .send_json(body)
         .map_err(http_err)?;
@@ -367,11 +368,12 @@ fn azure(req: &CloudOcrRequest, base: &str, bytes: &[u8]) -> Result<String, Plat
     if key.is_empty() {
         return Err(failed("鉴权失败：缺少 API Key"));
     }
+    let deadline = Instant::now() + Duration::from_secs(30);
     let url = format!(
         "{}/vision/v3.2/read/analyze",
         base.trim_end_matches('/')
     );
-    let resp = agent()
+    let resp = agent_with_timeout(Duration::from_secs(30))
         .post(&url)
         .set("Ocp-Apim-Subscription-Key", key)
         .set("Content-Type", "application/octet-stream")
@@ -381,9 +383,15 @@ fn azure(req: &CloudOcrRequest, base: &str, bytes: &[u8]) -> Result<String, Plat
         .header("Operation-Location")
         .ok_or_else(|| failed("内容错误：Azure 未返回 Operation-Location"))?
         .to_owned();
-    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let resp = agent()
+        if req.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(failed("已取消"));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(failed("超时：Azure OCR 未完成"));
+        }
+        let resp = agent_with_timeout(remaining.min(Duration::from_secs(5)))
             .get(&op)
             .set("Ocp-Apim-Subscription-Key", key)
             .call()
@@ -401,7 +409,6 @@ fn azure(req: &CloudOcrRequest, base: &str, bytes: &[u8]) -> Result<String, Plat
                         .unwrap_or("unknown")
                 )))
             }
-            _ if Instant::now() >= deadline => return Err(failed("超时：Azure OCR 未完成")),
             _ => std::thread::sleep(Duration::from_millis(300)),
         }
     }
@@ -526,9 +533,33 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .build()
+    agent_with_timeout(Duration::from_secs(30))
+}
+
+fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(timeout).build()
+}
+
+/// ureq Transport 的 Display 会带完整 URL（含 access_token/key）；日志只保留
+/// scheme/host/path，去掉查询串。
+fn strip_query(s: &str) -> String {
+    let Some(pos) = s.find('?') else {
+        return s.to_owned();
+    };
+    let mut out = String::with_capacity(s.len());
+    out.push_str(&s[..pos]);
+    let mut skipping = true;
+    for ch in s[pos + 1..].chars() {
+        if skipping {
+            if ch.is_whitespace() {
+                skipping = false;
+                out.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// 拼接 endpoint：base 可带也可不带 API 路径；不重复添加。
@@ -609,6 +640,7 @@ fn classify_http(status: u16, body: &str) -> String {
 }
 
 fn classify_transport(s: &str) -> String {
+    let s = strip_query(s);
     let low = s.to_ascii_lowercase();
     if low.contains("timed out") || low.contains("timeout") {
         format!("超时：{s}")
@@ -724,6 +756,19 @@ two");
         let now = Instant::now();
         assert!(cache_fresh(now + Duration::from_secs(10), now));
         assert!(!cache_fresh(now - Duration::from_secs(1), now));
+    }
+
+    #[test]
+    fn transport_errors_strip_credentials_from_query() {
+        let stripped = strip_query(
+            "https://vision.googleapis.com/v1/images:annotate?key=SECRET: dns: failed",
+        );
+        assert!(!stripped.contains("SECRET"));
+        assert!(stripped.contains("images:annotate"));
+        let baidu = strip_query(
+            "https://aip.baidubce.com/rest?access_token=TOKEN: connection failed",
+        );
+        assert!(!baidu.contains("TOKEN"));
     }
 
     #[test]

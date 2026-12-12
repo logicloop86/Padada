@@ -208,6 +208,10 @@ pub struct App {
     pub(crate) countdown_pending_capture: Option<Rect>,
     /// 后台 OCR 的结果通道（None = 没在识别）。
     pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
+    /// 最近一次发起的 OCR provider id，用于结果面板来源标识。
+    pub(crate) ocr_last_provider: Option<String>,
+    /// 云端 OCR 等待时的取消位（Azure 轮询会检查）。
+    pub(crate) ocr_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// OCR 结果面板；None = 没有结果面板。
     pub(crate) ocr_panel: Option<crate::app::edit::ocr_panel::OcrPanel>,
     /// 上一帧 OCR 面板的屏幕矩形，用于把画布输入挡在外面。
@@ -484,6 +488,8 @@ impl App {
             countdown_total: 0,
             countdown_pending_capture: None,
             ocr_rx: None,
+            ocr_last_provider: None,
+            ocr_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             ocr_panel: None,
             ocr_panel_rect: None,
             ocr_panel_pos: None,
