@@ -27,7 +27,7 @@ pub const ACTION_H: f32 = ACTION_PAD * 2.0 + ACTION_COUNT * ACTION_SLOT;
 /// 2+1 收敛后定为 34pt，图标 19pt；默认 18 个工具 + 4 组分隔一行 ≤720pt。
 pub const TOOL_TILE: f32 = 34.0;
 /// 相邻两格的间隙。比格子放大得少，避免一排按钮糊成一块。
-pub const TOOL_GAP: f32 = 4.0;
+pub const TOOL_GAP: f32 = 2.0;
 /// 工具栏内边距。
 pub const TOOL_PAD: f32 = 6.0;
 /// 格内图标边长。跟格子同比放大，形状不改。

@@ -107,23 +107,53 @@ impl ToolbarLayout {
 
     /// 仍是旧出厂顺序时，把手型挪到主栏最前。已经改过的顺序保持原样。
     pub fn migrate_hand_to_front(&mut self) {
-        // 旧出厂布局（主 23 / 侧 7 / 无隐藏，或 normalize 后的近似形态）一次性迁到 2+1。
-        let intermediate_side = [
-            ToolbarItem::InsertImage,
-            ToolbarItem::Rotate,
-            ToolbarItem::Emoji,
-            ToolbarItem::ColorPicker,
-            ToolbarItem::Ocr,
-            ToolbarItem::ScreenshotTranslate,
-        ]
-        .iter()
-        .any(|item| self.side.contains(item));
-        let legacy = self.side.contains(&ToolbarItem::ScrollCapture)
-            || self.primary.contains(&ToolbarItem::Beautify)
-            || intermediate_side
-            || (!self.primary.contains(&ToolbarItem::Select) && self.primary.len() >= 23);
-        if legacy {
+        // 只认精确旧出厂形态；用户改过顺序/拖过工具的布局不动。
+        let normalized = self.normalized();
+        if normalized == Self::legacy_pre_step6().normalized()
+            || normalized == Self::legacy_intermediate_10().normalized()
+            || normalized == Self::legacy_intermediate_12().normalized()
+        {
             *self = Self::default_layout();
+        }
+    }
+
+    fn legacy_pre_step6() -> Self {
+        use ToolbarItem::*;
+        Self {
+            primary: vec![
+                MoveSelection, Rectangle, Ellipse, Line, Arrow, Pen, Marker, Spotlight, Mosaic,
+                Eraser, Numbered, Text, Emoji, InsertImage, ColorPicker, Magnifier, Rotate,
+                Beautify, Crop, Ocr, ScreenshotTranslate, Undo, Redo,
+            ],
+            side: vec![ScrollCapture, Upload, Save, Pin, Record, Close, Confirm],
+            hidden: Vec::new(),
+        }
+    }
+
+    fn legacy_intermediate_10() -> Self {
+        use ToolbarItem::*;
+        Self {
+            primary: vec![
+                Select, MoveSelection, Rectangle, Ellipse, Line, Arrow, Blur, Pen, Marker,
+                Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
+            ],
+            side: vec![
+                InsertImage, Rotate, Ocr, ScreenshotTranslate, Upload, Save, Pin, Record, Close,
+                Confirm,
+            ],
+            hidden: vec![Beautify, ScrollCapture],
+        }
+    }
+
+    fn legacy_intermediate_12() -> Self {
+        use ToolbarItem::*;
+        Self {
+            primary: Self::legacy_intermediate_10().primary,
+            side: vec![
+                InsertImage, Rotate, Emoji, ColorPicker, Ocr, ScreenshotTranslate, Upload, Save,
+                Pin, Record, Close, Confirm,
+            ],
+            hidden: vec![Beautify, ScrollCapture],
         }
     }
 
@@ -192,5 +222,49 @@ impl ToolbarLayout {
             hidden: parse(Section::Hidden.key()),
         };
         layout.normalized()
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn exact_old_factory_forms_migrate() {
+        for legacy in [
+            ToolbarLayout::legacy_pre_step6(),
+            ToolbarLayout::legacy_intermediate_10(),
+            ToolbarLayout::legacy_intermediate_12(),
+        ] {
+            let mut l = legacy;
+            l.migrate_hand_to_front();
+            assert_eq!(l, ToolbarLayout::default_layout(), "精确旧出厂应迁到 2+1");
+        }
+    }
+
+    #[test]
+    fn customized_layouts_are_not_reset() {
+        // 18+10 改过顺序
+        let mut custom = ToolbarLayout::legacy_intermediate_10();
+        custom.primary.swap(2, 5);
+        let before = custom.clone();
+        custom.migrate_hand_to_front();
+        assert_eq!(custom, before, "用户改过顺序不能重置");
+
+        // Beautify 被用户拖回主栏
+        let mut custom = ToolbarLayout::default_layout();
+        custom.hidden.retain(|i| *i != ToolbarItem::Beautify);
+        custom.primary.push(ToolbarItem::Beautify);
+        let before = custom.clone();
+        custom.migrate_hand_to_front();
+        assert_eq!(custom, before, "含 Beautify 的自定义布局不能重置");
+
+        // 无 Select、23 项的自定义布局
+        let mut custom = ToolbarLayout::legacy_pre_step6();
+        custom.primary.retain(|i| *i != ToolbarItem::Select);
+        custom.primary.swap(0, 3);
+        let before = custom.clone();
+        custom.migrate_hand_to_front();
+        assert_eq!(custom, before, "无 Select 的自定义布局不能重置");
     }
 }

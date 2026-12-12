@@ -201,6 +201,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         + dashable as u8 * 3;
     let style_w = if emoji_mode {
         EMOJIS.len() as f32 * 28.0 + PAD * 2.0
+    } else if effective_tool.is_mosaic_family() {
+        // 只有粒度滑块 + 数值。
+        84.0 + 56.0 + PAD * 2.0
     } else {
         9.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
     };
@@ -247,6 +250,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     );
     let more_resp = ui
         .interact(more, Id::unique("toolbar-more-settings"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tr(view.lang, "设置", "Settings"));
     if more_resp.hovered() {
         painter.rect_filled(more, cr(5), theme::tile_hover());
@@ -278,7 +282,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         let row_w = row_len as f32 * TILE
             + row_len.saturating_sub(1) as f32 * GAP
             + row_transitions as f32 * GROUP_GAP;
-        let row_x = bar.center().x - row_w / 2.0;
+        // 行在「bar 减去末端 ⋯ 入口」的区域里居中，避免 ⋯ 与最后一格重叠。
+        let row_area_center = bar.min.x + (bar.width() - 24.0) / 2.0;
+        let row_x = row_area_center - row_w / 2.0;
         // 工具栏翻到选区上方时，第一行仍贴选区（在 bar 底边），后续行向上叠。
         let row_y = if placed_above {
             bar.max.y - PAD - TILE - row as f32 * (TILE + ROW_GAP)
@@ -730,7 +736,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 "Ctrl+wheel zoom · Space pan · Enter copy · Ctrl+S save · Esc cancel",
             )
         });
-    let galley = painter.layout_no_wrap(hint.to_string(), FontId::proportional(11.0), theme::text());
+    let galley = painter.layout_no_wrap(
+        hint.to_string(),
+        FontId::proportional(11.0),
+        Color32::WHITE,
+    );
     // 半透明深色胶囊底衬，离任务栏留出空间。
     let chip_pad = vec2(14.0, 8.0);
     let chip_size = galley.size() + chip_pad * 2.0;
@@ -765,7 +775,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             Stroke::new(1.0, Color32::from_white_alpha(28)),
             egui::StrokeKind::Inside,
         );
-        painter.galley(chip.min + chip_pad, galley, theme::text());
+        painter.galley(chip.min + chip_pad, galley, Color32::WHITE);
     }
 
     // ---------- toast ----------
@@ -1213,22 +1223,27 @@ mod tests {
 
     #[test]
     fn default_main_toolbar_fits_720pt_in_four_groups() {
-        let n = padada_core::toolbar::ToolbarLayout::default_layout().primary.len();
-        let w = PAD * 2.0 + n as f32 * TILE + n.saturating_sub(1) as f32 * GAP;
-        assert!(w <= 720.0, "默认主条 {w}pt 应 ≤720pt");
-        assert_eq!(n, 18);
-        let groups = padada_core::toolbar::ToolbarLayout::default_layout()
+        let layout = padada_core::toolbar::ToolbarLayout::default_layout();
+        let n = layout.primary.len();
+        let groups = layout
             .primary
             .windows(2)
             .filter(|w| tool_group(w[0]) != tool_group(w[1]))
-            .count()
-            + 1;
-        assert_eq!(groups, 4, "主条应为 4 组");
+            .count();
+        // 与 show() 的 bar_w 同一公式：18 格 + 17 间隙 + 组间隙 + 末端 ⋯ 24。
+        let w = PAD * 2.0
+            + n as f32 * TILE
+            + n.saturating_sub(1) as f32 * GAP
+            + groups as f32 * GROUP_GAP
+            + 24.0;
+        assert!(w <= 720.0, "默认主条真实宽度 {w}pt 应 ≤720pt");
+        assert_eq!(n, 18);
+        assert_eq!(groups + 1, 4);
     }
 
     #[test]
     fn toolbar_fits_in_one_row_on_wide_screens() {
-        // 34pt 格 + 4pt 间隙：默认 20 个工具一行 768pt，780pt 上限内。
+        // 34pt 格 + 2pt 间隙：默认 18 个工具一行，加上组分隔与 ⋯ 仍 ≤720pt。
         assert_eq!(toolbar_rows(18, 720.0), (18, 1));
         assert_eq!(toolbar_rows(23, 1520.0), (23, 1));
         assert_eq!(toolbar_rows(0, 800.0), (1, 1));
@@ -1236,12 +1251,12 @@ mod tests {
 
     #[test]
     fn toolbar_wraps_preserving_order_when_narrow() {
-        // 800pt：k = floor((800 − 12 + 4) / 38) = 20 → 两行（20 + 3）。
-        assert_eq!(toolbar_rows(23, 800.0), (20, 2));
-        // 600pt：k = floor(592 / 38) = 15 → 两行（15 + 8）。
-        assert_eq!(toolbar_rows(23, 600.0), (15, 2));
-        // 300pt：k = floor(292 / 38) = 7 → 四行（7 + 7 + 7 + 2）。
-        assert_eq!(toolbar_rows(23, 300.0), (7, 4));
+        // 800pt：k = floor((800 − 12 + 2) / 36) = 21 → 两行（21 + 2）。
+        assert_eq!(toolbar_rows(23, 800.0), (21, 2));
+        // 600pt：k = floor(590 / 36) = 16 → 两行（16 + 7）。
+        assert_eq!(toolbar_rows(23, 600.0), (16, 2));
+        // 300pt：k = floor(290 / 36) = 8 → 三行（8 + 8 + 7）。
+        assert_eq!(toolbar_rows(23, 300.0), (8, 3));
         // 极窄也要至少每行 1 个，不许除零。
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
     }
