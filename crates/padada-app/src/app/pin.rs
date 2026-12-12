@@ -288,6 +288,7 @@ impl App {
                                     let mut a = *alpha.lock().unwrap_or_else(|e| e.into_inner());
                                     a = (a + scroll * 0.0015).clamp(0.2, 1.0);
                                     *alpha.lock().unwrap_or_else(|e| e.into_inner()) = a;
+                                    let _ = padada_platform::window_pin::set_window_alpha(&title, a);
                                 } else {
                                     let scale = (1.0 + scroll * 0.0015).clamp(0.5, 2.0);
                                     let w = (size.x * scale).clamp(80.0, 1400.0);
@@ -297,7 +298,6 @@ impl App {
                                 }
                                 ui.ctx().request_repaint();
                             }
-                            let opacity = *alpha.lock().unwrap_or_else(|e| e.into_inner());
                             // 1px 描边，窄窗也清楚边界。
                             ui.painter().rect_stroke(
                                 rect,
@@ -309,7 +309,7 @@ impl App {
                                 texture.id(),
                                 rect,
                                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                Color32::from_white_alpha((opacity * 255.0) as u8),
+                                Color32::WHITE,
                             );
 
                             // 右键菜单：复制 / 关闭（后续可加保存）。
@@ -605,6 +605,18 @@ impl App {
                                             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                                         }
                                     }
+                                }
+                            }
+
+                            // 整窗 LWA_ALPHA：平时用当前不透明度；悬停条显示时拉回 1 保证可读。
+                            {
+                                let opacity = *alpha.lock().unwrap_or_else(|e| e.into_inner());
+                                let target = if bar_hover { 1.0 } else { opacity };
+                                let aid = egui::Id::unique(("pin-alpha-target", seq));
+                                let last: Option<f32> = ui.data(|d| d.get_temp(aid));
+                                if last != Some(target) {
+                                    let _ = padada_platform::window_pin::set_window_alpha(&title, target);
+                                    ui.data_mut(|d| d.insert_temp(aid, target));
                                 }
                             }
 

@@ -254,6 +254,10 @@ pub fn set_window_pinned(title: &str, pinned: bool) -> Result<(), PlatformError>
     backend().window_pin.set_pinned(title, pinned)
 }
 
+pub fn set_window_alpha(title: &str, alpha: f32) -> Result<(), PlatformError> {
+    backend().window_pin.set_alpha(title, alpha)
+}
+
 pub fn drag_supported() -> bool {
     backend().drag.supported()
 }

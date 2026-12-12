@@ -98,7 +98,7 @@ pub mod ocr {
 
 /// 跨虚拟桌面贴图。
 pub mod window_pin {
-    pub use crate::assembly::{set_window_pinned, window_pin_supported};
+    pub use crate::assembly::{set_window_alpha, set_window_pinned, window_pin_supported};
 }
 
 /// 贴图拖出到其他应用。
