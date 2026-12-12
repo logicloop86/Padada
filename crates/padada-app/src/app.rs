@@ -21,6 +21,7 @@ mod output;
 mod perf_probe;
 mod pin;
 mod recording;
+mod recording_clock;
 mod recording_exit;
 mod settings_mode;
 pub(crate) mod timing;
