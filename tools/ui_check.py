@@ -90,8 +90,9 @@ def launch(tab, skin):
     args = [BIN, "--settings", "--no-elevate", f"--tab={tab}"]
     if skin:
         args.append(f"--skin={skin}")
-    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(3.5)
+    return proc
 
 
 def median_patch(im, x, y, r=3):
@@ -193,13 +194,18 @@ def lum(c):
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
-def check_tab(tab, skin, backend):
+def check_tab(tab, skin, backend, keep):
     from PIL import Image
 
-    backend.kill()
-    launch(tab, skin)
+    backend.prepare(BIN)
+    proc = launch(tab, skin)
     path = os.path.join(WORK_DIR, f"padada_check_{tab}_{skin or 'dark'}.png")
-    w, h = backend.shot(path)
+    try:
+        w, h = backend.shot(path)
+    finally:
+        # 只结束本次启动的 PID；--keep 时保留最后一扇窗口。
+        if not keep:
+            backend.kill(proc.pid)
     im = Image.open(path).convert("RGB")
     fails, rows = [], []
     # ink 判定阈值保持 40：Windows 截图是 2x 物理像素折回逻辑点，细描边会淡一档，
@@ -458,17 +464,12 @@ def main():
         raise SystemExit("先 cargo build")
     backend = ui_check_platform.get_backend()
     print(f"=== ui_check · {backend.name} ===")
-    if backend.is_running():
-        backend.kill()
 
     fails = ui_check_static.scan(ROOT)
 
     tabs = ["general", "shortcuts", "toolbar"]
     for t in tabs:
-        fails += check_tab(t, a.skin, backend)
-
-    if not a.keep:
-        backend.kill()
+        fails += check_tab(t, a.skin, backend, a.keep)
 
     print()
     if fails:

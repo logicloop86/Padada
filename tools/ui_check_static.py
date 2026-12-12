@@ -46,7 +46,7 @@ ALLOWED_SLEEP_FUNCS = [
     ),
 ]
 
-SPAWN_HINTS = ("thread::spawn", "thread::Builder", "Builder::new()")
+SPAWN_MARKERS = ("thread::spawn", "thread::Builder", "Builder::new()", ".spawn(")
 
 # (正则, 允许的文件名片段, 违规说明)
 STATIC_FORBIDDEN = [
@@ -91,17 +91,56 @@ def _body_text(lines, fn_idx):
     return "".join(body)
 
 
-def _sleep_is_background(lines, idx, relpath):
+def _inside_spawn(lines, fn_idx, sleep_idx):
+    """sleep 是否真的落在某个 spawn 闭包的花括号里（不是「函数里出现过 spawn」）。"""
+    for j in range(fn_idx, sleep_idx):
+        if not any(m in lines[j] for m in SPAWN_MARKERS):
+            continue
+        depth, opened = 0, False
+        for k in range(j, sleep_idx + 1):
+            for ch in lines[k]:
+                if ch == "{":
+                    depth += 1
+                    opened = True
+                elif ch == "}":
+                    depth -= 1
+        # 到 sleep 这一行仍在这个 spawn 的开括号里 → 真的是后台闭包。
+        if opened and depth > 0:
+            return True
+    return False
+
+
+def _call_sites_are_spawned(root, fn):
+    """允许列表里的函数：调用点必须全部出现在 spawn 行上。"""
+    hits = []
+    call_rx = re.compile(rf"\b{re.escape(fn)}\s*\(")
+    def_rx = re.compile(rf"\bfn\s+{re.escape(fn)}\b")
+    for f in _iter_rust_files(root):
+        try:
+            lines = open(f, encoding="utf-8").readlines()
+        except OSError:
+            continue
+        for line in lines:
+            if def_rx.search(line):
+                continue
+            if call_rx.search(line):
+                hits.append(line)
+    return bool(hits) and all("spawn" in line for line in hits)
+
+
+def _sleep_is_background(lines, idx, relpath, root):
     """返回 (是否放行, 说明)。"""
     fn, fn_idx = _enclosing_fn(lines, idx)
     if fn is None:
         return False, "找不到外层函数"
-    body = _body_text(lines, fn_idx)
-    if any(hint in body for hint in SPAWN_HINTS):
-        return True, f"{fn} 内有线程创建"
+    if _inside_spawn(lines, fn_idx, idx):
+        return True, "sleep 在 spawn 闭包内"
     for suffix, allowed_fn, why in ALLOWED_SLEEP_FUNCS:
         if fn == allowed_fn and relpath.replace("\\", "/").endswith(suffix):
-            return True, why
+            # main 是程序入口，没有调用点；其它按调用点复核，避免整函数误放行。
+            if allowed_fn == "main" or _call_sites_are_spawned(root, allowed_fn):
+                return True, why
+            return False, f"{allowed_fn} 的调用点不全是线程创建"
     return False, f"{fn} 不在后台函数允许列表里"
 
 
@@ -151,7 +190,7 @@ def scan(root):
                 continue
             rel = os.path.relpath(f, root)
             where = f"{rel}:{i + 1}"
-            ok, why = _sleep_is_background(lines, i, rel)
+            ok, why = _sleep_is_background(lines, i, rel, root)
             if ok:
                 allowed.append((where, why))
             else:

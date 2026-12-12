@@ -106,7 +106,9 @@ padada --no-elevate               本次不请求管理员权限
 要彻底清理：关掉开机自启、清空历史、再删 `%LOCALAPPDATA%\padada`；已保存的截图另需自行处理。
 UI 回归脚本 `tools/ui_check.py` 支持 macOS 与 Windows（macOS 用 Quartz / `screencapture`，
 Windows 用 user32 + Pillow），用于像素级回归；静态规则 `tools/ui_check_static.py`
-任何平台都能单独跑。
+任何平台都能单独跑。Windows 上目前有 2 项已知偏差（D14 侧栏第 7 行基准、图标 ink
+的 2x 折回量测），脚本仍会 exit 1；布局/配色/滚动条/工具栏预览/网格均可用。
+跑之前必须先退出托盘里的 padada，或在管理员终端运行。
 
 ## 开发规范
 
