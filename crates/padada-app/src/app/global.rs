@@ -10,7 +10,7 @@ use padada_platform::hotkey::HotkeyEvent;
 use padada_ui::tex;
 use egui::{pos2, Key, Ui};
 
-use super::mode::ScrollCapture;
+use super::mode::{ScrollCapture, ScrollShotPhase};
 use super::image_picker::ImagePick;
 use super::{App, Mode};
 
@@ -365,6 +365,7 @@ impl App {
             auto: false,
             scroll_pt,
             last_change: Instant::now(),
+            shot_phase: ScrollShotPhase::Idle,
         });
         self.mode = Mode::Scroll;
         self.show_scroll_status(ctx);
@@ -400,6 +401,10 @@ impl App {
         }
         if ctx.input(|i| i.key_pressed(Key::P)) {
             self.toggle_scroll_preview(&ctx);
+            // 关预览的那一帧先把窗口挪回 status_pos，等它落地；否则同一帧会带着
+            // 「已移开」的旧相位直接抓屏，把状态窗/900×700 预览窗烧进长图。
+            ctx.request_repaint();
+            return;
         }
         // 预览打开时暂停抓帧，让用户安静看长图；P/Esc 返回后继续。
         if self.scroll_preview_open {
@@ -422,7 +427,9 @@ impl App {
         // 手动抓得更勤：每 200ms 一帧，鼠标滚轮的步长小一点，重叠更容易命中，
         // 长图里就不容易缺一段。自动模式要等页面滚完，保留 450ms。
         let interval = if sc.auto { 450 } else { 200 };
-        let due = sc.last_shot.elapsed() >= Duration::from_millis(interval);
+        // 分段抓屏的等待阶段也要进来推进（按 resume_at 等待，不按抓屏间隔）。
+        let waiting = !matches!(sc.shot_phase, ScrollShotPhase::Idle);
+        let due = waiting || sc.last_shot.elapsed() >= Duration::from_millis(interval);
         let action = {
             let view = padada_ui::scroll::ScrollView {
                 frames,
@@ -489,6 +496,10 @@ impl App {
         self.scroll_preview_zoom = 1.0;
         self.scroll_preview_offset = egui::Vec2::ZERO;
         self.scroll_preview_at = Instant::now() - Duration::from_secs(1);
+        // 预览会把窗口挪到屏幕中央；期间不抓屏，恢复后必须重新判断 move_aside。
+        if let Some(sc) = self.scroll.as_mut() {
+            sc.shot_phase = ScrollShotPhase::Idle;
+        }
         let b = self.screen_bounds;
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
             egui::WindowLevel::Normal,
@@ -505,12 +516,21 @@ impl App {
     fn close_scroll_preview(&mut self, ctx: &egui::Context) {
         self.scroll_preview_open = false;
         self.scroll_preview_tex = None;
-        if let Some(sc) = self.scroll.as_ref() {
+        if let Some(sc) = self.scroll.as_mut() {
+            // 预览把窗口挪到过屏幕中央；回到状态窗后必须让下一次抓屏重新算 move_aside，
+            // 不能沿用「已移开」的旧相位（否则会把状态窗直接拍进长图）。
+            sc.shot_phase = ScrollShotPhase::Idle;
+            let status_pos = sc.status_pos;
+            // 预览把窗口层级改成了 Normal；关掉后要恢复状态窗原本的置顶，
+            // 否则它会落到别的窗口后面，用户连「完成/取消」都点不到（实测）。
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::WindowLevel::AlwaysOnTop,
+            ));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
                 Self::SCROLL_STATUS_W,
                 Self::SCROLL_STATUS_H,
             )));
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(sc.status_pos));
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(status_pos));
         }
         ctx.request_repaint();
     }
@@ -583,7 +603,51 @@ impl App {
         let Some(mut sc) = self.scroll.take() else {
             return;
         };
-        sc.last_shot = Instant::now();
+        let now = Instant::now();
+        let mut already_moved = false;
+        match sc.shot_phase {
+            ScrollShotPhase::MovedAway { resume_at } => {
+                if now < resume_at {
+                    self.scroll = Some(sc);
+                    ctx.request_repaint_after(resume_at.saturating_duration_since(now));
+                    return;
+                }
+                // 只信相位不够：预览/其它视口命令可能已经把窗口挪回来了。
+                // 用外壳读根窗口的真实位置；确实在屏幕外才继续这次抓屏，
+                // 否则回 Idle，重新走移开流程。
+                if padada_shell::root_is_offscreen() {
+                    // 状态窗已经移出屏幕，继续这一次抓屏（不重新计抓屏间隔）。
+                    already_moved = true;
+                } else {
+                    sc.shot_phase = ScrollShotPhase::Idle;
+                }
+            }
+            ScrollShotPhase::Restored { resume_at } => {
+                if now < resume_at {
+                    self.scroll = Some(sc);
+                    ctx.request_repaint_after(resume_at.saturating_duration_since(now));
+                    return;
+                }
+                sc.shot_phase = ScrollShotPhase::Idle;
+            }
+            ScrollShotPhase::Idle => {}
+        }
+        // 抓屏间隔只在「开始新的一次抓屏」时重置；等待阶段不计时，
+        // 否则每一帧都会把 auto 的 450ms / 手动的 200ms 往后推。
+        if !already_moved {
+            let interval = if sc.auto {
+                Duration::from_millis(450)
+            } else {
+                Duration::from_millis(200)
+            };
+            let elapsed = sc.last_shot.elapsed();
+            if elapsed < interval {
+                self.scroll = Some(sc);
+                ctx.request_repaint_after(interval - elapsed);
+                return;
+            }
+            sc.last_shot = now;
+        }
         let status = egui::Rect::from_min_size(
             sc.status_pos,
             egui::vec2(Self::SCROLL_STATUS_W, Self::SCROLL_STATUS_H),
@@ -599,14 +663,24 @@ impl App {
             ),
         );
         let move_aside = status.intersects(sel_screen);
-        if move_aside {
+        if move_aside && !already_moved {
+            // 状态窗压住选区：先移开，这一帧不抓。下一帧（90ms 后）再拍，
+            // 期间 UI 线程照常处理事件，不再 sleep（铁律六·32）。
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(-4000.0, -4000.0)));
-            std::thread::sleep(Duration::from_millis(90));
+            sc.shot_phase = ScrollShotPhase::MovedAway {
+                resume_at: now + Duration::from_millis(90),
+            };
+            self.scroll = Some(sc);
+            ctx.request_repaint_after(Duration::from_millis(90));
+            return;
         }
         let shot = padada_platform::capture_screen(sc.bounds);
-        if move_aside {
+        if already_moved {
+            // 抓完立刻把状态窗移回，给 30ms 让合成器落地再开始下一轮。
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(sc.status_pos));
-            std::thread::sleep(Duration::from_millis(30));
+            sc.shot_phase = ScrollShotPhase::Restored {
+                resume_at: Instant::now() + Duration::from_millis(30),
+            };
         }
         match shot {
             Ok(snapshot) => {
