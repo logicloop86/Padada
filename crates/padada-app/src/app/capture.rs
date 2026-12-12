@@ -534,6 +534,8 @@ impl App {
             magnifier: self.settings.magnifier,
             zoom: self.settings.magnifier_zoom,
             pixel,
+            image: frozen,
+            shift: ctx.input(|i| i.modifiers.shift),
             show_size_label: self.settings.show_size_label,
             aspect: self.settings.aspect_lock,
             lang: self.settings.lang,
@@ -542,6 +544,20 @@ impl App {
         let _ = overlay::draw(ui, &view);
         // 冻结画面这一帧的内容已经构建完，交给 shell 合成；唤醒延迟分段到此为止。
         crate::app::timing::on_first_frame();
+
+        // 放大镜激活时按 C 复制当前像素色值（HEX）。
+        if self.settings.magnifier
+            && self.selection.is_none()
+            && ctx.input(|i| i.key_pressed(Key::C))
+        {
+            if let Some(px) = pixel {
+                let hex = format!("#{:02X}{:02X}{:02X}", px.r(), px.g(), px.b());
+                match padada_platform::clipboard::copy_text(&hex) {
+                    Ok(()) => self.toast(format!("已复制 {hex}")),
+                    Err(e) => self.toast(format!("复制失败：{e}")),
+                }
+            }
+        }
 
         // R 键循环切换锁定比例（自由 → 1:1 → 4:3 → 16:9），并记住到设置
         if ctx.input(|i| i.key_pressed(Key::R)) {

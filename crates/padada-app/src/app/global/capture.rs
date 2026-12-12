@@ -14,22 +14,37 @@ impl App {
             self.toast("抓屏失败");
             return;
         };
-        // 先抓冻结帧、再倒数：倒数窗口本身是全屏置顶的，如果等倒数结束再抓，
-        // 抓到的是我们自己的黑窗口。先冻结既避开自我捕获，也让用户看到"这一刻"。
-        self.begin_capture_on(ctx, target.bounds);
-        if self.mode != Mode::Capture {
-            return;
-        }
+        // 规范 Step 5：先倒计时、屏幕保持实时可操作，归零后再抓屏。
+        // 倒计时窗口缩成 240×120 的小胶囊，居中放在目标屏，避免遮住要截的内容。
         let secs = self.settings.countdown_secs.max(1);
         self.countdown_total = secs;
         self.countdown_bounds = Some(target.bounds);
         self.countdown_until = Some(Instant::now() + Duration::from_secs(secs as u64));
+        self.countdown_pending_capture = None;
         self.mode = Mode::Countdown;
+        let (w, h) = (240.0, 120.0);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(0.0, 0.0)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+            egui::viewport::WindowLevel::AlwaysOnTop,
+        ));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+            target.bounds.x + target.bounds.w / 2.0 - w / 2.0,
+            target.bounds.y + target.bounds.h / 2.0 - h / 2.0,
+        )));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.request_repaint();
     }
 
     pub(crate) fn view_countdown(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        // 归零后先把小窗口移出屏幕，下一帧再抓屏（否则会把自己也拍进去）。
+        if let Some(bounds) = self.countdown_pending_capture.take() {
+            self.begin_capture_on(&ctx, bounds);
+            return;
+        }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.cancel_countdown(&ctx);
             return;
@@ -38,20 +53,23 @@ impl App {
             self.cancel_countdown(&ctx);
             return;
         };
-        let remain = until.saturating_duration_since(Instant::now()).as_secs_f32().ceil() as u32;
+        let remain = until
+            .saturating_duration_since(Instant::now())
+            .as_secs_f32()
+            .ceil() as u32;
         if remain == 0 {
-            // 冻结帧已经抓好了，直接回到框选态，不再抓第二次。
             self.countdown_until = None;
-            self.mode = Mode::Capture;
-            ctx.request_repaint();
+            if let Some(bounds) = self.countdown_bounds.take() {
+                self.countdown_pending_capture = Some(bounds);
+                self.move_window_offscreen(&ctx);
+                // 给合成器一帧时间把窗口真正移走，再抓屏。
+                ctx.request_repaint_after(Duration::from_millis(60));
+            } else {
+                self.cancel_countdown(&ctx);
+            }
             return;
         }
-        let Some(texture) = self.frozen_tex.as_ref() else {
-            self.cancel_countdown(&ctx);
-            return;
-        };
         let view = padada_ui::countdown::CountdownView {
-            texture,
             remaining: remain,
             total: self.countdown_total,
             lang: self.settings.lang,

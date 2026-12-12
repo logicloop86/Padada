@@ -24,7 +24,7 @@ impl super::App {
         ctx.send_viewport_cmd(ViewportCommand::Title(
             padada_ui::recording::title(self.settings.lang).into(),
         ));
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));

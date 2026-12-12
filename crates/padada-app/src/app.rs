@@ -21,6 +21,7 @@ mod output;
 mod perf_probe;
 mod pin;
 mod recording;
+mod recording_exit;
 mod settings_mode;
 pub(crate) mod timing;
 mod toast;
@@ -194,6 +195,8 @@ pub struct App {
     pub(crate) countdown_until: Option<Instant>,
     pub(crate) countdown_bounds: Option<Rect>,
     pub(crate) countdown_total: u32,
+    /// 倒计时归零后待抓屏的目标屏；等窗口移出屏幕后再抓，避免拍到自身。
+    pub(crate) countdown_pending_capture: Option<Rect>,
     /// 后台 OCR 的结果通道（None = 没在识别）。
     pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
@@ -240,6 +243,11 @@ pub struct App {
     /// 录制格式为「手动选择」：先录到临时 MP4，停止后再弹保存/格式选择。
     pub(crate) record_manual: bool,
     pub(crate) record_default_name: Option<String>,
+    /// 本次停止是否丢弃录制（控制条 ×）。
+    pub(crate) record_discard: bool,
+    /// 手动保存的异步文件对话框结果。
+    pub(crate) record_save_rx: Option<Receiver<Option<PathBuf>>>,
+    pub(crate) record_save_meta: Option<(PathBuf, String)>,
     /// 剪贴板文本变化（后台线程轮询，主线程只收结果）。
     pub(crate) clipboard_rx: Receiver<ClipboardEvent>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
@@ -434,6 +442,7 @@ impl App {
             countdown_until: None,
             countdown_bounds: None,
             countdown_total: 0,
+            countdown_pending_capture: None,
             ocr_rx: None,
             translate_rx: None,
             upload_rx: None,
@@ -464,6 +473,9 @@ impl App {
             record_output: None,
             record_manual: false,
             record_default_name: None,
+            record_discard: false,
+            record_save_rx: None,
+            record_save_meta: None,
             clipboard_rx,
             current_history: None,
             pins: Vec::new(),
@@ -657,7 +669,8 @@ impl padada_shell::App for App {
 
         // 框选窗从屏幕外拉上来时，窗口 DPI 和屏幕 DPI 可能差一倍。
         // 尺寸对上之后这一支什么都不做。
-        if matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
+        // 倒计时现在是 240×120 的小胶囊，不再铺满屏幕。
+        if matches!(self.mode, Mode::Capture | Mode::Edit) {
             self.ensure_fullscreen(&ctx);
         }
 
