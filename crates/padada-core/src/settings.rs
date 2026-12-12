@@ -471,9 +471,9 @@ mod tests {
         let text = serde_json::to_string(&saved).unwrap();
         saved = serde_json::from_str(&text).unwrap();
         assert_eq!(saved.toolbar_rev, 0);
-        assert_ne!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         saved.clamp();
-        assert_eq!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         assert_eq!(saved.toolbar, ToolbarLayout::default_layout());
         assert_eq!(saved.toolbar_rev, 1);
 

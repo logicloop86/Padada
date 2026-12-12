@@ -481,7 +481,7 @@ pub fn paint_annotation(
                 };
                 let pivot = to_screen(a.rotation_center());
                 let text_shape = |offset: egui::Vec2, color: Color32| {
-                    let galley = painter.layout_no_wrap(display.to_owned(), font.clone(), color);
+                    let galley = painter.layout(display.to_owned(), font.clone(), color, f32::INFINITY);
                     if a.rotation.abs() > 0.001 {
                         // 绕文字框中心旋转 = 把左上角放到「中心 − R·半尺寸」再转。
                         // 等价于旧的 CENTER_CENTER 锚点，但不再依赖行盒对齐。

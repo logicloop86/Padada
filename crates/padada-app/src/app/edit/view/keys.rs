@@ -30,6 +30,15 @@ impl App {
 
         let mut actions = frame.actions.clone();
         if self.text_editor.is_none() {
+            // Space 临时抓手：按住平移，松开恢复当前工具。
+            let space = ctx.input(|i| i.key_down(Key::Space));
+            if space && !self.hand_tool {
+                self.hand_tool = true;
+                self.space_hand = true;
+            } else if !space && self.space_hand {
+                self.hand_tool = false;
+                self.space_hand = false;
+            }
             if esc {
                 self.go_hidden(&ctx);
                 return None;

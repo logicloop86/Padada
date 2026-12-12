@@ -19,7 +19,8 @@ impl App {
     pub(super) fn enter_editor_canvas(&mut self) {
         self.reset_canvas_pan();
         self.canvas_zoom = 1.0;
-        self.hand_tool = true;
+        // 默认选择/标注，首帧可直接画/选；Space 临时抓手。
+        self.hand_tool = false;
         // 新文档：上一轮拖动留下的叠加层 id 不再有意义。
         self.live_annotations.clear();
         self.live_bake_pending = false;

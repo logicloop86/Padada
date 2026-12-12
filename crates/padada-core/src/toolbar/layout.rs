@@ -23,13 +23,18 @@ impl ToolbarLayout {
     pub fn default_layout() -> Self {
         use ToolbarItem::*;
         Self {
+            // 2+1：选择并入主条首位；主条 20 格一行 ≤780pt，4 组。
             primary: vec![
-                MoveSelection, Rectangle, Ellipse, Line, Arrow, Pen, Marker, Spotlight, Mosaic,
-                Eraser, Numbered, Text, Emoji, InsertImage, ColorPicker, Magnifier, Rotate,
-                Beautify, Crop, Ocr, ScreenshotTranslate, Undo, Redo,
+                Select, MoveSelection, Rectangle, Ellipse, Line, Arrow, Blur, Pen, Marker,
+                Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
             ],
-            side: vec![ScrollCapture, Upload, Save, Pin, Record, Close, Confirm],
-            hidden: Vec::new(),
+            // 右侧动作条 + 仍可用但不进主条的工具。
+            side: vec![
+                InsertImage, Rotate, Emoji, ColorPicker, Ocr, ScreenshotTranslate, Upload, Save, Pin,
+                Record, Close, Confirm,
+            ],
+            // Q3：未实现入口不再出现在工具栏。
+            hidden: vec![Beautify, ScrollCapture],
         }
     }
 

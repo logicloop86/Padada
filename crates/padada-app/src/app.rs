@@ -110,6 +110,8 @@ pub struct App {
     /// 预览图缩放倍数（1.0 = 适应窗口）。Ctrl+滚轮 / Ctrl+± / Ctrl+0 控制。
     pub(crate) canvas_zoom: f32,
     pub(crate) hand_tool: bool,
+    /// Space 临时抓手：只由空格按下置位，松开时若仍是它置的就复位。
+    pub(crate) space_hand: bool,
     pub(crate) tool: Tool,
     /// 当前样式条生效的颜色（始终等于当前工具那份 `tool_styles`，除非正在预览选中标注的样式）。
     pub(crate) color: Color32,
@@ -403,6 +405,7 @@ impl App {
             canvas_offset: egui::Vec2::ZERO,
             canvas_zoom: 1.0,
             hand_tool: false,
+            space_hand: false,
             active_id: None,
             selected: None,
             hover: None,
