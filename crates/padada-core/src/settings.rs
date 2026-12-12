@@ -268,6 +268,8 @@ pub struct Settings {
     /// OCR 提供商（真机下拉默认 Apple · 本地识别）
     #[serde(default)]
     pub ocr_provider: crate::ocr::OcrProvider,
+    #[serde(default)]
+    pub ocr_cloud: crate::ocr::OcrCloudSettings,
 
     // ---- 翻译页 ----
     /// 翻译提供商与词典模式
@@ -329,6 +331,7 @@ impl Default for Settings {
             show_in_finder: true,
             translate: crate::translate::TranslateSettings::default(),
             ocr_provider: crate::ocr::OcrProvider::default(),
+            ocr_cloud: crate::ocr::OcrCloudSettings::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }
@@ -742,5 +745,24 @@ mod output_quality_tests {
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.jpeg_quality, 95);
         assert_eq!(back.png_compression, 9);
+    }
+}
+
+#[cfg(test)]
+mod ocr_legacy_id_tests {
+    use super::*;
+
+    #[test]
+    fn old_open_ai_compatible_id_keeps_other_settings() {
+        let s: Settings = serde_json::from_str(
+            r#"{"lang":"En","magnifier":false,"history_limit":42,"ocr_provider":"open-ai-compatible"}"#,
+        )
+        .unwrap();
+        assert_eq!(s.ocr_provider, crate::ocr::OcrProvider::OpenAiCompatible);
+        assert_eq!(s.lang, Lang::En);
+        assert!(!s.magnifier);
+        assert_eq!(s.history_limit, 42);
+        let back = serde_json::to_string(&s.ocr_provider).unwrap();
+        assert_eq!(back, r#""openai-compatible""#);
     }
 }

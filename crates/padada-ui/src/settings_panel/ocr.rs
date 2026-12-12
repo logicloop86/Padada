@@ -102,7 +102,152 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         ui.advance_cursor_after_rect(btn_row);
     });
 
-    // 未接通的云端/Ollama 入口按 Q3 隐藏；设置里旧的 provider 值不再展示。
-    let _ = &mut *actions;
-    let _ = view;
+    // ---------------- 云端 OCR：当前实现 OpenAI 兼容 / Ollama ----------------
+    use padada_core::ocr::OcrProvider;
+    let current_provider = view.settings.ocr_provider;
+    let mut providers = vec![
+        OcrProvider::Apple,
+        OcrProvider::OpenAiCompatible,
+        OcrProvider::Ollama,
+    ];
+    if !providers.contains(&current_provider) {
+        // 旧配置可能选了 C4b 才接通的 provider；先把它显示出来，别让下拉空白。
+        providers.push(current_provider);
+    }
+    let provider_label = |p: OcrProvider| {
+        if p == OcrProvider::Apple && !mac {
+            tr(lang, "Windows 本地 OCR（离线）", "Windows on-device OCR (offline)").to_owned()
+        } else {
+            p.label(lang)
+        }
+    };
+    widgets::card(ui, |ui| {
+        widgets::group_label(ui, tr(lang, "云端 OCR", "Cloud OCR"));
+        widgets::sep(ui);
+        let current = view.settings.ocr_provider;
+        let next = widgets::row_widget_h(
+            ui,
+            tr(lang, "OCR 提供商", "OCR provider"),
+            230.0,
+            widgets::ROW_H,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "ocr-provider",
+                    230.0,
+                    &current,
+                    &providers,
+                    |p: &OcrProvider| provider_label(*p),
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        );
+        if let Some(next) = next {
+            view.settings.ocr_provider = next;
+            if let Some(cfg) = view.settings.ocr_cloud.endpoint_mut(next) {
+                cfg.enabled = true;
+            }
+            actions.push(SettingsAction::OcrProvider(next));
+        }
+
+        let selected = view.settings.ocr_provider;
+        if let Some(cfg) = view.settings.ocr_cloud.endpoint(selected) {
+            let mut enabled = cfg.enabled;
+            let mut base = cfg.base_url.clone();
+            let mut key = cfg.api_key.clone();
+            let mut model = cfg.model.clone();
+            let mut changed = false;
+            widgets::sep(ui);
+            if widgets::row_toggle(
+                ui,
+                tr(lang, "启用此提供商", "Enable this provider"),
+                None,
+                &mut enabled,
+            ) {
+                changed = true;
+            }
+            widgets::sep(ui);
+            changed |= widgets::row_widget_h(
+                ui,
+                tr(lang, "接口地址", "Endpoint"),
+                300.0,
+                widgets::ROW_H,
+                |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut base)
+                            .desired_width(300.0)
+                            .hint_text("https://api.openai.com/v1"),
+                    )
+                    .changed()
+                },
+            );
+            widgets::sep(ui);
+            changed |= widgets::row_widget_h(
+                ui,
+                tr(lang, "模型", "Model"),
+                300.0,
+                widgets::ROW_H,
+                |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut model)
+                            .desired_width(300.0)
+                            .hint_text("gpt-4o-mini / llava"),
+                    )
+                    .changed()
+                },
+            );
+            if selected == OcrProvider::OpenAiCompatible {
+                widgets::sep(ui);
+                changed |= widgets::row_widget_h(
+                    ui,
+                    tr(lang, "API Key", "API Key"),
+                    300.0,
+                    widgets::ROW_H,
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut key)
+                                .desired_width(300.0)
+                                .password(true)
+                                .hint_text("API Key"),
+                        )
+                        .changed()
+                    },
+                );
+            }
+            if changed {
+                if let Some(cfg) = view.settings.ocr_cloud.endpoint_mut(selected) {
+                    cfg.enabled = enabled;
+                    cfg.base_url = base;
+                    cfg.api_key = key;
+                    cfg.model = model;
+                }
+                actions.push(SettingsAction::OcrProvider(selected));
+            }
+        }
+        if selected == OcrProvider::Apple {
+            ui.label(
+                tr(
+                    lang,
+                    "当前使用系统本机 OCR；选 OpenAI 兼容或 Ollama 可切换到云端。",
+                    "Using the on-device OCR. Choose OpenAI-compatible or Ollama for cloud OCR.",
+                ),
+            );
+        }
+        if !matches!(
+            selected,
+            OcrProvider::Apple | OcrProvider::OpenAiCompatible | OcrProvider::Ollama
+        ) {
+            ui.label(
+                tr(
+                    lang,
+                    "该提供商将在后续版本接通；当前会回退到已配置的云端 provider。",
+                    "This provider is coming in a later update; configured cloud providers are used as fallback.",
+                ),
+            );
+        }
+    });
 }

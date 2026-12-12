@@ -9,6 +9,71 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::{tr, Lang};
 
+/// 云端 OCR 端点的配置。密钥只落 settings，不进日志。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OcrEndpoint {
+    pub enabled: bool,
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+}
+
+impl Default for OcrEndpoint {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: String::new(),
+            api_key: String::new(),
+            model: String::new(),
+        }
+    }
+}
+
+/// OpenAI 兼容 / Ollama 两条云端 OCR 配置。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OcrCloudSettings {
+    pub openai: OcrEndpoint,
+    pub ollama: OcrEndpoint,
+}
+
+impl Default for OcrCloudSettings {
+    fn default() -> Self {
+        Self {
+            openai: OcrEndpoint {
+                enabled: false,
+                base_url: "https://api.openai.com/v1".to_owned(),
+                api_key: String::new(),
+                model: "gpt-4o-mini".to_owned(),
+            },
+            ollama: OcrEndpoint {
+                enabled: false,
+                base_url: "http://127.0.0.1:11434".to_owned(),
+                api_key: String::new(),
+                model: "llava".to_owned(),
+            },
+        }
+    }
+}
+
+impl OcrCloudSettings {
+    pub fn endpoint(&self, provider: OcrProvider) -> Option<&OcrEndpoint> {
+        match provider {
+            OcrProvider::OpenAiCompatible => Some(&self.openai),
+            OcrProvider::Ollama => Some(&self.ollama),
+            _ => None,
+        }
+    }
+    pub fn endpoint_mut(&mut self, provider: OcrProvider) -> Option<&mut OcrEndpoint> {
+        match provider {
+            OcrProvider::OpenAiCompatible => Some(&mut self.openai),
+            OcrProvider::Ollama => Some(&mut self.ollama),
+            _ => None,
+        }
+    }
+}
+
 /// OCR 提供商。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -21,6 +86,7 @@ pub enum OcrProvider {
     AzureVision,
     OcrSpace,
     /// 任何 OpenAI 兼容的多模态接口
+    #[serde(rename = "openai-compatible", alias = "open-ai-compatible")]
     OpenAiCompatible,
     Ollama,
 }
@@ -109,5 +175,42 @@ mod tests {
         assert_eq!(OcrProvider::default(), OcrProvider::Apple);
         assert!(OcrProvider::Apple.on_device());
         assert!(!OcrProvider::Baidu.on_device());
+    }
+}
+
+#[cfg(test)]
+mod cloud_settings_tests {
+    use super::*;
+
+    #[test]
+    fn cloud_defaults_are_disabled_but_prefilled() {
+        let c = OcrCloudSettings::default();
+        assert!(!c.openai.enabled && !c.ollama.enabled);
+        assert_eq!(c.openai.base_url, "https://api.openai.com/v1");
+        assert_eq!(c.ollama.model, "llava");
+        assert!(c.endpoint(OcrProvider::OpenAiCompatible).is_some());
+        assert!(c.endpoint(OcrProvider::Baidu).is_none());
+    }
+
+    #[test]
+    fn old_settings_get_cloud_defaults() {
+        let c: OcrCloudSettings = serde_json::from_str("{}").unwrap();
+        assert!(!c.openai.enabled);
+        assert_eq!(c.ollama.base_url, "http://127.0.0.1:11434");
+    }
+}
+
+#[cfg(test)]
+mod serde_id_tests {
+    use super::*;
+
+    #[test]
+    fn every_provider_serializes_to_its_stable_id() {
+        for p in OcrProvider::all() {
+            let json = serde_json::to_string(&p).unwrap();
+            assert_eq!(json, format!("\"{}\"", p.id()), "{:?}", p);
+            let back: OcrProvider = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, p);
+        }
     }
 }

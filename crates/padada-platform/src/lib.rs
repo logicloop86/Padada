@@ -96,6 +96,11 @@ pub mod ocr {
     pub use crate::assembly::{ocr_supported, recognize_text};
 }
 
+/// 云端 OCR（OpenAI 兼容 / Ollama），可移植实现。
+pub mod ocr_cloud {
+    pub use crate::portable::{recognize_cloud_ocr as recognize, CloudOcrRequest};
+}
+
 /// 跨虚拟桌面贴图。
 pub mod window_pin {
     pub use crate::assembly::{set_window_alpha, set_window_pinned, window_pin_supported};

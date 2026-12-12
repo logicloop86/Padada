@@ -6,7 +6,7 @@
 mod capture;
 mod clipboard;
 mod hotkey;
-mod ocr;
+pub(crate) mod ocr;
 mod scroll;
 mod translate;
 mod upload;

@@ -3,23 +3,93 @@
 use std::time::Duration;
 use crate::app::App;
 
+pub(crate) enum OcrPlan {
+    Local,
+    Cloud(padada_platform::ocr_cloud::CloudOcrRequest),
+}
+
 impl App {
-    /// 启动本机 OCR（后台线程，结果回主线程剪贴板）。
+    /// 当前选择的 OCR 提供商；配置不全或未实现时按下一家已启用且完整的云端回退。
+    pub(crate) fn ocr_plan(&self) -> Result<(String, OcrPlan), String> {
+        let selected = self.settings.ocr_provider;
+        let try_endpoint = |p: padada_core::ocr::OcrProvider, require_enabled: bool| {
+            let Some(cfg) = self.settings.ocr_cloud.endpoint(p) else {
+                return None;
+            };
+            if require_enabled && !cfg.enabled {
+                return None;
+            }
+            let complete = !cfg.base_url.trim().is_empty()
+                && !cfg.model.trim().is_empty()
+                && (p != padada_core::ocr::OcrProvider::OpenAiCompatible
+                    || !cfg.api_key.trim().is_empty());
+            complete.then(|| {
+                (
+                    p.id().to_owned(),
+                    OcrPlan::Cloud(padada_platform::ocr_cloud::CloudOcrRequest {
+                        provider: p.id().to_owned(),
+                        base_url: cfg.base_url.clone(),
+                        api_key: cfg.api_key.clone(),
+                        model: cfg.model.clone(),
+                        max_side: 1600,
+                        jpeg_quality: self.settings.jpeg_quality,
+                    }),
+                )
+            })
+        };
+        if selected == padada_core::ocr::OcrProvider::Apple {
+            return Ok(("apple".to_owned(), OcrPlan::Local));
+        }
+        if let Some(hit) = try_endpoint(selected, true) {
+            return Ok(hit);
+        }
+        for p in [
+            padada_core::ocr::OcrProvider::OpenAiCompatible,
+            padada_core::ocr::OcrProvider::Ollama,
+        ] {
+            if p != selected {
+                if let Some(hit) = try_endpoint(p, true) {
+                    return Ok(hit);
+                }
+            }
+        }
+        Err("请先在设置 → 文字识别中启用并填好一家云端 OCR".to_owned())
+    }
+
+    /// 启动 OCR（本机或云端，后台线程，结果回主线程面板）。
     pub(crate) fn start_ocr(&mut self, ctx: &egui::Context) {
         if self.ocr_rx.is_some() {
-            return;
-        }
-        if !padada_platform::ocr::ocr_supported() {
-            self.toast("当前系统不支持本机文字识别");
             return;
         }
         let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
             return;
         };
-        self.debug_log(&format!("ocr start {}x{}", img.width(), img.height()));
+        let (provider, plan) = match self.ocr_plan() {
+            Ok(v) => v,
+            Err(e) => {
+                self.toast(e);
+                return;
+            }
+        };
+        if matches!(plan, OcrPlan::Local) && !padada_platform::ocr::ocr_supported() {
+            self.toast("当前系统不支持本机文字识别");
+            return;
+        }
+        self.debug_log(&format!(
+            "ocr start {}x{} provider={provider}",
+            img.width(),
+            img.height()
+        ));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let out = padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string());
+            let out = match plan {
+                OcrPlan::Local => {
+                    padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string())
+                }
+                OcrPlan::Cloud(req) => {
+                    padada_platform::ocr_cloud::recognize(&req, &img).map_err(|e| e.to_string())
+                }
+            };
             let _ = tx.send(out);
         });
         self.ocr_rx = Some(rx);
@@ -46,7 +116,7 @@ impl App {
             Ok(Err(e)) => {
                 self.ocr_rx = None;
                 self.debug_log(&format!("ocr fail {e}"));
-                self.toast(format!("识别失败：{e}"));
+                self.toast(ocr_error_summary(&e, self.settings.lang));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(80));
@@ -59,4 +129,80 @@ impl App {
     }
 
 
+}
+
+fn ocr_error_summary(err: &str, lang: padada_core::Lang) -> String {
+    use padada_core::i18n::tr;
+    let msg = if err.contains("鉴权失败") {
+        tr(lang, "鉴权失败，请检查 API Key", "authentication failed; check the API key")
+    } else if err.contains("请求限流") {
+        tr(lang, "请求过于频繁，请稍后再试", "too many requests; try again later")
+    } else if err.contains("超时") {
+        tr(lang, "识别超时，请检查网络", "OCR timed out; check your network")
+    } else if err.contains("网络错误") {
+        tr(lang, "网络无法连接，请检查接口地址/网络", "cannot connect; check the endpoint and network")
+    } else if err.contains("内容错误") {
+        tr(lang, "识别内容无效或为空", "the OCR result is empty or invalid")
+    } else if err.contains("服务端错误") {
+        tr(lang, "OCR 服务暂时不可用，请稍后重试", "OCR service unavailable; try later")
+    } else {
+        tr(lang, "识别失败，请稍后重试", "OCR failed; try again later")
+    };
+    let sep = if lang == padada_core::Lang::Zh { "：" } else { ": " };
+    format!("{}{sep}{msg}", tr(lang, "识别失败", "OCR failed"))
+}
+
+#[cfg(test)]
+mod error_summary_tests {
+    use super::ocr_error_summary;
+
+    #[test]
+    fn failure_toast_is_localized_and_short() {
+        use padada_core::Lang;
+        assert_eq!(
+            ocr_error_summary("网络错误：http://x refused", Lang::Zh),
+            "识别失败：网络无法连接，请检查接口地址/网络"
+        );
+        assert_eq!(
+            ocr_error_summary("鉴权失败（HTTP 401）", Lang::En),
+            "OCR failed: authentication failed; check the API key"
+        );
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use padada_core::ocr::OcrProvider;
+
+    #[test]
+    fn selected_cloud_uses_it_and_falls_back_to_other_enabled_endpoint() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_provider = OcrProvider::OpenAiCompatible;
+        app.settings.ocr_cloud.openai.enabled = true;
+        app.settings.ocr_cloud.openai.api_key = "k".into();
+        app.settings.ocr_cloud.openai.base_url = "http://127.0.0.1:1/v1".into();
+        app.settings.ocr_cloud.openai.model = "m".into();
+        let (provider, plan) = app.ocr_plan().unwrap();
+        assert_eq!(provider, "openai-compatible");
+        assert!(matches!(plan, OcrPlan::Cloud(_)));
+
+        app.settings.ocr_cloud.openai.api_key.clear();
+        app.settings.ocr_cloud.ollama.enabled = true;
+        app.settings.ocr_cloud.ollama.base_url = "http://127.0.0.1:2".into();
+        app.settings.ocr_cloud.ollama.model = "llava".into();
+        let (provider, _) = app.ocr_plan().unwrap();
+        assert_eq!(provider, "ollama");
+    }
+
+    #[test]
+    fn apple_uses_local_engine() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_provider = OcrProvider::Apple;
+        let (provider, plan) = app.ocr_plan().unwrap();
+        assert_eq!(provider, "apple");
+        assert!(matches!(plan, OcrPlan::Local));
+    }
 }
