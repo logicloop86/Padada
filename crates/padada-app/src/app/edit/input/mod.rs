@@ -75,7 +75,12 @@ impl App {
         // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
         // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
         let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-        if double && !additive && !over_action_controls && matches!(tool, Tool::Select | Tool::Text) {
+        if double
+            && self.text_editor.is_none()
+            && !additive
+            && !over_action_controls
+            && matches!(tool, Tool::Select | Tool::Text)
+        {
             let reopen = pointer.and_then(|p| {
                 let ip = map.to_image(p);
                 let doc = self.doc.as_ref()?;
@@ -226,23 +231,23 @@ impl App {
 
 /// 按下分支要读的输入快照（全部 Copy，避免和 `self` 的可变借用打架）。
 #[derive(Clone, Copy)]
-pub(crate) struct PressInput {
-    pub map: ImageMap,
-    pub image_rect: egui::Rect,
-    pub pointer: Option<egui::Pos2>,
-    pub pressed: bool,
-    pub tool: Tool,
-    pub color: [u8; 4],
-    pub width: f32,
-    pub font_size: f32,
-    pub additive: bool,
-    pub group_interior: bool,
+pub(super) struct PressInput {
+    map: ImageMap,
+    image_rect: egui::Rect,
+    pointer: Option<egui::Pos2>,
+    pressed: bool,
+    tool: Tool,
+    color: [u8; 4],
+    width: f32,
+    font_size: f32,
+    additive: bool,
+    group_interior: bool,
 }
 
 /// 拖动一帧的产出：叠加层需要哪些 id、是否脏、取色结果。
 #[derive(Default)]
-pub(crate) struct DragOutcome {
-    pub live_begin: Option<Vec<u64>>,
-    pub dirty: bool,
-    pub sample: Option<[u8; 3]>,
+pub(super) struct DragOutcome {
+    live_begin: Option<Vec<u64>>,
+    dirty: bool,
+    sample: Option<[u8; 3]>,
 }

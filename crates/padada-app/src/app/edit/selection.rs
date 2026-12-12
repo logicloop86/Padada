@@ -35,7 +35,7 @@ impl App {
     }
 
     /// 把一张图片按等比缩进文档中心，作为可编辑的图片标注插入。
-    pub(crate) fn insert_image_annotation(&mut self, img: image::RgbaImage) {
+    pub(in crate::app) fn insert_image_annotation(&mut self, img: image::RgbaImage) {
         let Some(doc) = self.doc.as_mut() else {
             return;
         };

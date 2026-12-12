@@ -12,10 +12,10 @@ use crate::app::App;
 
 /// 一帧已建好的编辑器视图，后两步共享同一份几何与动作。
 pub(super) struct ShownEdit {
-    pub frame: EditorFrame,
-    pub selected_frames: Vec<(u64, Rect)>,
-    pub hover_bounds: Option<Rect>,
-    pub handling_capture_drag: bool,
+    frame: EditorFrame,
+    selected_frames: Vec<(u64, Rect)>,
+    hover_bounds: Option<Rect>,
+    handling_capture_drag: bool,
 }
 
 impl App {
