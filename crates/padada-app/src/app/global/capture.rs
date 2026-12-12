@@ -6,6 +6,7 @@ use padada_core::{Doc, Rect};
 use egui::{Key, Ui};
 
 use crate::app::image_picker::ImagePick;
+use crate::app::window::viewport_points;
 use crate::app::{App, Mode};
 
 impl App {
@@ -23,26 +24,38 @@ impl App {
         self.countdown_pending_capture = None;
         self.mode = Mode::Countdown;
         let (w, h) = (240.0, 120.0);
+        // 目标屏中心 + 240×120 先换回视口点；mixed-DPI 下隐藏窗的 ppp 可能还是 1。
+        let rect = Rect::new(
+            target.bounds.x + target.bounds.w / 2.0 - w / 2.0,
+            target.bounds.y + target.bounds.h / 2.0 - h / 2.0,
+            w,
+            h,
+        );
+        let (x, y, vw, vh) =
+            viewport_points(rect, target.scale, ctx.pixels_per_point());
         ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(0.0, 0.0)));
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
             egui::viewport::WindowLevel::AlwaysOnTop,
         ));
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
-            target.bounds.x + target.bounds.w / 2.0 - w / 2.0,
-            target.bounds.y + target.bounds.h / 2.0 - h / 2.0,
-        )));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(vw, vh)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, y)));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         ctx.request_repaint();
     }
 
     pub(crate) fn view_countdown(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        // 归零后先把小窗口移出屏幕，下一帧再抓屏（否则会把自己也拍进去）。
-        if let Some(bounds) = self.countdown_pending_capture.take() {
-            self.begin_capture_on(&ctx, bounds);
+        // 归零后先把小窗口移出屏幕；确认外壳已读到屏幕外位置再抓屏，
+        // 不能只靠 60ms 定时（混合 DPI/合成器慢时窗口可能还在屏内）。
+        if self.countdown_pending_capture.is_some() {
+            if padada_shell::root_is_offscreen() {
+                let bounds = self.countdown_pending_capture.take().unwrap();
+                self.begin_capture_on(&ctx, bounds);
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(30));
+            }
             return;
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {

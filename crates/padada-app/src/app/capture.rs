@@ -546,10 +546,8 @@ impl App {
         crate::app::timing::on_first_frame();
 
         // 放大镜激活时按 C 复制当前像素色值（HEX）。
-        if self.settings.magnifier
-            && self.selection.is_none()
-            && ctx.input(|i| i.key_pressed(Key::C))
-        {
+        // 放大镜可见时按 C 就复制中心色，有选区也一致（与提示文案一致）。
+        if self.settings.magnifier && ctx.input(|i| i.key_pressed(Key::C)) {
             if let Some(px) = pixel {
                 let hex = format!("#{:02X}{:02X}{:02X}", px.r(), px.g(), px.b());
                 match padada_platform::clipboard::copy_text(&hex) {

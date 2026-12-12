@@ -98,8 +98,10 @@ fn run(region: RecordRegion, ready: mpsc::Sender<isize>) {
         let _ = SetLayeredWindowAttributes(hwnd, 0, 0, LWA_COLORKEY);
         // 不进入抓屏/录制；旧系统不支持时忽略。调试时可用
         // PADADA_DEBUG_FRAME_VISIBLE=1 临时允许截屏拍到边框，便于 UI 复核。
-        let affinity = if std::env::var_os("PADADA_DEBUG_FRAME_VISIBLE").is_some() {
-            0 // WDA_NONE
+        let debug_visible = cfg!(debug_assertions)
+            && std::env::var("PADADA_DEBUG_FRAME_VISIBLE").ok().as_deref() == Some("1");
+        let affinity = if debug_visible {
+            0 // WDA_NONE（仅 dev 构建、且显式 =1）
         } else {
             WDA_EXCLUDEFROMCAPTURE
         };

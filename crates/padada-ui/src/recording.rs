@@ -82,24 +82,27 @@ pub fn show(ui: &mut Ui, view: &RecordingView<'_>) -> Option<RecordingAction> {
         f32::INFINITY,
     );
 
-    let mut x = pill.min.x + 88.0;
-    for (on, text) in [
-        (view.system_audio, tr(view.lang, "系统音", "System")),
-        (view.mic, tr(view.lang, "麦克风", "Mic")),
-    ] {
-        if on {
-            let b = Rect::from_min_size(pos2(x, pill.center().y - 9.0), vec2(34.0, 18.0));
-            painter.rect_filled(b, crate::theme::cr(4), theme::success_bg());
-            widgets::text_ink_centered(
-                &painter,
-                b,
-                text,
-                theme::text_micro(),
-                theme::success_fg(),
-                b.width(),
-            );
+    // 暂停时把音频徽标让给「已暂停」，避免重叠。
+    if !view.paused {
+        let mut x = pill.min.x + 88.0;
+        for (on, text) in [
+            (view.system_audio, tr(view.lang, "系统音", "System")),
+            (view.mic, tr(view.lang, "麦克风", "Mic")),
+        ] {
+            if on {
+                let b = Rect::from_min_size(pos2(x, pill.center().y - 9.0), vec2(34.0, 18.0));
+                painter.rect_filled(b, crate::theme::cr(4), theme::success_bg());
+                widgets::text_ink_centered(
+                    &painter,
+                    b,
+                    text,
+                    theme::text_micro(),
+                    theme::success_fg(),
+                    b.width(),
+                );
+            }
+            x += 38.0;
         }
-        x += 38.0;
     }
 
     // 暂停/继续：后端支持时可用；不支持时置灰说明。

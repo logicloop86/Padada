@@ -128,7 +128,8 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             };
             painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::capture_accent()), kind);
 
-            let label = if title.is_empty() { "窗口" } else { title.as_str() };
+            let fallback = tr(view.lang, "窗口", "Window");
+            let label = if title.is_empty() { fallback } else { title.as_str() };
             let short: String = label.chars().take(28).collect();
             let text = format!("{} · {} × {}", short, rect.w.round() as i32, rect.h.round() as i32);
             let galley = painter.layout_no_wrap(text, FontId::proportional(11.5), theme::text_primary());
@@ -368,7 +369,7 @@ fn draw_magnifier(
     widgets::text_ink_right(
         painter,
         egui::Rect::from_min_max(pos2(bar.min.x + 8.0, bar.min.y + 24.0), pos2(bar.max.x - 6.0, bar.min.y + BAR_H - 2.0)),
-        "C 复制",
+        tr(view.lang, "C 复制", "C Copy"),
         theme::text_micro(),
         theme::text_muted(),
         f32::INFINITY,

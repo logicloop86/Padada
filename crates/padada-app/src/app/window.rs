@@ -27,9 +27,11 @@ impl super::App {
         ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
-        // 调试：PADADA_DEBUG_RECORD_BAR_VISIBLE=1 允许截屏拍控制条，便于 UI 复核。
-        let protected = std::env::var_os("PADADA_DEBUG_RECORD_BAR_VISIBLE").is_none();
-        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(protected));
+        // 调试：仅在 dev 构建且 PADADA_DEBUG_RECORD_BAR_VISIBLE 严格等于 "1" 时
+        // 允许截屏拍控制条；release 永远开启内容保护。
+        let debug_visible = cfg!(debug_assertions)
+            && std::env::var("PADADA_DEBUG_RECORD_BAR_VISIBLE").ok().as_deref() == Some("1");
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!debug_visible));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
@@ -206,7 +208,7 @@ impl super::App {
 /// 物理像素 = 逻辑点 × `monitor_scale`。
 /// egui 再乘一次当前窗口的 `pixels_per_point`，所以这里先除掉它。
 /// 两者相等时倍数是 1，和「原样透传逻辑点」相同。
-fn viewport_points(
+pub(crate) fn viewport_points(
     logical: Rect,
     monitor_scale: f32,
     pixels_per_point: f32,
