@@ -80,7 +80,7 @@
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
 | 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ✅ 2026-12-12 |
-| 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | 🟡 2026-12-12（OpenAI 兼容 + Ollama 已接，mock 验证；其余云端 C4b；无真实云 key） |
+| 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | 🟡 2026-12-12（7 家全部接通；签名按官方文档，未用真实云账号回归；mock 覆盖 OpenAI/Ollama/Google/OCR.space） |
 | 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ✅ 2026-12-12（Apple 后端未接通，卡片暂隐藏） |
 | 49 | 翻译 Provider | DeepL/DeepLX/OpenAI 兼容 | platform::translate | ✅ 2026-12-12 |
 | 50 | 翻译面板 | 钉图、流式、失败告警 | app::translate | 🟡 2026-12-12（面板/钉住/告警已完成；SSE 流式未接，等待状态） |

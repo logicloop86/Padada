@@ -16,6 +16,8 @@ pub struct OcrEndpoint {
     pub enabled: bool,
     pub base_url: String,
     pub api_key: String,
+    pub api_secret: String,
+    pub region: String,
     pub model: String,
 }
 
@@ -25,6 +27,8 @@ impl Default for OcrEndpoint {
             enabled: false,
             base_url: String::new(),
             api_key: String::new(),
+            api_secret: String::new(),
+            region: String::new(),
             model: String::new(),
         }
     }
@@ -34,6 +38,11 @@ impl Default for OcrEndpoint {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OcrCloudSettings {
+    pub baidu: OcrEndpoint,
+    pub tencent: OcrEndpoint,
+    pub google: OcrEndpoint,
+    pub azure: OcrEndpoint,
+    pub ocr_space: OcrEndpoint,
     pub openai: OcrEndpoint,
     pub ollama: OcrEndpoint,
 }
@@ -41,17 +50,41 @@ pub struct OcrCloudSettings {
 impl Default for OcrCloudSettings {
     fn default() -> Self {
         Self {
+            baidu: OcrEndpoint {
+                enabled: false,
+                base_url: "https://aip.baidubce.com".to_owned(),
+                ..OcrEndpoint::default()
+            },
+            tencent: OcrEndpoint {
+                enabled: false,
+                base_url: "https://ocr.tencentcloudapi.com".to_owned(),
+                region: "ap-guangzhou".to_owned(),
+                ..OcrEndpoint::default()
+            },
+            google: OcrEndpoint {
+                enabled: false,
+                base_url: "https://vision.googleapis.com".to_owned(),
+                ..OcrEndpoint::default()
+            },
+            azure: OcrEndpoint::default(),
+            ocr_space: OcrEndpoint {
+                enabled: false,
+                base_url: "https://api.ocr.space/parse/image".to_owned(),
+                ..OcrEndpoint::default()
+            },
             openai: OcrEndpoint {
                 enabled: false,
                 base_url: "https://api.openai.com/v1".to_owned(),
                 api_key: String::new(),
                 model: "gpt-4o-mini".to_owned(),
+                ..OcrEndpoint::default()
             },
             ollama: OcrEndpoint {
                 enabled: false,
                 base_url: "http://127.0.0.1:11434".to_owned(),
                 api_key: String::new(),
                 model: "llava".to_owned(),
+                ..OcrEndpoint::default()
             },
         }
     }
@@ -60,16 +93,26 @@ impl Default for OcrCloudSettings {
 impl OcrCloudSettings {
     pub fn endpoint(&self, provider: OcrProvider) -> Option<&OcrEndpoint> {
         match provider {
+            OcrProvider::Baidu => Some(&self.baidu),
+            OcrProvider::Tencent => Some(&self.tencent),
+            OcrProvider::GoogleVision => Some(&self.google),
+            OcrProvider::AzureVision => Some(&self.azure),
+            OcrProvider::OcrSpace => Some(&self.ocr_space),
             OcrProvider::OpenAiCompatible => Some(&self.openai),
             OcrProvider::Ollama => Some(&self.ollama),
-            _ => None,
+            OcrProvider::Apple => None,
         }
     }
     pub fn endpoint_mut(&mut self, provider: OcrProvider) -> Option<&mut OcrEndpoint> {
         match provider {
+            OcrProvider::Baidu => Some(&mut self.baidu),
+            OcrProvider::Tencent => Some(&mut self.tencent),
+            OcrProvider::GoogleVision => Some(&mut self.google),
+            OcrProvider::AzureVision => Some(&mut self.azure),
+            OcrProvider::OcrSpace => Some(&mut self.ocr_space),
             OcrProvider::OpenAiCompatible => Some(&mut self.openai),
             OcrProvider::Ollama => Some(&mut self.ollama),
-            _ => None,
+            OcrProvider::Apple => None,
         }
     }
 }
@@ -189,7 +232,8 @@ mod cloud_settings_tests {
         assert_eq!(c.openai.base_url, "https://api.openai.com/v1");
         assert_eq!(c.ollama.model, "llava");
         assert!(c.endpoint(OcrProvider::OpenAiCompatible).is_some());
-        assert!(c.endpoint(OcrProvider::Baidu).is_none());
+        assert!(c.endpoint(OcrProvider::Baidu).is_some());
+        assert!(c.endpoint(OcrProvider::Apple).is_none());
     }
 
     #[test]

@@ -10,6 +10,8 @@ use padada_ui::{theme, widgets};
 /// OCR 面板持有的可编辑文本。
 pub(crate) struct OcrPanel {
     pub(crate) text: String,
+    /// 命中的 OCR 来源（本机/具体 provider）。
+    pub(crate) source: Option<String>,
 }
 
 pub(crate) fn popover_frame() -> egui::Frame {
@@ -74,6 +76,14 @@ impl App {
                             .sense(egui::Sense::drag())
                             .selectable(false),
                         );
+                        if let Some(source) = panel.source.as_deref() {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(source)
+                                    .size(12.0)
+                                    .color(theme::text_secondary()),
+                            );
+                        }
                         ui.add_space(8.0);
                         ui.label(
                             RichText::new(count)
