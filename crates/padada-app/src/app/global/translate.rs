@@ -13,6 +13,8 @@ impl App {
         let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
             return;
         };
+        self.ocr_cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         let (ocr_provider, ocr_plan) = match self.ocr_plan() {
             Ok(v) => v,
             Err(e) => {
@@ -80,6 +82,8 @@ impl App {
             self.toast("没有可翻译的文字");
             return;
         }
+        self.ocr_cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         let Some((provider, values)) = self.active_translate_provider() else {
             self.toast("请先在设置 → 翻译中启用并填好一家提供商");
             return;
@@ -135,10 +139,25 @@ impl App {
 
     /// 每帧非阻塞收翻译结果；成功打开结果面板，失败按分类 Toast。
     pub(crate) fn poll_translate(&mut self, ctx: &egui::Context) {
-        let Some(rx) = self.translate_rx.as_ref() else {
-            return;
+        let outcome = {
+            let Some(rx) = self.translate_rx.as_ref() else {
+                return;
+            };
+            rx.try_recv()
         };
-        match rx.try_recv() {
+        let empty = matches!(&outcome, Err(std::sync::mpsc::TryRecvError::Empty));
+        if !empty && self.ocr_cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            self.translate_rx = None;
+            self.ocr_cancel
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "已取消",
+                "Cancelled",
+            ));
+            return;
+        }
+        match outcome {
             Ok(Ok((source, result, dictionary))) => {
                 self.translate_rx = None;
                 if result.trim().is_empty() {

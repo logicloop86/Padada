@@ -124,10 +124,26 @@ impl App {
     /// 每帧非阻塞收 OCR 结果；识别期间定时唤醒，避免窗口没事件时结果躺着。
 
     pub(crate) fn poll_ocr(&mut self, ctx: &egui::Context) {
-        let Some(rx) = self.ocr_rx.as_ref() else {
-            return;
+        let outcome = {
+            let Some(rx) = self.ocr_rx.as_ref() else {
+                return;
+            };
+            rx.try_recv()
         };
-        match rx.try_recv() {
+        let empty = matches!(&outcome, Err(std::sync::mpsc::TryRecvError::Empty));
+        if !empty && self.ocr_cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            self.ocr_rx = None;
+            self.ocr_cancel
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+            self.ocr_last_provider = None;
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "已取消",
+                "Cancelled",
+            ));
+            return;
+        }
+        match outcome {
             Ok(Ok(text)) => {
                 self.ocr_rx = None;
                 if text.trim().is_empty() {
@@ -193,6 +209,8 @@ fn ocr_error_summary(err: &str, lang: padada_core::Lang) -> String {
         tr(lang, "识别内容无效或为空", "the OCR result is empty or invalid")
     } else if err.contains("服务端错误") {
         tr(lang, "OCR 服务暂时不可用，请稍后重试", "OCR service unavailable; try later")
+    } else if err.contains("已取消") {
+        return tr(lang, "已取消", "Cancelled").to_owned();
     } else {
         tr(lang, "识别失败，请稍后重试", "OCR failed; try again later")
     };
