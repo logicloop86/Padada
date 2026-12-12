@@ -49,6 +49,16 @@ fn request_show_settings() {
     padada_platform::single_instance::notify_show();
 }
 
+/// 第二个实例带着图片：请已有实例打开这张图（文件内容前缀 `open:`）。
+fn request_open_image(image: &std::path::Path) {
+    let path = padada_platform::data_dir()
+        .join(padada_platform::single_instance::show_request_file_name());
+    let body = format!("open:{}", image.display());
+    let _ = std::fs::write(&path, body.as_bytes());
+    // 文件写不进去（只读/ACL/受限令牌）时，命名事件仍然能把窗口叫出来。
+    padada_platform::single_instance::notify_show();
+}
+
 /// 解析调试入口参数。无参数即正常隐藏态启动。
 /// 解析 `--tab=<id>`，用于界面对比/截图时直接落到某一页。
 fn initial_tab() -> Option<padada_ui::SettingsTab> {
@@ -141,6 +151,33 @@ fn auto_elevate_allowed(args: &[String], env_off: bool) -> bool {
     })
 }
 
+/// 资源管理器「打开方式」/命令行传入的图片：取第一个存在的图片路径，忽略所有 --flag。
+fn initial_image_path() -> Option<std::path::PathBuf> {
+    image_path_from_args(std::env::args().skip(1))
+}
+
+fn image_path_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<std::path::PathBuf> {
+    for arg in args {
+        if arg.starts_with('-') {
+            continue;
+        }
+        let path = std::path::PathBuf::from(&arg);
+        let is_image = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif"
+                )
+            });
+        if is_image && path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -216,8 +253,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     waited_ms += 100;
                     continue;
                 }
-                // 已经有实例在跑：把它的设置窗叫到前台，然后自己安静退出。
-                request_show_settings();
+                // 已经有实例在跑：带图片就请它打开图片，否则把设置窗叫到前台。
+                if let Some(image) = initial_image_path() {
+                    request_open_image(&image);
+                } else {
+                    request_show_settings();
+                }
                 return Ok(());
             }
             Err(e) => {
@@ -361,6 +402,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
     let mut app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
     app.set_dev_capture_rect(initial_capture_rect());
+    if let Some(path) = initial_image_path() {
+        app.set_initial_image(path);
+    }
     if let Some(count) = probe {
         app.set_perf_probe(count);
     }
@@ -398,5 +442,35 @@ mod tests {
             assert!(!auto_elevate_allowed(&args(list), false), "{list:?}");
         }
         assert!(!auto_elevate_allowed(&args(&[]), true));
+    }
+}
+
+#[cfg(test)]
+mod initial_image_tests {
+    use super::image_path_from_args;
+
+    #[test]
+    fn first_existing_image_wins_and_flags_are_ignored() {
+        let dir = std::env::temp_dir().join(format!(
+            "padada-args-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        let b = dir.join("b.JPG");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        let args = vec![
+            "--settings".to_string(),
+            dir.to_string_lossy().into_owned(),
+            a.to_string_lossy().into_owned(),
+            b.to_string_lossy().into_owned(),
+        ];
+        assert_eq!(image_path_from_args(args), Some(a));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

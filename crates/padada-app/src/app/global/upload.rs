@@ -20,8 +20,10 @@ impl App {
             self.settings.quality_upload,
             padada_core::settings::OutputQuality::Compressed
         );
+        let jpeg_quality = self.settings.jpeg_quality;
+        let png_compression = self.settings.png_compression;
         let (bytes, content_type, ext) = if compressed {
-            match padada_core::encode::jpeg_bytes(&img, padada_core::encode::JPEG_QUALITY) {
+            match padada_core::encode::jpeg_bytes(&img, jpeg_quality) {
                 Ok(bytes) => (bytes, "image/jpeg", "jpg"),
                 Err(e) => {
                     self.toast(format!("编码 JPEG 失败：{e}"));
@@ -29,18 +31,13 @@ impl App {
                 }
             }
         } else {
-            let mut bytes = Vec::new();
-            {
-                let mut cursor = std::io::Cursor::new(&mut bytes);
-                if image::DynamicImage::ImageRgba8(img.clone())
-                    .write_to(&mut cursor, image::ImageFormat::Png)
-                    .is_err()
-                {
-                    self.toast("编码 PNG 失败");
+            match padada_core::encode::png_bytes(&img, png_compression) {
+                Ok(bytes) => (bytes, "image/png", "png"),
+                Err(e) => {
+                    self.toast(format!("编码 PNG 失败：{e}"));
                     return;
                 }
             }
-            (bytes, "image/png", "png")
         };
         let dir = self
             .settings

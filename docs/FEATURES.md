@@ -64,8 +64,8 @@
 |---|---|---|---|---|
 | 34 | 复制 PNG+TIFF | 保留原始画质，提示可关 | platform::clipboard | 🟡 仅 PNG |
 | 35 | 保存 PNG | 询问路径/直存统一目录 | app::output | ✅ |
-| 36 | 文件名规则 | 变量占位符 | core::settings | ⬜ |
-| 37 | 质量压缩档位 | 有损压缩 | core::export | ⬜ |
+| 36 | 文件名规则 | 变量占位符 | core::settings | ✅ 2026-12-12 |
+| 37 | 质量压缩档位 | 有损压缩 | core::export | ✅ 2026-12-12 |
 | 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设 | core::beautify | ⬜ |
 | 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放手柄/CapCap 同款左上角图内工具栏（编辑/OCR/复制/拖出/保存/关闭，窄窗从左隐藏）/X·Esc 关闭/钉图后收起编辑器/Ctrl+拖动拖出 PNG；macOS 跨桌面仍未接 |
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
@@ -92,11 +92,11 @@
 | 51 | 历史面板全功能 | 分类/搜索/星标/批量删/预览/键盘导航/锁定 | ui::settings_panel + app | ✅ 列表/预览/单条删除/清空/星标/勾选批量删除/搜索/键盘导航/来源筛选（含文件）/历史锁定/独立弹窗/顶部刘海条面板有 |
 | 52 | 历史数量与策略 | 5-100 可配、收藏不清、复制提序 | core::settings + platform::storage | ✅ 上限可配、收藏不参与自动淘汰、复制后按 used_at 提到最前 |
 | 53 | 图床上传 | COS/Kodo/OSS/自定义、HMAC、进度、链接复制 | platform::upload | ⬜ |
-| 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ⬜ |
+| 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ✅ 2026-12-12 |
 | 55 | 8 种语言 | 简中/繁中/EN/JP/KR/FR/RU/VI | core::i18n | 🟡 简中/EN |
 | 56 | 自动更新 | 静默+手动检查、提示 | app::update | ⬜ |
 | 57 | 版本详情 | 构建配置 + commit | app::settings | 🟡 版本号有 |
-| 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ⬜ |
+| 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ✅ 2026-12-12 |
 | 59 | Agent CLI | capture/windows/annotate/run/validate/schema/displays | bin: padada-cli | ⬜ |
 | 60 | Agent Skill | CLI 包装成技能 | docs | ⬜ |
 

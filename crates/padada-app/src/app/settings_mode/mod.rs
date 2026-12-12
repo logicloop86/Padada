@@ -82,6 +82,18 @@ impl App {
 
         // 这两行文案背后是 create_dir_all + 路径展开（系统调用），只在设置变化后算一次。
         // 以前每帧算两次，等于每帧建两次目录——违反铁律 32「帧内禁止系统调用」。
+        let save_path = self
+            .settings
+            .save_dir
+            .clone()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(storage::default_save_dir);
+        let record_path = self
+            .settings
+            .record_dir
+            .clone()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(default_record_dir);
         let stale = self.dir_labels.is_none()
             || self.dir_labels_src.0 != self.settings.save_dir
             || self.dir_labels_src.1 != self.settings.record_dir;
@@ -90,18 +102,8 @@ impl App {
                 self.settings.save_dir.clone(),
                 self.settings.record_dir.clone(),
             );
-            let save = self
-                .settings
-                .save_dir
-                .clone()
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(storage::default_save_dir);
-            let record = self
-                .settings
-                .record_dir
-                .clone()
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(default_record_dir);
+            let save = save_path.clone();
+            let record = record_path.clone();
             self.dir_labels = Some((user_path_label(&save), user_path_label(&record)));
         }
         let (save_dir_label, record_dir_label) = self.dir_labels.clone().unwrap_or_default();
@@ -110,11 +112,22 @@ impl App {
         // 尺寸取最近一次抓屏（还没抓过就按屏幕分辨率给个合理值）。
         let now = padada_platform::local_now();
         let (pw, ph) = self.last_capture_size.unwrap_or((1920, 1080));
+        // 预览与真实保存共用同一展开逻辑；daily 用目标目录已有同日文件数 +1。
+        let preview_date = now.date_stamp();
+        let seed = (now.second as u64) * 977 + now.minute as u64;
         let naming = padada_core::naming::ExpandCtx {
-            date: now.date_stamp(),
+            date: preview_date.clone(),
             time: now.time_stamp(),
-            daily: 1,
-            seed: (now.second as u64) * 977 + now.minute as u64,
+            daily: super::output::count_dated_files(&save_path, &preview_date) + 1,
+            seed,
+            width: pw,
+            height: ph,
+        };
+        let naming_record = padada_core::naming::ExpandCtx {
+            date: preview_date,
+            time: now.time_stamp(),
+            daily: super::output::count_dated_files(&record_path, &now.date_stamp()) + 1,
+            seed,
             width: pw,
             height: ph,
         };
@@ -181,6 +194,7 @@ impl App {
                 save_dir_label: &save_dir_label,
                 record_dir_label: &record_dir_label,
                 naming: &naming,
+                naming_record: &naming_record,
                 naming_target: &mut self.naming_target,
                 // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
                 mic_devices,
@@ -240,6 +254,8 @@ impl App {
                 | SettingsAction::QualityUpload(_)
                 | SettingsAction::QualitySave(_)
                 | SettingsAction::QualityClipboard(_)
+                | SettingsAction::JpegQuality(_)
+                | SettingsAction::PngCompression(_)
                 | SettingsAction::ShowInFinder(_)
                 | SettingsAction::ImageHostSaved
                 | SettingsAction::AskSavePath(_)
@@ -267,9 +283,14 @@ impl App {
                 }
                 SettingsAction::OpenLogDir => {
                     let _ = std::fs::create_dir_all(&self.data_dir);
-                    if let Err(e) =
-                        padada_platform::shell::open_in_file_manager(&self.data_dir)
-                    {
+                    let log = self.data_dir.join("debug.log");
+                    let target = if log.exists() { log } else { self.data_dir.clone() };
+                    let result = if target.is_file() {
+                        padada_platform::shell::reveal_in_file_manager(&target)
+                    } else {
+                        padada_platform::shell::open_in_file_manager(&target)
+                    };
+                    if let Err(e) = result {
                         self.toast(format!("{e}"));
                     }
                 }

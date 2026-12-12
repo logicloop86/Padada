@@ -278,6 +278,8 @@ pub struct App {
 
     /// 启动时指定的初始模式（调试入口 `--settings` / `--capture`），只消费一次。
     pub(crate) pending_initial: Option<Mode>,
+    /// 命令行传入的图片（资源管理器「打开方式」/拖到 exe）：首帧打开第一张。
+    pub(crate) pending_image: Option<std::path::PathBuf>,
 
     /// 帧时间探针（`--bench`）。只统计，不改变任何业务行为。
     pub(crate) bench: Option<Bench>,
@@ -304,6 +306,11 @@ pub struct App {
 }
 
 impl App {
+    /// 资源管理器/命令行图片：首帧作为底图进编辑器。
+    pub fn set_initial_image(&mut self, path: std::path::PathBuf) {
+        self.pending_image = Some(path);
+    }
+
     /// 开发期入口：`--capture-rect=x,y,w,h`（冻结帧像素）。
     ///
     /// 合成鼠标事件会被 Windows 的前台窗口锁定挡住，故给一个参数直接进编辑器，
@@ -506,6 +513,7 @@ impl App {
             pin_counter: 0,
             data_dir: storage::data_dir(),
             pending_initial: initial,
+            pending_image: None,
             bench: std::env::args()
                 .any(|a| a == "--bench")
                 .then(Bench::default),
@@ -630,6 +638,13 @@ impl padada_shell::App for App {
                 Mode::Edit | Mode::Countdown | Mode::Scroll => {}
             }
         }
+        if let Some(path) = self.pending_image.take() {
+            self.debug_log(&format!("open image {:?}", path));
+            match image::open(&path) {
+                Ok(img) => self.open_image_doc(&ctx, img.to_rgba8()),
+                Err(e) => self.toast(format!("打开图片失败：{e}")),
+            }
+        }
         // 必须放在 pending_initial.take() 之后：--settings 启动时首帧 mode 还是 Hidden，
         // 先写标记会让设置窗先闪一帧「隐藏态」（WS_EX_TOOLWINDOW / 删任务栏按钮）。
         padada_shell::set_root_hidden(matches!(self.mode, Mode::Hidden));
@@ -716,6 +731,13 @@ impl padada_shell::App for App {
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {
                     self.show_req_seen = Some(t);
+                    let req = padada_platform::data_dir()
+                        .join(padada_platform::single_instance::show_request_file_name());
+                    if let Ok(body) = std::fs::read_to_string(req) {
+                        if let Some(path) = body.strip_prefix("open:") {
+                            self.pending_image = Some(std::path::PathBuf::from(path));
+                        }
+                    }
                     show_now = true;
                 }
             }

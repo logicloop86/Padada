@@ -25,6 +25,11 @@ impl App {
             self.toast("选区太小");
             return;
         }
+        self.debug_log(&format!(
+            "scroll start {}x{}",
+            initial.width(),
+            initial.height()
+        ));
         let bounds = self.screen_bounds;
         let scale = self.screen_scale.max(0.0001);
         // 状态窗原来贴着屏幕底边（bounds 含任务栏），按钮会被任务栏盖住点不到；
