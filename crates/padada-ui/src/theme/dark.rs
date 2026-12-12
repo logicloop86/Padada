@@ -46,7 +46,7 @@ impl Palette {
             accent_subtle: rgba(0x3B, 0x82, 0xF6, 46),
             capture_accent: Color32::from_rgb(0x22, 0xC5, 0x5E),
             capture_tint: rgba(0x22, 0xC5, 0x5E, 31),
-            control_bg: Color32::from_rgb(0x36, 0x3A, 0x46),
+            control_bg: Color32::from_rgb(0x35, 0x39, 0x45),
             control_hover: Color32::from_rgb(0x41, 0x46, 0x54),
             control_active: Color32::from_rgb(0x2F, 0x33, 0x3E),
             control_disabled: Color32::from_rgb(0x2E, 0x31, 0x3B),

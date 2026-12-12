@@ -352,7 +352,7 @@
 |---|---|---|---|---|
 | `text_primary` | 标题、主标签、正文、活跃图标 | `#F3F4F6` | `#111827` | Dark 13.0:1 / Light 17.7:1 |
 | `text_secondary` | 副标题、说明文案、次要图标 | `#9CA3AF` | `#525A69` | Dark 5.6:1 / Light 6.8:1 |
-| `text_muted` | 占位符、快捷键角标、时间戳 | `#6E7685` | `#7C8494` | Dark 3.3:1 / Light 3.8:1 |
+| `text_muted` | 占位符、快捷键角标、时间戳 | `#7C8494` | `#7C8494` | Dark 3.3:1 / Light 3.8:1 |
 | `text_disabled` | 禁用项标签与禁用按钮文字 | `#5E6470` | `#9CA3AF` | Dark 2.6:1 / Light 2.5:1（显著优于原 1.46:1） |
 | `text_on_accent` | 强调色底上的文字/图标 | `#FFFFFF` | `#FFFFFF` | 保证 ≥ 4.5:1 |
 
@@ -366,7 +366,7 @@
 | `accent_subtle` | 侧栏/工具栏柔和选中底、历史光标底 | `#3B82F6` @ `18%` | `#2563EB` @ `12%` | |
 | `capture_accent` | 截图选区虚线框、8 手柄外环、确认 `✓`（Q1 定稿） | `#22C55E` | `#16A34A` | 高辨识度翡翠绿 |
 | `capture_tint` | 窗口悬停吸附填充 | `#22C55E` @ `12%` | `#16A34A` @ `12%` | |
-| `control_bg` | 次级按钮、下拉触发器、变量胶囊默认底 | `#363A46` | `#EEF0F4` | 替代原 `control_bg`/`capsule_bg`/`select_bg` 重复项 |
+| `control_bg` | 次级按钮、下拉触发器、变量胶囊默认底 | `#353945` | `#EEF0F4` | 替代原 `control_bg`/`capsule_bg`/`select_bg` 重复项 |
 | `control_hover` | 次级控件悬停底 | `#414654` | `#E3E6ED` | 彻底废弃误导命名 `control_disabled` |
 | `control_active` | 次级控件按下底 | `#2F333E` | `#D7DBE4` | 新增缺失的按下态 |
 | `control_disabled` | 禁用控件底 | `#2E313B` | `#F3F4F6` | |
@@ -385,7 +385,7 @@
 | `success_fg` / `success_bg` | 已授权 / 有效配置 / 成功 Toast / RELEASE | `#4ADE80` / `#22C55E` @ `16%` | `#15803D` / `#DCFCE7` |
 | `warning_fg` / `warning_bg` | 无效配置 / 冲突提示 / 警告 Toast | `#FBBF24` / `#F59E0B` @ `16%` | `#B45309` / `#FEF3C7` |
 | `danger_fg` / `danger_bg` | 退出应用 / 删除 / 关闭 `×` / 错误 Toast / 录制红点 | `#F87171` / `#EF4444` @ `16%` | `#DC2626` / `#FEE2E2` |
-| `danger_solid` | 顶栏关闭悬停、危险主按钮 | `#E5484D` | `#DC2626` |
+| `danger_solid` | 顶栏关闭悬停、危险主按钮 | `#DC2626` | `#DC2626` |
 
 ---
 
@@ -541,15 +541,18 @@
 
 ## 6. 实现复核补充：实测对比度与设计例外（2026-12-12）
 
-Step 1 落地后按 WCAG 公式实测，以下三项与 3.1 节表格的估算值有差异，作为**正式设计例外**记录，
+Step 1 落地后按 WCAG 公式实测，以下四项与 3.1 节表格的估算值有差异，作为**正式设计例外**记录，
 `theme::tests` 按这里的口径断言，不允许在测试里悄悄使用更低的通用阈值：
 
 | 项 | 实测 | 处置 |
 |---|---|---|
-| Dark `accent #3B82F6` 上的白字 `text_on_accent` | 3.68:1 | Q1 锁定的品牌蓝不改；作为按钮/大号 UI 文字的例外（≥3.6:1 断言） |
+| Dark `accent #3B82F6` 上的白字 `text_on_accent` | 3.68:1 | Q1 锁定的品牌蓝不改；13pt 按钮正文**已知低于 AA 4.5**，作为正式例外（≥3.6:1 断言） |
 | Light `capture_accent #16A34A` 对 `bg_window #F1F3F6` | 2.96:1 | Q1 锁定的选区绿不改；非文本图形按 3:1 口径记录 0.04 测量差（≥2.9:1 断言） |
 | Dark `text_muted` | 原值对 `bg_card` 约 3.0:1 | 调整为 `#7C8494`，深/浅两套统一，对 `bg_card` 分别为 3.6:1 / 3.8:1（≥3.3:1 断言） |
 | Dark `danger_solid` | 原 `#E5484D` 上白字 3.9:1 | 调整为 `#DC2626`（深浅统一），白字 4.8:1（≥4.5:1 断言） |
 
 补充覆盖：`bg_popover` / `bg_overlay_bar`（按 94% 合成后）/ `control_bg` 上的正文与次要文字，
 以及 `danger_solid` 上的白字，均纳入 `both_skins_meet_wcag_aa`。
+
+Dark `control_bg` 微调为 `#353945` 后，`text_secondary` 实测 4.54:1，已回到通用 4.5 阈值，
+不再单列例外。

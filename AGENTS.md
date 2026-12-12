@@ -58,7 +58,7 @@
    废止「常驻任务栏按钮保底」旧描述；**该口径在 Step 7 落地**，当前代码与
    `docs/FEATURES.md` 的 D20 条目仍记录现状，Step 7 交付时一起更新。
 10. 字阶例外（Step 1 记录）：设置页与 `widgets/field.rs` 已切到 6 级标度；
-    `history_panel.rs`、`overlay.rs`、`editor/*` 的裸字号留待 Step 5/6 重做时收敛；
+    `history_panel.rs` 的裸字号留待 Step 7、`overlay.rs` / `editor/*` 留待 Step 5/6 重做时收敛；
     `theme::TITLE_INK_DY = -2.0` 是标题按 `LEFT_TOP` 对齐的字体度量特例，不参与比例校正。
 
 ---

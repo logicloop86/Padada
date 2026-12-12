@@ -127,9 +127,12 @@ fn over(fg: Color32, bg: Color32) -> Color32 {
 ///
 /// 例外值集中在这里、与 `docs/ui-redesign-spec.md` 第 6 节（实现复核补充）一一对应，
 /// 不得再改用更低的通用阈值：
-/// - Dark `accent #3B82F6` 上的白字实测 3.68:1（Q1 锁定品牌蓝，按 3.6 断言）；
-/// - Light `capture_accent #16A34A` 对 `bg_window` 实测 2.96:1（非文本图形，按 2.9 断言）；
-/// - `text_secondary` 在 `control_bg` 上实测 4.47:1，按 4.4 断言（规范次要文字下限 3.0）。
+/// - Dark `accent #3B82F6` 上的白字实测 3.68:1：Q1 锁定品牌蓝，13pt 按钮正文
+///   已知低于 AA 4.5，作为正式例外按 3.6 断言（不得再降）；
+/// - Light `capture_accent #16A34A` 对 `bg_window` 实测 2.96:1（非文本图形，按 2.9 断言）。
+///
+/// 其余组合全部按 4.5 / 3.3 / 3.0 的通用阈值断言；dark `control_bg` 已微调为
+/// `#353945`，让 `text_secondary` 实测 4.54:1 重新达标。
 #[test]
 fn both_skins_meet_wcag_aa() {
     for (dark, skin) in [(true, Palette::dark()), (false, Palette::light())] {
@@ -150,7 +153,7 @@ fn both_skins_meet_wcag_aa() {
             (skin.text_secondary, skin.bg_sidebar, 4.5, "text_secondary/bg_sidebar"),
             (skin.text_secondary, popover, 4.5, "text_secondary/bg_popover"),
             (skin.text_secondary, overlay, 4.5, "text_secondary/bg_overlay_bar"),
-            (skin.text_secondary, skin.control_bg, 4.4, "text_secondary/control_bg"),
+            (skin.text_secondary, skin.control_bg, 4.5, "text_secondary/control_bg"),
             (skin.text_muted, skin.bg_card, 3.3, "text_muted/bg_card"),
             (skin.text_muted, skin.control_bg, 3.0, "text_muted/control_bg"),
             (skin.text_on_accent, skin.accent, accent_min, "text_on_accent/accent"),
