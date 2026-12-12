@@ -43,6 +43,10 @@ impl App {
         let mut pin = false;
         let mut panel_rect = None;
         if let Some(panel) = self.ocr_panel.as_mut() {
+            // 面板内快捷键：Ctrl+Enter 直接钉住（不必精确点按钮）。
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
+                pin = true;
+            }
             let title = padada_core::i18n::tr(lang, "识别结果", "OCR result");
             let count = format!(
                 "{} {}",
@@ -215,13 +219,9 @@ impl App {
         }
         if pin {
             if let Some(panel) = self.ocr_panel.take() {
-                let img = padada_core::export::text_card(&panel.text);
                 self.ocr_panel_rect = None;
-                self.pin_image(ctx, &img);
-                self.debug_log("ocr pinned text card");
-                if self.recorder.is_none() {
-                    self.go_hidden(ctx);
-                }
+                self.pin_text(ctx, &panel.text);
+                self.debug_log("ocr pinned text");
             }
         }
     }

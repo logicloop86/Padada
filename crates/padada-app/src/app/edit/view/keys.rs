@@ -20,9 +20,15 @@ impl App {
         // 缩放一介入它就会和画布抢同一根边。要改截图范围按 Esc 回框选态。
         // （capture_resize_input 仍留给框选态使用。）
 
+        // Esc 只在 OCR 面板开着时消费；画布文字编辑器的取消仍要看到 key_pressed。
+        let ocr_open = self.ocr_panel.is_some();
         let (esc, enter, del) = ctx.input_mut(|i| {
             (
-                i.consume_key(egui::Modifiers::NONE, Key::Escape),
+                if ocr_open {
+                    i.consume_key(egui::Modifiers::NONE, Key::Escape)
+                } else {
+                    i.key_pressed(Key::Escape)
+                },
                 i.key_pressed(Key::Enter),
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
             )
