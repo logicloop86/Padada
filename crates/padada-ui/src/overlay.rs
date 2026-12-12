@@ -177,14 +177,14 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
                 tr(view.lang, "锁定比例", "Ratio locked"),
                 padada_core::aspect::label(ratio)
             );
-            let g = painter.layout_no_wrap(text, FontId::proportional(12.0), theme::capture_accent());
+            let g = painter.layout_no_wrap(text, FontId::proportional(12.0), theme::text());
             let c = egui::Rect::from_center_size(
                 pos2(full.center().x, full.max.y - 76.0),
                 g.size() + vec2(18.0, 10.0),
             );
             painter.rect_filled(c, cr(8), theme::toolbar_bg());
             painter.rect_stroke(c, cr(8), Stroke::new(1.0, theme::capture_accent()), egui::StrokeKind::Inside);
-            painter.galley(c.min + vec2(9.0, 5.0), g, theme::capture_accent());
+            painter.galley(c.min + vec2(9.0, 5.0), g, theme::text());
         }
     }
 
