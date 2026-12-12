@@ -225,6 +225,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         view.history_query,
         search,
         tr(lang, "搜索时间 / 尺寸…", "Search time / size…"),
+        0.0,
     );
     {
         let filters: [(Option<padada_core::history::HistoryKind>, &str, &str); 4] = [

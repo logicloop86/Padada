@@ -81,6 +81,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         &mut query,
         search_rect,
         tr(lang, "搜索设置…", "Search settings…"),
+        3.0,
     );
     ui.ctx().data_mut(|d| d.insert_temp(query_id, query.clone()));
 
