@@ -10,25 +10,43 @@ impl App {
         if self.translate_rx.is_some() {
             return;
         }
-        if !padada_platform::ocr::ocr_supported() {
-            self.toast("当前系统不支持本机文字识别");
-            return;
-        }
         let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
             return;
         };
+        let (ocr_provider, ocr_plan) = match self.ocr_plan() {
+            Ok(v) => v,
+            Err(e) => {
+                self.toast(e);
+                return;
+            }
+        };
+        if matches!(ocr_plan, crate::app::global::ocr::OcrPlan::Local)
+            && !padada_platform::ocr::ocr_supported()
+        {
+            self.toast("当前系统不支持本机文字识别");
+            return;
+        }
         let Some((provider, values)) = self.active_translate_provider() else {
             self.toast("请先在设置 → 翻译中启用并填好一家提供商");
             return;
         };
         let target = self.target_lang();
         let dictionary_mode = self.settings.translate.dictionary_mode;
-        self.debug_log(&format!("translate start provider={provider}"));
+        self.debug_log(&format!(
+            "translate start provider={provider} ocr={ocr_provider}"
+        ));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let out = (|| -> Result<(String, String, bool), String> {
-                let source =
-                    padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string())?;
+                let source = match ocr_plan {
+                    crate::app::global::ocr::OcrPlan::Local => {
+                        padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string())?
+                    }
+                    crate::app::global::ocr::OcrPlan::Cloud(req) => {
+                        padada_platform::ocr_cloud::recognize(&req, &img)
+                            .map_err(|e| e.to_string())?
+                    }
+                };
                 if source.trim().is_empty() {
                     return Ok((source, String::new(), false));
                 }
