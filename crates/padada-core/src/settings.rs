@@ -358,11 +358,16 @@ impl Settings {
         // 布局迁移只做一次；精确旧出厂形态才重置，用户改过的顺序不动。
         if self.toolbar_rev < 2 {
             self.toolbar.migrate_hand_to_front();
+            // 只有旧默认 moveSelection=v 才清掉（V 归 Select）；h 等用户自定义保留。
+            // 落盘值来自 Trigger::to_id()，字符已转小写，所以要忽略大小写比较。
+            if self
+                .tool_shortcuts
+                .get("moveSelection")
+                .is_some_and(|v| v.eq_ignore_ascii_case("v"))
+            {
+                self.tool_shortcuts.remove("moveSelection");
+            }
             self.toolbar_rev = 2;
-        }
-        // 只有旧默认 moveSelection=V 才清掉（V 归 Select）；用户改成 H 等保留。
-        if self.tool_shortcuts.get("moveSelection").map(String::as_str) == Some("V") {
-            self.tool_shortcuts.remove("moveSelection");
         }
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
@@ -512,6 +517,38 @@ mod tests {
         let rearranged = saved.toolbar.clone();
         saved.clamp();
         assert_eq!(saved.toolbar, rearranged, "迁过之后用户自己的顺序要留下");
+    }
+
+    #[test]
+    fn old_move_selection_v_is_cleared_once_h_is_kept() {
+        let mut s = Settings {
+            toolbar_rev: 1,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "v".to_owned());
+        s.clamp();
+        assert!(!s.tool_shortcuts.contains_key("moveSelection"));
+        assert_eq!(s.toolbar_rev, 2);
+
+        let mut s = Settings {
+            toolbar_rev: 1,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "h".to_owned());
+        s.clamp();
+        assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("h"));
+
+        // 已迁过的配置（rev2）不再碰用户快捷键。
+        let mut s = Settings {
+            toolbar_rev: 2,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "v".to_owned());
+        s.clamp();
+        assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("v"));
     }
 
     #[test]
