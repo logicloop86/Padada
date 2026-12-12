@@ -96,7 +96,7 @@ fn selection_rect(preview: Rect) -> Rect {
 }
 
 fn paint_selection(p: &Painter, sel: Rect) {
-    let color = theme::accent();
+    let color = theme::capture_accent();
     let stroke = Stroke::new(1.5, color);
 
     // 四条边按 [5, 3] 的节奏虚线（egui 只支持直段虚线，四角本来就是手柄）
@@ -191,7 +191,7 @@ fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, ru
         }
         let color: Color32 = match item.tint_role() {
             IconRole::Danger => theme::danger(),
-            IconRole::Accent => theme::accent(),
+            IconRole::Accent => theme::capture_accent(),
             IconRole::Normal => Color32::WHITE,
         };
         let icon_rect = Rect::from_center_size(slot.center(), vec2(MINI_BTN - 4.0, MINI_BTN - 4.0));

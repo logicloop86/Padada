@@ -65,9 +65,9 @@ pub fn apply_style(ctx: &egui::Context) {
         style.interaction.show_tooltips_only_when_still = false;
         style.interaction.tooltip_delay = 0.35;
         // 滚动条：egui 自带滚动条一律隐藏，滚动条由 `widgets::paint_scrollbar` 统一画。
-        style.text_styles.insert(TextStyle::Body, font(13.0));
-        style.text_styles.insert(TextStyle::Button, font(13.0));
-        style.text_styles.insert(TextStyle::Small, font(11.0));
-        style.text_styles.insert(TextStyle::Heading, font(15.0));
+        style.text_styles.insert(TextStyle::Body, font(super::size::BODY));
+        style.text_styles.insert(TextStyle::Button, font(super::size::BODY));
+        style.text_styles.insert(TextStyle::Small, font(super::size::CAPTION));
+        style.text_styles.insert(TextStyle::Heading, font(super::size::SECTION));
     });
 }

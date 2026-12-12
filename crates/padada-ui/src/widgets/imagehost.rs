@@ -155,7 +155,7 @@ pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
             let pg = p.ctx().fonts_mut(|f| {
                 f.layout(
                     prefix.to_owned(),
-                    theme::text_mono(11.0),
+                    theme::text_caption_mono(),
                     theme::status_warn(),
                     f32::INFINITY,
                 )
@@ -170,7 +170,7 @@ pub fn log_box(p: &Painter, rect: Rect, lines: &[String]) {
         let g = p.ctx().fonts_mut(|f| {
             f.layout(
                 rest.to_owned(),
-                theme::text_mono(11.0),
+                theme::text_caption_mono(),
                 theme::status_warn(),
                 first_w.max(40.0),
             )

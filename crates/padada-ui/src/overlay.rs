@@ -120,7 +120,7 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             } else {
                 egui::StrokeKind::Outside
             };
-            painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::accent()), kind);
+            painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::capture_accent()), kind);
 
             let label = if title.is_empty() { "窗口" } else { title.as_str() };
             let short: String = label.chars().take(28).collect();

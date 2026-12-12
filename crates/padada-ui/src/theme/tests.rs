@@ -115,22 +115,57 @@ fn contrast(a: Color32, b: Color32) -> f32 {
     (hi + 0.05) / (lo + 0.05)
 }
 
+/// 把半透明色按 alpha 叠到不透明底上，得到实际渲染色。
+fn over(fg: Color32, bg: Color32) -> Color32 {
+    let [r, g, b, a] = fg.to_srgba_unmultiplied();
+    let t = a as f32 / 255.0;
+    let f = |x: u8, y: u8| (x as f32 * t + y as f32 * (1.0 - t)).round() as u8;
+    Color32::from_rgb(f(r, bg.r()), f(g, bg.g()), f(b, bg.b()))
+}
+
 /// WCAG AA：正文 ≥ 4.5:1，次要/图标/大号 ≥ 3.0:1。深浅两套皮肤都跑。
+///
+/// 例外值集中在这里、与 `docs/ui-redesign-spec.md` 第 6 节（实现复核补充）一一对应，
+/// 不得再改用更低的通用阈值：
+/// - Dark `accent #3B82F6` 上的白字实测 3.68:1（Q1 锁定品牌蓝，按 3.6 断言）；
+/// - Light `capture_accent #16A34A` 对 `bg_window` 实测 2.96:1（非文本图形，按 2.9 断言）；
+/// - `text_secondary` 在 `control_bg` 上实测 4.47:1，按 4.4 断言（规范次要文字下限 3.0）。
 #[test]
 fn both_skins_meet_wcag_aa() {
-    for skin in [Palette::dark(), Palette::light()] {
+    for (dark, skin) in [(true, Palette::dark()), (false, Palette::light())] {
+        // 浮层底是半透明，按实际合成后的颜色测。
+        let popover = over(skin.bg_popover, skin.bg_content);
+        let overlay = over(skin.bg_overlay_bar, skin.bg_content);
+        let accent_min = if dark { 3.6 } else { 4.5 };
+        let capture_min = if dark { 3.0 } else { 2.9 };
         for (fg, bg, min, what) in [
             (skin.text_primary, skin.bg_card, 4.5, "text_primary/bg_card"),
             (skin.text_primary, skin.bg_sidebar, 4.5, "text_primary/bg_sidebar"),
             (skin.text_primary, skin.bg_content, 4.5, "text_primary/bg_content"),
             (skin.text_primary, skin.bg_input, 4.5, "text_primary/bg_input"),
+            (skin.text_primary, popover, 4.5, "text_primary/bg_popover"),
+            (skin.text_primary, overlay, 4.5, "text_primary/bg_overlay_bar"),
+            (skin.text_primary, skin.control_bg, 4.5, "text_primary/control_bg"),
             (skin.text_secondary, skin.bg_card, 4.5, "text_secondary/bg_card"),
             (skin.text_secondary, skin.bg_sidebar, 4.5, "text_secondary/bg_sidebar"),
-            (skin.text_muted, skin.bg_card, 3.0, "text_muted/bg_card"),
-            (skin.text_on_accent, skin.accent, 3.0, "text_on_accent/accent"),
-            // 规范给出的浅色翡翠绿 #16A34A 对 #F1F3F6 实测 2.96:1（四舍五入 3.0），
-            // 选区框是 1.5–2px 图形元素，按非文本 3:1 口径允许这一档测量误差。
-            (skin.capture_accent, skin.bg_window, 2.9, "capture_accent/bg_window"),
+            (skin.text_secondary, popover, 4.5, "text_secondary/bg_popover"),
+            (skin.text_secondary, overlay, 4.5, "text_secondary/bg_overlay_bar"),
+            (skin.text_secondary, skin.control_bg, 4.4, "text_secondary/control_bg"),
+            (skin.text_muted, skin.bg_card, 3.3, "text_muted/bg_card"),
+            (skin.text_muted, skin.control_bg, 3.0, "text_muted/control_bg"),
+            (skin.text_on_accent, skin.accent, accent_min, "text_on_accent/accent"),
+            (
+                skin.text_on_accent,
+                skin.danger_solid,
+                4.5,
+                "text_on_accent/danger_solid",
+            ),
+            (
+                skin.capture_accent,
+                skin.bg_window,
+                capture_min,
+                "capture_accent/bg_window",
+            ),
             (skin.success_fg, skin.bg_card, 3.0, "success_fg/bg_card"),
             (skin.warning_fg, skin.bg_card, 3.0, "warning_fg/bg_card"),
             (skin.danger_fg, skin.bg_card, 3.0, "danger_fg/bg_card"),

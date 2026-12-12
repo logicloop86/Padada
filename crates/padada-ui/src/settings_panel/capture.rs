@@ -1,7 +1,7 @@
 //! 截图与贴图页：倒计时、窗口阴影、投影大小、贴图跨桌面。
 
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -19,9 +19,9 @@ use super::{SettingsAction, SettingsView};
 pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     use crate::layout::capture as c;
     let lang = view.settings.lang;
-    // 真机实测：这一页卡片右沿 **706**（卡左 272 → 宽 434），比其它页（右沿 723、宽 451）
-    // 窄 17。之前这里直接吃满 available_width，卡右跑到 723，与真机差 17px，
-    // 连带右下角的插图也跟着溢出卡边。
+    // Step 1 起全站卡片统一 grid::card_width（上限 620），不再为滚动条单独收窄。
+    // 本页插图仍按旧 14pt 内缩绘制；卡片变宽后插图右侧多出约 18pt 留白，
+    // 属 Step 3/4 页面重做范围。
     let card_w = crate::layout::grid::card_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 0.0;
 
@@ -188,7 +188,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     }
 
     // 预览插图
-    // 插图的左右缩进是 **14**（真机 x 286..692，卡左 272/卡右 706），
+    // 插图的左右缩进是 **14**（旧真机 x 286..692，卡左 272/卡右 706；外沿已统一 724），
     // 不是正文行用的 16；用 inner2 会让插图比真机每侧宽 2px、还溢出卡右沿。
     let pv = Rect::from_min_size(
         pos2(card2.left() + c::PREVIEW_PAD, card2.top() + c::C2_PREVIEW_TOP),
@@ -295,7 +295,7 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
             p.rect_filled(
                 r,
                 cr((radius as f32 + grow) as u8),
-                Color32::from_rgba_unmultiplied(0, 0, 0, alpha),
+                theme::capture_preview_shadow(alpha),
             );
         }
     }

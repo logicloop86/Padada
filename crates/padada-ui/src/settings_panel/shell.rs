@@ -233,7 +233,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
 
     // 真机滚动条是 AppKit 的 **overlay scroller**：浮在内容上、**不占位**。
     // 实测八页（通用/快捷键/工具栏/截图与贴图/录制/历史记录/文件与输出/图床）
-    // 卡片右描边一律 x=723，需要滚动的页也不例外。
+    // 卡片外沿由 grid::card_width 统一（Step 1 后实测右沿 724），滚动页也不单独收窄。
     // 早先用"上一帧是否出现滚动条"去收窄内容区 17px，结果所有长页面的卡片
     // 都比真机窄 —— 这就是"右边大方框尺寸对不上"的根因，已彻底删除。
     let reserved = 0.0_f32;

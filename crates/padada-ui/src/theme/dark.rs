@@ -35,7 +35,7 @@ impl Palette {
             // C. 文本与图标
             text_primary: Color32::from_rgb(0xF3, 0xF4, 0xF6),
             text_secondary: Color32::from_rgb(0x9C, 0xA3, 0xAF),
-            text_muted: Color32::from_rgb(0x6E, 0x76, 0x85),
+            text_muted: Color32::from_rgb(0x7C, 0x84, 0x94),
             text_disabled: Color32::from_rgb(0x5E, 0x64, 0x70),
             text_on_accent: Color32::from_rgb(0xFF, 0xFF, 0xFF),
 
@@ -65,7 +65,7 @@ impl Palette {
             warning_bg: rgba(0xF5, 0x9E, 0x0B, 41),
             danger_fg: Color32::from_rgb(0xF8, 0x71, 0x71),
             danger_bg: rgba(0xEF, 0x44, 0x44, 41),
-            danger_solid: Color32::from_rgb(0xE5, 0x48, 0x4D),
+            danger_solid: Color32::from_rgb(0xDC, 0x26, 0x26),
         }
     }
 }

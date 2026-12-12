@@ -69,7 +69,7 @@ pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
         p,
         rect,
         text,
-        theme::text_body(),
+        theme::text_mono(theme::size::SUB),
         if dim { theme::text_dim() } else { theme::text() },
         rect.width(),
     );
@@ -185,7 +185,7 @@ pub fn chip_button_auto(ui: &mut Ui, text: &str) -> bool {
 pub fn paint_size_chip(p: &Painter, at: Pos2, text: &str) -> Rect {
     let g = p.layout_no_wrap(
         text.to_owned(),
-        egui::FontId::proportional(11.5),
+        theme::text_caption(),
         theme::text(),
     );
     let chip = Rect::from_min_size(at, g.size() + vec2(14.0, 8.0));
@@ -227,7 +227,7 @@ pub fn selection_handle_points(r: Rect) -> [Pos2; 8] {
 
 /// 选区外框：绿色虚线（padada 的框选样式，实线框是旧样式）。
 pub fn paint_selection_border(p: &Painter, r: Rect) {
-    let stroke = Stroke::new(1.5, theme::accent());
+    let stroke = Stroke::new(1.5, theme::capture_accent());
     let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
     for i in 0..4 {
         p.add(egui::Shape::dashed_line(
@@ -242,7 +242,7 @@ pub fn paint_selection_border(p: &Painter, r: Rect) {
 /// 8 个绿色圆手柄（padada 样式；白色方手柄是旧样式）。
 pub fn paint_selection_handles(p: &Painter, r: Rect) {
     for h in selection_handle_points(r) {
-        p.circle_filled(h, 4.0, theme::accent());
+        p.circle_filled(h, 4.0, theme::capture_accent());
     }
 }
 

@@ -17,7 +17,7 @@ use super::{SettingsAction, SettingsView};
 /// | OpenAI / DeepL / DeepLX / 自定义 / Claude | 60 高 | 标题 + ∧∨ + 开关，标题竖直居中 |
 /// | DeepSeek | 339..521（181） | 标题 + ∧∨ + 开关 + 3 字段 + 清空/保存 |
 ///
-/// 卡右边界 706（比其它页窄 17），字段框 x 406..692、高 23、间距 5，
+/// 旧卡右边界 706；Step 1 后外沿统一 724，页内字段几何待 Step 4 重算。字段框高 23、间距 5，
 /// 标签右端止于框左 −10，眼睛中心 x≈682。
 pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     use crate::widgets::{TOGGLE_H, TOGGLE_W};

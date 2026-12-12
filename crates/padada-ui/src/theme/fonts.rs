@@ -53,6 +53,9 @@ pub const TEXT_INK_FACTOR: f32 = -0.22;
 /// 兼容旧调用点的绝对校正量（仅用于页面里少数手工基线）。
 pub const TEXT_OPTICAL_DY: f32 = 3.0;
 /// 标题字形的额外上沿修正。
+///
+/// **特例**：标题按 `LEFT_TOP` 对齐，这一档是苹方/雅黑行盒顶部到 ink 的固定差，
+/// 不参与 `TEXT_INK_FACTOR` 的比例校正；已在 AGENTS §0.1 #10 登记。
 pub const TITLE_INK_DY: f32 = -2.0;
 
 pub fn text_page_title() -> FontId {

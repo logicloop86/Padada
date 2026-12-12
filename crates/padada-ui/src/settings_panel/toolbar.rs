@@ -119,8 +119,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 
     let lang = view.settings.lang;
     let layout = &view.settings.toolbar;
-    // 这一页的卡片比其它页窄 17px（真机 434 vs 451）：**只有本页**要减，
-    // 全站卡片统一宽度（grid::card_width，上限 620）。
+    // 全站卡片统一宽度（grid::card_width，上限 620）；旧的本页 434/706 特例已废止。
     let card_w = crate::layout::grid::card_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 0.0;
 

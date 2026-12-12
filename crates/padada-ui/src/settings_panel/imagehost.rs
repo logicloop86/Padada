@@ -308,7 +308,8 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             (tr(lang, "无效的配置", "Invalid configuration"), false)
         };
         widgets::status_pill(&p, r.min.x + L::PAD_X, sy, status_text, status_ok);
-        // 三按钮几何（真机实测，均相对卡右 706 量）：清空底色 529..570、保存 579..620、
+        // 三按钮几何（旧真机相对卡右 706 量；Step 1 后外沿统一 724，右对齐仍按卡右计算）：
+        // 清空底色 529..570、保存 579..620、
         // 「设为默认」无底色仅灰字 640..681；间隙 9 / 20，右缩 25。
         let bh = 20.0;
         let mut bx = r.max.x - 25.0;

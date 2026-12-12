@@ -128,3 +128,8 @@ pub fn capture_dot_min() -> Color32 {
 pub fn capture_dot_zoom() -> Color32 {
     Color32::from_rgb(0x7C, 0xCD, 0x6F)
 }
+
+/// 截图页投影预览的柔和阴影层（固定黑色，alpha 由层数决定）。
+pub fn capture_preview_shadow(alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(0, 0, 0, alpha)
+}

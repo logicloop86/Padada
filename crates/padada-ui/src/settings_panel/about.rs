@@ -18,7 +18,7 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
     const ROW_H: f32 = 47.0;
     const APP_H: f32 = 88.0;
     const LIST_TOP: f32 = 100.0;
-    // 关于页的卡片比别的页**窄**：真机右边沿 706（其余页 723），宽 434。
+    // Step 1 起全站卡片统一 grid::card_width（上限 620）；旧真机本页 706/434 已废止。
     let w = crate::layout::grid::card_width(ui.available_width());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 444.0), Sense::hover());
     let p = ui.painter().clone();

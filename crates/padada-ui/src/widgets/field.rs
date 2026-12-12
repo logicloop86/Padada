@@ -117,7 +117,7 @@ pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> b
         .id(ui.scope_id().with(id))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .font(theme::text_mono(11.0))
+        .font(theme::text_caption_mono())
         .text_color(theme::text())
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child)

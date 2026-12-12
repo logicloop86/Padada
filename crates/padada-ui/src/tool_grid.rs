@@ -187,7 +187,7 @@ pub fn paint_tile(
     );
     let color = match item.tint_role() {
         padada_core::toolbar::IconRole::Danger => theme::danger(),
-        padada_core::toolbar::IconRole::Accent => theme::accent(),
+        padada_core::toolbar::IconRole::Accent => theme::capture_accent(),
         padada_core::toolbar::IconRole::Normal => theme::tool_icon(),
     };
     tool_icons::paint(p, icon_rect, item, color, fill);

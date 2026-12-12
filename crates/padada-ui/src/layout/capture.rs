@@ -26,8 +26,8 @@ pub const C2_SUB_DY: f32 = 38.5;
 pub const C2_SEP_DY: f32 = 66.0;
 pub const C2_SIZE_DY: f32 = 84.5;
 pub const C2_SLIDER_DY: f32 = 109.5;
-/// 卡宽裁减：真机这一页卡右沿 706（宽 434），比其它页的 451 窄 17。
-/// 插图左右缩进（真机 286..692，相对卡沿 14）。
+// Step 1 后卡片外沿统一 724，本页不再单独裁宽。
+/// 插图左右缩进（旧真机 286..692，相对卡沿 14）。
 pub const PREVIEW_PAD: f32 = 14.0;
 pub const C2_PREVIEW_TOP: f32 = 127.0;
 pub const C2_PREVIEW_H: f32 = 120.0;

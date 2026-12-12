@@ -201,9 +201,22 @@ fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style, ticks: Ticks) {
         Style::Tickmarks | Style::TickmarksFilled => {
             let r = Rect::from_center_size(pos2(knob_x, cy), vec2(KNOB_W, H));
             p.rect_filled(r, cr(KNOB_R), style.knob_color());
+            // 浅色皮肤的白把手会融进白卡片，补 1px 输入框描边。
+            p.rect_stroke(
+                r,
+                cr(KNOB_R),
+                egui::Stroke::new(1.0, theme::border_input()),
+                egui::StrokeKind::Inside,
+            );
         }
         Style::Plain => {
-            p.circle_filled(pos2(knob_x, cy), KNOB_D / 2.0, style.knob_color());
+            let c = pos2(knob_x, cy);
+            p.circle_filled(c, KNOB_D / 2.0, style.knob_color());
+            p.circle_stroke(
+                c,
+                KNOB_D / 2.0,
+                egui::Stroke::new(1.0, theme::border_input()),
+            );
         }
     }
 }

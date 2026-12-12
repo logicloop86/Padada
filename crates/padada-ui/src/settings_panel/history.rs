@@ -222,7 +222,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 .frame(egui::Frame::NONE)
                 .hint_text(tr(lang, "搜索时间 / 尺寸…", "Search time / size…"))
                 .text_color(theme::text())
-                .font(egui::FontId::proportional(11.5))
+                .font(theme::text_caption())
                 .desired_width(f32::INFINITY),
         );
     }

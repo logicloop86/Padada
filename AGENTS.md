@@ -10,7 +10,7 @@
 用 **Rust + egui + 自绘 CPU 光栅外壳** 从零实现一套与 `https://github.com/realskyrin/padada`（macOS 原生截图工具）
 **功能一致、交互一致**的截图软件。
 
-- **UI 基准（2026-12-12 起切换，Q2）**：以 `C:\Users\dd420\.orca\bots\ui\padada-ui-redesign-spec.md`
+- **UI 基准（2026-12-12 起切换，Q2）**：以仓库内 `docs/ui-redesign-spec.md`
   《Padada UI 改版方案与界面规范》为**唯一 UI 基准**。原「界面 UI 与原版 macOS 逐像素一致」条款、
   `docs/padada-设置界面规格.md` 的 `760×560` 固定不可缩放口径、以及 `docs/ui-reference/*.png`
   的固定坐标断言**全部废止**。详见 §0.1。
@@ -45,13 +45,21 @@
    可自动上翻的常规下拉。
 5. 「允许跨页卡片右边界 706/723 不统一」→ 废止，改为统一公式
    `layout::grid::card_width(available) = min(available, 620)`。
+   **注意**：Step 1 只统一了卡片外沿；页内行高、字段右缩、插图留白等仍沿用旧实测值
+   （`layout/{files,imagehost,capture,control}.rs` 里的 706/723 注释即历史来源），
+   这些内页几何在 Step 3/4 随页面重做，不在本步返工。
 6. 「工具栏预览故意裁切主条只露 9px」→ 废止，改为完整展示选区 + 主条 + 侧条。
 7. 「保留 macOS 专属术语与红绿灯预览」→ 废止，文案按平台原生习惯与 `i18n::tr` 输出。
 8. `tools/ui_check.py` 不再以 `docs/ui-reference/` 原版截图的固定坐标为断言基准，迁移为
    **对本规范的自有布局不变量（统一卡宽、零越界、零重叠）+ 深/浅双肤对比度守卫 +
-   核心交互回归**；Windows 上 D14 与 2x ink 折回偏差保留为已知项。
-9. D20 文档口径同步为「彻底隐藏任务栏图标 + 首次隐藏一次性托盘引导 Toast」，
-   废止「常驻任务栏按钮保底」旧描述。
+   核心交互回归**。D14（侧栏第 7 行锚点）是跨平台的布局基准差异，已随新锚点统一；
+   Windows 专属的已知偏差只有 **2x ink 折回**（工具格图标 ink 尺寸不作断言）。
+9. D20 目标口径为「彻底隐藏任务栏图标 + 首次隐藏一次性托盘引导 Toast」，
+   废止「常驻任务栏按钮保底」旧描述；**该口径在 Step 7 落地**，当前代码与
+   `docs/FEATURES.md` 的 D20 条目仍记录现状，Step 7 交付时一起更新。
+10. 字阶例外（Step 1 记录）：设置页与 `widgets/field.rs` 已切到 6 级标度；
+    `history_panel.rs`、`overlay.rs`、`editor/*` 的裸字号留待 Step 5/6 重做时收敛；
+    `theme::TITLE_INK_DY = -2.0` 是标题按 `LEFT_TOP` 对齐的字体度量特例，不参与比例校正。
 
 ---
 
