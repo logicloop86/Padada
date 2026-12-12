@@ -41,7 +41,42 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         (rect, p)
     };
 
-    // ---------------- 提供商：Apple 仅 macOS；词典模式未接通，整块隐藏 ----------------
+    // ---------------- 词典模式卡 ----------------
+    {
+        let (rect, p) = card(ui, 84.0);
+        let title = tr(lang, "词典模式", "Dictionary mode");
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(rect.min.x + PAD_X, rect.min.y + 12.0),
+                pos2(rect.max.x - 14.0, rect.min.y + 32.0),
+            ),
+            title,
+            theme::text_body_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        let desc = T::TranslateSettings::dictionary_desc(lang);
+        p.text(
+            pos2(rect.min.x + PAD_X, rect.min.y + 46.0),
+            egui::Align2::LEFT_TOP,
+            desc,
+            theme::text_caption(),
+            theme::text_desc(),
+        );
+        let trect = Rect::from_center_size(
+            pos2(rect.max.x - 14.0 - TOGGLE_W / 2.0, rect.center().y),
+            vec2(TOGGLE_W, TOGGLE_H),
+        );
+        let mut on = view.settings.translate.dictionary_mode;
+        if widgets::toggle_at(ui, trect, "tr-dictionary-mode", &mut on) {
+            view.settings.translate.dictionary_mode = on;
+            actions.push(SettingsAction::TranslateChanged);
+        }
+        ui.add_space(GAP);
+    }
+
+    // ---------------- 提供商：Apple 仅 macOS ----------------
     let providers: Vec<&T::Provider> = T::providers()
         .iter()
         .filter(|p| view.window_controls_left || p.id != "apple")

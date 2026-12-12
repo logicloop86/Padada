@@ -215,7 +215,9 @@ pub struct App {
     /// OCR 面板位置（自定义无标题栏窗口的拖动状态）。
     pub(crate) ocr_panel_pos: Option<egui::Pos2>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
-    pub(crate) translate_rx: Option<Receiver<Result<String, String>>>,
+    pub(crate) translate_rx: Option<Receiver<Result<(String, String, bool), String>>>,
+    pub(crate) translate_panel: Option<crate::app::edit::translate_panel::TranslatePanel>,
+    pub(crate) translate_panel_rect: Option<egui::Rect>,
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
@@ -485,6 +487,8 @@ impl App {
             ocr_panel_rect: None,
             ocr_panel_pos: None,
             translate_rx: None,
+            translate_panel: None,
+            translate_panel_rect: None,
             upload_rx: None,
             upload_provider: None,
             upload_is_test: false,
@@ -798,6 +802,7 @@ impl padada_shell::App for App {
 
         if self.mode == Mode::Edit {
             self.show_ocr_panel(&ctx);
+            self.show_translate_panel(&ctx);
         }
         self.update_pins(&ctx);
         self.show_history_popup(&ctx);

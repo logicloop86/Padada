@@ -1,10 +1,11 @@
-//! 截图翻译：发起、选择 provider、轮询结果。
+//! 翻译：OCR 截图翻译、OCR 面板文字翻译、provider 选择与结果面板。
 
 use std::time::Duration;
+
 use crate::app::App;
 
 impl App {
-    /// 截图翻译：先 OCR，再用设置页启用的第一家完整配置的提供商翻译。
+    /// 截图翻译：先 OCR，再翻译识别出的文字。
     pub(crate) fn start_screenshot_translate(&mut self, ctx: &egui::Context) {
         if self.translate_rx.is_some() {
             return;
@@ -20,27 +21,28 @@ impl App {
             self.toast("请先在设置 → 翻译中启用并填好一家提供商");
             return;
         };
+        let target = self.target_lang();
+        let dictionary_mode = self.settings.translate.dictionary_mode;
         self.debug_log(&format!("translate start provider={provider}"));
-        let target = if self.settings.lang == padada_core::Lang::Zh {
-            "zh"
-        } else {
-            "en"
-        }
-        .to_owned();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let out = (|| -> Result<String, String> {
-                let text = padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string())?;
-                if text.trim().is_empty() {
-                    return Ok(String::new());
+            let out = (|| -> Result<(String, String, bool), String> {
+                let source =
+                    padada_platform::ocr::recognize_text(&img).map_err(|e| e.to_string())?;
+                if source.trim().is_empty() {
+                    return Ok((source, String::new(), false));
                 }
+                let dictionary = dictionary_mode && is_dictionary_query(&source);
                 let req = padada_platform::translate::TranslateRequest {
                     provider,
-                    text,
+                    text: source.clone(),
                     target_lang: target,
+                    dictionary,
                     values,
                 };
-                padada_platform::translate::translate_text(&req).map_err(|e| e.to_string())
+                let result =
+                    padada_platform::translate::translate_text(&req).map_err(|e| e.to_string())?;
+                Ok((source, result, dictionary))
             })();
             let _ = tx.send(out);
         });
@@ -49,9 +51,59 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(80));
     }
 
-    /// 第一家「已启用 + 必填字段齐全」的提供商；Apple 端侧翻译在 Windows 不可用，跳过。
+    /// 翻译一段已有文字（OCR 结果面板的「翻译」按钮）。
+    pub(crate) fn start_translate_text(&mut self, ctx: &egui::Context, text: &str) {
+        if self.translate_rx.is_some() {
+            self.toast("正在翻译，请稍候…");
+            return;
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            self.toast("没有可翻译的文字");
+            return;
+        }
+        let Some((provider, values)) = self.active_translate_provider() else {
+            self.toast("请先在设置 → 翻译中启用并填好一家提供商");
+            return;
+        };
+        let target = self.target_lang();
+        let dictionary = self.settings.translate.dictionary_mode && is_dictionary_query(text);
+        let source = text.to_owned();
+        self.debug_log(&format!(
+            "translate text provider={provider} dictionary={dictionary}"
+        ));
+        let req = padada_platform::translate::TranslateRequest {
+            provider,
+            text: source.clone(),
+            target_lang: target,
+            dictionary,
+            values,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let out = padada_platform::translate::translate_text(&req)
+                .map(|result| (source, result, dictionary))
+                .map_err(|e| e.to_string());
+            let _ = tx.send(out);
+        });
+        self.translate_rx = Some(rx);
+        self.toast("正在翻译…");
+        ctx.request_repaint_after(Duration::from_millis(80));
+    }
 
-    fn active_translate_provider(&self) -> Option<(String, std::collections::BTreeMap<String, String>)> {
+    fn target_lang(&self) -> String {
+        if self.settings.lang == padada_core::Lang::Zh {
+            "zh"
+        } else {
+            "en"
+        }
+        .to_owned()
+    }
+
+    /// 第一家「已启用 + 必填字段齐全」的提供商；Apple 端侧翻译在 Windows 不可用，跳过。
+    fn active_translate_provider(
+        &self,
+    ) -> Option<(String, std::collections::BTreeMap<String, String>)> {
         for p in padada_core::translate::providers() {
             if p.id == "apple" {
                 continue;
@@ -64,25 +116,33 @@ impl App {
         None
     }
 
-    /// 每帧非阻塞收翻译结果。
-
+    /// 每帧非阻塞收翻译结果；成功打开结果面板，失败按分类 Toast。
     pub(crate) fn poll_translate(&mut self, ctx: &egui::Context) {
         let Some(rx) = self.translate_rx.as_ref() else {
             return;
         };
         match rx.try_recv() {
-            Ok(Ok(text)) => {
+            Ok(Ok((source, result, dictionary))) => {
                 self.translate_rx = None;
-                if text.trim().is_empty() {
-                    self.toast("没有识别到文字");
-                } else if let Err(e) = padada_platform::clipboard::copy_text(&text) {
-                    self.toast(format!("翻译成功，但复制失败：{e}"));
+                if result.trim().is_empty() {
+                    self.toast("没有识别到可翻译的文字");
                 } else {
-                    self.toast_copied("已翻译并复制译文");
+                    self.debug_log(&format!(
+                        "translate ok chars={} dictionary={dictionary}",
+                        result.chars().count()
+                    ));
+                    self.translate_panel = Some(
+                        crate::app::edit::translate_panel::TranslatePanel {
+                            source,
+                            result,
+                            dictionary,
+                        },
+                    );
                 }
             }
             Ok(Err(e)) => {
                 self.translate_rx = None;
+                self.debug_log(&format!("translate fail {e}"));
                 self.toast(format!("翻译失败：{e}"));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -94,6 +154,30 @@ impl App {
             }
         }
     }
+}
 
+/// 词典模式只对单个英文词/缩略词生效；整句仍走普通翻译。
+fn is_dictionary_query(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && !text.contains(char::is_whitespace)
+        && text.len() <= 48
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c == '-' || c == '\'')
+}
 
+#[cfg(test)]
+mod tests {
+    use super::is_dictionary_query;
+
+    #[test]
+    fn dictionary_query_is_single_english_word() {
+        assert!(is_dictionary_query("resilient"));
+        assert!(is_dictionary_query("well-being"));
+        assert!(is_dictionary_query("don't"));
+        assert!(!is_dictionary_query("hello world"));
+        assert!(!is_dictionary_query("你好"));
+        assert!(!is_dictionary_query(""));
+    }
 }

@@ -12,7 +12,7 @@ pub(crate) struct OcrPanel {
     pub(crate) text: String,
 }
 
-fn popover_frame() -> egui::Frame {
+pub(crate) fn popover_frame() -> egui::Frame {
     egui::Frame::NONE
         .fill(theme::bg_popover())
         .stroke(egui::Stroke::new(1.0, theme::border_popover()))
@@ -40,6 +40,7 @@ impl App {
         let mut open = true;
         let mut close_clicked = false;
         let mut copy = false;
+        let mut translate_clicked = false;
         let mut pin = false;
         let mut panel_rect = None;
         if let Some(panel) = self.ocr_panel.as_mut() {
@@ -154,6 +155,17 @@ impl App {
                         }
                         if widgets::button_enabled(
                             ui,
+                            padada_core::i18n::tr(lang, "翻译", "Translate"),
+                            widgets::ButtonVariant::Secondary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            translate_clicked = true;
+                        }
+                        if widgets::button_enabled(
+                            ui,
                             padada_core::i18n::tr(lang, "钉住", "Pin"),
                             widgets::ButtonVariant::Secondary,
                             widgets::ButtonSize::Sm,
@@ -215,6 +227,12 @@ impl App {
                         padada_core::i18n::tr(lang, "复制失败", "Copy failed")
                     )),
                 }
+            }
+        }
+        if translate_clicked {
+            if let Some(panel) = self.ocr_panel.take() {
+                self.ocr_panel_rect = None;
+                self.start_translate_text(ctx, &panel.text);
             }
         }
         if pin {
