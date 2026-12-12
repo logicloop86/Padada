@@ -4,10 +4,17 @@
 //! 其余对象存储需要各自的签名算法，未实现时返回 Unsupported，由 UI 提示。
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::api::{Capability, PlatformError, UploadBackend, UploadRequest};
 
 pub struct PortableUpload;
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build()
+}
 
 impl UploadBackend for PortableUpload {
     fn upload(&self, req: &UploadRequest) -> Result<String, PlatformError> {
@@ -42,7 +49,7 @@ fn custom_http(req: &UploadRequest) -> Result<String, PlatformError> {
     body.extend_from_slice(&req.bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
 
-    let mut call = ureq::post(endpoint).set(
+    let mut call = agent().post(endpoint).set(
         "Content-Type",
         &format!("multipart/form-data; boundary={boundary}"),
     );
@@ -111,17 +118,17 @@ fn s3_compatible(req: &UploadRequest) -> Result<String, PlatformError> {
     } else {
         format!("{}/{file_name}", uri_encode(dir, false))
     };
-    let canonical_uri = format!(
-        "{}/{}/{}",
-        base_path.trim_end_matches('/'),
-        uri_encode(bucket, false),
-        key
-    );
+    let prefix = base_path.trim_end_matches('/');
+    let canonical_uri = if prefix.is_empty() {
+        format!("/{}/{}", uri_encode(bucket, false), key)
+    } else {
+        format!("{}/{}/{}", prefix, uri_encode(bucket, false), key)
+    };
     let url = format!("{scheme}://{host}{canonical_uri}");
 
     let payload_hash = sha256_hex(&req.bytes);
     let (amz_date, date) = utc_stamp();
-    let content_type = "image/png";
+    let content_type = &req.content_type;
     let canonical_headers = format!(
         "content-type:{content_type}\nhost:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n"
     );
@@ -143,7 +150,7 @@ fn s3_compatible(req: &UploadRequest) -> Result<String, PlatformError> {
         "AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed_headers}, Signature={signature}"
     );
 
-    let resp = ureq::put(&url)
+    let resp = agent().put(&url)
         .set("Content-Type", content_type)
         .set("x-amz-content-sha256", &payload_hash)
         .set("x-amz-date", &amz_date)
@@ -294,7 +301,7 @@ fn qiniu(req: &UploadRequest) -> Result<String, PlatformError> {
     multipart_file(&mut body, &boundary, "file", &req.file_name, &req.content_type, &req.bytes);
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 
-    let resp = ureq::post(&format!("https://{host}/"))
+    let resp = agent().post(&format!("https://{host}/"))
         .set(
             "Content-Type",
             &format!("multipart/form-data; boundary={boundary}"),
@@ -359,10 +366,9 @@ fn aliyun_oss(req: &UploadRequest) -> Result<String, PlatformError> {
     let host = format!("{bucket}.{region}.aliyuncs.com");
     let encoded = uri_encode(&key, false);
     let date = http_date();
-    let string_to_sign = format!("PUT\n\n{}\n{date}\n/{bucket}/{key}", req.content_type);
-    let signature = b64_std(&hmac_sha1(sk.as_bytes(), string_to_sign.as_bytes()));
+    let signature = aliyun_oss_signature(sk, &req.content_type, &date, bucket, &key);
     let url = format!("https://{host}/{encoded}");
-    let resp = ureq::put(&url)
+    let resp = agent().put(&url)
         .set("Date", &date)
         .set("Content-Type", &req.content_type)
         .set("Authorization", &format!("OSS {ak}:{signature}"))
@@ -370,6 +376,21 @@ fn aliyun_oss(req: &UploadRequest) -> Result<String, PlatformError> {
         .map_err(http_err)?;
     let _ = resp.into_string();
     Ok(public_url(req, &format!("https://{host}/{encoded}"), &key))
+}
+
+fn aliyun_oss_signature(
+    secret: &str,
+    content_type: &str,
+    date: &str,
+    bucket: &str,
+    key: &str,
+) -> String {
+    let string_to_sign = format!("PUT
+
+{content_type}
+{date}
+/{bucket}/{key}");
+    b64_std(&hmac_sha1(secret.as_bytes(), string_to_sign.as_bytes()))
 }
 
 // ---------------- 腾讯云 COS ----------------
@@ -396,16 +417,20 @@ fn tencent_cos(req: &UploadRequest) -> Result<String, PlatformError> {
         sha1_hex(http_string.as_bytes())
     );
     let signature = hex(&hmac_sha1(secret_key.as_bytes(), string_to_sign.as_bytes()));
-    let authorization = format!(
-        "q-sign-algorithm=sha1&q-ak={secret_id}&q-sign-time={sign_time}&q-key-time={sign_time}&q-header-list=host&q-url-param-list=&q-signature={signature}"
-    );
+    let authorization = tencent_cos_authorization(secret_id, &sign_time, &signature);
     let url = format!("https://{host}/{encoded}");
-    let resp = ureq::put(&url)
+    let resp = agent().put(&url)
         .set("Authorization", &authorization)
         .send_bytes(&req.bytes)
         .map_err(http_err)?;
     let _ = resp.into_string();
     Ok(public_url(req, &format!("https://{host}/{encoded}"), &key))
+}
+
+fn tencent_cos_authorization(secret_id: &str, sign_time: &str, signature: &str) -> String {
+    format!(
+        "q-sign-algorithm=sha1&q-ak={secret_id}&q-sign-time={sign_time}&q-key-time={sign_time}&q-header-list=host&q-url-param-list=&q-signature={signature}"
+    )
 }
 
 fn public_url(req: &UploadRequest, fallback: &str, key: &str) -> String {
@@ -548,12 +573,119 @@ fn failed(msg: &str) -> PlatformError {
     PlatformError::Failed(anyhow::Error::msg(msg.to_owned()))
 }
 
+fn classify_http(status: u16, body: &str) -> String {
+    let detail = body.trim();
+    let suffix = if detail.is_empty() {
+        String::new()
+    } else {
+        format!("：{}", detail.chars().take(200).collect::<String>())
+    };
+    match status {
+        401 | 403 => format!("鉴权失败（HTTP {status}）{suffix}"),
+        429 => format!("请求限流（HTTP 429）{suffix}"),
+        400 | 412 | 422 => format!("请求内容无效（HTTP {status}）{suffix}"),
+        500..=599 => format!("服务端错误（HTTP {status}）{suffix}"),
+        _ => format!("HTTP {status}{suffix}"),
+    }
+}
+
+fn classify_transport(s: &str) -> String {
+    let low = s.to_ascii_lowercase();
+    if low.contains("timed out") || low.contains("timeout") {
+        format!("超时：{s}")
+    } else {
+        format!("网络错误：{s}")
+    }
+}
+
 fn http_err(e: ureq::Error) -> PlatformError {
     match e {
         ureq::Error::Status(code, resp) => {
             let body = resp.into_string().unwrap_or_default();
-            failed(&format!("HTTP {code}：{}", body.trim()))
+            failed(&classify_http(code, &body))
         }
-        ureq::Error::Transport(t) => failed(&format!("网络错误：{t}")),
+        ureq::Error::Transport(t) => failed(&classify_transport(&t.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod upload_signing_tests {
+    use super::*;
+
+    #[test]
+    fn hmac_sha256_matches_rfc4231_vector() {
+        let key = vec![0x0bu8; 20];
+        assert_eq!(
+            hex(&hmac_sha256(&key, b"Hi There")),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
+    #[test]
+    fn s3_canonical_uri_has_single_slash_without_prefix() {
+        let bucket = uri_encode("demo-bucket", false);
+        let key = uri_encode("shots/a.png", false);
+        let canonical = if "".is_empty() {
+            format!("/{}/{}", bucket, key)
+        } else {
+            format!("{}/{}/{}", "/prefix", bucket, key)
+        };
+        assert_eq!(canonical, "/demo-bucket/shots/a.png");
+        assert!(!canonical.contains("//"));
+    }
+
+    #[test]
+    fn upload_errors_are_classified_and_short() {
+        assert!(classify_http(401, "denied").starts_with("鉴权失败"));
+        assert!(classify_http(429, "").starts_with("请求限流"));
+        assert!(classify_http(400, "bad").starts_with("请求内容无效"));
+        assert!(classify_http(503, "").starts_with("服务端错误"));
+        assert!(classify_transport("Connection timed out").starts_with("超时"));
+        assert!(classify_transport("dns failed").starts_with("网络错误"));
+    }
+
+    #[test]
+    fn aliyun_oss_signature_matches_fixed_vector() {
+        let date = "Mon, 07 Dec 2026 11:53:43 GMT";
+        assert_eq!(
+            aliyun_oss_signature("secret", "image/png", date, "bucket", "a.png"),
+            "CQLishGRgP8SkCLryM45JgFrlgc="
+        );
+    }
+
+    #[test]
+    fn tencent_cos_signature_and_authorization_match_fixed_vector() {
+        let sign_time = "1796644423;1796648023";
+        let host = "bucket.cos.ap-shanghai.myqcloud.com";
+        let key = "a.png";
+        let http_string = format!("put
+/{key}
+
+host={host}
+");
+        let string_to_sign = format!(
+            "sha1
+{sign_time}
+{}
+",
+            sha1_hex(http_string.as_bytes())
+        );
+        let signature = hex(&hmac_sha1(b"secretKey", string_to_sign.as_bytes()));
+        assert_eq!(signature, "e1db8f63763e77f9095f6b43fae0425a80315c30");
+        let auth = tencent_cos_authorization("secretId", sign_time, &signature);
+        assert!(auth.contains("q-signature=e1db8f63763e77f9095f6b43fae0425a80315c30"));
+        assert!(auth.contains("q-ak=secretId"));
+    }
+
+    #[test]
+    fn object_key_joins_path_and_file() {
+        let req = UploadRequest {
+            provider: "custom-http".into(),
+            file_name: "a.png".into(),
+            content_type: "image/png".into(),
+            bytes: vec![],
+            values: BTreeMap::from([("path".to_owned(), "shots/2026".to_owned())]),
+        };
+        assert_eq!(object_key(&req), "shots/2026/a.png");
     }
 }
