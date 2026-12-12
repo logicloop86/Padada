@@ -131,5 +131,10 @@ pub fn capture_dot_zoom() -> Color32 {
 
 /// 截图页投影预览的柔和阴影层（固定黑色，alpha 由层数决定）。
 pub fn capture_preview_shadow(alpha: u8) -> Color32 {
+    shadow(alpha)
+}
+
+/// 浮层投影用的纯黑（alpha 由层级决定）。颜色只允许从 theme 出。
+pub fn shadow(alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(0, 0, 0, alpha)
 }

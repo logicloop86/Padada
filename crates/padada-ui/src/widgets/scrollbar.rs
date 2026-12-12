@@ -4,6 +4,17 @@ use egui::{pos2, vec2, Painter, Rect, Sense, Ui};
 
 use crate::theme::{self, cr};
 
+/// 滚动条抓取点的存储 id（同一时刻可能有多个滚动条）。
+pub fn grab_id(track: Rect) -> egui::Id {
+    egui::Id::unique((
+        "padada-scrollbar-grab",
+        track.min.x as i32,
+        track.min.y as i32,
+        track.width() as i32,
+        track.height() as i32,
+    ))
+}
+
 pub fn scrollbar_thumb(
     track: Rect,
     offset_y: f32,
@@ -58,7 +69,8 @@ pub fn scrollbar_interact(
     let travel = (track.height() - thumb.height()).max(0.0);
     let max_off = (content_h - view_h).max(1.0);
     // 抓取点：按住时记一次，之后一直用，避免滑块"跳"到指针中心。
-    let grab_key = egui::Id::unique("padada-scrollbar-grab");
+    // id 必须带 track 几何：全项目单例会在两个滚动条同时存在时串状态。
+    let grab_key = grab_id(track);
     let grab: f32 = if resp.drag_started() || resp.clicked() {
         let g = if thumb.contains(pos) {
             (pos.y - thumb.min.y).clamp(0.0, thumb.height())
@@ -145,6 +157,14 @@ mod tests {
         let by_view = scrollbar_thumb(track, 0.0, 868.0, 444.0).unwrap();
         assert!(by_view.height() > by_track.height());
         assert!((by_view.height() / track.height() - 444.0 / 868.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn grab_ids_are_unique_per_track() {
+        let a = Rect::from_min_size(pos2(700.0, 90.0), vec2(11.0, 440.0));
+        let b = Rect::from_min_size(pos2(300.0, 90.0), vec2(11.0, 440.0));
+        assert_ne!(grab_id(a), grab_id(b));
+        assert_eq!(grab_id(a), grab_id(a));
     }
 
     #[test]

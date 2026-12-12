@@ -88,18 +88,16 @@ pub fn button_enabled(
     } else {
         resp
     };
-    let state = if !enabled {
-        ButtonState::Disabled
-    } else if resp.is_pointer_button_down_on() {
-        ButtonState::Active
-    } else if resp.hovered() {
-        ButtonState::Hover
-    } else if resp.has_focus() {
-        ButtonState::Focus
-    } else {
-        ButtonState::Normal
-    };
-    paint_button(ui.painter(), rect, text, variant, size, state);
+    let state = resolve_state(enabled, resp.is_pointer_button_down_on(), resp.hovered());
+    paint_button(
+        ui.painter(),
+        rect,
+        text,
+        variant,
+        size,
+        state,
+        resp.has_focus(),
+    );
     resp
 }
 
@@ -111,6 +109,7 @@ pub fn paint_button(
     variant: ButtonVariant,
     size: ButtonSize,
     state: ButtonState,
+    focused: bool,
 ) {
     let (bg, fg, stroke) = colors(variant, state);
     if let Some(bg) = bg {
@@ -125,14 +124,32 @@ pub fn paint_button(
         );
     }
     text_ink_centered(p, rect, text, size.font(), fg, rect.width());
-    if state == ButtonState::Focus {
+    if focused && state != ButtonState::Disabled {
         p.rect_stroke(
-            rect.expand(2.0),
+            focus_ring_rect(rect),
             cr(crate::layout::grid::RADIUS_SM),
             Stroke::new(1.5, theme::border_focus()),
             egui::StrokeKind::Inside,
         );
     }
+}
+
+/// 状态优先级：禁用 > 按下 > 悬停 > 常态；Focus 只画外环，不改变填充。
+pub fn resolve_state(enabled: bool, active: bool, hovered: bool) -> ButtonState {
+    if !enabled {
+        ButtonState::Disabled
+    } else if active {
+        ButtonState::Active
+    } else if hovered {
+        ButtonState::Hover
+    } else {
+        ButtonState::Normal
+    }
+}
+
+/// Focus 外环的矩形（外扩 2pt，绘制与测试共用）。
+pub fn focus_ring_rect(rect: egui::Rect) -> egui::Rect {
+    rect.expand(2.0)
 }
 
 /// 变体 × 状态的填色/文字/描边。抽成纯函数便于单测。
@@ -143,11 +160,12 @@ pub fn colors(
     use ButtonState::*;
     use ButtonVariant::*;
     if state == Disabled {
-        let bg = match variant {
-            Ghost => None,
-            _ => Some(theme::control_disabled()),
-        };
-        return (bg, theme::text_disabled(), Some(theme::border_card()));
+        // 规范：禁用保留轻底 + text_disabled，Ghost 也不例外（不再隐形无底）。
+        return (
+            Some(theme::control_disabled()),
+            theme::text_disabled(),
+            Some(theme::border_card()),
+        );
     }
     match variant {
         Primary => {
@@ -203,7 +221,7 @@ mod tests {
             assert_eq!(fg, theme::text_disabled(), "禁用文字必须是 text_disabled");
         }
         let (bg, _, _) = colors(ButtonVariant::Ghost, ButtonState::Disabled);
-        assert!(bg.is_none(), "Ghost 禁用态保持透明");
+        assert!(bg.is_some(), "规范要求禁用态保留轻底，Ghost 也不能隐形");
     }
 
     #[test]
@@ -217,5 +235,36 @@ mod tests {
             let (a, _, _) = colors(v, ButtonState::Active);
             assert_ne!(h, a, "{v:?} 的 hover/active 不能同色");
         }
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    #[test]
+    fn focus_is_orthogonal_to_fill_state() {
+        for (enabled, active, hovered) in [(true, false, false), (true, false, true), (true, true, true)] {
+            assert!(matches!(
+                resolve_state(enabled, active, hovered),
+                ButtonState::Normal | ButtonState::Hover | ButtonState::Active
+            ));
+        }
+        // Focus 只是外环：填充颜色必须与 Hover 相同。
+        assert_eq!(
+            colors(ButtonVariant::Secondary, ButtonState::Focus),
+            colors(ButtonVariant::Secondary, ButtonState::Hover)
+        );
+        let r = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(80.0, 28.0));
+        assert_eq!(focus_ring_rect(r).width(), 84.0);
+        assert_eq!(focus_ring_rect(r).height(), 32.0);
+    }
+
+    #[test]
+    fn disabled_wins_over_active_and_hover() {
+        assert_eq!(resolve_state(false, true, true), ButtonState::Disabled);
+        assert_eq!(resolve_state(true, true, true), ButtonState::Active);
+        assert_eq!(resolve_state(true, false, true), ButtonState::Hover);
+        assert_eq!(resolve_state(true, false, false), ButtonState::Normal);
     }
 }

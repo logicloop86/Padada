@@ -21,16 +21,37 @@ pub fn ih_text_field(
     placeholder: &str,
     secret: bool,
 ) -> egui::Response {
+    ih_text_field_reserved(
+        ui,
+        rect,
+        id,
+        text,
+        placeholder,
+        secret,
+        if secret { 28.0 } else { 6.0 },
+    )
+}
+
+/// 输入框文字区：右侧预留 `reserve_right`（与是否掩码解耦）。
+pub fn field_inner(rect: Rect, reserve_right: f32) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.min.x + 6.0, rect.min.y + 1.0),
+        pos2(rect.max.x - reserve_right, rect.max.y - 1.0),
+    )
+}
+
+fn ih_text_field_reserved(
+    ui: &mut Ui,
+    rect: Rect,
+    id: egui::Id,
+    text: &mut String,
+    placeholder: &str,
+    secret: bool,
+    reserve_right: f32,
+) -> egui::Response {
     let p = ui.painter();
     p.rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
-    // 密文字段右侧预留 28pt 给眼睛，避免文字被图标压住。
-    let inner = Rect::from_min_max(
-        pos2(rect.min.x + 6.0, rect.min.y + 1.0),
-        pos2(
-            rect.max.x - if secret { 28.0 } else { 6.0 },
-            rect.max.y - 1.0,
-        ),
-    );
+    let inner = field_inner(rect, reserve_right);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(inner)
@@ -90,7 +111,7 @@ pub fn ih_secret_field(
         .ctx()
         .data(|d| d.get_temp::<bool>(key))
         .unwrap_or(false);
-    let resp = ih_text_field(ui, rect, id, text, placeholder, !revealed);
+    let resp = ih_text_field_reserved(ui, rect, id, text, placeholder, !revealed, 28.0);
     let er = ui
         .interact(eye_rect(rect), id.with("eye"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -280,6 +301,15 @@ pub fn paint_eye(p: &egui::Painter, center: Pos2, open: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_reserve_survives_reveal() {
+        let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 23.0));
+        // 明文/密文都必须给眼睛留 28pt，否则长密钥会压住图标。
+        let inner = field_inner(rect, 28.0);
+        assert_eq!(inner.max.x, rect.max.x - 28.0);
+        assert!(inner.max.x < eye_rect(rect).left() + 2.0);
+    }
 
     #[test]
     fn eye_hit_stays_inside_field() {

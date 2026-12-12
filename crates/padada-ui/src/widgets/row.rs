@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Align, Color32, Layout, Painter, Rect, Sense, Stroke, Ui,
 use crate::layout::shortcuts::BLOCK_RADIUS;
 use crate::theme;
 
-use super::{paint_surface, paint_toggle_state, text_ink_left, text_ink_right};
+use super::{paint_surface, paint_toggle_ex, text_ink_left, text_ink_right};
 use super::{CONTROL_H, ROW_H, ROW_H_SUB, ROW_PAD, TOGGLE_H, TOGGLE_W};
 
 /// 独立行块（每行自己一块底，行与行之间留 `gap`，不画内部分隔线）。
@@ -121,7 +121,7 @@ pub fn row_toggle_h(
         vec2(TOGGLE_W, TOGGLE_H),
     );
     // 全项目统一一种开关（44×20、圆把手）：不按行高/页面切换形状。
-    paint_toggle_state(p, trect, t, ui.is_enabled());
+    paint_toggle_ex(p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     changed
 }
 
@@ -170,7 +170,7 @@ pub fn row_toggle_h2(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y + TOGGLE_DY),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    paint_toggle_state(p, trect, t, ui.is_enabled());
+    paint_toggle_ex(p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     changed
 }
 
@@ -294,7 +294,7 @@ pub fn row_toggle_sub(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y - 0.5),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    paint_toggle_state(p, trect, t, ui.is_enabled());
+    paint_toggle_ex(p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     changed
 }
 

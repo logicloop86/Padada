@@ -122,6 +122,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             vec2(TOGGLE_W, TOGGLE_H),
         );
         let geom = widgets::FoldGeometry {
+            header: Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + 56.0)),
             title: Rect::from_min_max(
                 pos2(rect.min.x + PAD_X, title_cy - 10.0),
                 pos2(cx - 12.0, title_cy + 10.0),
@@ -145,6 +146,14 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 tr(lang, "展开", "Expand")
             },
             expanded: form.expanded,
+            status: Some((
+                if form.enabled {
+                    tr(lang, "已启用", "Enabled")
+                } else {
+                    tr(lang, "已停用", "Disabled")
+                },
+                form.enabled,
+            )),
         };
         let mut en = form.enabled;
         let fold = widgets::fold_header(ui, &geom, &head, prov.id, &mut en);

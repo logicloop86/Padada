@@ -15,10 +15,14 @@ pub struct FoldHeader<'a> {
     pub desc: Option<&'a str>,
     pub hint: &'a str,
     pub expanded: bool,
+    /// 状态徽标：`(文字, 是否成功)`。
+    pub status: Option<(&'a str, bool)>,
 }
 
 /// 折叠卡头的几何（页面按自己的行高/内距给出，不搞统一魔数）。
 pub struct FoldGeometry {
+    /// 整个可点击/悬停的头部矩形（含开关区）。
+    pub header: Rect,
     pub title: Rect,
     pub desc: Option<Rect>,
     /// 箭头中心（16×16 命中框）。
@@ -46,7 +50,32 @@ pub fn fold_header(
     on: &mut bool,
 ) -> FoldResponse {
     let p = ui.painter();
+    let hot = ui.rect_contains_pointer(g.header);
+    if hot {
+        p.rect_filled(
+            g.header,
+            egui::CornerRadius {
+                nw: crate::layout::grid::RADIUS_LG,
+                ne: crate::layout::grid::RADIUS_LG,
+                sw: 0,
+                se: 0,
+            },
+            theme::bg_card_hover(),
+        );
+    }
+    if head.expanded {
+        p.line_segment(
+            [
+                egui::pos2(g.header.min.x + 12.0, g.header.max.y),
+                egui::pos2(g.header.max.x - 12.0, g.header.max.y),
+            ],
+            Stroke::new(1.0, theme::border_divider()),
+        );
+    }
     paint_title_desc(p, g, head);
+    if let Some((text, ok)) = head.status {
+        paint_status_badge(p, g, text, ok);
+    }
 
     // 头部热区：整行标题可点；箭头单独命中，两者效果一致。
     let head_resp = ui
@@ -71,6 +100,38 @@ pub fn fold_header(
         toggled: head_resp.clicked() || chev_resp.clicked(),
         toggle_changed,
     }
+}
+
+/// 状态徽标：放在箭头左侧，success/warning 语义色（规范 3.5）。
+fn paint_status_badge(p: &Painter, g: &FoldGeometry, text: &str, ok: bool) {
+    let galley = p.layout_no_wrap(
+        text.to_owned(),
+        theme::text_caption(),
+        if ok {
+            theme::success_fg()
+        } else {
+            theme::warning_fg()
+        },
+    );
+    let w = galley.size().x + 12.0;
+    let rect = Rect::from_min_size(
+        pos2(g.chevron.x - 16.0 - w, g.chevron.y - 9.0),
+        vec2(w, 18.0),
+    );
+    p.rect_filled(
+        rect,
+        egui::CornerRadius::same(crate::layout::grid::RADIUS_XS),
+        if ok {
+            theme::success_bg()
+        } else {
+            theme::warning_bg()
+        },
+    );
+    p.galley(rect.min + vec2(6.0, 2.0), galley, if ok {
+        theme::success_fg()
+    } else {
+        theme::warning_fg()
+    });
 }
 
 /// 只画标题/说明（供不便接交互的页面复用同一排版）。
@@ -128,6 +189,16 @@ pub fn toggle_rect(right: f32, center_y: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_chevron_toggle_regions_do_not_overlap() {
+        let toggle = toggle_rect(700.0, 100.0);
+        let chev = Rect::from_center_size(chevron_center(toggle), vec2(16.0, 16.0));
+        let head = Rect::from_min_max(pos2(20.0, 70.0), pos2(chev.min.x - 8.0, 130.0));
+        assert!(!head.intersects(chev));
+        assert!(!chev.intersects(toggle));
+        assert!(head.right() < chev.left());
+    }
 
     #[test]
     fn toggle_rect_is_right_aligned() {

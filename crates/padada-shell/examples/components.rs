@@ -8,15 +8,27 @@ use egui::{pos2, vec2, Context, FontData, FontDefinitions, FontFamily, Rect, Ui}
 use padada_shell::{App, WindowOptions};
 use padada_ui::widgets;
 
-#[derive(Default)]
 struct Gallery {
     on: bool,
     text: String,
+    secret: String,
     slider: f32,
     ticks: f32,
     folds: bool,
 }
 
+impl Default for Gallery {
+    fn default() -> Self {
+        Self {
+            on: false,
+            text: String::new(),
+            secret: "sk-demo-secret-1234567890".to_owned(),
+            slider: 0.0,
+            ticks: 0.0,
+            folds: false,
+        }
+    }
+}
 impl App for Gallery {
     fn setup(&mut self, ctx: &Context) {
         let skin = std::env::var("PADADA_SKIN").unwrap_or_else(|_| "dark".to_owned());
@@ -105,6 +117,24 @@ impl App for Gallery {
         );
         let field = Rect::from_min_size(pos2(x + 80.0, y), vec2(320.0, 28.0));
         widgets::text_field_at(ui, "gallery-input", &mut self.text, field);
+        y += 40.0;
+
+        // 密文框：眼睛可点击，明文/密文都保留 28pt 右内距
+        p.text(
+            pos2(x, y + 4.0),
+            egui::Align2::LEFT_TOP,
+            "密文（点眼睛）",
+            padada_ui::theme::text_sub(),
+            padada_ui::theme::text_secondary(),
+        );
+        let secret_rect = Rect::from_min_size(pos2(x + 80.0, y), vec2(320.0, 28.0));
+        widgets::ih_secret_field(
+            ui,
+            secret_rect,
+            egui::Id::unique("gallery-secret"),
+            &mut self.secret,
+            "Secret",
+        );
         y += 44.0;
 
         // 滑杆 0% / 100%（把手完整）
@@ -136,6 +166,7 @@ impl App for Gallery {
         widgets::paint_card(&p, head_rect, padada_ui::layout::grid::RADIUS_LG);
         let toggle = widgets::toggle_rect(head_rect.max.x - 16.0, head_rect.center().y);
         let geom = widgets::FoldGeometry {
+            header: head_rect,
             title: Rect::from_min_max(
                 pos2(head_rect.min.x + 16.0, head_rect.center().y - 10.0),
                 pos2(toggle.min.x - 24.0, head_rect.center().y + 10.0),
@@ -150,6 +181,7 @@ impl App for Gallery {
             desc: None,
             hint: "展开 / 收起",
             expanded: self.folds,
+            status: Some(("已连接", true)),
         };
         let mut folds = self.folds;
         if widgets::fold_header(ui, &geom, &head, "gallery-fold", &mut folds).toggled {

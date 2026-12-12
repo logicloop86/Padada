@@ -118,7 +118,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         vec2(TOGGLE_W, TOGGLE_H),
     );
     let t = ui.ctx().animate_bool(resp.id, md_on);
-    widgets::paint_toggle_state(&p, trect, t, ui.is_enabled());
+    widgets::paint_toggle_ex(&p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     if resp.clicked() {
         view.settings.imagehost.markdown_link = !md_on;
         actions.push(SettingsAction::ImageHostSaved);
@@ -140,6 +140,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             let hint = ih_fold_hint(lang, false);
             let chev = widgets::chevron_center(tog);
             let geom = widgets::FoldGeometry {
+                header: r,
                 title: Rect::from_min_max(
                     pos2(r.min.x + L::PAD_X, r.min.y + L::ROW_TITLE_DY - 10.0),
                     pos2(chev.x - 16.0, r.min.y + L::ROW_TITLE_DY + 10.0),
@@ -154,6 +155,14 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 desc: None,
                 hint,
                 expanded: false,
+                status: Some((
+                    if form.enabled {
+                        tr(lang, "已启用", "Enabled")
+                    } else {
+                        tr(lang, "已停用", "Disabled")
+                    },
+                    form.enabled,
+                )),
             };
             let mut enabled = form.enabled;
             let fold = widgets::fold_header(ui, &geom, &head, prov.id(), &mut enabled);
@@ -200,6 +209,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         let hint = ih_fold_hint(lang, true);
         let chev = widgets::chevron_center(tog);
         let geom = widgets::FoldGeometry {
+            header: Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + L::FIELDS_TOP)),
             // 标题墨迹中心 = 卡顶 + 21.5，右端停在箭头前。
             title: Rect::from_min_max(
                 pos2(r.min.x + L::PAD_X, r.min.y + 11.5),
@@ -215,6 +225,14 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             desc: None,
             hint,
             expanded: true,
+            status: Some((
+                if view.settings.imagehost.form_or_default(prov).enabled {
+                    tr(lang, "已启用", "Enabled")
+                } else {
+                    tr(lang, "已停用", "Disabled")
+                },
+                view.settings.imagehost.form_or_default(prov).enabled,
+            )),
         };
         let mut enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
         let fold = widgets::fold_header(ui, &geom, &head, prov.id(), &mut enabled_now);

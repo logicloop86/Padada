@@ -59,6 +59,7 @@
    `docs/FEATURES.md` 的 D20 条目仍记录现状，Step 7 交付时一起更新。
 10. 字阶例外（Step 1 记录）：设置页与 `widgets/field.rs` 已切到 6 级标度；
     `history_panel.rs` 的裸字号留待 Step 7、`overlay.rs` / `editor/*` 留待 Step 5/6 重做时收敛；
+    图标：`icons.rs` 本步只登记退役计划，Step 6 编辑器重做时迁入 `tool_icons` 并删除（规范 Step 2 验收同步）。
     `theme::TITLE_INK_DY = -2.0` 是标题按 `LEFT_TOP` 对齐的字体度量特例，不参与比例校正。
 
 ---

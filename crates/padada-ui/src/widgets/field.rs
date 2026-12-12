@@ -103,8 +103,30 @@ pub fn text_field(ui: &mut Ui, id: &str, value: &mut String, width: f32) -> bool
     changed
 }
 
+/// 输入框描边：Error 优先于 Focus，均 1.5pt；常态 1px border_input。
+pub fn input_border(focused: bool, error: bool) -> (f32, egui::Color32) {
+    if error {
+        (1.5, theme::danger_fg())
+    } else if focused {
+        (1.5, theme::border_focus())
+    } else {
+        (1.0, theme::border_input())
+    }
+}
+
 /// 单行模板输入框（绝对定位版）：同一份绘制/交互实现，供已知矩形的行使用。
 pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> bool {
+    text_field_at_error(ui, id, value, rect, false)
+}
+
+/// 带 Error 态的输入框（描边切 danger_fg）。
+pub fn text_field_at_error(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut String,
+    rect: Rect,
+    error: bool,
+) -> bool {
     ui.painter()
         .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
     let inner = rect.shrink2(vec2(crate::layout::files::FIELD_PAD_X, 0.0));
@@ -122,22 +144,91 @@ pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> b
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child)
         .response;
-    // 规范 3.5：输入框常显 1px border_input，聚焦切 1.5 border_focus。
-    let focused = resp.has_focus();
+    // 规范 3.5：输入框常显 1px border_input，聚焦/Error 切 1.5pt。
+    let (w, color) = input_border(resp.has_focus(), error);
     ui.painter().rect_stroke(
         rect,
         cr(crate::layout::control::RADIUS),
-        Stroke::new(
-            if focused { 1.5 } else { 1.0 },
-            if focused {
-                theme::border_focus()
-            } else {
-                theme::border_input()
-            },
-        ),
+        Stroke::new(w, color),
         StrokeKind::Inside,
     );
     resp.changed()
+}
+
+/// 搜索框：左侧放大镜、有字时右侧一键清空 ×，聚焦环与普通输入一致。
+pub fn search_field_at(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut String,
+    rect: Rect,
+    hint: &str,
+) -> bool {
+    ui.painter()
+        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
+    let p = ui.painter();
+    // 放大镜（圆 + 斜柄）
+    let c = pos2(rect.min.x + 14.0, rect.center().y);
+    let icon = theme::text_muted();
+    p.circle_stroke(c, 4.0, Stroke::new(1.2, icon));
+    p.line_segment(
+        [pos2(c.x + 2.8, c.y + 2.8), pos2(c.x + 6.0, c.y + 6.0)],
+        Stroke::new(1.2, icon),
+    );
+    let clear = !value.is_empty();
+    let inner = Rect::from_min_max(
+        pos2(rect.min.x + 26.0, rect.min.y + 1.0),
+        pos2(rect.max.x - if clear { 26.0 } else { 8.0 }, rect.max.y - 1.0),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let resp = egui::TextEdit::singleline(value)
+        .id(ui.scope_id().with(id))
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .font(theme::text_caption())
+        .text_color(theme::text_primary())
+        .hint_text(
+            egui::RichText::new(hint)
+                .font(theme::text_caption())
+                .color(theme::text_muted()),
+        )
+        .desired_width(f32::INFINITY)
+        .show(&mut child)
+        .response;
+    let mut changed = resp.changed();
+    if clear {
+        let xr = Rect::from_center_size(pos2(rect.max.x - 12.0, rect.center().y), egui::Vec2::splat(18.0));
+        let cr_resp = ui
+            .interact(xr, ui.scope_id().with((id, "clear")), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("清除");
+        // × 图标
+        let cc = xr.center();
+        let s = 3.5;
+        ui.painter().line_segment(
+            [pos2(cc.x - s, cc.y - s), pos2(cc.x + s, cc.y + s)],
+            Stroke::new(1.2, theme::text_muted()),
+        );
+        ui.painter().line_segment(
+            [pos2(cc.x - s, cc.y + s), pos2(cc.x + s, cc.y - s)],
+            Stroke::new(1.2, theme::text_muted()),
+        );
+        if cr_resp.clicked() {
+            value.clear();
+            changed = true;
+        }
+    }
+    let (w, color) = input_border(resp.has_focus(), false);
+    ui.painter().rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        Stroke::new(w, color),
+        StrokeKind::Inside,
+    );
+    changed
 }
 
 /// 模板行：标题 + 输入框 + 下面一行灰字预览（真机行高 63/64）。
@@ -286,4 +377,17 @@ pub fn row_chips(
         right = r.min.x - gap;
     }
     clicked
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn error_wins_over_focus() {
+        assert_eq!(input_border(false, false).0, 1.0);
+        assert_eq!(input_border(true, false), (1.5, theme::border_focus()));
+        assert_eq!(input_border(false, true), (1.5, theme::danger_fg()));
+        assert_eq!(input_border(true, true), (1.5, theme::danger_fg()));
+    }
 }

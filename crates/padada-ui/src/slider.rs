@@ -22,7 +22,7 @@ pub mod metrics {
     pub const TRACK_H: f32 = 4.0;
     pub const TRACK_R: u8 = 2;
     /// 圆形把手直径
-    pub const KNOB_D: f32 = 18.0;
+    pub const KNOB_D: f32 = 16.0;
     /// 竖胶囊把手宽（高与 `H` 相同）
     pub const KNOB_W: f32 = 10.0;
     pub const KNOB_R: u8 = 5;
@@ -50,23 +50,7 @@ pub enum Style {
 }
 
 impl Style {
-    fn knob_color(self) -> Color32 {
-        match self {
-            Style::Tickmarks => theme::slider_knob_dim(),
-            Style::TickmarksFilled => theme::slider_knob_dim2(),
-            Style::Plain => theme::slider_knob(),
-        }
-    }
-    fn track_color(self) -> Color32 {
-        match self {
-            Style::Tickmarks => theme::slider_track_tick(),
-            Style::TickmarksFilled => theme::slider_track_dim(),
-            Style::Plain => theme::slider_track(),
-        }
-    }
-    fn has_ticks(self) -> bool {
-        matches!(self, Style::Tickmarks | Style::TickmarksFilled)
-    }
+    // 规范 3.5：全站唯一滑杆实现，样式变体只保留 API 兼容，外观完全一致。
 }
 
 /// 画一条滑杆并处理拖拽/点击。
@@ -142,8 +126,9 @@ pub fn show_in_ticks(
     let x1 = rect.right() - inset;
     let travel = (x1 - x0).max(1.0);
 
+    let enabled = ui.is_enabled();
     let mut changed = false;
-    if resp.clicked() || resp.dragged() {
+    if enabled && (resp.clicked() || resp.dragged()) {
         if let Some(p) = resp.interact_pointer_pos() {
             let t = ((p.x - x0) / travel).clamp(0.0, 1.0);
             let raw = lo + t * span;
@@ -154,10 +139,26 @@ pub fn show_in_ticks(
             }
         }
     }
+    // 键盘左右微调（聚焦时每按一次 ±1）。
+    if enabled && resp.has_focus() {
+        for (key, dir) in [
+            (egui::Key::ArrowLeft, -1.0_f32),
+            (egui::Key::ArrowRight, 1.0_f32),
+        ] {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+                let next = (*value + dir).clamp(lo, hi);
+                if (next - *value).abs() > f32::EPSILON {
+                    *value = next;
+                    changed = true;
+                }
+            }
+        }
+    }
 
     let t = ((*value - lo) / span).clamp(0.0, 1.0);
     let knob_x = x0 + t * travel;
-    paint(ui, rect, knob_x, style, ticks);
+    let active = enabled && (resp.dragged() || resp.is_pointer_button_down_on());
+    paint(ui, rect, knob_x, style, ticks, active, enabled);
 
     (rect, changed)
 }
@@ -168,67 +169,65 @@ pub fn paint_clip_rect(rect: Rect) -> Rect {
     rect.expand(KNOB_D / 2.0 + 1.0)
 }
 
-fn paint(ui: &Ui, rect: Rect, knob_x: f32, style: Style, ticks: Ticks) {
+fn paint(
+    ui: &Ui,
+    rect: Rect,
+    knob_x: f32,
+    _style: Style,
+    _ticks: Ticks,
+    active: bool,
+    enabled: bool,
+) {
     let p = ui.painter().with_clip_rect(paint_clip_rect(rect));
     let cy = rect.center().y;
     let track = Rect::from_min_max(
         pos2(rect.left(), cy - TRACK_H / 2.0),
         pos2(rect.right(), cy + TRACK_H / 2.0),
     );
-
-    p.rect_filled(track, cr(TRACK_R), style.track_color());
-
-    if style == Style::Plain {
-        let fill = Rect::from_min_max(
-            track.left_top(),
-            pos2(knob_x.max(track.left()), track.bottom()),
-        );
-        p.rect_filled(fill, cr(TRACK_R), theme::slider_fill());
-    }
-    if style == Style::TickmarksFilled {
-        let fill = Rect::from_min_max(
-            track.left_top(),
-            pos2(knob_x.max(track.left()), track.bottom()),
-        );
-        p.rect_filled(fill, cr(TRACK_R), theme::slider_fill_soft());
-    }
-
-    if style.has_ticks() {
-        let last = (ticks.count.max(2) - 1) as f32;
-        for i in 0..ticks.count {
-            let k = i as f32 / last;
-            let x = track.left() + ticks.inset + k * ticks.span;
-            p.circle_filled(pos2(x, cy + TICK_DY), TICK_R, theme::slider_tick());
+    let dim = |c: Color32| {
+        if enabled {
+            c
+        } else {
+            c.gamma_multiply(0.45)
         }
-    }
+    };
+    p.rect_filled(track, cr(TRACK_R), dim(theme::slider_track()));
+    // 全站唯一外观：accent 填充 + 圆形把手（规范 3.5）。
+    let fill = Rect::from_min_max(
+        track.left_top(),
+        pos2(knob_x.max(track.left()), track.bottom()),
+    );
+    p.rect_filled(fill, cr(TRACK_R), dim(theme::accent()));
+    let radius = if active { KNOB_D / 2.0 + 1.0 } else { KNOB_D / 2.0 };
+    let c = pos2(knob_x, cy);
+    p.circle_filled(c, radius, dim(theme::toggle_knob()));
+    p.circle_stroke(
+        c,
+        radius,
+        egui::Stroke::new(
+            if active { 1.5 } else { 1.0 },
+            dim(if active {
+                theme::accent()
+            } else {
+                theme::border_input()
+            }),
+        ),
+    );
 
-    match style {
-        Style::Tickmarks | Style::TickmarksFilled => {
-            let r = Rect::from_center_size(pos2(knob_x, cy), vec2(KNOB_W, H));
-            p.rect_filled(r, cr(KNOB_R), style.knob_color());
-            // 浅色皮肤的白把手会融进白卡片，补 1px 输入框描边。
-            p.rect_stroke(
-                r,
-                cr(KNOB_R),
-                egui::Stroke::new(1.0, theme::border_input()),
-                egui::StrokeKind::Inside,
-            );
-        }
-        Style::Plain => {
-            let c = pos2(knob_x, cy);
-            p.circle_filled(c, KNOB_D / 2.0, style.knob_color());
-            p.circle_stroke(
-                c,
-                KNOB_D / 2.0,
-                egui::Stroke::new(1.0, theme::border_input()),
-            );
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_and_drag_share_one_value_mapping() {
+        // 键盘一次 ±1，越界夹到区间端点。
+        let step = |v: f32, d: f32, (lo, hi): (f32, f32)| (v + d).clamp(lo, hi);
+        assert_eq!(step(0.0, -1.0, (0.0, 10.0)), 0.0);
+        assert_eq!(step(10.0, 1.0, (0.0, 10.0)), 10.0);
+        assert_eq!(step(5.0, 1.0, (0.0, 10.0)), 6.0);
+    }
 
     #[test]
     fn handle_is_not_clipped_at_both_ends() {

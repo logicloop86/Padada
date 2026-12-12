@@ -43,7 +43,7 @@ pub fn paint_elevation(painter: &Painter, rect: Rect, radius: u8, level: Elevati
         painter.rect_filled(
             layer,
             cr((radius as f32 + grow) as u8),
-            Color32::from_rgba_unmultiplied(0, 0, 0, *alpha),
+            theme::shadow(*alpha),
         );
     }
 }
