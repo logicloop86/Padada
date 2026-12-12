@@ -29,6 +29,8 @@ impl App {
             self.hotkey_bound = self.settings.shortcuts.clone();
         }
         let _ = storage::save_settings(&self.settings);
+        // 快捷键/录制态等会改变托盘菜单文案，落盘后同步刷新。
+        self.sync_tray();
     }
 
     pub(crate) fn load_history(&mut self) {
@@ -64,7 +66,9 @@ impl App {
 
     /// 隐藏态历史弹窗没有主窗口帧循环，异步 poll 跑不起来；打开时同步补齐一次。
     pub(crate) fn load_thumbs_now(&mut self, ctx: &Context) {
+        let mut budget = 16usize;
         for entry in &self.history {
+            if budget == 0 { break; }
             if self.thumbs.contains_key(&entry.id) || entry.thumb.is_empty() {
                 continue;
             }
@@ -76,6 +80,7 @@ impl App {
                     egui::TextureOptions::LINEAR,
                 );
                 self.thumbs.insert(entry.id.clone(), handle);
+                budget -= 1;
             }
         }
     }

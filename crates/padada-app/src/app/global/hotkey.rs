@@ -45,10 +45,7 @@ impl App {
                     self.cycle_history(ctx, 1);
                 }
             }
-            HistoryPanel => {
-                self.settings_tab = padada_ui::settings_panel::SettingsTab::History;
-                self.show_settings_window(ctx);
-            }
+            HistoryPanel => self.toggle_history_popup(ctx),
             Eyedropper => {
                 if self.mode == Mode::Edit {
                     self.tool = padada_core::Tool::Select;

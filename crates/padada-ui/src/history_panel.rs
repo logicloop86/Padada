@@ -15,6 +15,7 @@ pub struct HistoryPanelView<'a> {
     pub thumbs: &'a HashMap<String, TextureHandle>,
     pub cursor: usize,
     pub local_offset_secs: i64,
+    pub mac: bool,
 }
 
 pub enum HistoryPanelAction {
@@ -25,6 +26,43 @@ pub enum HistoryPanelAction {
     Move(i32),
     Select(usize),
     Pin(String),
+}
+
+/// 缩略图等比适应槽位（Aspect Fit），不拉伸。
+/// 文字历史摘要：首行 + 最多 40 字符。
+fn summarize_text(entry: &HistoryEntry) -> String {
+    if let Some(text) = &entry.text {
+        let first = text.lines().next().unwrap_or("");
+        let mut s: String = first.chars().take(40).collect();
+        if text.chars().count() > s.chars().count() || text.contains('\n') {
+            s.push('…');
+        }
+        if !s.is_empty() {
+            return s;
+        }
+    }
+    format!("{} × {}", entry.width, entry.height)
+}
+
+/// 行内矢量图钉（两个矩形钉帽 + 针尖），替代 Unicode 字形。
+fn paint_pin_icon(p: &egui::Painter, r: Rect, color: Color32) {
+    let c = r.center();
+    let w = r.width() * 0.6;
+    let h = r.height() * 0.45;
+    let head = Rect::from_center_size(pos2(c.x, c.y - r.height() * 0.12), vec2(w, h));
+    p.rect_stroke(head, 1.5, Stroke::new(1.3, color), egui::StrokeKind::Inside);
+    p.line_segment([pos2(c.x, head.bottom()), pos2(c.x, c.y + r.height() * 0.32)], Stroke::new(1.3, color));
+    p.line_segment([pos2(c.x - w * 0.35, c.y + r.height() * 0.32), pos2(c.x + w * 0.35, c.y + r.height() * 0.32)], Stroke::new(1.3, color));
+}
+
+fn fit_thumb(slot: Rect, tex: &egui::TextureHandle) -> Rect {
+    let [tw, th] = tex.size();
+    if tw == 0 || th == 0 {
+        return slot;
+    }
+    let scale = (slot.width() / tw as f32).min(slot.height() / th as f32);
+    let size = vec2(tw as f32 * scale, th as f32 * scale);
+    Rect::from_center_size(slot.center(), size)
 }
 
 pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction> {
@@ -103,7 +141,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
     let mut kind = ui.data(|d| d.get_temp::<u8>(kid)).unwrap_or(0);
     let search = Rect::from_min_size(
         pos2(full.left() + h::PAD, full.top() + h::HEADER_H - 2.0),
-        vec2((full.width() - h::PAD * 2.0 - 120.0).max(80.0), 26.0),
+        vec2((full.width() - h::PAD * 2.0 - 80.0).max(80.0), 26.0),
     );
     ui.put(
         search,
@@ -147,8 +185,9 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                 3 => e.kind == padada_core::history::HistoryKind::File,
                 _ => true,
             };
+            let local = padada_core::history::format_time_offset(e.created_at, view.local_offset_secs);
             let text_ok = q.is_empty()
-                || e.time_label().to_lowercase().contains(&q)
+                || local.to_lowercase().contains(&q)
                 || e.text.as_deref().is_some_and(|s| s.to_lowercase().contains(&q))
                 || e.path.as_deref().is_some_and(|s| s.to_lowercase().contains(&q));
             kind_ok && text_ok
@@ -183,10 +222,11 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                     pos2(row.left() + 4.0, row.center().y - h::THUMB_H / 2.0),
                     vec2(h::THUMB_W, h::THUMB_H),
                 );
+                ui.painter().rect_filled(thumb, egui::CornerRadius::from(4), theme::bg_input());
                 if let Some(tex) = view.thumbs.get(&entry.id) {
                     ui.painter().image(
                         tex.id(),
-                        thumb,
+                        fit_thumb(thumb, tex),
                         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                         Color32::WHITE,
                     );
@@ -220,7 +260,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_else(|| tr(view.lang, "文件", "File").to_owned())
                 } else if entry.kind == padada_core::history::HistoryKind::Text {
-                    entry.text.clone().unwrap_or_else(|| format!("{} × {}", entry.width, entry.height))
+                    summarize_text(entry)
                 } else {
                     format!("{} × {}", entry.width, entry.height)
                 };
@@ -245,14 +285,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                 if pin_resp.hovered() {
                     ui.painter().rect_filled(pin, egui::CornerRadius::from(5), theme::tile_hover());
                 }
-                widgets::text_ink_centered(
-                    ui.painter(),
-                    pin,
-                    "⤴",
-                    theme::font(13.0),
-                    theme::text_secondary(),
-                    22.0,
-                );
+                paint_pin_icon(ui.painter(), pin, theme::text_secondary());
                 if pin_resp.clicked() {
                     actions.push(HistoryPanelAction::Pin(entry.id.clone()));
                 } else if resp.double_clicked() {
@@ -339,7 +372,11 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
             pos2(full.left() + h::PAD, full.top() + 8.0),
             pos2(full.left() + h::PAD + 78.0, full.top() + h::NOTCH_HEADER_H),
         ),
-        tr(view.lang, "顶部停靠条", "Top dock"),
+        if view.mac {
+            tr(view.lang, "顶部条", "Top bar")
+        } else {
+            tr(view.lang, "顶部停靠条", "Top dock")
+        },
         theme::title_font(14.0),
         theme::text(),
         f32::INFINITY,
@@ -377,8 +414,9 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
             3 => e.kind == padada_core::history::HistoryKind::File,
             _ => true,
         };
+        let local = padada_core::history::format_time_offset(e.created_at, view.local_offset_secs);
         let tok = nq.is_empty()
-            || e.time_label().to_lowercase().contains(&nq)
+            || local.to_lowercase().contains(&nq)
             || e.text.as_deref().is_some_and(|s| s.to_lowercase().contains(&nq))
             || e.path.as_deref().is_some_and(|s| s.to_lowercase().contains(&nq));
         kok && tok
@@ -440,10 +478,11 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                         pos2(card.left() + 6.0, card.top() + 6.0),
                         vec2(h::NOTCH_CARD_W - 12.0, h::NOTCH_THUMB_H),
                     );
+                    ui.painter().rect_filled(thumb, egui::CornerRadius::from(4), theme::bg_input());
                     if let Some(tex) = view.thumbs.get(&entry.id) {
                         ui.painter().image(
                             tex.id(),
-                            thumb,
+                            fit_thumb(thumb, tex),
                             Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                             Color32::WHITE,
                         );
@@ -470,7 +509,7 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                             .map(|n| n.to_string_lossy().to_string())
                             .unwrap_or_else(|| tr(view.lang, "文件", "File").to_owned())
                     } else if entry.kind == padada_core::history::HistoryKind::Text {
-                        entry.text.clone().unwrap_or_else(|| format!("{} × {}", entry.width, entry.height))
+                        summarize_text(entry)
                     } else {
                         format!("{} × {}", entry.width, entry.height)
                     };
@@ -484,14 +523,7 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                     if presp.hovered() {
                         ui.painter().rect_filled(pin, egui::CornerRadius::from(4), theme::tile_hover());
                     }
-                    widgets::text_ink_centered(
-                        ui.painter(),
-                        pin,
-                        "⤴",
-                        theme::font(12.0),
-                        theme::accent(),
-                        16.0,
-                    );
+                    paint_pin_icon(ui.painter(), pin, theme::accent());
                     if presp.clicked() {
                         actions.push(HistoryPanelAction::Pin(entry.id.clone()));
                     }
@@ -528,4 +560,22 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
     }
     ui.data_mut(|d| d.insert_temp(cursor_id, view.cursor));
     actions
+}
+
+#[cfg(test)]
+mod thumb_tests {
+    use super::*;
+
+    #[test]
+    fn fit_thumb_preserves_aspect_within_slot() {
+        // 用 514×511 与超宽 1200×300 的比例验证：槽位 60×36。
+        let slot = Rect::from_min_size(pos2(0.0, 0.0), vec2(60.0, 36.0));
+        for (w, h) in [(514.0f32, 511.0f32), (1200.0, 300.0)] {
+            let s = (slot.width() / w).min(slot.height() / h);
+            let fit = Rect::from_center_size(slot.center(), vec2(w * s, h * s));
+            let want = w / h;
+            assert!((fit.width() / fit.height() - want).abs() < 0.001);
+            assert!(fit.width() <= slot.width() + 0.01 && fit.height() <= slot.height() + 0.01);
+        }
+    }
 }

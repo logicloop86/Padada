@@ -279,6 +279,8 @@ struct Viewport {
     state: egui_winit::State,
     info: ViewportInfo,
     cb: Option<Arc<DeferredViewportUiCallback>>,
+    /// 这个视口是否需要键盘焦点（Toast 等 active=false 不抢焦点）。
+    active: bool,
 }
 
 struct RootWindow {
@@ -757,6 +759,7 @@ impl<A: App> Shell<A> {
             state,
             info,
             cb: Some(cb),
+            active: builder.active.unwrap_or(true),
         })
     }
 
@@ -1103,7 +1106,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         } else if let Some(vp) = self.viewports.get_mut(&target) {
             // 贴图窗口是 topmost，但从后台创建时 Windows 常常不给前台激活；
             // 指针进入的瞬间主动要一次焦点，第一次点击才不会被“激活窗口”吃掉。
-            if matches!(event, WindowEvent::CursorEntered { .. }) {
+            if vp.active && matches!(event, WindowEvent::CursorEntered { .. }) {
                 window.focus_window();
             }
             let resp = vp.state.on_window_event(&window, &event);

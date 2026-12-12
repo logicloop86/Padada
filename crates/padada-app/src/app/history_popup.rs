@@ -40,13 +40,28 @@ impl App {
         ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
     }
 
+    /// 托盘与全局快捷键共用：打开/关闭同一个历史浮窗。
+    pub(crate) fn toggle_history_popup(&mut self, ctx: &Context) {
+        if self.history_popup {
+            self.close_history_popup(ctx);
+        } else {
+            self.load_history();
+            self.load_thumbs(ctx);
+            self.history_popup_cursor = 0;
+            self.history_popup_pos = None;
+            self.history_popup = true;
+            self.show_history_popup(ctx);
+        }
+    }
+
     pub(crate) fn show_history_popup(&mut self, ctx: &Context) {
         if !self.history_popup {
             return;
         }
-        // 打开期间按需补齐缩略图；隐藏态没有主帧循环，首次打开同步补一次。
+        // 打开期间按需补齐缩略图；隐藏态没有主帧循环，每次打开/根窗口续帧同步补一批（16 张）。
         self.load_thumbs(ctx);
-        if self.thumbs.is_empty() && !self.history.is_empty() {
+        self.poll_thumbs(ctx);
+        if self.history.iter().any(|e| !e.thumb.is_empty() && !self.thumbs.contains_key(&e.id)) {
             self.load_thumbs_now(ctx);
         }
         let entries = self.history.clone();
@@ -106,6 +121,7 @@ impl App {
                             thumbs: &thumbs,
                             cursor: cursor_view.load(std::sync::atomic::Ordering::Relaxed),
                             local_offset_secs: local_offset,
+                            mac: cfg!(target_os = "macos"),
                         };
                         let acts = if notch {
                             history_panel::show_notch(ui, &view)
@@ -116,6 +132,10 @@ impl App {
                             a.extend(acts);
                         }
                     });
+                if entries.iter().any(|e| !e.thumb.is_empty() && !thumbs.contains_key(&e.id)) {
+                    ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                }
                 if ctx.input(|i| i.viewport().close_requested()) {
                     if let Ok(mut a) = sink.lock() {
                         a.push(HistoryPanelAction::Close);

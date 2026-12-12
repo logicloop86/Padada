@@ -76,9 +76,27 @@ fn paint_pin_icon(p: &egui::Painter, r: egui::Rect, kind: u8, color: Color32) {
     let stroke = egui::Stroke::new(1.4, color);
     match kind {
         0 => {
-            p.line_segment([pos2(c.x - s, c.y + s), pos2(c.x + s, c.y - s)], stroke);
-            p.line_segment([pos2(c.x + s * 0.35, c.y - s), pos2(c.x + s, c.y - s)], stroke);
-            p.line_segment([pos2(c.x + s, c.y - s), pos2(c.x + s, c.y - s * 0.35)], stroke);
+            // 铅笔：斜置笔身 + 笔尖三角 + 顶部橡皮短线。
+            let body = vec![
+                pos2(c.x - s * 0.75, c.y + s * 0.15),
+                pos2(c.x + s * 0.25, c.y - s * 0.85),
+                pos2(c.x + s * 0.55, c.y - s * 0.55),
+                pos2(c.x - s * 0.45, c.y + s * 0.45),
+            ];
+            p.add(egui::Shape::convex_polygon(body, color, egui::Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    pos2(c.x - s * 0.75, c.y + s * 0.15),
+                    pos2(c.x - s * 0.45, c.y + s * 0.45),
+                    pos2(c.x - s * 0.98, c.y + s * 0.98),
+                ],
+                color,
+                egui::Stroke::NONE,
+            ));
+            p.line_segment([
+                pos2(c.x + s * 0.0, c.y - s * 0.6),
+                pos2(c.x + s * 0.2, c.y - s * 0.4),
+            ], stroke);
         }
         1 => {
             let b = egui::Rect::from_center_size(c, vec2(s * 1.7, s * 1.5));
@@ -164,9 +182,31 @@ impl App {
             aspect,
             status: Arc::new(Mutex::new(None)),
             alpha: Arc::new(Mutex::new(1.0)),
-            pos: ctx
-                .input(|i| i.pointer.hover_pos())
-                .map(|p| p - size * 0.5),
+            pos: {
+                let point = if matches!(self.mode, super::Mode::Edit) {
+                    self.selection.map(|sel| {
+                        let s = self.screen_scale.max(0.0001);
+                        pos2(
+                            self.screen_bounds.x + sel.x / s,
+                            self.screen_bounds.y + sel.y / s,
+                        )
+                    })
+                } else {
+                    None
+                }
+                .or_else(|| ctx.input(|i| i.pointer.hover_pos()).map(|p| p - size * 0.5));
+                let mon = padada_platform::monitors()
+                    .into_iter()
+                    .find(|m| m.primary)
+                    .map(|m| m.bounds)
+                    .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+                point.map(|p| {
+                    pos2(
+                        p.x.clamp(mon.x + 4.0, (mon.right() - size.x - 4.0).max(mon.x + 4.0)),
+                        p.y.clamp(mon.y + 4.0, (mon.bottom() - size.y - 4.0).max(mon.y + 4.0)),
+                    )
+                })
+            },
             alive: Arc::new(AtomicBool::new(true)),
         });
         if pin_all {
@@ -290,6 +330,29 @@ impl App {
                                     *status.lock().unwrap_or_else(|e| e.into_inner()) =
                                         Some((msg, Instant::now()));
 
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "编辑", "Edit"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::Edit((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "重置 1:1", "Reset 1:1"))
+                                    .clicked()
+                                {
+                                    let s = pin_fit_size(
+                                        image.width(),
+                                        image.height(),
+                                        ui.ctx().pixels_per_point().max(0.1),
+                                        PIN_MAX_POINTS,
+                                    );
+                                    size = s;
+                                    *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = s;
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(s));
                                 }
                                 if ui
                                     .button(padada_core::i18n::tr(lang, "关闭贴图", "Close pin"))
@@ -550,18 +613,11 @@ impl App {
                             let resp = if in_bar {
                                 None
                             } else {
-                                Some(
-                                    ui.interact(
-                                        rect,
-                                        Id::unique("pin-surface"),
-                                        Sense::click_and_drag(),
-                                    )
-                                    .on_hover_text(tr(
-                                        lang,
-                                        "Ctrl+拖动可拖出到其他应用",
-                                        "Ctrl+drag to drag out",
-                                    )),
-                                )
+                                Some(ui.interact(
+                                    rect,
+                                    Id::unique("pin-surface"),
+                                    Sense::click_and_drag(),
+                                ))
                             };
 
                             // 右下角缩放手柄：保持原图宽高比。
@@ -590,26 +646,24 @@ impl App {
                                 *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = size;
                                 ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(size));
                             }
-                            let a = if rz.hovered() || rz.dragged() {
-                                padada_ui::theme::accent()
-                            } else {
-                                Color32::from_white_alpha(170)
-                            };
-                            let p = ui.painter();
-                            p.line_segment(
-                                [
-                                    pos2(grip.max.x - 4.0, grip.max.y - 14.0),
-                                    pos2(grip.max.x - 14.0, grip.max.y - 4.0),
-                                ],
-                                egui::Stroke::new(1.5, a),
-                            );
-                            p.line_segment(
-                                [
-                                    pos2(grip.max.x - 4.0, grip.max.y - 8.0),
-                                    pos2(grip.max.x - 8.0, grip.max.y - 4.0),
-                                ],
-                                egui::Stroke::new(1.5, a),
-                            );
+                            if rz.hovered() || rz.dragged() {
+                                let a = padada_ui::theme::accent();
+                                let p = ui.painter();
+                                p.line_segment(
+                                    [
+                                        pos2(grip.max.x - 4.0, grip.max.y - 14.0),
+                                        pos2(grip.max.x - 14.0, grip.max.y - 4.0),
+                                    ],
+                                    egui::Stroke::new(1.5, a),
+                                );
+                                p.line_segment(
+                                    [
+                                        pos2(grip.max.x - 4.0, grip.max.y - 8.0),
+                                        pos2(grip.max.x - 8.0, grip.max.y - 4.0),
+                                    ],
+                                    egui::Stroke::new(1.5, a),
+                                );
+                            }
 
                             if resp.as_ref().is_some_and(|r| r.drag_started())
                                 && !rz.hovered()

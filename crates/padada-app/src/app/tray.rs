@@ -87,17 +87,7 @@ impl App {
                     }
                 }
                 TrayAction::Record => self.toggle_recording_from_global(ctx),
-                TrayAction::History => {
-                    if self.history_popup {
-                        self.close_history_popup(ctx);
-                    } else {
-                        self.load_history();
-                        self.load_thumbs(ctx);
-                        self.history_popup_cursor = 0;
-                        self.history_popup_pos = None;
-                        self.history_popup = true;
-                    }
-                }
+                TrayAction::History => self.toggle_history_popup(ctx),
                 TrayAction::ClipboardImage => {
                     match padada_platform::clipboard::read_clipboard_image() {
                         Ok(Some(img)) => self.open_image_doc(ctx, img),
