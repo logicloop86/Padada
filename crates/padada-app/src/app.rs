@@ -647,20 +647,37 @@ impl padada_shell::App for App {
                 hotkey_errors.push(err);
             }
         }
-        for err in hotkey_errors {
+        if !hotkey_errors.is_empty() {
             let lang = self.settings.lang;
-            let name = padada_core::shortcut::Action::ALL
+            let names: Vec<String> = hotkey_errors
                 .iter()
-                .find(|a| a.id() == err.action_id)
-                .map(|a| a.name(lang))
-                .unwrap_or("快捷键");
-            let keys = padada_core::shortcut::Trigger::parse(&err.trigger)
-                .map(|t| t.label_platform(lang, cfg!(target_os = "macos")))
-                .unwrap_or(err.trigger);
-            self.toast(format!(
-                "{name} {keys} {}",
-                padada_core::i18n::tr(lang, "注册失败，可能被其它程序占用", "could not be registered (already in use)")
-            ));
+                .map(|err| {
+                    let name = padada_core::shortcut::Action::ALL
+                        .iter()
+                        .find(|a| a.id() == err.action_id)
+                        .map(|a| a.name(lang))
+                        .unwrap_or("快捷键");
+                    let keys = padada_core::shortcut::Trigger::parse(&err.trigger)
+                        .map(|t| t.label_platform(lang, cfg!(target_os = "macos")))
+                        .unwrap_or_else(|| err.trigger.clone());
+                    format!("{name} {keys}")
+                })
+                .collect();
+            let msg = if names.len() == 1 {
+                format!(
+                    "{} {}",
+                    names[0],
+                    padada_core::i18n::tr(lang, "注册失败，可能被其它程序占用", "could not be registered (already in use)")
+                )
+            } else {
+                format!(
+                    "{} {} {}",
+                    names.len(),
+                    padada_core::i18n::tr(lang, "个快捷键注册失败：", "shortcuts could not be registered:"),
+                    names.join(" / ")
+                )
+            };
+            self.toast(msg);
         }
         for ev in hotkey_batch {
             if !self.image_picker.is_pending() {

@@ -6,29 +6,30 @@ use super::App;
 
 /// 0 info / 1 success / 2 warning / 3 error；返回级别与展示时长。
 fn toast_level(msg: &str) -> (u8, u64) {
+    let lower = msg.to_lowercase();
     let error = [
         "失败", "错误", "异常", "不支持", "无法", "拒绝", "未授权",
-        "Could not", "Failed", "Error", "Unavailable", "Unable", "denied",
+        "could not", "failed", "error", "unavailable", "unable", "denied",
     ];
-    let warning = ["请先", "没有", "不可", "注意", "Please", "No ", "Nothing"];
-    let level = if error.iter().any(|k| msg.contains(k)) {
+    let warning = ["请先", "没有", "不可", "注意", "please", "no ", "nothing"];
+    let level = if error.iter().any(|k| lower.contains(k)) {
         3
-    } else if msg.contains("后台运行") {
+    } else if lower.contains("后台运行") {
         0
-    } else if warning.iter().any(|k| msg.contains(k)) {
+    } else if warning.iter().any(|k| lower.contains(k)) {
         2
     } else if msg.starts_with('已')
-        || msg.contains("成功")
-        || msg.starts_with("Copied")
-        || msg.starts_with("Saved")
-        || msg.starts_with("Done")
+        || lower.contains("成功")
+        || lower.starts_with("copied")
+        || lower.starts_with("saved")
+        || lower.starts_with("done")
     {
         1
     } else {
         0
     };
     // 错误/警告/首次托盘引导读得慢，给 3.2s；其余 1.8s。
-    let ms = if level >= 2 || msg.contains("后台运行") || msg.contains("background") {
+    let ms = if level >= 2 || lower.contains("后台运行") || lower.contains("background") {
         3200
     } else {
         1800
@@ -179,6 +180,10 @@ mod tests {
     #[test]
     fn toast_levels_cover_zh_and_en() {
         assert_eq!(toast_level("Could not save recording: disk full").0, 3);
+        assert_eq!(
+            toast_level("History panel could not be registered (already in use)").0,
+            3
+        );
         assert_eq!(toast_level("保存录制失败：x").0, 3);
         assert_eq!(toast_level("Copied").0, 1);
         assert_eq!(toast_level("Saved").0, 1);

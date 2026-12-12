@@ -20,7 +20,7 @@ pub struct HotkeyEvent {
     pub countdown: bool,
 }
 
-/// 注册失败：被其它程序占用或键位不支持。带 action id 与触发文本，由 app 本地化提示。
+/// 系统热键注册失败（被其它程序占用/系统拒绝）。带 action id 与触发文本，由 app 本地化提示。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotkeyError {
     pub action_id: String,

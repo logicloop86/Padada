@@ -269,19 +269,20 @@ fn apply_updates(
     registered: &mut Vec<(i32, Action)>,
     taps: &mut [Tap; 4],
     errors: Option<&Sender<HotkeyError>>,
-) {
+) -> bool {
     let mut latest = None;
     while let Ok(next) = updates.try_recv() {
         latest = Some(next);
     }
     let Some(next) = latest else {
-        return;
+        return false;
     };
     unregister(hwnd, registered);
     *bound = parse_bindings(&next);
     *registered = register(hwnd, bound, errors);
     *taps = [Tap::default(); 4];
     sync_hook_state(bound, taps);
+    true
 }
 
 /// 排障日志：PADADA_DEBUG_HOTKEY=1 时把热键线程收到的每一个原始按键追加到
@@ -339,9 +340,12 @@ fn run_polling(
 ) {
     let mut bound = parse_bindings(&initial);
     let mut registered = register(std::ptr::null_mut(), &bound, Some(&errors));
+    wake();
     let mut taps = [Tap::default(); 4];
     loop {
-        apply_updates(std::ptr::null_mut(), &updates, &mut bound, &mut registered, &mut taps, Some(&errors));
+        if apply_updates(std::ptr::null_mut(), &updates, &mut bound, &mut registered, &mut taps, Some(&errors)) {
+            wake();
+        }
         drain_hotkeys(&registered, &events, &wake);
         let downs = [mod_down(0), mod_down(1), mod_down(2), mod_down(3)];
         for i in 0..4 {
