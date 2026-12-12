@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use super::PlatformError;
+use super::{Capability, PlatformError};
 
 /// 录制区域。原点是虚拟桌面逻辑坐标乘以当前截图的倍率，尺寸是截图像素。
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +33,20 @@ pub struct RecordRequest {
 pub trait Recorder: Send {
     /// 停止录制并返回已落盘的 MP4。
     fn stop(&mut self) -> Result<PathBuf, PlatformError>;
+
+    /// 暂停写样本；恢复后时间戳连续，成片不含暂停段。
+    fn pause(&mut self) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(Capability::Record))
+    }
+
+    fn resume(&mut self) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(Capability::Record))
+    }
+
+    /// 当前后端是否真的支持暂停/继续。
+    fn pause_supported(&self) -> bool {
+        false
+    }
 }
 
 pub trait RecorderBackend: Send + Sync {

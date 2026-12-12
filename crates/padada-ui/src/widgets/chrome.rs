@@ -246,8 +246,10 @@ pub fn paint_selection_border(p: &Painter, r: Rect) {
 
 /// 8 个绿色圆手柄（padada 样式；白色方手柄是旧样式）。
 pub fn paint_selection_handles(p: &Painter, r: Rect) {
+    // 白底 + 2pt 翡翠绿描边：亮底/暗底都清晰（规范 Step 5）。
     for h in selection_handle_points(r) {
-        p.circle_filled(h, 4.0, theme::capture_accent());
+        p.circle_filled(h, 5.0, theme::text_on_accent());
+        p.circle_stroke(h, 4.0, Stroke::new(2.0, theme::capture_accent()));
     }
 }
 

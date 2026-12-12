@@ -24,6 +24,7 @@ mod paths;
 mod permission;
 mod pointer;
 mod record;
+pub(crate) mod record_frame;
 mod screen;
 mod shell;
 mod window;

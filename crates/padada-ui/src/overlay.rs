@@ -25,6 +25,10 @@ pub struct OverlayView<'a> {
     pub zoom: f32,
     /// 光标处的像素颜色
     pub pixel: Option<Color32>,
+    /// 冻结帧原图（放大镜按源像素逐格绘制，NEAREST 且不拉伸边缘）。
+    pub image: &'a image::RgbaImage,
+    /// 当前是否按住 Shift（临时 1:1 比例锁）。
+    pub shift: bool,
     pub show_size_label: bool,
     /// 选区宽高比锁定（None = 自由）
     pub aspect: Option<f32>,
@@ -98,7 +102,9 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
         widgets::paint_selection_border(&painter, border);
 
         if !view.confirmed {
-            widgets::paint_selection_handles(&painter, r);
+            // 全屏选区时手柄内缩 4pt，避免被屏幕边缘裁掉一半。
+            let handle_rect = if border != r { r.shrink(4.0) } else { r };
+            widgets::paint_selection_handles(&painter, handle_rect);
         }
     } else {
         painter.rect_filled(full, 0, dim);
@@ -122,12 +128,16 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             };
             painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::capture_accent()), kind);
 
-            let label = if title.is_empty() { "窗口" } else { title.as_str() };
+            let fallback = tr(view.lang, "窗口", "Window");
+            let label = if title.is_empty() { fallback } else { title.as_str() };
             let short: String = label.chars().take(28).collect();
-            let galley = painter.layout_no_wrap(short, FontId::proportional(11.5), theme::text());
+            let text = format!("{} · {} × {}", short, rect.w.round() as i32, rect.h.round() as i32);
+            let galley = painter.layout_no_wrap(text, FontId::proportional(11.5), theme::text_primary());
+            let w = (galley.size().x + 14.0).min(full.width() - 4.0);
+            let x = r.min.x.min(full.max.x - w - 2.0).max(full.min.x + 2.0);
             let chip = egui::Rect::from_min_size(
-                pos2(r.min.x, (r.min.y - 22.0).max(base.y + 2.0)),
-                galley.size() + vec2(14.0, 8.0),
+                pos2(x, (r.min.y - 22.0).max(base.y + 2.0)),
+                vec2(w, galley.size().y + 8.0),
             );
             painter.rect_filled(chip, cr(4), theme::toolbar_bg());
             painter.galley(chip.min + vec2(7.0, 4.0), galley, theme::text());
@@ -137,16 +147,35 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
     // 4. 十字准星
     if let (Some(c), None) = (view.cursor, view.selection) {
         let p = view.to_screen(base, c);
-        let line = Stroke::new(1.0, Color32::from_white_alpha(90));
-        painter.line_segment([pos2(full.min.x, p.y), pos2(full.max.x, p.y)], line);
-        painter.line_segment([pos2(p.x, full.min.y), pos2(p.x, full.max.y)], line);
+        // 双对比度：1px 黑描边 + 1px 白内芯，白底/深底壁纸都看得见。
+        let black = Stroke::new(1.0, Color32::from_black_alpha(150));
+        let white = Stroke::new(1.0, Color32::from_white_alpha(220));
+        for dy in [-1.0_f32, 1.0] {
+            painter.line_segment([pos2(full.min.x, p.y + dy), pos2(full.max.x, p.y + dy)], black);
+            painter.line_segment([pos2(p.x + dy, full.min.y), pos2(p.x + dy, full.max.y)], black);
+        }
+        painter.line_segment([pos2(full.min.x, p.y), pos2(full.max.x, p.y)], white);
+        painter.line_segment([pos2(p.x, full.min.y), pos2(p.x, full.max.y)], white);
     }
 
     // 5. 尺寸标签
     if view.show_size_label {
         if let Some(sel) = view.selection {
             let r = view.rect_to_screen(base, sel);
-            let text = format!("{} × {}", sel.w.round() as i32, sel.h.round() as i32);
+            let ratio = if view.shift {
+                Some(1.0)
+            } else {
+                view.aspect
+            };
+            let text = match ratio {
+                Some(r) => format!(
+                    "{} × {}  [{}]",
+                    sel.w.round() as i32,
+                    sel.h.round() as i32,
+                    padada_core::aspect::label(r)
+                ),
+                None => format!("{} × {}", sel.w.round() as i32, sel.h.round() as i32),
+            };
             widgets::paint_size_chip(
                 &painter,
                 pos2(r.min.x, (r.min.y - 24.0).max(base.y + 2.0)),
@@ -198,72 +227,165 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
     response
 }
 
-fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect, base: egui::Pos2, c: Pt) {
-    let size = vec2(150.0, 150.0 / view.zoom.max(2.0) * 2.2);
+/// 放大镜里一个源像素占的屏幕点数（至少 1pt）。
+fn loupe_cell(scale: f32, zoom: f32) -> f32 {
+    (scale * zoom).max(1.0)
+}
+
+fn draw_magnifier(
+    painter: &egui::Painter,
+    view: &OverlayView,
+    full: egui::Rect,
+    base: egui::Pos2,
+    c: Pt,
+) {
+    const VIEW: f32 = 144.0;
+    const BAR_H: f32 = 48.0;
+    let total = vec2(VIEW, VIEW + BAR_H);
     let mut origin = pos2(
         base.x + c.x * view.scale + 26.0,
         base.y + c.y * view.scale + 26.0,
     );
-    if origin.x + size.x > full.max.x - 8.0 {
-        origin.x = base.x + c.x * view.scale - size.x - 26.0;
+    if origin.x + total.x > full.max.x - 8.0 {
+        origin.x = base.x + c.x * view.scale - total.x - 26.0;
     }
-    if origin.y + size.y > full.max.y - 8.0 {
-        origin.y = base.y + c.y * view.scale - size.y - 26.0;
+    if origin.y + total.y > full.max.y - 8.0 {
+        origin.y = base.y + c.y * view.scale - total.y - 26.0;
     }
-    let rect = egui::Rect::from_min_size(origin, size);
+    origin.x = origin.x.clamp(full.min.x + 8.0, (full.max.x - total.x - 8.0).max(full.min.x + 8.0));
+    origin.y = origin.y.clamp(full.min.y + 8.0, (full.max.y - total.y - 8.0).max(full.min.y + 8.0));
+    let body = egui::Rect::from_min_size(origin, total);
+    let lens = egui::Rect::from_min_size(origin, vec2(VIEW, VIEW));
+    widgets::paint_elevation(painter, body, 8, widgets::Elevation::Float);
+    painter.rect_filled(body, cr(8), theme::bg_overlay_bar());
+    painter.rect_stroke(body, cr(8), Stroke::new(1.0, theme::border_popover()), egui::StrokeKind::Inside);
 
-    // 采样区域（物理像素）→ uv
-    let (iw, ih) = (view.image_size.0 as f32, view.image_size.1 as f32);
-    let half_w = size.x / view.scale / view.zoom / 2.0;
-    let half_h = size.y / view.scale / view.zoom / 2.0;
-    let u0 = ((c.x - half_w) / iw).clamp(0.0, 1.0);
-    let v0 = ((c.y - half_h) / ih).clamp(0.0, 1.0);
-    let u1 = ((c.x + half_w) / iw).clamp(0.0, 1.0);
-    let v1 = ((c.y + half_h) / ih).clamp(0.0, 1.0);
-
-    painter.rect_filled(rect.expand(2.0), cr(6), theme::toolbar_bg());
-    painter.image(
-        view.texture.id(),
-        rect,
-        egui::Rect::from_min_max(pos2(u0, v0), pos2(u1, v1)),
-        Color32::WHITE,
+    // 每个源像素画成一个小方块：NEAREST、不拉伸边缘；越界画棋盘格。
+    let cell = loupe_cell(view.scale, view.zoom);
+    let half = VIEW / 2.0 / cell;
+    let left = c.x - half;
+    let top = c.y - half;
+    let clip = painter.with_clip_rect(lens.shrink(1.0));
+    let start_x = left.floor() as i64;
+    let start_y = top.floor() as i64;
+    let cols = (VIEW / cell).ceil() as i64 + 2;
+    for row in 0..cols {
+        for col in 0..cols {
+            let sx = start_x + col;
+            let sy = start_y + row;
+            let x0 = lens.min.x + (sx as f32 - left) * cell;
+            let y0 = lens.min.y + (sy as f32 - top) * cell;
+            let r = egui::Rect::from_min_size(pos2(x0, y0), vec2(cell + 0.5, cell + 0.5));
+            if !r.intersects(lens) {
+                continue;
+            }
+            let color = if sx >= 0
+                && sy >= 0
+                && (sx as u32) < view.image.width()
+                && (sy as u32) < view.image.height()
+            {
+                let p = view.image.get_pixel(sx as u32, sy as u32).0;
+                Color32::from_rgba_unmultiplied(p[0], p[1], p[2], p[3])
+            } else if (sx + sy) & 1 == 0 {
+                theme::control_disabled()
+            } else {
+                theme::bg_popover()
+            };
+            clip.rect_filled(r, 0, color);
+        }
+    }
+    if cell >= 4.0 {
+        // 双色网格：白/深底都能看见（先白光后黑光叠成中性灰）。
+        let grid_white = Stroke::new(1.0, Color32::from_white_alpha(70));
+        let grid_black = Stroke::new(1.0, Color32::from_black_alpha(70));
+        let mut k = start_x as f32;
+        while k <= start_x as f32 + cols as f32 {
+            let x = lens.min.x + (k - left) * cell;
+            if x > lens.min.x && x < lens.max.x {
+                clip.line_segment([pos2(x, lens.min.y), pos2(x, lens.max.y)], grid_white);
+                clip.line_segment([pos2(x, lens.min.y), pos2(x, lens.max.y)], grid_black);
+            }
+            k += 1.0;
+        }
+        let mut k = start_y as f32;
+        while k <= start_y as f32 + cols as f32 {
+            let y = lens.min.y + (k - top) * cell;
+            if y > lens.min.y && y < lens.max.y {
+                clip.line_segment([pos2(lens.min.x, y), pos2(lens.max.x, y)], grid_white);
+                clip.line_segment([pos2(lens.min.x, y), pos2(lens.max.x, y)], grid_black);
+            }
+            k += 1.0;
+        }
+    }
+    let cx0 = lens.min.x + (c.x.floor() - left) * cell;
+    let cy0 = lens.min.y + (c.y.floor() - top) * cell;
+    let center = egui::Rect::from_min_size(pos2(cx0, cy0), vec2(cell, cell));
+    clip.rect_stroke(
+        center.expand(1.0),
+        0,
+        Stroke::new(1.0, Color32::from_black_alpha(200)),
+        egui::StrokeKind::Outside,
     );
-    painter.rect_stroke(rect, cr(4), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+    clip.rect_stroke(
+        center,
+        0,
+        Stroke::new(1.0, Color32::from_white_alpha(240)),
+        egui::StrokeKind::Inside,
+    );
 
-    // 中心准星
-    let ctr = rect.center();
-    painter.line_segment([pos2(ctr.x - 6.0, ctr.y), pos2(ctr.x + 6.0, ctr.y)], Stroke::new(1.0, Color32::from_white_alpha(200)));
-    painter.line_segment([pos2(ctr.x, ctr.y - 6.0), pos2(ctr.x, ctr.y + 6.0)], Stroke::new(1.0, Color32::from_white_alpha(200)));
-
-    // 颜色 / 坐标信息
-    let mut info = format!("{}×{}  {:.0},{:.0}", view.zoom.round(), view.zoom.round(), c.x, c.y);
-    if let Some(px) = view.pixel {
-        info = format!("#{:02X}{:02X}{:02X}", px.r(), px.g(), px.b());
-        let sw = egui::Rect::from_min_size(
-            rect.min + vec2(6.0, 6.0),
-            vec2(12.0, 12.0),
-        );
+    let bar = egui::Rect::from_min_size(pos2(origin.x, lens.max.y), vec2(VIEW, BAR_H));
+    let px = view.pixel;
+    let mut x = bar.min.x + 8.0;
+    if let Some(px) = px {
+        let sw = egui::Rect::from_min_size(pos2(x, bar.min.y + 8.0), vec2(12.0, 12.0));
         painter.rect_filled(sw, cr(2), px);
-        painter.rect_stroke(sw, cr(2), Stroke::new(1.0, Color32::from_white_alpha(120)), egui::StrokeKind::Inside);
+        painter.rect_stroke(sw, cr(2), Stroke::new(1.0, theme::border_input()), egui::StrokeKind::Inside);
+        x += 16.0;
+        widgets::text_ink_left(
+            painter,
+            egui::Rect::from_min_max(pos2(x, bar.min.y + 6.0), pos2(bar.max.x - 6.0, bar.min.y + 22.0)),
+            &format!("#{:02X}{:02X}{:02X}", px.r(), px.g(), px.b()),
+            theme::text_micro_mono(),
+            theme::text_primary(),
+            f32::INFINITY,
+        );
+        widgets::text_ink_right(
+            painter,
+            egui::Rect::from_min_max(pos2(x, bar.min.y + 6.0), pos2(bar.max.x - 6.0, bar.min.y + 22.0)),
+            &format!("{},{},{}", px.r(), px.g(), px.b()),
+            theme::text_micro_mono(),
+            theme::text_secondary(),
+            f32::INFINITY,
+        );
     }
-    let galley = painter.layout_no_wrap(info, FontId::proportional(11.0), theme::text());
-    let bar = egui::Rect::from_min_size(
-        pos2(rect.min.x, rect.max.y + 4.0),
-        galley.size() + vec2(12.0, 6.0),
-    );
-    painter.rect_filled(bar, cr(4), theme::toolbar_bg());
-    painter.galley(bar.min + vec2(6.0, 3.0), galley, theme::text());
-
-    // 十字对准提示（按墨迹居中）
-    widgets::text_ink_centered(
-        &painter,
-        egui::Rect::from_center_size(
-            pos2(rect.center().x, rect.min.y - 12.0),
-            vec2(24.0, 16.0),
-        ),
-        "◎",
-        FontId::proportional(10.0),
+    widgets::text_ink_left(
+        painter,
+        egui::Rect::from_min_max(pos2(bar.min.x + 8.0, bar.min.y + 24.0), pos2(bar.max.x - 34.0, bar.min.y + BAR_H - 2.0)),
+        &format!("({}, {})  {:.0}×", c.x.round() as i32, c.y.round() as i32, view.zoom),
+        theme::text_micro_mono(),
         theme::text_secondary(),
         f32::INFINITY,
     );
+    widgets::text_ink_right(
+        painter,
+        egui::Rect::from_min_max(pos2(bar.min.x + 8.0, bar.min.y + 24.0), pos2(bar.max.x - 6.0, bar.min.y + BAR_H - 2.0)),
+        tr(view.lang, "C 复制", "C Copy"),
+        theme::text_micro(),
+        theme::text_muted(),
+        f32::INFINITY,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loupe_cell_scales_with_zoom_and_never_below_one_point() {
+        assert_eq!(loupe_cell(2.0, 2.0), 4.0);
+        assert_eq!(loupe_cell(0.5, 8.0), 4.0);
+        assert_eq!(loupe_cell(1.0, 4.0), 4.0);
+        // 极小倍率也至少 1pt，避免零尺寸采样。
+        assert_eq!(loupe_cell(0.1, 1.0), 1.0);
+    }
 }
