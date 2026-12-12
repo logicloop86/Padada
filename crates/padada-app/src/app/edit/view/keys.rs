@@ -20,30 +20,26 @@ impl App {
         // 缩放一介入它就会和画布抢同一根边。要改截图范围按 Esc 回框选态。
         // （capture_resize_input 仍留给框选态使用。）
 
-        let (esc, enter, del) = ctx.input(|i| {
+        let (esc, enter, del) = ctx.input_mut(|i| {
             (
-                i.key_pressed(Key::Escape),
+                i.consume_key(egui::Modifiers::NONE, Key::Escape),
                 i.key_pressed(Key::Enter),
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
             )
         });
 
         let mut actions = frame.actions.clone();
-        // OCR 面板/钉住窗优先消费 Esc：先关面板，不要把整个应用藏掉。
-        if esc && (self.ocr_panel.is_some() || self.pinned_ocr.is_some()) {
-            if self.ocr_panel.is_some() {
-                self.ocr_panel = None;
-                self.ocr_panel_rect = None;
-            } else {
-                self.pinned_ocr = None;
-                self.pinned_ocr_rect = None;
-            }
+        // OCR 面板优先消费 Esc：先关面板，不要把整个应用藏掉。
+        if esc && self.ocr_panel.is_some() {
+            self.ocr_panel = None;
+            self.ocr_panel_rect = None;
             return None;
         }
-        // 任何 egui TextEdit 获得焦点时（OCR 面板等），编辑器快捷键一律让路，
-        // 否则输入 R/O/Delete 会同时切工具/删标注。
-        let text_focused = ctx.memory(|m| m.focused().is_some());
-        if self.text_editor.is_none() && !text_focused {
+        // 任何 egui 文本输入获得焦点时（OCR 面板、画布文字编辑器），
+        // 编辑器快捷键一律让路：输入 R/O/Delete/Enter/Space 不能同时切工具、
+        // 删标注、复制退出或触发抓手。
+        let text_input = ctx.egui_wants_keyboard_input();
+        if self.text_editor.is_none() && !text_input {
             // Space 临时抓手：按住平移，松开恢复当前工具。
             let space = ctx.input(|i| i.key_down(Key::Space));
             if space && !self.hand_tool {

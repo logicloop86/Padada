@@ -210,11 +210,10 @@ pub struct App {
     pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
     /// OCR 结果面板；None = 没有结果面板。
     pub(crate) ocr_panel: Option<crate::app::edit::ocr_panel::OcrPanel>,
-    /// 钉住的 OCR 文本块（独立浮动窗，不写入画布）。
-    pub(crate) pinned_ocr: Option<String>,
-    /// 上一帧 OCR 面板/钉住窗的屏幕矩形，用于把画布输入挡在外面。
+    /// 上一帧 OCR 面板的屏幕矩形，用于把画布输入挡在外面。
     pub(crate) ocr_panel_rect: Option<egui::Rect>,
-    pub(crate) pinned_ocr_rect: Option<egui::Rect>,
+    /// OCR 面板位置（自定义无标题栏窗口的拖动状态）。
+    pub(crate) ocr_panel_pos: Option<egui::Pos2>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
     pub(crate) translate_rx: Option<Receiver<Result<String, String>>>,
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
@@ -483,9 +482,8 @@ impl App {
             countdown_pending_capture: None,
             ocr_rx: None,
             ocr_panel: None,
-            pinned_ocr: None,
             ocr_panel_rect: None,
-            pinned_ocr_rect: None,
+            ocr_panel_pos: None,
             translate_rx: None,
             upload_rx: None,
             upload_provider: None,

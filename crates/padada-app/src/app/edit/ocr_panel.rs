@@ -1,76 +1,196 @@
-//! OCR 结果面板：可编辑文本、复制、钉住；钉住后是一个可拖动的浮动文本块。
+//! OCR 结果面板与钉住的文字块。
 //!
-//! 面板不抢焦点、不阻塞画布操作；只有点进文本框时才开始编辑。
+//! 面板是无标题栏的 padada 浮窗（主题色/自绘顶栏）；钉住的文字是独立的置顶子视口，
+//! 退出编辑后仍然驻留，可拖动、可单独关闭。两者都不写入画布，也不改变导出图。
 
 use crate::app::App;
-use egui::RichText;
+use egui::{Color32, RichText};
+use padada_ui::{theme, widgets};
 
 /// OCR 面板持有的可编辑文本。
 pub(crate) struct OcrPanel {
     pub(crate) text: String,
 }
 
+fn popover_frame() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(theme::bg_popover())
+        .stroke(egui::Stroke::new(1.0, theme::border_popover()))
+        .corner_radius(theme::cr(12))
+        .inner_margin(12.0)
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(60),
+        })
+}
+
 impl App {
     pub(crate) fn show_ocr_panel(&mut self, ctx: &egui::Context) {
         let lang = self.settings.lang;
+        let mut pos = self.ocr_panel_pos.unwrap_or_else(|| {
+            let full = ctx.content_rect();
+            egui::pos2(
+                (full.right() - 460.0 - 28.0).max(full.left() + 24.0),
+                (full.center().y - 160.0).max(full.top() + 24.0),
+            )
+        });
 
         let mut open = true;
         let mut close_clicked = false;
         let mut copy = false;
         let mut pin = false;
+        let mut panel_rect = None;
         if let Some(panel) = self.ocr_panel.as_mut() {
-            egui::Window::new(padada_core::i18n::tr(lang, "识别结果", "OCR result"))
+            let title = padada_core::i18n::tr(lang, "识别结果", "OCR result");
+            let count = format!(
+                "{} {}",
+                panel.text.chars().count(),
+                padada_core::i18n::tr(lang, "字", "chars")
+            );
+            let shown = egui::Window::new(title)
                 .id(egui::Id::unique("padada-ocr-panel"))
-                .default_size([440.0, 300.0])
-                .default_pos(ctx.content_rect().center() - egui::vec2(220.0, 150.0))
-                .resizable(true)
-                .collapsible(false)
-                .open(&mut open)
+                .title_bar(false)
+                .resizable(false)
+                .movable(false)
+                .current_pos(pos)
+                .default_size([460.0, 320.0])
+                .frame(popover_frame())
                 .show(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(220.0)
+                    let header = ui.horizontal(|ui| {
+                        let title_resp = ui.add(
+                            egui::Label::new(
+                                RichText::new(title)
+                                    .size(15.0)
+                                    .strong()
+                                    .color(theme::text_primary()),
+                            )
+                            .sense(egui::Sense::drag())
+                            .selectable(false),
+                        );
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(count)
+                                .size(12.0)
+                                .color(theme::text_secondary()),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("×")
+                                                .size(16.0)
+                                                .color(theme::text_secondary()),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    close_clicked = true;
+                                }
+                            },
+                        );
+                        title_resp
+                    });
+                    if header.inner.dragged() {
+                        pos += header.inner.drag_delta();
+                    }
+                    ui.add_space(8.0);
+                    let text_frame = egui::Frame::NONE
+                        .fill(theme::bg_input())
+                        .stroke(egui::Stroke::new(1.0, theme::border_input()))
+                        .corner_radius(theme::cr(6))
+                        .inner_margin(8.0);
+                    let text_resp = text_frame
                         .show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::multiline(&mut panel.text)
-                                    .desired_width(f32::INFINITY)
-                                    .desired_rows(8)
-                                    .hint_text(padada_core::i18n::tr(
-                                        lang,
-                                        "识别结果可编辑",
-                                        "Recognition text is editable",
-                                    )),
-                            );
-                        });
-                    ui.add_space(6.0);
+                            egui::ScrollArea::vertical()
+                                .max_height(190.0)
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::multiline(&mut panel.text)
+                                            .frame(egui::Frame::NONE)
+                                            .desired_width(f32::INFINITY)
+                                            .desired_rows(8)
+                                            .hint_text(padada_core::i18n::tr(
+                                                lang,
+                                                "识别结果可编辑",
+                                                "Recognition text is editable",
+                                            )),
+                                    )
+                                })
+                                .inner
+                        })
+                        .inner;
+                    let (stroke_w, stroke_color) = if text_resp.has_focus() {
+                        (1.5, theme::border_focus())
+                    } else {
+                        (1.0, theme::border_input())
+                    };
+                    ui.painter().rect_stroke(
+                        text_resp.rect,
+                        theme::cr(6),
+                        egui::Stroke::new(stroke_w, stroke_color),
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui
-                            .button(padada_core::i18n::tr(lang, "复制", "Copy"))
-                            .clicked()
+                        if widgets::button_enabled(
+                            ui,
+                            padada_core::i18n::tr(lang, "复制", "Copy"),
+                            widgets::ButtonVariant::Primary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
                         {
                             copy = true;
                         }
-                        if ui
-                            .button(padada_core::i18n::tr(lang, "钉住", "Pin"))
-                            .clicked()
+                        if widgets::button_enabled(
+                            ui,
+                            padada_core::i18n::tr(lang, "钉住", "Pin"),
+                            widgets::ButtonVariant::Secondary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
                         {
                             pin = true;
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(padada_core::i18n::tr(lang, "关闭", "Close"))
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if widgets::button_enabled(
+                                    ui,
+                                    padada_core::i18n::tr(lang, "关闭", "Close"),
+                                    widgets::ButtonVariant::Ghost,
+                                    widgets::ButtonSize::Sm,
+                                    true,
+                                )
                                 .clicked()
-                            {
-                                close_clicked = true;
-                            }
-                        });
+                                {
+                                    close_clicked = true;
+                                }
+                            },
+                        );
                     });
                 });
+            if let Some(inner) = shown {
+                panel_rect = Some(inner.response.rect);
+            }
         }
+        self.ocr_panel_rect = panel_rect;
+        self.ocr_panel_pos = Some(pos);
+
         if close_clicked {
             open = false;
+            ctx.request_repaint();
         }
         if !open {
             self.ocr_panel = None;
+            self.ocr_panel_rect = None;
         }
         if copy {
             if let Some(panel) = self.ocr_panel.as_ref() {
@@ -80,7 +200,11 @@ impl App {
                             "ocr copy chars={}",
                             panel.text.chars().count()
                         ));
-                        self.toast_copied(padada_core::i18n::tr(lang, "已复制识别文字", "OCR text copied"));
+                        self.toast_copied(padada_core::i18n::tr(
+                            lang,
+                            "已复制识别文字",
+                            "OCR text copied",
+                        ));
                     }
                     Err(e) => self.toast(format!(
                         "{}：{e}",
@@ -91,61 +215,13 @@ impl App {
         }
         if pin {
             if let Some(panel) = self.ocr_panel.take() {
-                self.pinned_ocr = Some(panel.text);
-                self.debug_log("ocr pinned text");
-                self.toast(padada_core::i18n::tr(lang, "已钉住识别文字", "OCR text pinned"));
-            }
-        }
-
-        // 钉住的文本块：独立的可拖动浮窗，不写入画布，不改变导出图。
-        if let Some(text) = self.pinned_ocr.clone() {
-            let mut pinned_open = true;
-            let mut pinned_close = false;
-            let mut pinned_copy = false;
-            egui::Window::new(padada_core::i18n::tr(lang, "已钉住的文字", "Pinned OCR text"))
-                .id(egui::Id::unique("padada-ocr-pinned"))
-                .default_pos(egui::pos2(140.0, 140.0))
-                .default_size([360.0, 200.0])
-                .resizable(true)
-                .collapsible(false)
-                .open(&mut pinned_open)
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-                        ui.label(RichText::new(&text).monospace());
-                    });
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(padada_core::i18n::tr(lang, "复制", "Copy"))
-                            .clicked()
-                        {
-                            pinned_copy = true;
-                        }
-                        if ui
-                            .button(padada_core::i18n::tr(lang, "关闭", "Close"))
-                            .clicked()
-                        {
-                            pinned_close = true;
-                        }
-                    });
-                });
-            if pinned_copy {
-                match padada_platform::clipboard::copy_text(&text) {
-                    Ok(()) => self.toast_copied(padada_core::i18n::tr(
-                        lang,
-                        "已复制识别文字",
-                        "OCR text copied",
-                    )),
-                    Err(e) => self.toast(format!(
-                        "{}：{e}",
-                        padada_core::i18n::tr(lang, "复制失败", "Copy failed")
-                    )),
+                let img = padada_core::export::text_card(&panel.text);
+                self.ocr_panel_rect = None;
+                self.pin_image(ctx, &img);
+                self.debug_log("ocr pinned text card");
+                if self.recorder.is_none() {
+                    self.go_hidden(ctx);
                 }
-            }
-            if pinned_close {
-                pinned_open = false;
-            }
-            if !pinned_open {
-                self.pinned_ocr = None;
             }
         }
     }
