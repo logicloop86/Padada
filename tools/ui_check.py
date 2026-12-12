@@ -22,6 +22,14 @@
     python3 tools/ui_check.py --skin light    # 浅色皮肤下检查
     python3 tools/ui_check.py --keep          # 检查完不关窗口
 
+平台
+----
+- macOS：Quartz 找窗口 + `screencapture -l` 截图，锚点按 760×560 逻辑点。
+- Windows：user32 `EnumWindows`/`GetWindowRect` 找窗口 + Pillow `ImageGrab` 截屏；
+  进程声明 per-monitor DPI aware（Pillow 按物理像素截屏），截图后按 `GetDpiForWindow`
+  用面积平均折回 760×560 逻辑点，锚点坐标直接复用。
+- 静态规则已拆到 `tools/ui_check_static.py`，任何平台都能单独跑。
+
 退出码 0 = 全过，1 = 有失败项。
 """
 
@@ -30,10 +38,20 @@ import os
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ui_check_platform
+import ui_check_static
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, "target/debug/padada")
+BIN = ui_check_platform.bin_path(ROOT)
+WORK_DIR = tempfile.gettempdir()
 
 # ---- 已验收的期望值（改布局就要同步改这里，并说明理由）----
 EXPECT_W, EXPECT_H = 760, 560
@@ -67,15 +85,6 @@ TB_BADGE_TEXT = (426, 430)      # 第 1 格角标文字 ink 上下沿（按墨�
 TB_ICON_INK = (16, 15)          # 第 1 格图标 ink 宽高
 
 
-def sh(cmd, **kw):
-    return subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True, text=True, **kw)
-
-
-def kill_app():
-    sh(["pkill", "-9", "-f", "target/debug/padada"])
-    time.sleep(0.6)
-
-
 def launch(tab, skin):
     # 启动时的自动提权会弹 UAC，把截图/测量脚本卡住；验收必须显式关闭。
     args = [BIN, "--settings", "--no-elevate", f"--tab={tab}"]
@@ -83,29 +92,6 @@ def launch(tab, skin):
         args.append(f"--skin={skin}")
     subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(3.5)
-
-
-def window_id():
-    from Quartz import (
-        CGWindowListCopyWindowInfo,
-        kCGNullWindowID,
-        kCGWindowListOptionOnScreenOnly,
-    )
-
-    for w in CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID):
-        if w.get("kCGWindowOwnerName", "") == "padada":
-            b = w["kCGWindowBounds"]
-            if b["Width"] > 700:
-                return w["kCGWindowNumber"], int(b["Width"]), int(b["Height"])
-    return None, 0, 0
-
-
-def shot(path):
-    wid, w, h = window_id()
-    if not wid:
-        raise SystemExit("没找到 padada 窗口，启动失败？")
-    sh(["screencapture", "-l", str(wid), "-o", path])
-    return w, h
 
 
 def median_patch(im, x, y, r=3):
@@ -207,14 +193,19 @@ def lum(c):
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
-def check_tab(tab, skin):
+def check_tab(tab, skin, backend):
     from PIL import Image
 
-    kill_app()
+    backend.kill()
     launch(tab, skin)
-    w, h = shot(f"/tmp/padada_check_{tab}_{skin or 'dark'}.png")
-    im = Image.open(f"/tmp/padada_check_{tab}_{skin or 'dark'}.png").convert("RGB")
+    path = os.path.join(WORK_DIR, f"padada_check_{tab}_{skin or 'dark'}.png")
+    w, h = backend.shot(path)
+    im = Image.open(path).convert("RGB")
     fails, rows = [], []
+    # ink 判定阈值保持 40：Windows 截图是 2x 物理像素折回逻辑点，细描边会淡一档，
+    # 但把阈值调低反而会把角标文字框量宽（实测 25 时 badge ink 421..436）。
+    # 因此「角标/图标 ink」两项在 Windows 上只作参考，精确值仍以 macOS 1x 截图为准。
+    ink_thr = 40
 
     def ok(name, cond, detail=""):
         rows.append(("PASS" if cond else "FAIL", name, detail))
@@ -388,7 +379,7 @@ def check_tab(tab, skin):
         bys = [] if skin not in (None, "dark") else [
             y
             for y in range(TB_GRID_TOP + 28, TB_GRID_TOP + 44)
-            if sum(1 for x in range(300, 329) if abs(lum(px[x, y]) - badge_bg) > 40) > 1
+            if sum(1 for x in range(300, 329) if abs(lum(px[x, y]) - badge_bg) > ink_thr) > 1
         ]
         ok(
             "角标文字 ink 居中",
@@ -401,13 +392,13 @@ def check_tab(tab, skin):
         iy = [] if skin not in (None, "dark") else [
             y
             for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
-            if any(abs(lum(px[x, y]) - tile_bg) > 40 for x in range(297, 331))
+            if any(abs(lum(px[x, y]) - tile_bg) > ink_thr for x in range(297, 331))
         ]
         ix = [] if skin not in (None, "dark") else [
             x
             for x in range(297, 331)
             if any(
-                abs(lum(px[x, y]) - tile_bg) > 40
+                abs(lum(px[x, y]) - tile_bg) > ink_thr
                 for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
             )
         ]
@@ -454,59 +445,7 @@ def check_tab(tab, skin):
 # 这种错误的可怕之处：界面只是"有点卡"，截图完全正常，肉眼验收必然漏过。
 # 所以把"谁可以在帧里调系统"写成静态断言。
 
-STATIC_SCAN_DIRS = ["crates/padada-app/src", "crates/padada-ui/src"]
-
-# (正则, 允许的文件名片段, 违规说明)
-STATIC_FORBIDDEN = [
-    (
-        r"\b(?:permission_states|permission_state)\s*\(",
-        {"permission_watch.rs"},
-        "授权查询是同步 XPC（实测 21.5ms/次），只许后台线程调，禁止进 UI 帧",
-    ),
-    (
-        r"\b(?:AXIsProcessTrusted|CGPreflightScreenCaptureAccess|AVCaptureDevice)\b",
-        set(),
-        "系统授权 API 只许固定在 macos/permission.rs，且只能经 PermissionWatch 调用",
-    ),
-    (
-        r"\bstd::thread::sleep\b",
-        set(),
-        "UI 帧内 sleep 会直接冻结窗口",
-    ),
-]
-
-
-def check_static_rules():
-    """扫描源码里的「帧内系统调用」。返回失败项名字列表。"""
-    import glob
-    import re as _re
-
-    fails = []
-    print("\n=== 静态规则 / 帧内禁止系统调用 ===")
-    for pat, ok_files, why in STATIC_FORBIDDEN:
-        rx = _re.compile(pat)
-        hits = []
-        for d in STATIC_SCAN_DIRS:
-            for f in glob.glob(os.path.join(ROOT, d, "**", "*.rs"), recursive=True):
-                base = os.path.basename(f)
-                if any(x in f for x in ok_files):
-                    continue
-                try:
-                    for i, line in enumerate(open(f, encoding="utf-8"), 1):
-                        # 注解掉 `//` 之后的部分：注释里点名这些 API 解释
-                        # "为什么不能这么写"是正当的，不许因此报错。
-                        code = line.split("//", 1)[0]
-                        if rx.search(code):
-                            hits.append(f"{os.path.relpath(f, ROOT)}:{i}")
-                except OSError:
-                    pass
-        name = why.split("（")[0][:20]
-        if hits:
-            fails.append(name)
-            print(f"  [FAIL] {name:22s} {'、'.join(hits[:4])}  ← {why}")
-        else:
-            print(f"  [PASS] {name:22s} 0 处")
-    return fails
+# 规则本体在 tools/ui_check_static.py；这里只负责调用，保证命令行与输出兼容。
 
 
 def main():
@@ -517,17 +456,19 @@ def main():
 
     if not os.path.exists(BIN):
         raise SystemExit("先 cargo build")
-    if sh(["pgrep", "-f", "padada"]).returncode == 0:
-        kill_app()
+    backend = ui_check_platform.get_backend()
+    print(f"=== ui_check · {backend.name} ===")
+    if backend.is_running():
+        backend.kill()
 
-    fails = check_static_rules()
+    fails = ui_check_static.scan(ROOT)
 
     tabs = ["general", "shortcuts", "toolbar"]
     for t in tabs:
-        fails += check_tab(t, a.skin)
+        fails += check_tab(t, a.skin, backend)
 
     if not a.keep:
-        kill_app()
+        backend.kill()
 
     print()
     if fails:

@@ -147,7 +147,8 @@
 
 ```bash
 ./target/debug/padada --settings --tab=toolbar --scroll=0 --bench   # 每 2 秒打一行
-python3 tools/ui_check.py                                          # 含静态规则扫描
+python3 tools/ui_check.py                                          # 截图锚点（macOS/Windows）
+python3 tools/ui_check_static.py                                   # 静态规则（任何平台）
 ```
 
 ## 性能优化路线（2026-12-11 立项）
@@ -360,6 +361,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 
 ## 推进记录
 
+- 2026-12-12（R3/R7：ui_check 跨平台，分支 `chore/ui-check-cross`）：`tools/ui_check.py` 拆为 `ui_check_platform.py`（找窗口/截图/结束进程）、`ui_check_static.py`（静态规则）与 `ui_check.py`（锚点比对，CLI/输出不变）。macOS 保留 Quartz + `screencapture -l` + `pkill`；Windows 用 user32 `EnumWindows`/`GetWindowRect` + Pillow `ImageGrab` + `taskkill`，DPI-unaware 下取到的就是 760×560 逻辑点。静态规则可在任何平台单独跑，`std::thread::sleep` 区分 UI 帧与后台线程（函数体含 spawn 自动放行；`pin_title_when_ready`、`main` 单实例重试按文件+函数允许）。Windows 实跑（200% DPI）：静态规则 3 项全过；深色三页只有 2 项 FAIL——侧栏第 7 行（已知 D14 基准偏差）与「格 1 图标 ink 宽 13 vs 16」（2x 折回逻辑点的量测精度，非渲染错误）；`--skin light` 只有 D14 与「内容面板上下边界」偏 5px（浅色描边对比度低）。布局锚点、配色层级、滚动条、工具栏预览、网格、皮肤切换在 Windows 均可用；只有 macOS 仍独有的是 Quartz 窗口级截图与 1x 精确 ink 量测。
 - 2026-12-12（正常软件行为对齐，分支 `fix/behavior-align`）：①侧栏「退出应用」改真退进程（`SettingsAction::QuitApp` → `quit_app()`，退出前落盘并等录制 MP4 finalize）；右上关闭钮与 Esc 仍隐藏到托盘，且都走 `on_close` 的 `icon_ready` 判定。②托盘删除双击绑定（第一下开菜单会吃掉第二下），单击/右键统一开菜单；kick 不再在 UI 线程 sleep 等窗口句柄。③根窗口按显隐切换 `WS_EX_TOOLWINDOW` + `ITaskbarList` 任务栏按钮：隐藏态不进任务栏 / Alt-Tab，打开设置/编辑/框选时恢复；`on_close` 兜底改为保持窗口打开 + toast；隐藏态入口只剩托盘菜单、重新启动应用（第二实例 show）与全局热键。④第二个实例叫醒窗口前判断 `WS_EX_TOPMOST`，置顶窗口不被降层。⑤`show_menu_bar_icon` 默认 false → true。测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 248 条全过。
 - 2026-12-10（拖动已画好的图形/线段卡顿）：根因是「移动既有标注」每帧都整图重烘。`Drag::MovingAnnotations` 每帧置 `preview_dirty`，而移动不会新增标注（`n == baked`、没有 pending 后缀），烘焙判定直接落到「现在重烘」：整图 tiny-skia 光栅 6.4ms（3072×1920）+ 8px 量化目标触发的整图 Triangle 重采样 134ms（2937×1652→2944×1656 实测；上采样到 3840×2400 实测 1041ms）+ 24MB 纹理上传，鼠标一动就是每帧百毫秒。新画标注不卡，是因为它走「空闲 150ms 再烘」。修法：拖动/旋转/缩放中的标注改由 UI 矢量叠加实时绘制，并从烘焙纹理里排除（`core::export::render_excluding`），只在手势开始/结束各烘一次；另把「8px 量化的目标与原生尺寸差 ≤8px」视为同一尺寸，不再为这几像素白卡一百多毫秒。回归断言：`render_excluding` 3 条 + 烘焙判定 5 条 + 拖拽 id 2 条 + 叠加层顺序 3 条。`cargo test --workspace` 全过、`cargo check --workspace` 0 warning。
 - 2026-12-07：设置侧栏改为拍嗒自己的菜单（7 项、自绘线标、顶栏产品名 + 关闭）。未实现的录制/图床/文字识别/翻译/权限不再出现在菜单里，页面代码仍可用 `--tab=` 打开。设置窗改为不透明，框选与编辑去掉空转 60fps 重绘。
