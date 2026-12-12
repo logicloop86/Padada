@@ -324,6 +324,14 @@ impl App {
                                         }
                                     }
                                 }
+                                if let Some(a) = id.and_then(|id| doc.get_mut(id)) {
+                                    if tool.is_mosaic_family() {
+                                        a.block = self.block;
+                                    }
+                                    if tool == Tool::Magnifier {
+                                        a.zoom = self.magnifier_zoom;
+                                    }
+                                }
                                 self.active_id = id;
                             }
                         }

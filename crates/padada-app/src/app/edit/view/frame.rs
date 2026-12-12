@@ -335,7 +335,11 @@ impl App {
                 })
             },
             // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
-            frame_editable: false,
+            // 未选中标注时保留 8 手柄微调选区；拖动草稿或已松开时显示手柄。
+            frame_editable: self.selected.is_none()
+                && self.multi.is_empty()
+                && self.text_editor.is_none()
+                && !self.hand_tool,
             image_size,
             capture_drag: drag_preview,
             canvas_offset: self.canvas_offset,
@@ -343,11 +347,14 @@ impl App {
             hand_tool: self.hand_tool,
             preferred_rect: capture_rect,
             frame_rect,
+            frame_crop: self.frame_crop,
             toolbar: &self.settings.toolbar,
             tool: self.tool,
             color: self.color,
             width: self.width,
             font_size: self.font_size,
+            block: self.block,
+            magnifier_zoom: self.magnifier_zoom,
             filled: self.filled,
             dash: self.dash,
             bold: self.bold,

@@ -97,6 +97,16 @@ impl App {
                     }
                     self.restyle_selected(|a| a.width = w);
                 }
+                EditorAction::Block(b) => {
+                    self.block = b;
+                    self.restyle_selected(|a| a.block = b);
+                    self.preview_dirty = true;
+                }
+                EditorAction::MagnifierZoom(z) => {
+                    self.magnifier_zoom = z;
+                    self.restyle_selected(|a| a.zoom = z);
+                    self.preview_dirty = true;
+                }
                 EditorAction::FontSize(f) => {
                     self.font_size = f;
                     // 字号也按工具记：文字/序号各用各的字号。

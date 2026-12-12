@@ -32,8 +32,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let (image_rect, spx) = vp.canvas_rect(view.preferred_rect, view.image_size, full);
     // 拖选区时虚线框跟指针走，截图本身留在 image_rect。
     let selection_frame = view
-        .frame_rect
-        .map(|r| r.translate(view.canvas_offset))
+        .frame_crop
+        .map(|r| {
+            ERect::from_min_max(
+                pos2(image_rect.min.x + r.x * spx, image_rect.min.y + r.y * spx),
+                pos2(
+                    image_rect.min.x + r.right() * spx,
+                    image_rect.min.y + r.bottom() * spx,
+                ),
+            )
+        })
+        .or_else(|| view.frame_rect.map(|r| r.translate(view.canvas_offset)))
         .unwrap_or(image_rect);
     // 手形按在选区窗口上是改选区，不是把整张图拖走。
     // 整图平移只留给工具栏上的手形按钮，以及选区外面的空白。
@@ -52,6 +61,10 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     }
 
     let full_uv = ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    // D19：缩放 <100% 时画布外统一压暗，别露出 window_bg 让人误认成桌面。
+    if image_rect.width() < full.width() - 2.0 || image_rect.height() < full.height() - 2.0 {
+        painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
+    }
     if let Some(drag) = &view.capture_drag {
         painter.image(drag.frozen.id(), image_rect, drag.uv, Color32::WHITE);
         if let Some(original) = drag.original_preview_rect {
@@ -65,10 +78,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     if view.preferred_rect.is_some() {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
         // 拖动选区时这套外观跟虚线框走，不跟停在原地的截图走。
-        crate::widgets::paint_selection_border(&painter, selection_frame);
-        // 编辑态不画手柄：CapCap 的编辑器里手柄只给「移动标注」，没有「拖框重裁」。
+        // 全屏时边框内缩 1.5px，否则会被屏幕边裁掉（D19）。
+        let frame_visual = if selection_frame.width() >= full.width() - 3.0
+            && selection_frame.height() >= full.height() - 3.0
+        {
+            selection_frame.shrink(1.5)
+        } else {
+            selection_frame
+        };
+        crate::widgets::paint_selection_border(&painter, frame_visual);
         if view.frame_editable {
-            crate::widgets::paint_selection_handles(&painter, selection_frame);
+            crate::widgets::paint_selection_handles(&painter, frame_visual);
         }
         let text = format!("{} × {}", view.image_size.0, view.image_size.1);
         crate::widgets::paint_size_chip(
@@ -360,6 +380,38 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                     theme::text_secondary(),
                     f32::INFINITY,
                 );
+            } else if effective_tool.is_mosaic_family() {
+                let val = slider_value(ui, slider_rect, view.block, 4.0, 32.0, Id::unique("mosaic-block"));
+                if (val - view.block).abs() > 0.01 {
+                    actions.push(EditorAction::Block(val));
+                }
+                widgets::text_ink_left(
+                    &painter,
+                    ERect::from_min_size(
+                        pos2(sx + 92.0, style_bar.center().y - 8.0),
+                        vec2(48.0, 16.0),
+                    ),
+                    &tr(view.lang, "块", "Block"),
+                    FontId::proportional(11.0),
+                    theme::text_secondary(),
+                    f32::INFINITY,
+                );
+            } else if effective_tool == Tool::Magnifier {
+                let val = slider_value(ui, slider_rect, view.magnifier_zoom, 1.5, 8.0, Id::unique("magnifier-zoom"));
+                if (val - view.magnifier_zoom).abs() > 0.01 {
+                    actions.push(EditorAction::MagnifierZoom(val));
+                }
+                widgets::text_ink_left(
+                    &painter,
+                    ERect::from_min_size(
+                        pos2(sx + 92.0, style_bar.center().y - 8.0),
+                        vec2(48.0, 16.0),
+                    ),
+                    &format!("{:.1}×", view.magnifier_zoom),
+                    FontId::proportional(11.0),
+                    theme::text_secondary(),
+                    f32::INFINITY,
+                );
             } else {
                 let val = slider_value(ui, slider_rect, view.width, 1.0, 16.0, Id::unique("width"));
                 if (val - view.width).abs() > 0.01 {
@@ -646,6 +698,28 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         painter.rect_filled(chip, cr(8), theme::toolbar_bg());
         painter.rect_stroke(chip, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
         painter.galley(chip.min + vec2(12.0, 7.0), galley, theme::text());
+    }
+
+    // 统一光标：画布内十字/移动/手形；工具栏等控件保留各自指针。
+    if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
+        let over_controls = bar.contains(p)
+            || bars.action.is_some_and(|r| r.contains(p))
+            || bars.style.is_some_and(|r| r.contains(p))
+            || bars.palette.is_some_and(|r| r.contains(p));
+        if !over_controls && image_rect.contains(p) {
+            let cursor = if view.hand_tool {
+                if ui.input(|i| i.pointer.primary_down()) {
+                    egui::CursorIcon::Grabbing
+                } else {
+                    egui::CursorIcon::Grab
+                }
+            } else if view.tool == Tool::Select && view.hover_bounds.is_some() {
+                egui::CursorIcon::Move
+            } else {
+                egui::CursorIcon::Crosshair
+            };
+            ui.ctx().set_cursor_icon(cursor);
+        }
     }
 
     EditorFrame {

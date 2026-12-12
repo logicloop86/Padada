@@ -112,6 +112,10 @@ pub struct App {
     pub(crate) hand_tool: bool,
     /// Space 临时抓手：只由空格按下置位，松开时若仍是它置的就复位。
     pub(crate) space_hand: bool,
+    pub(crate) block: f32,
+    pub(crate) magnifier_zoom: f32,
+    /// 编辑态拖选区手柄时的草稿矩形（图片坐标）。
+    pub(crate) frame_crop: Option<Rect>,
     pub(crate) tool: Tool,
     /// 当前样式条生效的颜色（始终等于当前工具那份 `tool_styles`，除非正在预览选中标注的样式）。
     pub(crate) color: Color32,
@@ -406,6 +410,9 @@ impl App {
             canvas_zoom: 1.0,
             hand_tool: false,
             space_hand: false,
+            block: 10.0,
+            magnifier_zoom: 2.0,
+            frame_crop: None,
             active_id: None,
             selected: None,
             hover: None,

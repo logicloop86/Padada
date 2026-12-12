@@ -74,6 +74,11 @@ pub enum Drag {
         handle: usize,
         original: Rect,
     },
+    /// 编辑态未选中标注时，拖选区 8 手柄微调范围；松手裁进文档撤销栈。
+    ResizingFrame {
+        handle: usize,
+        original: Rect,
+    },
     /// 只移动画布在视口中的位置，文档及截图坐标保持原样。
     PanningCanvas {
         grab: egui::Pos2,
