@@ -164,12 +164,24 @@ pub fn text_field_at_error(
 }
 
 /// 搜索框：左侧放大镜、有字时右侧一键清空 ×，聚焦环与普通输入一致。
+/// 搜索框文字内区：默认 +2pt 行盒补偿；侧栏另加 text_dy=3。
+fn search_inner_rect(rect: Rect, clear: bool, text_dy: f32) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.min.x + 26.0, rect.min.y + 3.0 + text_dy),
+        pos2(
+            rect.max.x - if clear { 26.0 } else { 8.0 },
+            rect.max.y + 1.0 + text_dy,
+        ),
+    )
+}
+
 pub fn search_field_at(
     ui: &mut Ui,
     id: &str,
     value: &mut String,
     rect: Rect,
     hint: &str,
+    text_dy: f32,
 ) -> bool {
     ui.painter()
         .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
@@ -183,11 +195,7 @@ pub fn search_field_at(
         Stroke::new(1.2, icon),
     );
     let clear = !value.is_empty();
-    // 文字相对放大镜低 2pt（行盒与 ink 的偏差），整体下移但不出框。
-    let inner = Rect::from_min_max(
-        pos2(rect.min.x + 26.0, rect.min.y + 3.0),
-        pos2(rect.max.x - if clear { 26.0 } else { 8.0 }, rect.max.y + 1.0),
-    );
+    let inner = search_inner_rect(rect, clear, text_dy);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(inner)
@@ -398,5 +406,20 @@ mod border_tests {
         assert_eq!(input_border(true, false), (1.5, theme::border_focus()));
         assert_eq!(input_border(false, true), (1.5, theme::danger_fg()));
         assert_eq!(input_border(true, true), (1.5, theme::danger_fg()));
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_search_bias_moves_text_down_three_points() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(200.0, 26.0));
+        let base = search_inner_rect(rect, false, 0.0);
+        let biased = search_inner_rect(rect, false, 3.0);
+        assert!((biased.center().y - base.center().y - 3.0).abs() < 0.001);
+        assert!((base.center().y - rect.center().y - 2.0).abs() < 0.001);
+        assert_eq!(base.height(), biased.height(), "内区高度保持不变");
     }
 }
