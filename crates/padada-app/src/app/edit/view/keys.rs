@@ -29,7 +29,21 @@ impl App {
         });
 
         let mut actions = frame.actions.clone();
-        if self.text_editor.is_none() {
+        // OCR 面板/钉住窗优先消费 Esc：先关面板，不要把整个应用藏掉。
+        if esc && (self.ocr_panel.is_some() || self.pinned_ocr.is_some()) {
+            if self.ocr_panel.is_some() {
+                self.ocr_panel = None;
+                self.ocr_panel_rect = None;
+            } else {
+                self.pinned_ocr = None;
+                self.pinned_ocr_rect = None;
+            }
+            return None;
+        }
+        // 任何 egui TextEdit 获得焦点时（OCR 面板等），编辑器快捷键一律让路，
+        // 否则输入 R/O/Delete 会同时切工具/删标注。
+        let text_focused = ctx.memory(|m| m.focused().is_some());
+        if self.text_editor.is_none() && !text_focused {
             // Space 临时抓手：按住平移，松开恢复当前工具。
             let space = ctx.input(|i| i.key_down(Key::Space));
             if space && !self.hand_tool {
