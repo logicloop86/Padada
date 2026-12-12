@@ -704,3 +704,21 @@ impl App {
 mod persist;
 
 use persist::{default_record_dir, user_path_label};
+
+#[cfg(test)]
+mod hotkey_record_tests {
+    use super::*;
+    use padada_core::shortcut::{Trigger, MOD_WIN};
+
+    #[test]
+    fn double_win_tap_is_recorded_from_platform_hook() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.pending_mod_tap = Some(MOD_WIN);
+        assert_eq!(
+            app.double_mod_record(&ctx),
+            Some(Trigger::DoubleMod(MOD_WIN))
+        );
+        assert!(app.pending_mod_tap.is_none(), "录制后应消费掉 tap");
+    }
+}
