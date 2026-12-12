@@ -99,16 +99,27 @@ impl App {
                     }
                     ui.add_space(6.0);
                     // 源文只读摘要，避免长选区把面板撑爆。
-                    let src: String = panel.source.chars().take(220).collect();
-                    ui.label(
-                        RichText::new(src)
+                    let mut lines: Vec<&str> = panel.source.lines().take(2).collect();
+                    if panel.source.lines().count() > 2 {
+                        lines.push("…");
+                    }
+                    let src: String = lines.join("
+").chars().take(160).collect();
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{}：{}",
+                                padada_core::i18n::tr(lang, "原文", "Source"),
+                                src
+                            ))
                             .size(12.0)
                             .color(theme::text_secondary()),
+                        )
+                        .wrap(),
                     );
                     ui.add_space(6.0);
                     let text_frame = egui::Frame::NONE
                         .fill(theme::bg_input())
-                        .stroke(egui::Stroke::new(1.0, theme::border_input()))
                         .corner_radius(theme::cr(6))
                         .inner_margin(8.0);
                     let text_resp = text_frame

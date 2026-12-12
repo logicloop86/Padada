@@ -41,34 +41,45 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         (rect, p)
     };
 
-    // ---------------- 目标语言卡 ----------------
+    // ---------------- 目标语言卡（9 项下拉） ----------------
     {
         let (rect, p) = card(ui, 56.0);
         widgets::text_ink_left(
             &p,
             Rect::from_min_max(
-                pos2(rect.min.x + PAD_X, rect.min.y + 14.0),
-                pos2(rect.max.x - 260.0, rect.min.y + 34.0),
+                pos2(rect.min.x + PAD_X, rect.center().y - 10.0),
+                pos2(rect.max.x - 180.0, rect.center().y + 10.0),
             ),
             tr(lang, "目标语言", "Target language"),
             theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
-        let opts = padada_core::translate::TargetLang::ALL;
-        let bw = 58.0;
-        let gap = 6.0;
-        let total = bw * opts.len() as f32 + gap * (opts.len() as f32 - 1.0);
-        let mut x = rect.max.x - 14.0 - total;
-        let mut target = view.settings.translate.target_lang;
-        for opt in opts {
-            let br = Rect::from_min_size(pos2(x, rect.center().y - 12.0), vec2(bw, 24.0));
-            if widgets::ih_button(ui, br, opt.label(lang), target == opt) {
-                target = opt;
-                view.settings.translate.target_lang = opt;
-                actions.push(SettingsAction::TranslateChanged);
-            }
-            x += bw + gap;
+        let field = Rect::from_min_max(
+            pos2(rect.max.x - 154.0, rect.min.y + 16.0),
+            pos2(rect.max.x - 14.0, rect.min.y + 40.0),
+        );
+        let picked = view.settings.translate.target_lang;
+        let next = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "tr-target-lang",
+                    field.width(),
+                    &picked,
+                    &padada_core::translate::TargetLang::ALL,
+                    |t| t.label(lang).to_owned(),
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            })
+            .inner;
+        if let Some(next) = next {
+            view.settings.translate.target_lang = next;
+            actions.push(SettingsAction::TranslateChanged);
         }
         ui.add_space(GAP);
     }

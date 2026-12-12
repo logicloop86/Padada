@@ -142,7 +142,7 @@ impl App {
             Ok(Err(e)) => {
                 self.translate_rx = None;
                 self.debug_log(&format!("translate fail {e}"));
-                self.toast(format!("翻译失败：{e}"));
+                self.toast(translate_error_summary(&e));
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(80));
@@ -153,6 +153,26 @@ impl App {
             }
         }
     }
+}
+
+/// 失败 Toast 只给 1 行分类提示；完整 URL/错误码进诊断日志，避免顶出 Toast 框。
+fn translate_error_summary(err: &str) -> String {
+    let msg = if err.contains("鉴权失败") {
+        "API Key 无效或未授权"
+    } else if err.contains("请求限流") {
+        "请求过于频繁，请稍后再试"
+    } else if err.contains("超时") {
+        "翻译请求超时，请检查网络"
+    } else if err.contains("网络错误") {
+        "网络无法连接，请检查接口地址/网络"
+    } else if err.contains("内容错误") {
+        "翻译内容无效或为空"
+    } else if err.contains("服务端错误") {
+        "翻译服务暂时不可用，请稍后重试"
+    } else {
+        "翻译失败，请稍后重试"
+    };
+    format!("翻译失败：{msg}")
 }
 
 /// 词典模式只对单个英文词/缩略词生效；整句仍走普通翻译。
@@ -178,5 +198,38 @@ mod tests {
         assert!(!is_dictionary_query("hello world"));
         assert!(!is_dictionary_query("你好"));
         assert!(!is_dictionary_query(""));
+    }
+}
+
+#[cfg(test)]
+mod error_summary_tests {
+    use super::translate_error_summary;
+
+    #[test]
+    fn failure_toast_is_short_and_classified() {
+        assert_eq!(
+            translate_error_summary("网络错误：http://127.0.0.1:1/x Connection refused"),
+            "翻译失败：网络无法连接，请检查接口地址/网络"
+        );
+        assert_eq!(
+            translate_error_summary("鉴权失败（HTTP 401）：bad key"),
+            "翻译失败：API Key 无效或未授权"
+        );
+        assert_eq!(
+            translate_error_summary("请求限流（HTTP 429）"),
+            "翻译失败：请求过于频繁，请稍后再试"
+        );
+        assert_eq!(
+            translate_error_summary("超时：timed out"),
+            "翻译失败：翻译请求超时，请检查网络"
+        );
+        assert_eq!(
+            translate_error_summary("服务端错误（HTTP 503）"),
+            "翻译失败：翻译服务暂时不可用，请稍后重试"
+        );
+        assert_eq!(
+            translate_error_summary("内容错误：响应里没有翻译结果"),
+            "翻译失败：翻译内容无效或为空"
+        );
     }
 }

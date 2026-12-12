@@ -197,12 +197,22 @@ fn parse_deeplx(json: &serde_json::Value) -> Result<String, PlatformError> {
 }
 
 /// 目标语言 + 普通翻译/词典模式提示词。
+fn language_name(code: &str) -> &'static str {
+    match code {
+        "zh" => "Simplified Chinese",
+        "en" => "English",
+        "ja" => "Japanese",
+        "ko" => "Korean",
+        "fr" => "French",
+        "de" => "German",
+        "es" => "Spanish",
+        "ru" => "Russian",
+        _ => "English",
+    }
+}
+
 fn prompt(target: &str, text: &str, dictionary: bool) -> String {
-    let lang = if target == "zh" {
-        "Simplified Chinese"
-    } else {
-        "English"
-    };
+    let lang = language_name(target);
     if dictionary {
         format!(
             "Act as a dictionary. For the word/phrase below, return plain text with: \
@@ -332,6 +342,22 @@ mod tests {
         assert!(classify_http(418, "").starts_with("HTTP 418"));
         assert!(classify_transport("Connection timed out").starts_with("超时"));
         assert!(classify_transport("dns lookup failed").starts_with("网络错误"));
+    }
+
+    #[test]
+    fn prompt_uses_the_requested_language_name() {
+        for (code, name) in [
+            ("zh", "Simplified Chinese"),
+            ("en", "English"),
+            ("ja", "Japanese"),
+            ("ko", "Korean"),
+            ("fr", "French"),
+            ("de", "German"),
+            ("es", "Spanish"),
+            ("ru", "Russian"),
+        ] {
+            assert!(prompt(code, "hello", false).contains(name));
+        }
     }
 
     #[test]

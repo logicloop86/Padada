@@ -106,7 +106,6 @@ impl App {
                     ui.add_space(8.0);
                     let text_frame = egui::Frame::NONE
                         .fill(theme::bg_input())
-                        .stroke(egui::Stroke::new(1.0, theme::border_input()))
                         .corner_radius(theme::cr(6))
                         .inner_margin(8.0);
                     let text_resp = text_frame
