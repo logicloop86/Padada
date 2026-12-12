@@ -6,7 +6,7 @@ use padada_ui::map::ImageMap;
 use padada_ui::overlay::{self, OverlayView};
 use padada_ui::tex;
 use padada_ui::theme;
-use egui::{Color32, Context, Key, Ui};
+use egui::{Context, Key, Ui};
 
 use super::{App, Drag, Mode};
 
@@ -521,7 +521,7 @@ impl App {
         let pixel = cursor.and_then(|c| {
             frozen
                 .get_pixel_checked(c.x.max(0.0) as u32, c.y.max(0.0) as u32)
-                .map(|p| Color32::from_rgb(p[0], p[1], p[2]))
+                .map(|p| theme::to_color([p[0], p[1], p[2], 255]))
         });
 
         let view = OverlayView {

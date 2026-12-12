@@ -1,7 +1,7 @@
 //! 输入与模板控件：跳转行、模板输入框、预览行、变量胶囊。
 
 use egui::{
-    pos2, vec2, Align2, Color32, Rect, Response, Sense, Stroke, Ui,
+    pos2, vec2, Color32, Rect, Response, Sense, Stroke, Ui,
 };
 
 use crate::theme::{self, cr};
@@ -28,7 +28,7 @@ pub fn row_link(
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let p = ui.painter();
 
-    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_link_medium(), theme::text());
+    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_body_medium(), theme::text());
     p.galley(
         pos2(
             rect.min.x + ROW_PAD,
@@ -39,7 +39,7 @@ pub fn row_link(
     );
 
     if let Some((text, fg, bg)) = badge {
-        let g = p.layout_no_wrap(text.to_owned(), theme::text_tiny(), fg);
+        let g = p.layout_no_wrap(text.to_owned(), theme::text_micro(), fg);
         // 左右各 12：真机徽章 360..387（宽 28），文字 ink 365..380。
         let w = g.size().x + 12.0;
         const BADGE_H: f32 = 17.0;
@@ -52,15 +52,19 @@ pub fn row_link(
             vec2(w, BADGE_H),
         );
         p.rect_filled(brect, cr(4), bg);
-        p.text(brect.center(), Align2::CENTER_CENTER, text, theme::text_tiny(), fg);
+        text_ink_centered(p, brect, text, theme::text_micro(), fg, f32::INFINITY);
     }
 
-    p.text(
-        pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY + dy),
-        Align2::LEFT_CENTER,
+    text_ink_left(
+        p,
+        Rect::from_min_size(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY + dy - 8.0),
+            vec2(rect.width() - ROW_PAD, 16.0),
+        ),
         subtitle,
-        theme::text_link_sub(),
-        theme::text_dim(),
+        theme::text_sub(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 
     // 右侧 ">"：两条短线。颜色比正文暗一档，用 mix 从主题派生，换肤自动跟随。
@@ -102,7 +106,7 @@ pub fn text_field(ui: &mut Ui, id: &str, value: &mut String, width: f32) -> bool
 /// 单行模板输入框（绝对定位版）：同一份绘制/交互实现，供已知矩形的行使用。
 pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> bool {
     ui.painter()
-        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::field_bg());
+        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
     let inner = rect.shrink2(vec2(crate::layout::files::FIELD_PAD_X, 0.0));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -113,7 +117,7 @@ pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> b
         .id(ui.scope_id().with(id))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .font(theme::text_mono(11.0))
+        .font(theme::text_caption_mono())
         .text_color(theme::text())
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child)
@@ -143,7 +147,7 @@ pub fn row_template(
             pos2(rect.min.x + pad + 200.0, rect.min.y + 33.0),
         ),
         title,
-        theme::text_link_regular(),
+        theme::text_body(),
         theme::text(),
         f32::INFINITY,
     );
@@ -195,7 +199,7 @@ pub fn preview_text(ui: &mut Ui, text: &str, dx: f32, h: f32) {
 pub fn chip(ui: &mut Ui, id: &str, label: &str) -> bool {
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), theme::text_link_sub(), theme::text());
+        .layout_no_wrap(label.to_owned(), theme::text_sub(), theme::text());
     let w = galley.size().x + crate::layout::files::CHIP_PAD_X;
     let (rect, resp) = ui.allocate_exact_size(
         vec2(w, crate::layout::files::CHIP_H),
@@ -213,7 +217,7 @@ pub fn chip(ui: &mut Ui, id: &str, label: &str) -> bool {
         ui.painter(),
         rect,
         label,
-        theme::text_link_sub(),
+        theme::text_sub(),
         theme::text(),
         f32::INFINITY,
     );
@@ -237,7 +241,7 @@ pub fn row_chips(
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + pad, rect.min.y), pos2(rect.min.x + pad + 120.0, rect.max.y)),
         title,
-        theme::text_link_regular(),
+        theme::text_body(),
         theme::text(),
         f32::INFINITY,
     );
@@ -249,7 +253,7 @@ pub fn row_chips(
     for (var, label) in items.iter().rev() {
         let galley = ui
             .painter()
-            .layout_no_wrap((*label).to_owned(), theme::text_link_sub(), theme::text());
+            .layout_no_wrap((*label).to_owned(), theme::text_sub(), theme::text());
         let w = galley.size().x + crate::layout::files::CHIP_PAD_X;
         let r = Rect::from_min_size(pos2(right - w, cy - h_chip * 0.5), vec2(w, h_chip));
         let resp = ui.interact(r, row_id.with(*var), Sense::click());
@@ -260,7 +264,7 @@ pub fn row_chips(
         };
         ui.painter()
             .rect_filled(r, cr(crate::layout::control::RADIUS), bg);
-        text_ink_centered(ui.painter(), r, label, theme::text_link_sub(), theme::text(), f32::INFINITY);
+        text_ink_centered(ui.painter(), r, label, theme::text_sub(), theme::text(), f32::INFINITY);
         if resp.clicked() {
             clicked = Some(*var);
         }

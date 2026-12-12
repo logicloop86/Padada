@@ -187,7 +187,7 @@ pub fn paint_tile(
     );
     let color = match item.tint_role() {
         padada_core::toolbar::IconRole::Danger => theme::danger(),
-        padada_core::toolbar::IconRole::Accent => theme::accent(),
+        padada_core::toolbar::IconRole::Accent => theme::capture_accent(),
         padada_core::toolbar::IconRole::Normal => theme::tool_icon(),
     };
     tool_icons::paint(p, icon_rect, item, color, fill);
@@ -223,7 +223,7 @@ pub fn paint_tile(
         p,
         badge,
         &fitted(&shortcut, badge.width() - 4.0),
-        theme::text_badge(),
+        theme::text_micro_mono(),
         theme::tool_badge_text(),
         badge.width() - 4.0,
     );

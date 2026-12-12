@@ -13,7 +13,7 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
     let reveal = tr(lang, "显示", "Show");
 
     // 本页三张卡都比其它页窄 17px（真机右沿 706）
-    let card_w = ui.available_width() - crate::layout::files::CARD_INSET;
+    let card_w = crate::layout::grid::card_width(ui.available_width());
     widgets::card_w(ui, card_w, |ui| {
         widgets::group_label(ui, tr(lang, "保存路径", "Save location"));
         widgets::sep(ui);

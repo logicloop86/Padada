@@ -26,9 +26,8 @@ pub const C2_SUB_DY: f32 = 38.5;
 pub const C2_SEP_DY: f32 = 66.0;
 pub const C2_SIZE_DY: f32 = 84.5;
 pub const C2_SLIDER_DY: f32 = 109.5;
-/// 卡宽裁减：真机这一页卡右沿 706（宽 434），比其它页的 451 窄 17。
-pub const CARD_WIDTH_TRIM: f32 = 17.0;
-/// 插图左右缩进（真机 286..692，相对卡沿 14）。
+// Step 1 后卡片外沿统一 724，本页不再单独裁宽。
+/// 插图左右缩进（旧真机 286..692，相对卡沿 14）。
 pub const PREVIEW_PAD: f32 = 14.0;
 pub const C2_PREVIEW_TOP: f32 = 127.0;
 pub const C2_PREVIEW_H: f32 = 120.0;
@@ -45,18 +44,14 @@ pub const TOGGLE_DY: f32 = 29.5;
 
 /// 预览插图：浅色渐变底 + 一枚带投影的小窗口
 pub const PREVIEW_RADIUS: u8 = 6;
-/// 渐变两端（上、下）
-pub const PREVIEW_TOP: (u8, u8, u8) = (201, 209, 223);
-pub const PREVIEW_BOTTOM: (u8, u8, u8) = (172, 179, 195);
 /// 小窗口（相对预览区左上）
 pub const WIN_X: f32 = 100.0;
 pub const WIN_Y: f32 = 26.0;
 pub const WIN_W: f32 = 208.0;
 pub const WIN_H: f32 = 63.0;
 pub const WIN_RADIUS: u8 = 6;
-/// 窗口标题栏高度与底色（真机：上 15px 是 #F1F1F1，下面是纯白，中间没有分隔线）
+/// 窗口标题栏高度
 pub const WIN_BAR_H: f32 = 15.0;
-pub const WIN_BAR: (u8, u8, u8) = (241, 241, 241);
 /// 窗口左上角三个红绿灯：直径、间距、距窗口左/上
 // 真机三枚灯 ⌀7、中心距 11.5，红心 (397,380.5)；窗口左 386、顶 373。
 pub const DOT_D: f32 = 7.0;

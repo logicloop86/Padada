@@ -1,6 +1,6 @@
 //! 图标绘制上下文：设计网格 16×16 的坐标换算与基本图元。
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 pub(crate) struct Icon<'a> {
     pub(super) painter: &'a Painter,
@@ -196,12 +196,17 @@ impl<'a> Icon<'a> {
 
     /// 图标内的文字（序号、Aa）。字号按网格换算，居中于给定点。
     pub(super) fn text(&self, at: (f32, f32), size: f32, text: &str) {
-        self.painter.text(
-            self.p(at.0, at.1),
-            Align2::CENTER_CENTER,
+        let center = self.p(at.0, at.1);
+        crate::widgets::text_ink_centered(
+            self.painter,
+            Rect::from_center_size(
+                center,
+                egui::vec2(self.s(size) * 4.0, self.s(size) * 4.0),
+            ),
             text,
             FontId::proportional(self.s(size)),
             self.color,
+            f32::INFINITY,
         );
     }
 

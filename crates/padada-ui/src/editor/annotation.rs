@@ -3,7 +3,7 @@
 use padada_core::i18n::tr;
 use padada_core::annotation::magnifier_ring_width_px;
 use padada_core::{Annotation, AnnotationKind, Lang, Pt, Rect, Tool, SPOTLIGHT_DIM_ALPHA};
-use egui::{pos2, vec2, Align2, Color32, FontId, Rect as ERect, Shape, Stroke};
+use egui::{pos2, vec2, Color32, FontId, Rect as ERect, Shape, Stroke};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -482,13 +482,16 @@ pub fn paint_annotation(
                 let pivot = to_screen(a.rotation_center());
                 let text_shape = |offset: egui::Vec2, color: Color32| {
                     let galley = painter.layout_no_wrap(display.to_owned(), font.clone(), color);
-                    let p = if a.rotation.abs() > 0.001 {
-                        pivot + offset - galley.size() / 2.0
+                    if a.rotation.abs() > 0.001 {
+                        // 绕文字框中心旋转 = 把左上角放到「中心 − R·半尺寸」再转。
+                        // 等价于旧的 CENTER_CENTER 锚点，但不再依赖行盒对齐。
+                        let half = galley.size() / 2.0;
+                        let rot = egui::emath::Rot2::from_angle(a.rotation) * half;
+                        egui::epaint::TextShape::new(pivot + offset - rot, galley, color)
+                            .with_angle(a.rotation)
                     } else {
-                        pos + offset
-                    };
-                    egui::epaint::TextShape::new(p, galley, color)
-                        .with_angle_and_anchor(a.rotation, Align2::CENTER_CENTER)
+                        egui::epaint::TextShape::new(pos + offset, galley, color)
+                    }
                 };
                 if a.outline {
                     let edge = (fs * 0.06).clamp(1.0, 2.5);
@@ -507,12 +510,13 @@ pub fn paint_annotation(
                 let c = to_screen(*anchor);
                 let r = (a.badge_radius() * spx).max(8.0);
                 painter.circle_filled(c, r, color);
-                painter.text(
-                    c,
-                    Align2::CENTER_CENTER,
-                    n.to_string(),
+                widgets::text_ink_centered(
+                    &painter,
+                    ERect::from_center_size(c, vec2(r * 2.0, r * 2.0)),
+                    &n.to_string(),
                     FontId::proportional((r * 1.15).max(8.0)),
-                    Color32::WHITE,
+                    theme::text_on_accent(),
+                    f32::INFINITY,
                 );
             }
         }
@@ -1174,9 +1178,9 @@ mod lens_tests {
     /// 外圈 hairline 必须与环色反差：亮环压深线、暗环提亮线。
     #[test]
     fn hairline_contrasts_with_ring() {
-        let dark_line = lens_hairline(Color32::from_rgb(0xF0, 0xF0, 0xF0));
+        let dark_line = lens_hairline(Color32::from_gray(0xF0));
         assert!(dark_line.r() < 60, "亮环应配深色 hairline：{dark_line:?}");
-        let light_line = lens_hairline(Color32::from_rgb(20, 20, 20));
+        let light_line = lens_hairline(Color32::from_gray(20));
         assert!(light_line.r() > 180, "暗环应配亮色 hairline：{light_line:?}");
     }
 }

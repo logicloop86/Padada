@@ -119,12 +119,13 @@ pub fn paint(p: &Painter, icon: Icon, rect: Rect, color: Color32) {
         }
         Icon::Number => {
             p.circle_stroke(r.center(), r.width() * 0.44, s);
-            p.text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
+            crate::widgets::text_ink_centered(
+                p,
+                Rect::from_center_size(r.center(), r.size()),
                 "1",
                 crate::theme::font(rect.width() * 0.52),
                 color,
+                f32::INFINITY,
             );
         }
         Icon::Eraser => {

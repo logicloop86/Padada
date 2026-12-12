@@ -34,7 +34,6 @@ pub const ICON_SIZE: f32 = 18.0;
 /// 工具栏页专属：本页卡片比其它页**再窄 17px**（实测卡片右边界 706，其它页 723）。
 /// 原因不在我们这边——真机本页的 ScrollView 用的是占位式 scroller，
 /// 其它页（通用/录制/截图/历史/文件/图床）都是 723 不占位。照抄实测，不要统一。
-pub const CARD_RIGHT_INSET: f32 = 17.0;
 pub const CARD_PAD: f32 = 16.0;
 /// 两张卡片之间的间距
 pub const CARD_GAP: f32 = 14.0;

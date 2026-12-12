@@ -45,7 +45,7 @@ pub(super) fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<Sett
                     pos2(rect.max.x - 160.0, cy + 10.0),
                 ),
                 action.name(lang),
-                theme::text_label(),
+                theme::text_body(),
                 theme::text(),
                 f32::INFINITY,
             );

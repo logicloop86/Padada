@@ -6,7 +6,7 @@
 
 use padada_core::i18n::tr;
 use padada_core::{Lang, Pt, Rect};
-use egui::{pos2, vec2, Align2, Color32, FontId, Response, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Color32, FontId, Response, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -120,7 +120,7 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
             } else {
                 egui::StrokeKind::Outside
             };
-            painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::accent()), kind);
+            painter.rect_stroke(r, cr(2), Stroke::new(2.0, theme::capture_accent()), kind);
 
             let label = if title.is_empty() { "窗口" } else { title.as_str() };
             let short: String = label.chars().take(28).collect();
@@ -177,14 +177,14 @@ pub fn draw(ui: &mut Ui, view: &OverlayView) -> Response {
                 tr(view.lang, "锁定比例", "Ratio locked"),
                 padada_core::aspect::label(ratio)
             );
-            let g = painter.layout_no_wrap(text, FontId::proportional(12.0), theme::accent());
+            let g = painter.layout_no_wrap(text, FontId::proportional(12.0), theme::text());
             let c = egui::Rect::from_center_size(
                 pos2(full.center().x, full.max.y - 76.0),
                 g.size() + vec2(18.0, 10.0),
             );
             painter.rect_filled(c, cr(8), theme::toolbar_bg());
-            painter.rect_stroke(c, cr(8), Stroke::new(1.0, theme::accent_dim()), egui::StrokeKind::Inside);
-            painter.galley(c.min + vec2(9.0, 5.0), g, theme::accent());
+            painter.rect_stroke(c, cr(8), Stroke::new(1.0, theme::capture_accent()), egui::StrokeKind::Inside);
+            painter.galley(c.min + vec2(9.0, 5.0), g, theme::text());
         }
     }
 
@@ -254,12 +254,16 @@ fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect,
     painter.rect_filled(bar, cr(4), theme::toolbar_bg());
     painter.galley(bar.min + vec2(6.0, 3.0), galley, theme::text());
 
-    // 十字对准提示（居中锚点）
-    painter.text(
-        pos2(rect.center().x, rect.min.y - 12.0),
-        Align2::CENTER_CENTER,
+    // 十字对准提示（按墨迹居中）
+    widgets::text_ink_centered(
+        &painter,
+        egui::Rect::from_center_size(
+            pos2(rect.center().x, rect.min.y - 12.0),
+            vec2(24.0, 16.0),
+        ),
         "◎",
         FontId::proportional(10.0),
-        theme::text_dim(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 }

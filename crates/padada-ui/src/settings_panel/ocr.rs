@@ -33,7 +33,7 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         Rect::from_min_max(pos2(x0, top.y + 9.0), pos2(x0 + w, page.min.y + 26.5)),
         tr(lang, "OCR 提供商", "OCR provider"),
         // 真机标题是小一号的中黑：墨迹 106..116、宽 55；12.5 常规会宽出 4px 且偏细
-        theme::title_font(12.0),
+        theme::title_font(theme::size::BODY),
         theme::text(),
         f32::INFINITY,
     );
@@ -76,7 +76,7 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
             ui.painter(),
             Rect::from_min_max(pos2(x0, top.y + dy), pos2(x0 + w, top.y + dy + 22.0)),
             text,
-            theme::text_small(),
+            theme::text_sub(),
             theme::text_desc(),
             f32::INFINITY,
         );
@@ -95,7 +95,7 @@ pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         ui.painter(),
         btn,
         tr(lang, "提供商文档", "Provider docs"),
-        theme::text_label(),
+        theme::text_body(),
         theme::text(),
         240.0,
     );
