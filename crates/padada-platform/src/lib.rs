@@ -51,6 +51,7 @@ pub use assembly::{
     monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager, prewarm_capture,
     reveal_in_file_manager, save_dir, set_auto_start, spawn_hotkeys, symbol_font,
     virtual_bounds, window_at_point, window_controls_on_left, scroll_input_supported, scroll_wheel_at, restore_pointer,
+    system_theme_dark,
 };
 
 /// 窗口能力。保留模块路径是为了让调用方读起来更明确。

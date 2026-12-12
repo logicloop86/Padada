@@ -11,7 +11,7 @@ use padada_core::toolbar::{IconRole, ToolbarItem, ToolbarLayout};
 use egui::{pos2, vec2, Color32, Painter, Rect, Shape, Stroke, Ui};
 
 use crate::layout::tool_grid::{
-    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD, MOCK_BLOCK_X1, MOCK_H, MOCK_PILL_DY,
+    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD, MOCK_BLOCK_X1, MOCK_PILL_DY,
     MOCK_PILL_H, MOCK_PILL_X0, MOCK_PILL_X1, PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM, SEL_LEFT,
     SEL_RIGHT, SEL_TOP, SIDE_MIN_H,
 };
@@ -43,11 +43,9 @@ pub fn show(ui: &mut Ui, rect: Rect, layout: &ToolbarLayout) {
         paint_selection(&p, sel);
     }
 
-    // 工具条只画在"截图区"里：真机的截图区在 `MOCK_H` 处截断，主条因此只露 9px。
-    let mock = mock_rect(rect);
-    let mp = p.with_clip_rect(mock.intersect(p.clip_rect()));
-    paint_primary(&mp, rect, sel, &layout.primary);
-    paint_side(&mp, rect, sel, &layout.side);
+    // 规范 Step 3：完整展示虚拟选区 + 主工具栏 + 右侧动作栏，不再裁到只露 9px。
+    paint_primary(&p, rect, sel, &layout.primary);
+    paint_side(&p, rect, sel, &layout.side);
 }
 
 /// 背景：湖蓝竖向渐变 + 圆角。
@@ -71,17 +69,6 @@ fn paint_backdrop(p: &Painter, rect: Rect) {
         pos2(rect.min.x + MOCK_BLOCK_X1, pill.max.y + 1.0),
     );
     p.rect_filled(block, cr(3), theme::preview_mock_block());
-}
-
-/// 「截图区」：预览图里真正画截图内容的那块。真机在这里把工具条裁掉，
-/// 所以主工具条只露出 9px（条本身 27 高）。见 `layout::tool_grid::MOCK_H` 的注释。
-fn mock_rect(preview: Rect) -> Rect {
-    // +1：真机主条实测占 275..283、图标残影落在 284 那一行（抗锯齿行），
-    // 裁到 284 会少一行，条底和残影整体上移 1px。
-    Rect::from_min_max(
-        preview.min,
-        pos2(preview.max.x, (preview.min.y + MOCK_H + 1.0).min(preview.max.y)),
-    )
 }
 
 /// 选区：绿色虚线框 + 8 个手柄圆点。

@@ -155,9 +155,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     }
     // 脚注两行（真机只有这两行），行距 22 → 块高 36
     content_h += g::HINT_H + 22.0;
-    content_h += 16.0; // 脚注 → 其他编辑操作标题
-    content_h += g::TITLE_H + 11.0; // 其他编辑操作标题 + 间距
-    content_h += 26.0; // 两个大按钮
+    content_h += 8.0; // 卡片底部留白
     content_h -= 2.0; // 与真机卡片底对平（实测补齐）
 
     let card2 = Rect::from_min_size(
@@ -211,6 +209,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             layout.bucket(section),
             &shortcut_of,
             view.recording_tool,
+            lang,
         );
         if debug {
             eprintln!("  {:?} grid bottom {:.1}", section, body.cursor().min.y);
@@ -265,16 +264,30 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     // ---- 拖拽的视觉与提交 ----
     draw_toolbar_drag(ui, &mut *view, &segments, dragging_item, actions);
 
-    // 脚注：两条使用说明（两行之间 22，不是网格那样紧贴）
-    section_hint(
-        &mut body,
-        tr(
-            lang,
-            "工具栏会根据选区位置自动切换为上下或左右布局",
-            "Toolbars switch between horizontal and vertical to fit the selection",
-        ),
-        g::HINT_H,
-    );
+    // 脚注：两条使用说明（两行之间 22，不是网格那样紧贴）。
+    // 录制中把第一条换成实时提示，不再留空桩。
+    if let Some(item) = view.recording_tool {
+        section_hint(
+            &mut body,
+            &format!(
+                "{}「{}」{}",
+                tr(lang, "正在录制", "Recording shortcut for"),
+                item.title(lang),
+                tr(lang, "的快捷键，按 Esc 取消", ", press Esc to cancel")
+            ),
+            g::HINT_H,
+        );
+    } else {
+        section_hint(
+            &mut body,
+            tr(
+                lang,
+                "工具栏会根据选区位置自动切换为上下或左右布局",
+                "Toolbars switch between horizontal and vertical to fit the selection",
+            ),
+            g::HINT_H,
+        );
+    }
     body.add_space(8.0);
     section_hint(
         &mut body,
@@ -285,31 +298,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ),
         g::HINT_H,
     );
-    // 录制态：把第一条脚注换成「正在录制 xxx」—— 原版也只有这两行，不额外增行
-    if let Some(item) = view.recording_tool {
-        let _ = item;
-    }
     body.add_space(16.0);
-
-    section_heading(
-        &mut body,
-        tr(lang, "其他编辑操作", "Other editing actions"),
-        g::TITLE_H,
-    );
-    body.add_space(11.0);
-
-    let btn_w = ((inner_w - 8.0) / 2.0).max(60.0);
-    body.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let v = tr(lang, "选择工具  V", "Select tool  V");
-        if widgets::chip_button(ui, v, btn_w) {
-            // 编辑器层的“选择工具”快捷键录制入口，与工具格同一套录制流程
-        }
-        let f = tr(lang, "切换形状填充  F", "Toggle shape fill  F");
-        if widgets::chip_button(ui, f, btn_w) {
-            // 同上
-        }
-    });
 
     // ---- footer：两个重置按钮右对齐（真机右端与卡片右沿差 6）----
     ui.add_space(g::CARD_GAP);
@@ -330,7 +319,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         &mut footer,
         tr(lang, "重置编辑器快捷键", "Reset editor shortcuts"),
     ) {
-        actions.push(SettingsAction::ShortcutsReset);
+        actions.push(SettingsAction::ToolbarShortcutsReset);
     }
     if debug {
         eprintln!("  buttons done {:.1}  body end {:.1}", 0.0, ui.cursor().min.y);

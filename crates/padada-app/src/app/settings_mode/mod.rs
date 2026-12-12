@@ -18,6 +18,17 @@ impl App {
 
     pub(crate) fn view_settings(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        // 最小尺寸兜底：有的窗口管理器允许程序绕过 WM_GETMINMAXINFO 改尺寸，
+        // 这里发现小于 780×560 就再喂一次下限，保证布局不被压坏。
+        let vp = ctx.viewport_rect().size();
+        if vp.x < padada_ui::layout::WINDOW_MIN_W - 0.5
+            || vp.y < padada_ui::layout::WINDOW_MIN_H - 0.5
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                vp.x.max(padada_ui::layout::WINDOW_MIN_W),
+                vp.y.max(padada_ui::layout::WINDOW_MIN_H),
+            )));
+        }
 
         // 历史缩略图按页懒加载：只有真的在看历史时才上传纹理。
         // 61 条 × 360×216 RGBA 实测约 33MB（打开设置默认页不该付这笔内存）。
@@ -192,6 +203,11 @@ impl App {
                 | SettingsAction::HistoryLimit => {
                     self.persist_settings();
                 }
+                SettingsAction::RefreshMicDevices => {
+                    // 下一帧重新枚举（系统调用仍由平台层在页面入口做，不塞在这里）。
+                    self.mic_devices_ready = false;
+                    ctx.request_repaint();
+                }
                 SettingsAction::RecordMic(on) => {
                     // 关麦克风时把已选设备一起清空：真机再打开时回到「系统默认」，
                     // 否则会残留一台已拔掉的设备名。
@@ -335,6 +351,26 @@ impl App {
                     self.sync_tray();
                     self.persist_settings();
                 }
+                SettingsAction::Theme(pref) => {
+                    let spec = match pref {
+                        padada_core::ThemePref::Light => "light",
+                        padada_core::ThemePref::Dark => "dark",
+                        padada_core::ThemePref::System => {
+                            if padada_platform::system_theme_dark().unwrap_or(true) {
+                                "dark"
+                            } else {
+                                "light"
+                            }
+                        }
+                    };
+                    if let Err(e) = theme::apply_skin(spec) {
+                        self.toast(format!("{e}"));
+                    } else {
+                        theme::apply_style(&ctx);
+                        self.persist_settings();
+                    }
+                    ctx.request_repaint();
+                }
                 SettingsAction::ShortcutRecord(action) => {
                     if self.recording == Some(action) {
                         self.recording = None;
@@ -356,6 +392,10 @@ impl App {
                     self.settings.tool_shortcuts.clear();
                     self.recording = None;
                     self.recording_tool = None;
+                    self.persist_settings();
+                }
+                SettingsAction::ToolbarShortcutsReset => {
+                    self.settings.tool_shortcuts.clear();
                     self.persist_settings();
                 }
                 SettingsAction::ToolbarLayout(layout) => {

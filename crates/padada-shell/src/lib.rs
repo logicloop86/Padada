@@ -143,6 +143,8 @@ const SWP_FRAMECHANGED: u32 = 0x0020;
 pub struct WindowOptions {
     pub title: String,
     pub inner_size: (f32, f32),
+    /// 最小内尺寸（None = 系统默认）。设置窗 780×560；隐藏态/录制条会清掉。
+    pub min_inner_size: Option<(f32, f32)>,
     pub position: Option<(f32, f32)>,
     pub decorations: bool,
     pub resizable: bool,
@@ -158,6 +160,7 @@ impl Default for WindowOptions {
         Self {
             title: "padada".to_owned(),
             inner_size: (1180.0, 680.0),
+            min_inner_size: None,
             position: None,
             decorations: true,
             resizable: true,
@@ -548,6 +551,9 @@ impl<A: App> Shell<A> {
             ))
             .with_decorations(self.options.decorations)
             .with_resizable(self.options.resizable);
+        if let Some((w, h)) = self.options.min_inner_size {
+            attrs = attrs.with_min_inner_size(winit::dpi::LogicalSize::new(w, h));
+        }
         if let Some((x, y)) = self.options.position {
             attrs = attrs.with_position(winit::dpi::LogicalPosition::new(x, y));
         }
@@ -782,6 +788,10 @@ impl<A: App> Shell<A> {
                     let _ = window.drag_window();
                 }
                 ViewportCommand::Minimized(on) => window.set_minimized(*on),
+                ViewportCommand::Maximized(on) => window.set_maximized(*on),
+                ViewportCommand::MinInnerSize(v) => window.set_min_inner_size(Some(
+                    winit::dpi::LogicalSize::new(v.x.max(0.0), v.y.max(0.0)),
+                )),
                 _ => {}
             }
         }

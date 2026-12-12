@@ -643,3 +643,16 @@ pub fn trim_working_set() {
 
 #[cfg(not(windows))]
 pub fn trim_working_set() {}
+
+
+/// 系统外观是否为深色（设置「跟随系统」用）。读不到时返回 None。
+pub fn system_theme_dark() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        crate::win::theme::system_dark()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}

@@ -58,6 +58,34 @@ pub enum PathAction {
     Reveal,
 }
 
+/// 按钮组左沿（路径文字可用的右边界）。
+fn group_left(rect: Rect) -> f32 {
+    use crate::layout::files::{BTN_GAP, BTN_W, BTN_RIGHT};
+    rect.max.x - BTN_RIGHT - (BTN_W * 2.0 + BTN_GAP) - 8.0
+}
+
+/// 超长文本中间省略：保留头尾，放不下就整体省略成 `…`。
+pub fn ellipsize(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
+    if measure(text) <= max_w {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= 2 {
+        return "…".to_owned();
+    }
+    for keep in (1..chars.len()).rev() {
+        let head = (keep + 1) / 2;
+        let tail = keep / 2;
+        let mut s: String = chars[..head].iter().collect();
+        s.push('…');
+        s.extend(chars[chars.len() - tail..].iter());
+        if measure(&s) <= max_w {
+            return s;
+        }
+    }
+    "…".to_owned()
+}
+
 /// 「左侧标题 + 固定列路径文字 + 选择/显示两个小按钮」的行。
 ///
 /// 真机实测：标题 ink 起 `行左+0`，路径文字 ink 起 `行左+136`（左对齐，不是右对齐），
@@ -84,9 +112,21 @@ pub fn row_path(
         f32::INFINITY,
     );
 
-    // 路径文字：左对齐固定在路径列，垂直居中。
+    // 路径文字：左对齐固定在路径列，超长中间省略；悬停显示完整路径。
     let p = ui.painter();
-    let galley = p.layout_no_wrap(path_text.to_owned(), theme::text_sub(), theme::text_dim());
+    let max_w = (group_left(rect) - (rect.min.x + PATH_DX) - 8.0).max(40.0);
+    let shown = ellipsize(path_text, max_w, |s| {
+        p.layout_no_wrap(s.to_owned(), theme::text_sub(), theme::text_dim())
+            .size()
+            .x
+    });
+    let path_rect = Rect::from_min_size(
+        pos2(rect.min.x + PATH_DX, rect.min.y),
+        vec2(max_w, rect.height()),
+    );
+    ui.interact(path_rect, row_id.with("path-hover"), Sense::hover())
+        .on_hover_text(path_text);
+    let galley = p.layout_no_wrap(shown, theme::text_sub(), theme::text_dim());
     let gh = galley.size().y;
     let ink_dy = p
         .layout_no_wrap("Hg".to_owned(), theme::text_sub(), theme::text_dim())
@@ -139,3 +179,18 @@ pub fn row_path(
     out
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_path_is_middle_elided() {
+        let measure = |s: &str| s.chars().count() as f32 * 10.0;
+        let s = ellipsize("C:/Users/dd420/Documents/screenshots/very-long-folder", 120.0, measure);
+        assert!(s.contains('…'));
+        assert!(measure(&s) <= 120.0);
+        assert!(s.starts_with("C:/") && s.ends_with("older"));
+        assert_eq!(ellipsize("short", 120.0, measure), "short");
+    }
+}

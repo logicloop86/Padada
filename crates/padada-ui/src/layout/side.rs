@@ -17,29 +17,29 @@ pub const TITLE_CLOSE_INSET_R: f32 = 5.0;
 pub const TITLE_CLOSE_RADIUS: u8 = 6;
 pub const TITLE_CLOSE_ARM: f32 = 5.0;
 /// 侧栏与窗口左右边的距离
-pub const PAD: f32 = 14.0;
+pub const PAD: f32 = 12.0;
 /// 自绘顶栏高度（padada 无系统标题栏，顶栏可拖拽）
-pub const TOP: f32 = 38.0;
+pub const TOP: f32 = 40.0;
 /// 面板底边与窗口底的距离（实测底边 y=536）
-pub const BOTTOM: f32 = 24.0;
+pub const BOTTOM: f32 = 12.0;
 /// 面板宽度（x 14→229）
-pub const W: f32 = 215.0;
+pub const W: f32 = 204.0;
 /// 条目高
-pub const ITEM_H: f32 = 46.0;
+pub const ITEM_H: f32 = 34.0;
 /// 组内条目间隙（46+6=52 的行节奏）
-pub const ITEM_GAP: f32 = 6.0;
+pub const ITEM_GAP: f32 = 2.0;
 /// 组间间隙（实测组节奏 67 = 46+21；23 会顶掉第 7 行锚点，别乱调）
-pub const GROUP_GAP: f32 = 21.0;
+pub const GROUP_GAP: f32 = 6.0;
 /// 列表左右内缩
 pub const LIST_INSET: f32 = 8.0;
 /// 列表顶部内缩
-pub const LIST_TOP: f32 = 16.0;
+pub const LIST_TOP: f32 = 8.0;
 /// 条目左内缩（胶囊左边界 = 面板左 + 14，实测 x=28）
-pub const ITEM_INSET: f32 = 14.0;
+pub const ITEM_INSET: f32 = 8.0;
 /// 条目右内缩（胶囊右边界 = 面板右 - 6，实测 x=223）
-pub const ITEM_INSET_RIGHT: f32 = 6.0;
+pub const ITEM_INSET_RIGHT: f32 = 8.0;
 /// 图标中心距条目左边的距离（实测图标方块 36..62）
-pub const ICON_LEFT: f32 = 25.5;
+pub const ICON_LEFT: f32 = 18.0;
 /// 图标中心相对**行框中心**的垂直偏移。
 ///
 /// 真机图标是与「文字字形」垂直居中的，而 egui 里的 `rect.center()` 给的是
@@ -47,17 +47,17 @@ pub const ICON_LEFT: f32 = 25.5;
 /// 否则整条侧栏的图标会比文字低一档（2026-12-05 实测 chip 中心差 2px）。
 pub const ICON_DY: f32 = -3.0;
 /// 文字距条目左边的距离（实测文字起点 x=81）
-pub const TEXT_LEFT: f32 = 53.0;
+pub const TEXT_LEFT: f32 = 38.0;
 /// 「退出应用」文字中线（实测 y=512）
-pub const QUIT_CENTER_Y: f32 = 512.0;
+pub const QUIT_CENTER_Y: f32 = 603.0;
 /// 列表底与「退出应用」之间的呼吸位
-pub const NAV_LIST_GAP: f32 = 13.0;
+pub const NAV_LIST_GAP: f32 = 8.0;
 /// 图标底衬：正方形（原版是 26×26 带 1px 描边的圆角方块，不是扁矩形）
-pub const ICON_CHIP: f32 = 26.0;
+pub const ICON_CHIP: f32 = 22.0;
 /// 底衬圆角
 pub const ICON_CHIP_RADIUS: f32 = 9.0;
 /// 底衬内图标的可用边长。线标按这个正方形归一化绘制。
-pub const ICON_GLYPH: f32 = 20.0;
+pub const ICON_GLYPH: f32 = 16.0;
 /// 顶栏产品名左内距
 pub const TITLE_TEXT_X: f32 = 16.0;
 /// 产品名与关闭按钮之间的空隙
@@ -75,3 +75,11 @@ pub const TITLE_MARK_STROKE: f32 = 1.4;
 pub const NAV_SEP_INSET: f32 = 36.0;
 /// 分组分隔线相对「组间间隙中点」的纵向修正（实测真机在中点上方 2px）
 pub const NAV_SEP_DY: f32 = -2.0;
+
+/// 搜索框高度与上下间距（规范 §3.3 侧栏顶部快捷搜索）。
+pub const SEARCH_H: f32 = 26.0;
+pub const SEARCH_GAP: f32 = 8.0;
+/// 分组小标题行高。
+pub const GROUP_LABEL_H: f32 = 18.0;
+/// 「退出应用」行高（沿用导航项）。
+pub const QUIT_H: f32 = 34.0;
