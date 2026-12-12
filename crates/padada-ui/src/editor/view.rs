@@ -4,9 +4,10 @@ use padada_core::i18n::tr;
 use padada_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use padada_core::toolbar::ToolbarItem;
 use padada_core::{Pt, Tool};
-use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui, Vec2};
+use egui::{pos2, vec2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui, Vec2};
 
 use crate::icons::{self, Icon};
+use crate::widgets;
 use crate::theme::{self, cr};
 
 use super::bars::{layout_bars, BarSizes};
@@ -336,12 +337,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                 if (val - view.font_size).abs() > 0.01 {
                     actions.push(EditorAction::FontSize(val));
                 }
-                painter.text(
-                    pos2(sx + 92.0, style_bar.center().y),
-                    Align2::LEFT_CENTER,
-                    format!("{:.0}", view.font_size),
+                widgets::text_ink_left(
+                    &painter,
+                    ERect::from_min_size(
+                        pos2(sx + 92.0, style_bar.center().y - 8.0),
+                        vec2(40.0, 16.0),
+                    ),
+                    &format!("{:.0}", view.font_size),
                     FontId::proportional(11.0),
-                    theme::text_dim(),
+                    theme::text_secondary(),
+                    f32::INFINITY,
                 );
             } else {
                 let val = slider_value(ui, slider_rect, view.width, 1.0, 16.0, Id::unique("width"));

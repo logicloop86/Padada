@@ -22,9 +22,7 @@ pub fn paint_toggle(p: &Painter, rect: Rect, t: f32) {
 }
 
 fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+    theme::mix(a, b, t.clamp(0.0, 1.0))
 }
 
 /// 开关的动画进度：点击当帧直接画目标状态，其余帧走正常动画。

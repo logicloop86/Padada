@@ -1,7 +1,7 @@
 //! 工具栏页：布局预览卡、三段网格、拖拽重排、右键菜单请求、footer。
 
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Align, Align2, Layout, Rect, Sense, Ui, UiBuilder};
+use egui::{vec2, Align, Layout, Rect, Sense, Ui, UiBuilder};
 
 use crate::theme;
 use crate::widgets;
@@ -120,8 +120,8 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let lang = view.settings.lang;
     let layout = &view.settings.toolbar;
     // 这一页的卡片比其它页窄 17px（真机 434 vs 451）：**只有本页**要减，
-    // 其它页统一 451 且不因滚动条收窄。常量见 layout::tool_grid::CARD_RIGHT_INSET。
-    let card_w = (ui.available_width() - g::CARD_RIGHT_INSET).max(240.0);
+    // 全站卡片统一宽度（grid::card_width，上限 620）。
+    let card_w = crate::layout::grid::card_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ---- 卡片 1：布局预览 ----
@@ -352,23 +352,25 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 /// 小节标题（13pt，白 92%）。
 fn section_heading(ui: &mut Ui, text: &str, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter().text(
-        pos2(rect.min.x, rect.center().y + theme::TEXT_OPTICAL_DY),
-        Align2::LEFT_CENTER,
+    widgets::text_ink_left(
+        ui.painter(),
+        rect,
         text,
-        theme::text_label(),
-        theme::text(),
+        theme::text_body(),
+        theme::text_primary(),
+        f32::INFINITY,
     );
 }
 
 /// 小节说明（11pt，暗色）。
 fn section_hint(ui: &mut Ui, text: &str, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter().text(
-        pos2(rect.min.x, rect.center().y + theme::TEXT_OPTICAL_DY),
-        Align2::LEFT_CENTER,
+    widgets::text_ink_left(
+        ui.painter(),
+        rect,
         text,
         theme::text_sub(),
-        theme::text_dim(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 }

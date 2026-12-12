@@ -274,7 +274,7 @@ impl App {
                                         );
                                     }
                                     let fg = if *kind == 5 {
-                                        Color32::from_rgb(255, 96, 96)
+                                        padada_ui::theme::danger_fg()
                                     } else {
                                         Color32::WHITE
                                     };

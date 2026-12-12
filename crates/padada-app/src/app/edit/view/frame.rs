@@ -298,7 +298,7 @@ impl App {
             );
             painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
         } else {
-            painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_rgb(0x0B, 0x0B, 0x0C));
+            painter.rect_filled(full, egui::CornerRadius::ZERO, padada_ui::theme::bg_window());
         }
 
         // 非 100% 时底部提示换成倍率，并说明怎么复位（Ctrl+0）。

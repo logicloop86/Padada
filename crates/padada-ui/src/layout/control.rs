@@ -13,4 +13,4 @@ pub const POPUP_MIN_W: f32 = 98.0;
 /// 控件圆角
 pub const RADIUS: u8 = 6;
 /// 卡片圆角
-pub const CARD_RADIUS: u8 = 10;
+pub const CARD_RADIUS: u8 = crate::layout::grid::RADIUS_LG;

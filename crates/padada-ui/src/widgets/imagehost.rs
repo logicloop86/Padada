@@ -42,12 +42,12 @@ pub fn ih_text_field(
         .margin(egui::Margin::ZERO)
         // 真机设置页所有输入框内文字都是 11pt（3x 放大实测 ink 高 11），
         // 14pt 会让长 URL 提前省略（翻译页 base_url 被截成 chat/complet…）。
-        .font(theme::text_link_sub())
+        .font(theme::text_sub())
         .text_color(theme::text())
         .password(secret)
         .hint_text(
             egui::RichText::new(placeholder)
-                .font(theme::text_link_sub())
+                .font(theme::text_sub())
                 .color(theme::text_dim()),
         )
         .desired_width(inner.width());
@@ -82,7 +82,7 @@ pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
         rect,
         text,
         // 真机「清空」墨迹 21×10，13pt 会到 24×13，偏大一档 → NOTE 档（10.8）。
-        theme::text_note(),
+        theme::text_caption(),
         // 真机禁用按钮字最亮 78（≈(75,77,82)），text_dim 172 明显过亮。
         if enabled { theme::text() } else { theme::text_btn_off() },
         // 按钮文字**永不换行**：真机「设为默认」字宽 43 > 框宽 41，允许左右各溢 1px，
@@ -104,7 +104,7 @@ pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) 
     // 底色 = 前景色 14% 叠在卡底上（(76,64,59) 正好是 (240,151,72) 的 14%）。
     let galley = p
         .ctx()
-        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_link_sub(), color, f32::INFINITY));
+        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_sub(), color, f32::INFINITY));
     let ink = galley.mesh_bounds;
     let (pad_l, dot, gap, pad_r, h) = (7.0, 6.0, 3.0, 7.0, 18.0);
     let w = pad_l + dot + gap + ink.width() + pad_r;
@@ -129,8 +129,7 @@ pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) 
 
 /// 把带 alpha 的颜色叠到不透明底色上，得到不透明结果。
 fn blend_over(fg: Color32, bg: Color32, a: f32) -> Color32 {
-    let f = |x: u8, y: u8| (x as f32 * a + y as f32 * (1.0 - a)).round() as u8;
-    Color32::from_rgb(f(fg.r(), bg.r()), f(fg.g(), bg.g()), f(fg.b(), bg.b()))
+    theme::mix(bg, fg, a)
 }
 
 /// 等宽日志框：深底 + 橙字 + 自动换行（真机展开卡最下面那一块）。

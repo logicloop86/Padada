@@ -71,7 +71,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     let lang = view.settings.lang;
     let clock = view.clock.to_owned();
     let full_w = ui.available_width();
-    let card_w = full_w - L::CARD_TRIM;
+    let card_w = crate::layout::grid::card_width(full_w);
 
     // ---- 行 1：复制为 Markdown 链接（标题 + 三行说明 + 开关） ----
     let md_on = view.settings.imagehost.markdown_link;
@@ -81,7 +81,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     );
     let rect = Rect::from_min_size(slot.min, vec2(card_w, L::MARKDOWN_H));
     let p = ui.painter().clone();
-    widgets::paint_card(&p, rect, 10);
+    widgets::paint_card(&p, rect, crate::layout::grid::RADIUS_LG);
     widgets::text_ink_left(
         &p,
         Rect::from_min_max(
@@ -89,7 +89,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             pos2(rect.max.x - 64.0, rect.min.y + L::MD_TITLE_DY + 10.0),
         ),
         tr(lang, "复制为 Markdown 链接", "Copy as Markdown link"),
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
@@ -115,7 +115,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 pos2(rect.max.x - L::PAD_X, rect.min.y + L::MD_SUB_DY[i] + 8.0),
             ),
             line,
-            theme::text_note(),
+            theme::text_caption(),
             theme::text_desc(),
             f32::INFINITY,
         );
@@ -143,7 +143,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             let (slot, _) = ui.allocate_exact_size(vec2(full_w, L::ROW_H), Sense::hover());
             let r = Rect::from_min_size(slot.min, vec2(card_w, L::ROW_H));
             let p = ui.painter().clone();
-            widgets::paint_card(&p, r, 10);
+            widgets::paint_card(&p, r, crate::layout::grid::RADIUS_LG);
             let tog = Rect::from_center_size(
                 pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
                 vec2(TOGGLE_W, TOGGLE_H),
@@ -158,7 +158,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                     pos2(chev.min.x - L::CHEVRON_GAP, r.min.y + L::ROW_TITLE_DY + 10.0),
                 ),
                 prov.title(lang),
-                theme::text_link_medium(),
+                theme::text_body_medium(),
                 theme::text(),
                 f32::INFINITY,
             );
@@ -206,7 +206,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         );
         let r = Rect::from_min_size(slot.min, vec2(card_w, panel_h));
         let p = ui.painter().clone();
-        widgets::paint_card(&p, r, 10);
+        widgets::paint_card(&p, r, crate::layout::grid::RADIUS_LG);
 
         let tog = Rect::from_center_size(
             pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + 21.5),
@@ -223,7 +223,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 pos2(chev.min.x - L::CHEVRON_GAP, r.min.y + 31.5),
             ),
             prov.title(lang),
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -268,7 +268,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 ih_label_rect(r, box_rect),
                 f.label(lang),
                 // 真机字段标签是 11pt（SecretId 墨迹 42×8），13pt 会宽到 49 且整体偏上 6px
-                theme::text_link_sub(),
+                theme::text_sub(),
                 theme::text_desc(),
                 f32::INFINITY,
             );

@@ -27,6 +27,7 @@ pub const WINDOW_H: f32 = 560.0;
 pub const WINDOW_RADIUS: u8 = 10;
 
 
+pub mod grid;
 pub mod side;
 pub mod editor;
 pub mod content;

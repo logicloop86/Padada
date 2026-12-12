@@ -9,8 +9,8 @@ use crate::widgets;
 use super::{SettingsAction, SettingsView};
 
 pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
-    // 真机这一页的卡右沿 706（与文件与输出页一致），所以同样减 CARD_INSET。
-    let card_w = (ui.available_width() - crate::layout::files::CARD_INSET).max(1.0);
+    // 全站卡片统一宽度（grid::card_width，上限 620）。
+    let card_w = crate::layout::grid::card_width(ui.available_width());
     let lang = view.settings.lang;
     use crate::layout::history as h;
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -118,7 +118,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             ui.painter(),
             notch_chip,
             tr(lang, "刘海", "Notch"),
-            theme::text_note(),
+            theme::text_caption(),
             egui::Color32::WHITE,
             60.0,
         );
@@ -142,7 +142,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             pos2(notch_chip.left() - 6.0, card2.top() + h::CARD2_TITLE_DY + 18.0),
         ),
         tr(lang, "历史面板显示方式", "History panel style"),
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
@@ -259,7 +259,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                     ui.painter(),
                     chip,
                     tr(lang, zh, en),
-                    theme::text_note(),
+                    theme::text_caption(),
                     egui::Color32::WHITE,
                     46.0,
                 );
@@ -291,7 +291,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         p,
         lock,
         if locked { "锁" } else { "开" },
-        theme::text_note(),
+        theme::text_caption(),
         if locked { egui::Color32::WHITE } else { theme::text_dim() },
         22.0,
     );
@@ -309,7 +309,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             pos2(card3.right() - 236.0, card3.top() + 34.0),
         ),
         tr(lang, "最近截图", "Recent captures"),
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
@@ -325,7 +325,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             total,
             tr(lang, "条", "items")
         ),
-        theme::text_note(),
+        theme::text_caption(),
         theme::text_dim(),
         f32::INFINITY,
     );
@@ -395,7 +395,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             } else {
                 tr(lang, "没有匹配的历史", "No matching captures")
             },
-            theme::text_label(),
+            theme::text_body(),
             theme::text_dim(),
             f32::INFINITY,
         );
@@ -509,7 +509,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
                 pos2(row.right() - 248.0, row.top() + 32.0),
             ),
             &entry.time_label(),
-            theme::text_label(),
+            theme::text_body(),
             theme::text(),
             f32::INFINITY,
         );
@@ -529,7 +529,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             } else {
                 format!("{} × {}", entry.width, entry.height)
             },
-            theme::text_note(),
+            theme::text_caption(),
             theme::text_dim(),
             f32::INFINITY,
         );

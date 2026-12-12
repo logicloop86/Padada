@@ -1,13 +1,13 @@
 //! 按钮与装饰件：宽按钮、胶囊按钮、快捷键帽、应用图标、箭头、图标底衬。
 
 use egui::{
-    pos2, vec2, Align2, Color32, CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke,
+    pos2, vec2, Color32, CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, Vec2,
 };
 
 use crate::theme::{self, cr};
 
-use super::{card, paint_corner_arcs, paint_vertical_gradient, text_ink_centered, ROW_PAD};
+use super::{card, paint_corner_arcs, paint_vertical_gradient, text_ink_centered, text_ink_left, ROW_PAD};
 
 /// 菜单里的一行：真机是深灰弹窗 + 蓝底选中行 + 前置 ✓。
 
@@ -25,7 +25,7 @@ pub fn wide_button(ui: &mut Ui, text: &str, width: f32) -> bool {
         painter,
         rect,
         text,
-        theme::text_label(),
+        theme::text_body(),
         theme::text(),
         rect.width(),
     );
@@ -37,12 +37,13 @@ pub fn pending_hint(ui: &mut Ui, text: &str) {
     ui.add_space(6.0);
     card(ui, |ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
-        ui.painter().text(
-            pos2(rect.min.x + ROW_PAD, rect.center().y),
-            Align2::LEFT_CENTER,
+        text_ink_left(
+            ui.painter(),
+            Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), rect.max),
             text,
-            theme::text_small(),
-            theme::text_dim(),
+            theme::text_sub(),
+            theme::text_secondary(),
+            f32::INFINITY,
         );
     });
 }
@@ -68,7 +69,7 @@ pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
         p,
         rect,
         text,
-        theme::text_label(),
+        theme::text_body(),
         if dim { theme::text_dim() } else { theme::text() },
         rect.width(),
     );
@@ -160,7 +161,7 @@ pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
         theme::control_bg()
     };
     p.rect_filled(rect, cr(6), bg);
-    text_ink_centered(p, rect, text, theme::text_label(), theme::text(), rect.width());
+    text_ink_centered(p, rect, text, theme::text_body(), theme::text(), rect.width());
 }
 
 /// 宽度随文字自适应的胶囊按钮（底部「重置…」这类）。
@@ -168,7 +169,7 @@ pub fn paint_chip(p: &Painter, rect: Rect, text: &str, hovered: bool) {
 /// 真机的按钮宽度是**文字宽 + 左右各 14**，不是写死的数字；
 /// 换语言、换字号都不会挤出文字（铁律六·9）。
 pub fn chip_button_auto(ui: &mut Ui, text: &str) -> bool {
-    let font = theme::text_label();
+    let font = theme::text_body();
     let text_w = ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), font.clone(), theme::text())
             .size()

@@ -6,7 +6,7 @@
 
 use padada_core::i18n::tr;
 use padada_core::{Lang, Pt, Rect};
-use egui::{pos2, vec2, Align2, Color32, FontId, Response, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Color32, FontId, Response, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -254,12 +254,16 @@ fn draw_magnifier(painter: &egui::Painter, view: &OverlayView, full: egui::Rect,
     painter.rect_filled(bar, cr(4), theme::toolbar_bg());
     painter.galley(bar.min + vec2(6.0, 3.0), galley, theme::text());
 
-    // 十字对准提示（居中锚点）
-    painter.text(
-        pos2(rect.center().x, rect.min.y - 12.0),
-        Align2::CENTER_CENTER,
+    // 十字对准提示（按墨迹居中）
+    widgets::text_ink_centered(
+        &painter,
+        egui::Rect::from_center_size(
+            pos2(rect.center().x, rect.min.y - 12.0),
+            vec2(24.0, 16.0),
+        ),
         "◎",
         FontId::proportional(10.0),
-        theme::text_dim(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 }

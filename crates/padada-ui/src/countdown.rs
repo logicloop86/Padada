@@ -5,7 +5,10 @@
 
 use padada_core::i18n::tr;
 use padada_core::Lang;
-use egui::{pos2, Align2, Color32, FontId, TextureHandle, Ui};
+use egui::{pos2, vec2, Color32, Rect, TextureHandle, Ui};
+
+use crate::theme;
+use crate::widgets;
 
 pub struct CountdownView<'a> {
     pub texture: &'a TextureHandle,
@@ -27,22 +30,30 @@ pub fn show(ui: &mut Ui, view: &CountdownView<'_>) {
     );
     painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(150));
 
-    painter.text(
-        pos2(full.center().x, full.center().y - 10.0),
-        Align2::CENTER_CENTER,
-        view.remaining.to_string(),
-        FontId::proportional(96.0),
-        Color32::WHITE,
+    widgets::text_ink_centered(
+        &painter,
+        Rect::from_center_size(
+            pos2(full.center().x, full.center().y - 10.0),
+            vec2(full.width(), 90.0),
+        ),
+        &view.remaining.to_string(),
+        theme::text_countdown(),
+        theme::text_on_accent(),
+        f32::INFINITY,
     );
-    painter.text(
-        pos2(full.center().x, full.center().y + 62.0),
-        Align2::CENTER_CENTER,
-        format!(
+    widgets::text_ink_centered(
+        &painter,
+        Rect::from_center_size(
+            pos2(full.center().x, full.center().y + 62.0),
+            vec2(full.width(), 24.0),
+        ),
+        &format!(
             "{} · {}",
             tr(view.lang, "准备截图", "Get ready"),
             tr(view.lang, "按 Esc 取消", "Press Esc to cancel")
         ),
-        FontId::proportional(14.0),
+        theme::text_sub(),
         Color32::from_white_alpha(210),
+        f32::INFINITY,
     );
 }

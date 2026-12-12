@@ -28,7 +28,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     // 否则实际间距会变成 12+8=20，整页越往下越比真机低。
     ui.spacing_mut().item_spacing.y = 0.0;
     let full_w = ui.available_width();
-    let card_w = full_w - 17.0;
+    let card_w = crate::layout::grid::card_width(full_w);
     const GAP: f32 = 12.0;
     const PAD_X: f32 = 13.0;
 
@@ -37,7 +37,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         let (slot, _) = ui.allocate_exact_size(vec2(full_w, h), Sense::hover());
         let rect = Rect::from_min_size(slot.min, vec2(card_w, h));
         let p = ui.painter().clone();
-        widgets::paint_card(&p, rect, 10);
+        widgets::paint_card(&p, rect, crate::layout::grid::RADIUS_LG);
         (rect, p)
     };
 
@@ -52,7 +52,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 pos2(rect.max.x - 70.0, rect.min.y + 29.5),
             ),
             tr(lang, "词典模式", "Dictionary mode"),
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -74,7 +74,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                     pos2(rect.max.x - 70.0, rect.min.y + 49.0 + i as f32 * 14.0),
                 ),
                 line,
-                theme::text_note(),
+                theme::text_caption(),
                 theme::text_desc(),
                 f32::INFINITY,
             );
@@ -122,7 +122,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 pos2(rect.max.x - 130.0, title_cy + 10.0),
             ),
             prov.title(lang),
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -134,7 +134,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                     pos2(rect.max.x - 130.0, rect.min.y + 54.0),
                 ),
                 desc,
-                theme::text_note(),
+                theme::text_caption(),
                 theme::text_desc(),
                 f32::INFINITY,
             );
@@ -190,7 +190,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                         pos2(box_rect.min.x - 10.0, box_rect.max.y),
                     ),
                     f.label(lang),
-                    theme::text_note(),
+                    theme::text_caption(),
                     if f.required { theme::text() } else { theme::text_desc() },
                     f32::INFINITY,
                 );

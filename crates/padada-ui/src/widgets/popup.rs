@@ -1,6 +1,6 @@
 //! 弹出式选择：按钮外观、菜单绘制与几何命中（不走 egui::Popup）。
 
-use egui::{pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 
@@ -88,7 +88,7 @@ pub fn paint_popup_face(
             pos2(rect.max.x - 24.0, rect.max.y + 1.0),
         ),
         label,
-        theme::text_small(),
+        theme::text_sub(),
         fg,
         f32::INFINITY,
     );
@@ -273,7 +273,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                         vec2(width.min(menu_w) - 1.0, row_h),
                     );
                     let bg = if *selected {
-                        theme::menu_selected()
+                        theme::accent_subtle()
                     } else if hover_row == Some(i) {
                         theme::control_bg()
                     } else {
@@ -286,20 +286,25 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                     // 真机：勾选相对行左 +9、文字相对行左 +25.5（实测 462/478.5，行左 453）。
                     let x = row_rect.min.x + 9.0;
                     if *selected {
-                        p.text(
-                            pos2(x, cy),
-                            Align2::LEFT_CENTER,
+                        text_ink_left(
+                            p,
+                            Rect::from_min_size(pos2(x, cy - 10.0), vec2(row_rect.width(), 20.0)),
                             "✓",
-                            theme::text_label(),
-                            theme::text(),
+                            theme::text_body(),
+                            theme::text_primary(),
+                            f32::INFINITY,
                         );
                     }
-                    p.text(
-                        pos2(x + 16.5, cy),
-                        Align2::LEFT_CENTER,
+                    text_ink_left(
+                        p,
+                        Rect::from_min_size(
+                            pos2(x + 16.5, cy - 10.0),
+                            vec2(row_rect.width(), 20.0),
+                        ),
                         text,
-                        theme::text_label(),
-                        theme::text(),
+                        theme::text_body(),
+                        theme::text_primary(),
+                        f32::INFINITY,
                     );
                 }
             });

@@ -1,6 +1,6 @@
 //! 行容器与行控件：分隔线、开关行、带右侧控件的行、滑杆行。
 
-use egui::{pos2, vec2, Align, Align2, Color32, Layout, Painter, Rect, Sense, Stroke, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Color32, Layout, Painter, Rect, Sense, Stroke, Ui, UiBuilder};
 
 use crate::layout::shortcuts::BLOCK_RADIUS;
 use crate::theme;
@@ -110,7 +110,7 @@ pub fn row_toggle_h(
                 pos2(rect.max.x, rect.max.y),
             ),
             title,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -159,7 +159,7 @@ pub fn row_toggle_h2(
                 pos2(rect.max.x, rect.max.y),
             ),
             title,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -204,7 +204,7 @@ impl SliderRow<'_> {
             p,
             title_rect,
             self.title,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -212,7 +212,7 @@ impl SliderRow<'_> {
             p,
             title_rect,
             &label,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -251,16 +251,20 @@ pub fn paint_row_two_lines(
             pos2(rect.max.x, rect.min.y + title_dy + 8.0),
         ),
         title,
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
-    p.text(
-        pos2(rect.min.x + ROW_PAD, rect.min.y + text_dy),
-        Align2::LEFT_CENTER,
+    text_ink_left(
+        p,
+        Rect::from_min_size(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + text_dy - 8.0),
+            vec2(rect.width() - ROW_PAD, 16.0),
+        ),
         subtitle,
-        theme::text_link_sub(),
-        theme::text_dim(),
+        theme::text_sub(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 }
 
@@ -353,7 +357,7 @@ fn row_widget_tone<R>(
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), pos2(rect.max.x, rect.max.y)),
         title,
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         title_color,
         f32::INFINITY,
     );

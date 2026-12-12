@@ -13,7 +13,6 @@ pub const ROW_GAP: f32 = 12.0;
 /// 第一行（Markdown）卡高度
 pub const MARKDOWN_H: f32 = 84.0;
 /// 卡片右沿相对内容区右沿的内缩（真机卡右 706，其它页 723）
-pub const CARD_TRIM: f32 = 17.0;
 /// 卡内左右内边距（标题 x = 卡左 + 14）
 pub const PAD_X: f32 = 14.0;
 

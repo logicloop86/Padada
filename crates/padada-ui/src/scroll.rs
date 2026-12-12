@@ -43,7 +43,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
         p,
         Rect::from_min_max(full.min + vec2(14.0, 8.0), full.max - vec2(14.0, 88.0)),
         tr(view.lang, "滚动截图", "Scrolling capture"),
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         full.width() - 28.0,
     );
@@ -61,7 +61,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
                 "自动会自己往下滚；手动由你滚动页面",
                 "Auto scrolls for you; manual lets you scroll",
             ),
-            theme::text_note(),
+            theme::text_caption(),
             theme::text_dim(),
             full.width() - 28.0,
         );
@@ -100,7 +100,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
             tr(view.lang, "高度", "Height"),
             view.height
         ),
-        theme::text_note(),
+        theme::text_caption(),
         theme::text_dim(),
         full.width() - 28.0,
     );
@@ -117,7 +117,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
         p,
         Rect::from_min_max(full.min + vec2(14.0, 52.0), full.max - vec2(14.0, 38.0)),
         hint,
-        theme::text_note(),
+        theme::text_caption(),
         theme::text_dim(),
         full.width() - 28.0,
     );
@@ -152,5 +152,5 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
 
 fn paint_button(p: &egui::Painter, rect: Rect, text: &str, bg: Color32, hovered: bool) {
     p.rect_filled(rect, cr(6), if hovered { bg.gamma_multiply(1.15) } else { bg });
-    widgets::text_ink_centered(p, rect, text, theme::text_label(), Color32::WHITE, rect.width());
+    widgets::text_ink_centered(p, rect, text, theme::text_body(), Color32::WHITE, rect.width());
 }

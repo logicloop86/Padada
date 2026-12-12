@@ -13,7 +13,7 @@ use super::{text_ink_centered, text_ink_left, CONTROL_H, ROW_PAD};
 pub fn small_button(ui: &mut Ui, label: &str) -> bool {
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
-        theme::text_link_sub(),
+        theme::text_sub(),
         theme::text(),
     );
     let w = galley.size().x + crate::layout::files::CHIP_PAD_X;
@@ -28,7 +28,7 @@ pub fn small_button(ui: &mut Ui, label: &str) -> bool {
         ui.painter(),
         rect,
         label,
-        theme::text_link_sub(),
+        theme::text_sub(),
         theme::text(),
         f32::INFINITY,
     );
@@ -43,7 +43,7 @@ pub fn group_label(ui: &mut Ui, text: &str) {
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), pos2(rect.max.x, rect.max.y)),
         text,
-        theme::text_link_regular(),
+        theme::text_body(),
         theme::text(),
         f32::INFINITY,
     );
@@ -79,17 +79,17 @@ pub fn row_path(
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), pos2(rect.max.x, rect.max.y)),
         title,
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
 
     // 路径文字：左对齐固定在路径列，垂直居中。
     let p = ui.painter();
-    let galley = p.layout_no_wrap(path_text.to_owned(), theme::text_link_sub(), theme::text_dim());
+    let galley = p.layout_no_wrap(path_text.to_owned(), theme::text_sub(), theme::text_dim());
     let gh = galley.size().y;
     let ink_dy = p
-        .layout_no_wrap("Hg".to_owned(), theme::text_link_sub(), theme::text_dim())
+        .layout_no_wrap("Hg".to_owned(), theme::text_sub(), theme::text_dim())
         .mesh_bounds
         .center()
         .y
@@ -126,7 +126,7 @@ pub fn row_path(
             ui.painter(),
             r,
             label,
-            theme::text_link_sub(),
+            theme::text_sub(),
             theme::text(),
             f32::INFINITY,
         );

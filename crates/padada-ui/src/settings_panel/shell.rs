@@ -1,7 +1,7 @@
 //! 设置窗口外壳：自绘窗口、侧栏、内容面板、滚动条与右键菜单。
 
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    pos2, vec2, Align, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder,
 };
 use padada_core::i18n::tr;
 use padada_core::Lang;
@@ -426,9 +426,9 @@ fn paint_close_button(ui: &Ui, rect: Rect) -> bool {
     // 常态用正文色而不是次级灰：深色顶栏上灰 × 几乎看不见，
     // 用户会以为「右上角没有关闭按钮」。
     let ink = if resp.hovered() {
-        Color32::WHITE
+        theme::text_on_accent()
     } else {
-        theme::text()
+        theme::text_primary()
     };
     let c = rect.center();
     let a = sl::TITLE_CLOSE_ARM;
@@ -461,21 +461,25 @@ fn paint_nav_item(
     // 选中项：底衬是「胶囊底 + 22% 白」，图标仍是白色（不是反色）；
     // 未选中才用各页自己的色调。
     let fg = if selected {
-        Color32::WHITE
+        theme::text_on_accent()
     } else {
         tab.icon().tint()
     };
     nav_icons::paint(p, tab.icon(), glyph, fg);
-    p.text(
-        pos2(rect.min.x + TEXT_LEFT, rect.center().y),
-        Align2::LEFT_CENTER,
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(rect.min.x + TEXT_LEFT, rect.min.y),
+            pos2(rect.max.x, rect.max.y),
+        ),
         tab.title(lang),
         theme::text_body_medium(),
         if selected {
-            Color32::WHITE
+            theme::text_on_accent()
         } else {
-            theme::text()
+            theme::text_primary()
         },
+        f32::INFINITY,
     );
 }
 
@@ -487,13 +491,15 @@ fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
     let icon_center = pos2(rect.min.x + ICON_LEFT, rect.center().y + ICON_DY);
     let glyph = widgets::paint_icon_chip(p, icon_center, false, hovered);
     nav_icons::paint(p, NavIcon::Quit, glyph, NavIcon::Quit.tint());
-    // egui 的 LEFT_CENTER 按行盒居中，中文字形视觉重心比行盒高约 3.5px；
-    // 按参考图要把文字压回到视觉中线（实测文字块 506..518）。
-    p.text(
-        pos2(rect.min.x + TEXT_LEFT, rect.center().y + 3.5),
-        Align2::LEFT_CENTER,
+    widgets::text_ink_left(
+        p,
+        Rect::from_min_max(
+            pos2(rect.min.x + TEXT_LEFT, rect.min.y),
+            pos2(rect.max.x, rect.max.y),
+        ),
         tr(lang, "退出应用", "Quit"),
         theme::text_body_medium(),
-        theme::danger(),
+        theme::danger_fg(),
+        f32::INFINITY,
     );
 }

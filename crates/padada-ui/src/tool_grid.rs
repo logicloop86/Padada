@@ -223,7 +223,7 @@ pub fn paint_tile(
         p,
         badge,
         &fitted(&shortcut, badge.width() - 4.0),
-        theme::text_badge(),
+        theme::text_micro_mono(),
         theme::tool_badge_text(),
         badge.width() - 4.0,
     );
