@@ -81,7 +81,7 @@
 |---|---|---|---|---|
 | 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ✅ 2026-12-12 |
 | 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | ⬜ |
-| 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ✅ 2026-12-12 |
+| 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ✅ 2026-12-12（Apple 后端未接通，卡片暂隐藏） |
 | 49 | 翻译 Provider | DeepL/DeepLX/OpenAI 兼容 | platform::translate | ✅ 2026-12-12 |
 | 50 | 翻译面板 | 钉图、流式、失败告警 | app::translate | 🟡 2026-12-12（面板/钉住/告警已完成；SSE 流式未接，等待状态） |
 

@@ -62,6 +62,7 @@ impl App {
         // 新的截图会话不复用上一张图的 OCR 结果面板。
         self.translate_panel = None;
         self.translate_panel_rect = None;
+        self.translate_panel_pos = None;
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;

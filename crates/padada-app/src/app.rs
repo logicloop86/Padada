@@ -218,6 +218,7 @@ pub struct App {
     pub(crate) translate_rx: Option<Receiver<Result<(String, String, bool), String>>>,
     pub(crate) translate_panel: Option<crate::app::edit::translate_panel::TranslatePanel>,
     pub(crate) translate_panel_rect: Option<egui::Rect>,
+    pub(crate) translate_panel_pos: Option<egui::Pos2>,
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
@@ -489,6 +490,7 @@ impl App {
             translate_rx: None,
             translate_panel: None,
             translate_panel_rect: None,
+            translate_panel_pos: None,
             upload_rx: None,
             upload_provider: None,
             upload_is_test: false,

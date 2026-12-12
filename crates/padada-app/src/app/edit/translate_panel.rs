@@ -16,16 +16,23 @@ pub(crate) struct TranslatePanel {
 impl App {
     pub(crate) fn show_translate_panel(&mut self, ctx: &egui::Context) {
         let lang = self.settings.lang;
-        let mut pos = self
-            .ocr_panel_pos
-            .map(|p| egui::pos2(p.x, p.y + 336.0))
-            .unwrap_or_else(|| {
-                let full = ctx.content_rect();
-                egui::pos2(
-                    (full.right() - 460.0 - 28.0).max(full.left() + 24.0),
-                    (full.center().y - 160.0).max(full.top() + 24.0),
-                )
-            });
+        // 翻译面板有自己的位置；只在它存在时读写，绝不碰 OCR 面板的 pos。
+        let default_pos = || {
+            let full = ctx.content_rect();
+            egui::pos2(
+                (full.right() - 460.0 - 28.0).max(full.left() + 24.0),
+                (full.center().y - 160.0).max(full.top() + 24.0),
+            )
+        };
+        let mut pos = self.translate_panel_pos.unwrap_or_else(|| {
+            if self.ocr_panel.is_some() {
+                self.ocr_panel_pos
+                    .map(|p| egui::pos2(p.x, p.y + 336.0))
+                    .unwrap_or_else(default_pos)
+            } else {
+                default_pos()
+            }
+        });
         let mut open = true;
         let mut close_clicked = false;
         let mut copy = false;
@@ -177,7 +184,9 @@ impl App {
             }
         }
         self.translate_panel_rect = rect;
-        self.ocr_panel_pos = Some(pos);
+        if self.translate_panel.is_some() {
+            self.translate_panel_pos = Some(pos);
+        }
         if close_clicked {
             open = false;
             ctx.request_repaint();
@@ -185,6 +194,7 @@ impl App {
         if !open {
             self.translate_panel = None;
             self.translate_panel_rect = None;
+            self.translate_panel_pos = None;
         }
         if copy {
             if let Some(panel) = self.translate_panel.as_ref() {

@@ -109,6 +109,7 @@ impl super::App {
         // 退出编辑会丢掉当前文档，OCR 结果面板不再有效；钉住的文字是独立窗口，保留。
         self.translate_panel = None;
         self.translate_panel_rect = None;
+        self.translate_panel_pos = None;
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;

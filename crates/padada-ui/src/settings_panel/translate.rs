@@ -41,6 +41,38 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         (rect, p)
     };
 
+    // ---------------- 目标语言卡 ----------------
+    {
+        let (rect, p) = card(ui, 56.0);
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(rect.min.x + PAD_X, rect.min.y + 14.0),
+                pos2(rect.max.x - 260.0, rect.min.y + 34.0),
+            ),
+            tr(lang, "目标语言", "Target language"),
+            theme::text_body_medium(),
+            theme::text(),
+            f32::INFINITY,
+        );
+        let opts = padada_core::translate::TargetLang::ALL;
+        let bw = 58.0;
+        let gap = 6.0;
+        let total = bw * opts.len() as f32 + gap * (opts.len() as f32 - 1.0);
+        let mut x = rect.max.x - 14.0 - total;
+        let mut target = view.settings.translate.target_lang;
+        for opt in opts {
+            let br = Rect::from_min_size(pos2(x, rect.center().y - 12.0), vec2(bw, 24.0));
+            if widgets::ih_button(ui, br, opt.label(lang), target == opt) {
+                target = opt;
+                view.settings.translate.target_lang = opt;
+                actions.push(SettingsAction::TranslateChanged);
+            }
+            x += bw + gap;
+        }
+        ui.add_space(GAP);
+    }
+
     // ---------------- 词典模式卡 ----------------
     {
         let (rect, p) = card(ui, 84.0);
@@ -76,10 +108,11 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         ui.add_space(GAP);
     }
 
-    // ---------------- 提供商：Apple 仅 macOS ----------------
+    // ---------------- 提供商 ----------------
+    // Apple Translation 的后端尚未接通，先不展示，避免「能填能开却永远不被选中」。
     let providers: Vec<&T::Provider> = T::providers()
         .iter()
-        .filter(|p| view.window_controls_left || p.id != "apple")
+        .filter(|p| p.id != "apple")
         .collect();
     for (idx, prov) in providers.iter().enumerate() {
         let prov = *prov;

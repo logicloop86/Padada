@@ -228,6 +228,37 @@ impl ProviderForm {
     }
 }
 
+/// 翻译目标语言（源语言自动）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TargetLang {
+    /// 跟随界面语言（旧行为）
+    #[default]
+    Auto,
+    Zh,
+    En,
+}
+
+impl TargetLang {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Zh, Self::En];
+    pub fn code(self, ui_lang: Lang) -> &'static str {
+        match self {
+            Self::Auto => match ui_lang {
+                Lang::Zh => "zh",
+                Lang::En => "en",
+            },
+            Self::Zh => "zh",
+            Self::En => "en",
+        }
+    }
+    pub fn label(self, ui_lang: Lang) -> &'static str {
+        match self {
+            Self::Auto => tr(ui_lang, "自动", "Auto"),
+            Self::Zh => "中文",
+            Self::En => "English",
+        }
+    }
+}
+
 /// 翻译页整体设置。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -236,6 +267,9 @@ pub struct TranslateSettings {
     /// TranslateSettings 反序列化失败，进而整个 Settings 退回默认值。
     #[serde(default = "default_true")]
     pub dictionary_mode: bool,
+    /// 目标语言；Auto = 跟随界面语言（兼容旧设置）。
+    #[serde(default)]
+    pub target_lang: TargetLang,
     #[serde(default)]
     pub forms: BTreeMap<String, ProviderForm>,
 }
@@ -258,6 +292,7 @@ impl Default for TranslateSettings {
         }
         Self {
             dictionary_mode: true,
+            target_lang: TargetLang::Auto,
             forms,
         }
     }
@@ -318,5 +353,29 @@ mod tests {
         assert!(s.form("apple").enabled);
         assert!(s.form("deepseek").enabled);
         assert!(!s.form("openai").enabled);
+    }
+}
+
+#[cfg(test)]
+mod target_lang_tests {
+    use super::*;
+
+    #[test]
+    fn target_language_codes_and_default() {
+        let s = TranslateSettings::default();
+        assert_eq!(s.target_lang, TargetLang::Auto);
+        assert_eq!(TargetLang::Auto.code(Lang::Zh), "zh");
+        assert_eq!(TargetLang::Auto.code(Lang::En), "en");
+        assert_eq!(TargetLang::Zh.code(Lang::En), "zh");
+        assert_eq!(TargetLang::En.code(Lang::Zh), "en");
+    }
+
+    #[test]
+    fn old_settings_default_target_to_auto() {
+        let s: TranslateSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.target_lang, TargetLang::Auto);
+        let t: TranslateSettings =
+            serde_json::from_str(r#"{"target_lang":"En"}"#).unwrap();
+        assert_eq!(t.target_lang, TargetLang::En);
     }
 }

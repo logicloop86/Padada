@@ -92,12 +92,11 @@ impl App {
     }
 
     fn target_lang(&self) -> String {
-        if self.settings.lang == padada_core::Lang::Zh {
-            "zh"
-        } else {
-            "en"
-        }
-        .to_owned()
+        self.settings
+            .translate
+            .target_lang
+            .code(self.settings.lang)
+            .to_owned()
     }
 
     /// 第一家「已启用 + 必填字段齐全」的提供商；Apple 端侧翻译在 Windows 不可用，跳过。

@@ -163,6 +163,7 @@ impl App {
         self.ocr_panel_pos = None;
         self.translate_panel = None;
         self.translate_panel_rect = None;
+        self.translate_panel_pos = None;
         let bounds = padada_platform::monitors()
             .iter()
             .find(|m| m.primary)
