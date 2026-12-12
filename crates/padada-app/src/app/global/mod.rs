@@ -12,7 +12,7 @@ mod translate;
 mod upload;
 
 /// 按选区裁一张帧（长截图拼接触点用）。
-pub(super) fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::RgbaImage> {
+fn crop_frame(img: &image::RgbaImage, sel: padada_core::Rect) -> Option<image::RgbaImage> {
     let x = sel.x.round().max(0.0) as u32;
     let y = sel.y.round().max(0.0) as u32;
     let w = sel.w.round().max(1.0) as u32;

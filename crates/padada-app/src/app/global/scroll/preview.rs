@@ -10,6 +10,7 @@ use crate::app::mode::ScrollShotPhase;
 use crate::app::App;
 
 impl App {
+    /// P：把滚动面板临时放大成长图预览（再按 P / Esc 返回）。
     pub(super) fn toggle_scroll_preview(&mut self, ctx: &egui::Context) {
         if self.scroll_preview_open {
             self.close_scroll_preview(ctx);

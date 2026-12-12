@@ -204,8 +204,6 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(80));
     }
 
-    /// P：把滚动面板临时放大成长图预览（再按 P / Esc 返回）。
-
     fn finish_scroll(&mut self, ctx: &egui::Context, keep: bool) {
         let Some(sc) = self.scroll.take() else {
             return;
