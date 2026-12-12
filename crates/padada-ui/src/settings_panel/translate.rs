@@ -48,9 +48,13 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         .collect();
     for (idx, prov) in providers.iter().enumerate() {
         let prov = *prov;
-        // 草稿：字段/开关改动只留在本地，点「保存」才写回 settings。
-        let mut form = view.settings.translate.form(prov.id);
+        // 草稿跨帧保存在 egui 临时数据里：页面每帧重建，不能只改局部变量。
+        let draft_key = egui::Id::unique(("tr-draft", prov.id));
         let saved = view.settings.translate.form(prov.id);
+        let mut form: padada_core::translate::ProviderForm = ui
+            .ctx()
+            .data(|d| d.get_temp(draft_key))
+            .unwrap_or_else(|| saved.clone());
         let mut dirty = form != saved;
         let has_fields = !prov.fields.is_empty();
         // 展开高度只由字段数决定：48（标题区）+ 28n（框 23 + 间距 5）+ 21 + 20（按钮）+ 12
@@ -117,18 +121,28 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         if fold.toggled && has_fields {
             form.expanded = !form.expanded;
             // 展开/收起是纯 UI 状态，立即落盘；只写 expanded，不能把草稿字段一起保存。
-            let saved = view
-                .settings
+            view.settings
                 .translate
                 .forms
                 .entry(prov.id.to_owned())
-                .or_default();
-            saved.expanded = form.expanded;
+                .or_default()
+                .expanded = form.expanded;
             actions.push(SettingsAction::TranslateChanged);
         }
         if fold.toggle_changed {
             form.enabled = en;
-            dirty = true;
+            if has_fields {
+                dirty = true;
+            } else {
+                // 无字段的卡没有「保存」按钮，开关只能立即落盘。
+                view.settings
+                    .translate
+                    .forms
+                    .entry(prov.id.to_owned())
+                    .or_default()
+                    .enabled = en;
+                actions.push(SettingsAction::TranslateChanged);
+            }
         }
 
         // 展开：字段 + 「清空 / 保存」
@@ -196,9 +210,12 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                     .forms
                     .insert(prov.id.to_owned(), form.clone());
                 actions.push(SettingsAction::TranslateChanged);
+                dirty = false;
             }
         }
 
+        ui.ctx().data_mut(|d| d.insert_temp(draft_key, form.clone()));
+        let _ = dirty;
         if idx + 1 < providers.len() {
             ui.add_space(GAP);
         }

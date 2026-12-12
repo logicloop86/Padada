@@ -5,6 +5,8 @@ use crate::app::App;
 
 impl App {
     pub(crate) fn start_upload(&mut self, ctx: &egui::Context) {
+        // 正常上传绝不能沿用上一次「测试上传」的标记。
+        self.upload_is_test = false;
         if self.upload_rx.is_some() {
             return;
         }
@@ -198,6 +200,7 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.upload_rx = None;
                 self.upload_provider = None;
+                self.upload_is_test = false;
                 self.toast("上传线程异常退出");
             }
         }

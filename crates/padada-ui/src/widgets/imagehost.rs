@@ -252,18 +252,23 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
     let view_h = (rect.height() - 14.0).max(1.0);
     let max_off = (total - view_h).max(0.0);
     let key = egui::Id::unique(("ih-log-scroll", id));
-    let (mut offset, last_count): (f32, usize) = ui
+    let (mut offset, last_line): (f32, Option<String>) = ui
         .ctx()
         .data(|d| d.get_temp(key))
-        .unwrap_or((max_off, 0));
-    // 新日志到达时自动贴底；否则保留用户滚动位置。
-    if lines.len() != last_count {
+        .unwrap_or((max_off, None));
+    // 新日志到达时自动贴底（最多保留 64 行，len 会封顶，所以比较最后一行内容）；
+    // 否则保留用户滚动位置。
+    let now_last = lines.last().cloned();
+    if now_last != last_line {
         offset = max_off;
     }
-    if ui.rect_contains_pointer(rect) {
+    if max_off > 0.0 && ui.rect_contains_pointer(rect) {
         let delta = ui.input(|i| i.smooth_scroll_delta.y);
         if delta.abs() > 0.0 {
             offset = (offset - delta).clamp(0.0, max_off);
+            // 消费滚轮，避免同一帧外层页面跟着滚。
+            ui.ctx()
+                .input_mut(|i| i.smooth_scroll_delta.y = 0.0);
         }
     }
     let clip = ui.painter().with_clip_rect(rect.shrink(1.0));
@@ -281,7 +286,7 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
         }
         y += h;
     }
-    ui.ctx().data_mut(|d| d.insert_temp(key, (offset, lines.len())));
+    ui.ctx().data_mut(|d| d.insert_temp(key, (offset, now_last)));
 }
 
 /// 眼睛图标（显示/隐藏密钥）：**全项目唯一实现**。

@@ -333,16 +333,24 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             vec2(56.0, 24.0),
         );
         let confirm_id = egui::Id::unique("history-clear-confirm");
+        const CONFIRM_WINDOW: std::time::Duration = std::time::Duration::from_secs(4);
         let pending: Option<std::time::Instant> = ui
             .ctx()
             .data(|d| d.get_temp::<Option<std::time::Instant>>(confirm_id))
             .flatten();
         let confirm = pending
-            .filter(|t| t.elapsed() < std::time::Duration::from_secs(4))
+            .filter(|t| t.elapsed() < CONFIRM_WINDOW)
             .is_some();
-        if pending.is_some() && !confirm {
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(confirm_id, None::<std::time::Instant>));
+        if let Some(t) = pending {
+            let left = CONFIRM_WINDOW.saturating_sub(t.elapsed());
+            if left.is_zero() {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(confirm_id, None::<std::time::Instant>));
+                ui.ctx().request_repaint();
+            } else {
+                // 到期后主动重绘，让「确认清空」恢复为「清空」。
+                ui.ctx().request_repaint_after(left);
+            }
         }
         let resp = ui.interact(clear, ui.scope_id().with("history-clear"), Sense::click());
         if confirm {
@@ -370,7 +378,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             }
         }
 
-        let all = view.history_selected.len() >= rows;
+        // 只统计当前筛选结果里选中的项：隐藏项的选中不参与「全选/删除」显示。
+        let selected_visible = filtered
+            .iter()
+            .filter(|e| view.history_selected.contains(&e.id))
+            .count();
+        let all = rows > 0 && selected_visible == rows;
         let select = Rect::from_min_size(
             pos2(clear.left() - 6.0 - 56.0, card3.top() + 10.0),
             vec2(56.0, 24.0),
@@ -394,7 +407,7 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             });
         }
 
-        let n = view.history_selected.len();
+        let n = selected_visible;
         if n > 0 {
             let del = Rect::from_min_size(
                 pos2(select.left() - 6.0 - 76.0, card3.top() + 10.0),
