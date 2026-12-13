@@ -259,6 +259,8 @@ impl App {
                     }
                 }
                 SettingsAction::RecordFormat(_)
+                | SettingsAction::RecordSave(_)
+                | SettingsAction::RecordGifFps(_)
                 | SettingsAction::RecordSystemAudio(_)
                 | SettingsAction::MicDevice(_)
                 | SettingsAction::OcrProvider(_)
