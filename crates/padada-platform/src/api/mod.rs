@@ -38,6 +38,7 @@ pub use hotkey::{HotkeyControl, HotkeyError, HotkeyEvent, HotkeyService};
 #[allow(unused_imports)]
 pub use input::{InputBackend, UnsupportedInput};
 pub use ocr::OcrBackend;
+pub use ocr::OcrLine;
 pub use translate::{TranslateBackend, TranslateRequest};
 pub use upload::{UploadBackend, UploadRequest};
 pub use record::{RecordRegion, RecordRequest, Recorder, RecorderBackend};

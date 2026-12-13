@@ -96,7 +96,8 @@ pub mod hotkey {
 
 /// 本机文字识别。
 pub mod ocr {
-    pub use crate::assembly::{ocr_supported, recognize_text};
+    pub use crate::assembly::{ocr_supported, recognize_lines, recognize_text};
+    pub use crate::api::OcrLine;
 }
 
 /// 云端 OCR（OpenAI 兼容 / Ollama），可移植实现。
