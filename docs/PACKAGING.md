@@ -90,3 +90,23 @@ GitHub `logicloop86/Padada` 是唯一源，Gitee `myspace1111/Padada` 是镜像�
 
 注意：Gitee 的「仓库镜像」只同步代码，不同步 Releases；因此这里用 Actions 同时做
 代码与发行版同步。token 只从 secret 注入，日志由 GitHub 自动掩码；不要开 `set -x`。
+
+## macOS 构建与打包（CI）
+
+GitHub Actions `macos-build.yml` 在 `macos-14` 上跑
+`cargo check --workspace --all-targets --locked`、`cargo test --workspace --locked`，
+然后执行 `tools/package-macos.sh`，上传 `dist/*.dmg` 与 `dist/*.zip`。
+
+本地 macOS 构建：
+
+```bash
+cargo test --workspace --locked
+bash tools/package-macos.sh
+open dist/Padada.app
+```
+
+产物：`dist/padada-<version>-macos-<arch>.dmg` / `.zip`，内含
+`Padada.app`（Info.plist、AppIcon.icns、MacOS/padada）。当前为 ad-hoc 签名，
+公开分发前仍需 Developer ID 签名 + `notarytool` 公证；DMG/zip 的 SHA256 写入
+`dist/SHA256.txt`。CI 在 macOS 14 运行，首次推送后以 Actions 日志为准迭代
+macOS 编译/测试问题（Windows 本机无法验证）。
