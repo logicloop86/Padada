@@ -110,3 +110,41 @@ open dist/Padada.app
 公开分发前仍需 Developer ID 签名 + `notarytool` 公证；DMG/zip 的 SHA256 写入
 `dist/SHA256.txt`。CI 在 macOS 14 运行，首次推送后以 Actions 日志为准迭代
 macOS 编译/测试问题（Windows 本机无法验证）。
+
+### macOS 本机打包：依赖与失败排查
+
+`tools/package-macos.sh` 面向 macOS 13+，需要：
+
+- Xcode Command Line Tools（提供 `codesign`、`iconutil`、`hdiutil`、`ditto`、`shasum`）：
+  `xcode-select --install`；用 `xcode-select -p` 确认路径。
+- Rust stable（`rustup` 安装即可；Apple Silicon 默认 `aarch64-apple-darwin`）。
+- 仓库根目录的 `assets/brand/icon-*.png`（16/32/64/128/256/512/1024），
+  缺失时脚本会跳过 `.icns`，app 仍能启动但没有图标。
+
+常见失败与处理：
+
+1. **`cargo: command not found`**：安装 rustup 后重开终端，确认
+   `cargo --version`、`rustc --version`。
+2. **`xcrun: error: invalid active developer path`** 或 `iconutil: command not found`：
+   执行 `xcode-select --install`；已装完整 Xcode 时用
+   `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`。
+3. **`iconutil` 失败 / iconset 缺图**：确认 `assets/brand/icon-*.png` 齐全。
+   可先单独运行 `bash tools/gen_app_icns.sh` 看具体缺哪张；
+   也可以临时删掉 `assets/brand/AppIcon.iconset` 重跑。
+4. **`codesign` 失败**：脚本里的 ad-hoc 签名失败会被 `|| true` 忽略，app 仍会产出，
+   但可能无法启动或被 Gatekeeper 拦截。手动补签：
+   `codesign --force --deep --sign - dist/Padada.app`；
+   下载/传输来的包可 `xattr -dr com.apple.quarantine dist/Padada.app`。
+   ad-hoc 只适合本机/测试，公开分发要用 Developer ID + `notarytool`。
+5. **`hdiutil: create failed - Resource busy`**：先卸载残留卷
+   `hdiutil detach "/Volumes/Padada <version>"` 再重跑；zip 已生成时可直接用 zip。
+6. **app 打不开（“已损坏”/“无法验证开发者”）**：先 `codesign -dv --verbose=4 dist/Padada.app`
+   看签名；未公证的包需右键打开或在“隐私与安全性”里允许。发布版必须公证。
+7. **架构不符**：脚本产物名带 `$(uname -m)`；Apple Silicon 上构建的是 arm64。
+   需要 Intel/Universal 时得加 `x86_64-apple-darwin` target 并用 `lipo` 合并，
+   属于阶段3，不在当前脚本范围。
+8. **版本号**：来自根 `Cargo.toml` 的 `version`，同时写进 Info.plist 与产物文件名；
+   改版本后重新打包，不要手改 `dist` 里的旧包。
+
+本阶段只产出可运行 `.app`/dmg/zip；macOS 自动更新（下载-验签-替换-重启）是阶段2，
+当前 updater 仍只适用于 Windows，不要用它测试 Mac 包。
