@@ -28,8 +28,8 @@ pub enum ButtonSize {
 impl ButtonSize {
     pub fn height(self) -> f32 {
         match self {
-            Self::Md => 28.0,
-            Self::Sm => 24.0,
+            Self::Md => 32.0,
+            Self::Sm => 32.0,
         }
     }
     pub fn min_width(self) -> f32 {
@@ -40,8 +40,8 @@ impl ButtonSize {
     }
     pub fn pad_x(self) -> f32 {
         match self {
-            Self::Md => 12.0,
-            Self::Sm => 10.0,
+            Self::Md => 14.0,
+            Self::Sm => 12.0,
         }
     }
     pub fn font(self) -> egui::FontId {
@@ -203,8 +203,8 @@ mod tests {
 
     #[test]
     fn sizes_match_spec() {
-        assert_eq!(ButtonSize::Md.height(), 28.0);
-        assert_eq!(ButtonSize::Sm.height(), 24.0);
+        assert_eq!(ButtonSize::Md.height(), 32.0);
+        assert_eq!(ButtonSize::Sm.height(), 32.0);
         assert!(ButtonSize::Md.pad_x() > ButtonSize::Sm.pad_x());
         assert!(ButtonSize::Md.min_width() > ButtonSize::Sm.min_width());
     }

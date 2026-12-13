@@ -248,7 +248,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         scroll = scroll.vertical_scroll_offset(target);
     }
     let sc = scroll.show(&mut child, |ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+        ui.spacing_mut().item_spacing = vec2(0.0, 16.0);
         match *view.tab {
             SettingsTab::General => general(ui, view, &mut actions),
             SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),

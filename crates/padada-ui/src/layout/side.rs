@@ -17,7 +17,7 @@ pub const TITLE_CLOSE_INSET_R: f32 = 5.0;
 pub const TITLE_CLOSE_RADIUS: u8 = 6;
 pub const TITLE_CLOSE_ARM: f32 = 5.0;
 /// 侧栏与窗口左右边的距离
-pub const PAD: f32 = 12.0;
+pub const PAD: f32 = 14.0;
 /// 自绘顶栏高度（padada 无系统标题栏，顶栏可拖拽）
 pub const TOP: f32 = 40.0;
 /// 面板底边与窗口底的距离（实测底边 y=536）
@@ -25,7 +25,7 @@ pub const BOTTOM: f32 = 12.0;
 /// 面板宽度（x 14→229）
 pub const W: f32 = 204.0;
 /// 条目高
-pub const ITEM_H: f32 = 34.0;
+pub const ITEM_H: f32 = 36.0;
 /// 组内条目间隙（46+6=52 的行节奏）
 pub const ITEM_GAP: f32 = 2.0;
 /// 组间间隙（实测组节奏 67 = 46+21；23 会顶掉第 7 行锚点，别乱调）

@@ -29,8 +29,8 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     ui.spacing_mut().item_spacing.y = 0.0;
     let full_w = ui.available_width();
     let card_w = crate::layout::grid::card_width(full_w);
-    const GAP: f32 = 12.0;
-    const PAD_X: f32 = 13.0;
+    const GAP: f32 = 16.0;
+    const PAD_X: f32 = 16.0;
 
     // 一张卡的骨架：分配高度 + 画面，返回卡矩形与 painter。
     let card = |ui: &mut Ui, h: f32| -> (Rect, egui::Painter) {
@@ -71,8 +71,8 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             f32::INFINITY,
         );
         let field = Rect::from_min_max(
-            pos2(rect.max.x - 14.0 - field_w, rect.min.y + 16.0),
-            pos2(rect.max.x - 14.0, rect.min.y + 40.0),
+            pos2(rect.max.x - 16.0 - field_w, rect.min.y + 12.0),
+            pos2(rect.max.x - 16.0, rect.min.y + 44.0),
         );
         let picked = view.settings.translate.target_lang;
         let next = ui

@@ -93,8 +93,8 @@ fn ih_text_field_reserved(
 /// 眼睛按钮占用的矩形（唯一几何，测试与命中共用）。
 pub fn eye_rect(field: Rect) -> Rect {
     Rect::from_center_size(
-        pos2(field.max.x - 10.0, field.center().y),
-        Vec2::splat(20.0),
+        pos2(field.max.x - 16.0, field.center().y),
+        Vec2::splat(32.0),
     )
 }
 
@@ -111,7 +111,7 @@ pub fn ih_secret_field(
         .ctx()
         .data(|d| d.get_temp::<bool>(key))
         .unwrap_or(false);
-    let resp = ih_text_field_reserved(ui, rect, id, text, placeholder, !revealed, 28.0);
+    let resp = ih_text_field_reserved(ui, rect, id, text, placeholder, !revealed, 32.0);
     let er = ui
         .interact(eye_rect(rect), id.with("eye"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -135,6 +135,7 @@ pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
     let id = ui
         .scope_id()
         .with((text, rect.min.x as i32, rect.min.y as i32));
+    let rect = egui::Rect::from_center_size(rect.center(), vec2(rect.width(), 32.0));
     let resp = ui.interact(rect, id, Sense::click());
     let hovered = resp.hovered() && enabled;
     // 真机禁用态**没有底色**：底色采样 (48,52,57) 与卡底 (47,50,57) 相同，
@@ -154,7 +155,7 @@ pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
         rect,
         text,
         // 真机「清空」墨迹 21×10，13pt 会到 24×13，偏大一档 → NOTE 档（10.8）。
-        theme::text_caption(),
+        theme::text_sub(),
         // 真机禁用按钮字最亮 78（≈(75,77,82)），text_dim 172 明显过亮。
         if enabled { theme::text() } else { theme::text_btn_off() },
         // 按钮文字**永不换行**：真机「设为默认」字宽 43 > 框宽 41，允许左右各溢 1px，
@@ -356,16 +357,16 @@ mod tests {
 
     #[test]
     fn secret_reserve_survives_reveal() {
-        let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 23.0));
+        let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 32.0));
         // 明文/密文都必须给眼睛留 28pt，否则长密钥会压住图标。
-        let inner = field_inner(rect, 28.0);
-        assert_eq!(inner.max.x, rect.max.x - 28.0);
+        let inner = field_inner(rect, 32.0);
+        assert_eq!(inner.max.x, rect.max.x - 32.0);
         assert!(inner.max.x < eye_rect(rect).left() + 2.0);
     }
 
     #[test]
     fn eye_hit_stays_inside_field() {
-        let field = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 23.0));
+        let field = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 32.0));
         let eye = eye_rect(field);
         assert!(field.contains(eye.center()), "眼睛中心必须在框内");
         assert!(eye.left() > field.left() + 200.0, "眼睛应贴右端");

@@ -1267,11 +1267,11 @@ mod tests {
 
     #[test]
     fn toolbar_wraps_preserving_order_when_narrow() {
-        // 800pt：k = floor((800 − 12 + 2) / 36) = 21 → 两行（21 + 2）。
-        assert_eq!(toolbar_rows(23, 800.0), (21, 2));
-        // 600pt：k = floor(590 / 36) = 16 → 两行（16 + 7）。
+        // 800pt：k = floor((800 − 12 + 4) / 36) = 22 → 两行（22 + 1）。
+        assert_eq!(toolbar_rows(23, 800.0), (22, 2));
+        // 600pt：k = floor(592 / 36) = 16 → 两行（16 + 7）。
         assert_eq!(toolbar_rows(23, 600.0), (16, 2));
-        // 300pt：k = floor(290 / 36) = 8 → 三行（8 + 8 + 7）。
+        // 300pt：k = floor(292 / 36) = 8 → 三行（8 + 8 + 7）。
         assert_eq!(toolbar_rows(23, 300.0), (8, 3));
         // 极窄也要至少每行 1 个，不许除零。
         assert_eq!(toolbar_rows(23, 10.0), (1, 23));
