@@ -89,9 +89,13 @@ pub fn show(ui: &mut Ui, view: &RecordingView<'_>) -> Option<RecordingAction> {
             &painter,
             Rect::from_min_max(
                 pos2(pill.min.x + 88.0, pill.min.y),
-                pos2(pill.max.x - 130.0, pill.max.y),
+                pos2(pill.max.x - 210.0, pill.max.y),
             ),
-            &format!("GIF · {frames} 帧 · {:.1} MB", bytes as f64 / 1048576.0),
+            &if view.paused {
+                format!("已暂停 · {frames} 帧 · {:.1} MB", bytes as f64 / 1048576.0)
+            } else {
+                format!("GIF · {frames} 帧 · {:.1} MB", bytes as f64 / 1048576.0)
+            },
             theme::text_micro(),
             theme::text_secondary(),
             f32::INFINITY,
