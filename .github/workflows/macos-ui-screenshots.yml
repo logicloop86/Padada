@@ -2,6 +2,8 @@ name: macos-ui-screenshots
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/macos-ui-screenshots]
 
 permissions:
   contents: read
