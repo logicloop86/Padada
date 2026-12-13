@@ -31,6 +31,8 @@ pub struct UpdateManifest {
 pub struct UpdateInfo {
     pub version: String,
     pub notes: String,
+    /// 命中的资产键（`windows-x64` / `macos-x86_64` / `macos-arm64` / `macos-universal`）。
+    pub asset_key: String,
     pub asset: UpdateAsset,
 }
 
@@ -63,6 +65,55 @@ impl UpdateSource {
 }
 
 pub const WINDOWS_ASSET: &str = "windows-x64";
+/// macOS 更新资产键。`macos-arm64` / `macos-universal` 为后续发布预留：
+/// 清单里没有精确架构的包时，回退到 universal 通用包。
+pub const MACOS_X86_64_ASSET: &str = "macos-x86_64";
+pub const MACOS_ARM64_ASSET: &str = "macos-arm64";
+pub const MACOS_UNIVERSAL_ASSET: &str = "macos-universal";
+
+/// 当前目标平台的资产键候选，优先级从高到低。
+///
+/// 这是「按平台/架构选 asset」的唯一实现：调用方只传 `std::env::consts::OS`
+/// 与 `ARCH`，不在这里之外写平台判断。
+pub fn asset_keys(target_os: &str, target_arch: &str) -> &'static [&'static str] {
+    match target_os {
+        "windows" => &[WINDOWS_ASSET],
+        "macos" => match target_arch {
+            "aarch64" => &[MACOS_ARM64_ASSET, MACOS_UNIVERSAL_ASSET],
+            // 未知架构（含 x86_64）按 Intel 包处理，通用包兜底。
+            _ => &[MACOS_X86_64_ASSET, MACOS_UNIVERSAL_ASSET],
+        },
+        // Linux 等未支持平台：不提供任何候选，由上层给出「不支持」的明确错误。
+        _ => &[],
+    }
+}
+
+/// 下载包的封装格式。macOS 同时支持 zip 与 dmg；Windows 只有 zip。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetFormat {
+    Zip,
+    Dmg,
+}
+
+/// 按第一个下载地址的扩展名判断格式（忽略查询串/锚点）。
+/// 未知扩展名按 zip 处理，与现有 Windows 行为一致。
+pub fn asset_format(asset: &UpdateAsset) -> AssetFormat {
+    let url = asset.urls.first().map(String::as_str).unwrap_or("");
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    if path.to_ascii_lowercase().ends_with(".dmg") {
+        AssetFormat::Dmg
+    } else {
+        AssetFormat::Zip
+    }
+}
+
+/// 下载后的文件名（扩展名决定解包方式）。
+pub fn asset_file_name(asset: &UpdateAsset) -> &'static str {
+    match asset_format(asset) {
+        AssetFormat::Zip => "padada-update.zip",
+        AssetFormat::Dmg => "padada-update.dmg",
+    }
+}
 /// 更新清单签名公钥（ed25519 raw, base64）。私钥离线保存，不进入仓库/CI。
 pub const UPDATE_PUBLIC_KEY: &str = "LDKoUSt9oDvKeHaEGAUfTfq9EOproZbUL/wi7Zi2VO0=";
 pub const GITEE_FEED: &str =
@@ -137,21 +188,39 @@ pub fn parse_manifest(body: &str) -> Result<UpdateManifest, String> {
     Ok(m)
 }
 
-/// 从清单挑出当前平台资产；版本不比 current 新时返回 None。
-pub fn available(manifest: &UpdateManifest, current: &str) -> Result<Option<UpdateInfo>, String> {
+/// 从清单挑出当前平台/架构的资产；版本不比 current 新时返回 None。
+///
+/// 候选键由 [`asset_keys`] 决定：精确架构优先，其次是 `macos-universal`。
+/// 一个都没有时返回明确错误（不静默跳过更新）。
+pub fn available_for(
+    manifest: &UpdateManifest,
+    current: &str,
+    target_os: &str,
+    target_arch: &str,
+) -> Result<Option<UpdateInfo>, String> {
     if !is_newer(current, &manifest.version) {
         return Ok(None);
     }
-    let asset = manifest
-        .assets
-        .get(WINDOWS_ASSET)
-        .ok_or_else(|| "清单没有 windows-x64 资产".to_string())?
-        .clone();
-    Ok(Some(UpdateInfo {
-        version: manifest.version.clone(),
-        notes: manifest.notes.clone(),
-        asset,
-    }))
+    let keys = asset_keys(target_os, target_arch);
+    if keys.is_empty() {
+        return Err(format!("当前平台（{target_os}）不支持自动更新"));
+    }
+    for key in keys {
+        if let Some(asset) = manifest.assets.get(*key) {
+            return Ok(Some(UpdateInfo {
+                version: manifest.version.clone(),
+                notes: manifest.notes.clone(),
+                asset_key: (*key).to_owned(),
+                asset: asset.clone(),
+            }));
+        }
+    }
+    Err(format!("清单没有 {} 资产", keys[0]))
+}
+
+/// Windows 历史入口，语义与 `available_for(.., "windows", "x86_64")` 完全一致。
+pub fn available(manifest: &UpdateManifest, current: &str) -> Result<Option<UpdateInfo>, String> {
+    available_for(manifest, current, "windows", "x86_64")
 }
 
 #[derive(Serialize)]
@@ -226,6 +295,118 @@ mod tests {
         assert!(parse_manifest(&manifest().replace("https://", "http://")).is_err());
         assert!(parse_manifest(&manifest().replace("aaaa", "zzzz")).is_err());
         assert!(parse_manifest("{}").is_err());
+    }
+
+    fn mac_manifest(assets: &str) -> String {
+        format!(
+            r#"{{"version":"0.2.0","notes":"mac","assets":{{{assets}}}}}"#
+        )
+    }
+
+    fn asset_json(url: &str) -> String {
+        format!(
+            r#""urls":["{url}"],"sha256":"{}","size":10"#,
+            "b".repeat(64)
+        )
+    }
+
+    #[test]
+    fn windows_selection_is_unchanged() {
+        let m = parse_manifest(manifest()).unwrap();
+        let info = available_for(&m, "0.1.0", "windows", "x86_64")
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.asset_key, WINDOWS_ASSET);
+        assert_eq!(info.asset.urls[0], "https://example.com/a.zip");
+        // 非 Windows 平台不应误取 Windows 包。
+        assert!(available_for(&m, "0.1.0", "macos", "x86_64").is_err());
+    }
+
+    #[test]
+    fn macos_assets_follow_arch_and_fall_back_to_universal() {
+        let assets = format!(
+            r#""macos-x86_64":{{{}}},"macos-arm64":{{{}}},"macos-universal":{{{}}}"#,
+            asset_json("https://example.com/a-x64.zip"),
+            asset_json("https://example.com/a-arm64.dmg"),
+            asset_json("https://example.com/a-universal.zip"),
+        );
+        let m = parse_manifest(&mac_manifest(&assets)).unwrap();
+
+        let x64 = available_for(&m, "0.1.0", "macos", "x86_64")
+            .unwrap()
+            .unwrap();
+        assert_eq!(x64.asset_key, MACOS_X86_64_ASSET);
+        assert_eq!(asset_format(&x64.asset), AssetFormat::Zip);
+        assert_eq!(asset_file_name(&x64.asset), "padada-update.zip");
+
+        let arm = available_for(&m, "0.1.0", "macos", "aarch64")
+            .unwrap()
+            .unwrap();
+        assert_eq!(arm.asset_key, MACOS_ARM64_ASSET);
+        assert_eq!(asset_format(&arm.asset), AssetFormat::Dmg);
+        assert_eq!(asset_file_name(&arm.asset), "padada-update.dmg");
+
+        // 只有 universal 时，两种架构都回退到它。
+        let only_universal = format!(
+            r#""macos-universal":{{{}}}"#,
+            asset_json("https://example.com/u.zip")
+        );
+        let m = parse_manifest(&mac_manifest(&only_universal)).unwrap();
+        for arch in ["x86_64", "aarch64"] {
+            let info = available_for(&m, "0.1.0", "macos", arch)
+                .unwrap()
+                .unwrap();
+            assert_eq!(info.asset_key, MACOS_UNIVERSAL_ASSET);
+        }
+    }
+
+    #[test]
+    fn missing_macos_asset_is_an_explicit_error() {
+        // 只有 Windows 包的清单，在 macOS 上必须拒绝，而不是静默无更新。
+        let m = parse_manifest(manifest()).unwrap();
+        let err = available_for(&m, "0.1.0", "macos", "x86_64").unwrap_err();
+        assert!(err.contains(MACOS_X86_64_ASSET), "{err}");
+
+        // manifest 版本不比当前新时仍然是 None（不因缺资产报错）。
+        let assets = format!(r#""macos-x86_64":{{{}}}"#, asset_json("https://e.com/a.zip"));
+        let m = parse_manifest(&mac_manifest(&assets)).unwrap();
+        assert!(available_for(&m, "0.2.0", "macos", "x86_64").unwrap().is_none());
+
+        // 未支持平台要给出明确错误。
+        assert!(available_for(&m, "0.1.0", "linux", "x86_64").is_err());
+    }
+
+    #[test]
+    fn tampered_macos_asset_fails_signature_check() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use ed25519_dalek::{Signer, SigningKey};
+        let sk = SigningKey::from_bytes(&[9u8; 32]);
+        let pk = STANDARD.encode(sk.verifying_key().as_bytes());
+        let assets = format!(r#""macos-x86_64":{{{}}}"#, asset_json("https://e.com/a.zip"));
+        let mut m = parse_manifest(&mac_manifest(&assets)).unwrap();
+        let bytes = canonical_manifest_bytes(&m).unwrap();
+        m.signature = STANDARD.encode(sk.sign(&bytes).to_bytes());
+        assert!(verify_manifest(&m, &pk).is_ok());
+
+        // 篡改下载地址后签名必须失效，客户端拒绝安装。
+        let mut tampered = m.clone();
+        tampered.assets.get_mut(MACOS_X86_64_ASSET).unwrap().urls =
+            vec!["https://evil.example/a.zip".into()];
+        assert!(verify_manifest(&tampered, &pk).is_err());
+    }
+
+    #[test]
+    fn asset_format_ignores_query_and_case() {
+        let mut a = UpdateAsset {
+            urls: vec!["https://e.com/Padada.DMG?token=x#frag".into()],
+            sha256: "b".repeat(64),
+            size: 1,
+        };
+        assert_eq!(asset_format(&a), AssetFormat::Dmg);
+        a.urls = vec!["https://e.com/a.zip?x=.dmg".into()];
+        assert_eq!(asset_format(&a), AssetFormat::Zip);
+        a.urls = vec!["https://e.com/no-extension".into()];
+        assert_eq!(asset_format(&a), AssetFormat::Zip);
     }
 
     #[test]

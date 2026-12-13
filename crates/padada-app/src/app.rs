@@ -699,6 +699,12 @@ impl App {
                 .then(Bench::default),
             perm: padada_platform::PermissionWatch::spawn(),
         };
+        // 上次更新脚本回滚了旧版时会留下一条失败原因：启动即显示，不静默。
+        // 这是启动路径的一次性读取，不在 UI 帧里。
+        if let Some(note) = padada_platform::update::take_failure_note() {
+            app.update_status = note.clone();
+            app.toast(note);
+        }
         app.apply_debug_hooks();
         app.sync_tray();
         // 图片水印只在启动时读一次；之后路径变化由设置动作触发重读。
@@ -738,6 +744,7 @@ impl App {
             self.update_info = Some(padada_core::update::UpdateInfo {
                 version: "9.9.9".to_owned(),
                 notes,
+                asset_key: padada_core::update::WINDOWS_ASSET.to_owned(),
                 asset: padada_core::update::UpdateAsset {
                     urls: Vec::new(),
                     sha256: String::new(),

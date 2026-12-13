@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::Context;
-use padada_core::update::{available, feed_urls};
+use padada_core::update::{available_for, feed_urls};
 
 pub(crate) enum DownloadEvent {
     Progress(u64, u64),
@@ -108,7 +108,9 @@ impl super::App {
         std::thread::spawn(move || {
             let refs: Vec<&str> = urls.iter().map(String::as_str).collect();
             let result = padada_platform::update::check(&refs, padada_core::update::UPDATE_PUBLIC_KEY).and_then(|(m, used)| {
-                Ok((available(&m, env!("CARGO_PKG_VERSION"))?, used))
+                // 平台/架构由 platform 层给出，app 不写任何平台判断。
+                let (os, arch) = padada_platform::update::target_platform();
+                Ok((available_for(&m, env!("CARGO_PKG_VERSION"), os, arch)?, used))
             });
             let _ = tx.send(result);
             ctx.request_repaint();
@@ -122,10 +124,11 @@ impl super::App {
         if self.update_download_rx.is_some() {
             return;
         }
-        let dir = padada_platform::storage::data_dir()
-            .join("updates")
-            .join(&info.version);
-        let zip = dir.join("padada.zip");
+        // 暂存位置由平台决定：Windows 仍是数据目录（阶段 1 行为），
+        // macOS 放系统临时目录，替换完成后删除。
+        let dir = padada_platform::update::staging_dir(&info.version);
+        // 文件名由资产格式决定（macOS 可能是 .dmg）；Windows 仍是 zip。
+        let archive = dir.join(padada_core::update::asset_file_name(&info.asset));
         let staging = dir.join("staging");
         let cancel = Arc::new(AtomicBool::new(false));
         self.update_cancel = Some(cancel.clone());
@@ -138,16 +141,17 @@ impl super::App {
             let progress_tx = tx.clone();
             let result = padada_platform::update::download(
                 &info.asset,
-                &zip,
+                &archive,
                 &cancel,
                 |got, total| {
                     let _ = progress_tx.send(DownloadEvent::Progress(got, total));
                 },
             )
-            .and_then(|()| padada_platform::update::extract(&zip, &staging));
+            .and_then(|()| padada_platform::update::extract(&archive, &staging));
             match result {
-                Ok(_exe) => {
-                    let _ = tx.send(DownloadEvent::Ready(staging));
+                // Windows 返回 padada.exe，macOS 返回 Padada.app；交给 launch_install 判断。
+                Ok(installed) => {
+                    let _ = tx.send(DownloadEvent::Ready(installed));
                 }
                 Err(e) => {
                     let _ = tx.send(DownloadEvent::Failed(if cancel.load(Ordering::Relaxed) {
@@ -157,7 +161,7 @@ impl super::App {
                     }));
                 }
             }
-            let _ = std::fs::remove_file(&zip);
+            let _ = std::fs::remove_file(&archive);
             ctx.request_repaint();
         });
     }

@@ -28,6 +28,7 @@ mod record;
 pub(crate) mod record_frame;
 mod screen;
 mod shell;
+pub(crate) mod update;
 mod window;
 mod window_pin;
 mod pin_drag;

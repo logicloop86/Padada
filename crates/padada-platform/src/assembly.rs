@@ -12,6 +12,7 @@
 //! 要改三处，必然漏。这里让「可直接复用的三大件」固定写在一次组装里，
 //! 平台相关部分只挑三个值，靠元组注入。
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::OnceLock;
 
@@ -668,6 +669,70 @@ pub fn trim_working_set() {
 
 #[cfg(not(windows))]
 pub fn trim_working_set() {}
+
+// ---------------------------------------------------------------------------
+// 自动更新：解包与"退出后替换"是平台强绑定的，装配点只选实现。
+// 网络/SHA256/脚本文本在 `portable/update.rs`，两端共用。
+// ---------------------------------------------------------------------------
+
+/// 下载/解包的暂存目录。
+///
+/// Windows 保持阶段 1 的位置（数据目录 `updates/<version>`）；macOS 放系统临时
+/// 目录，替换脚本完成后整个目录删除。
+#[cfg(windows)]
+pub fn update_staging_dir(version: &str) -> PathBuf {
+    crate::storage::data_dir().join("updates").join(version)
+}
+
+#[cfg(target_os = "macos")]
+pub fn update_staging_dir(version: &str) -> PathBuf {
+    std::env::temp_dir().join("padada-updates").join(version)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn update_staging_dir(version: &str) -> PathBuf {
+    std::env::temp_dir().join("padada-updates").join(version)
+}
+
+#[cfg(windows)]
+pub fn update_extract(archive: &Path, dest: &Path) -> Result<PathBuf, String> {
+    crate::win::update::extract(archive, dest)
+}
+
+#[cfg(target_os = "macos")]
+pub fn update_extract(archive: &Path, dest: &Path) -> Result<PathBuf, String> {
+    crate::macos::update::extract(archive, dest)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn update_extract(_archive: &Path, _dest: &Path) -> Result<PathBuf, String> {
+    crate::stub::update::extract(_archive, _dest)
+}
+
+#[cfg(windows)]
+pub fn update_launch_install(staged: &Path) -> Result<(), String> {
+    crate::win::update::launch_install(staged)
+}
+
+#[cfg(target_os = "macos")]
+pub fn update_launch_install(staged: &Path) -> Result<(), String> {
+    crate::macos::update::launch_install(staged)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn update_launch_install(staged: &Path) -> Result<(), String> {
+    crate::stub::update::launch_install(staged)
+}
+
+#[cfg(target_os = "macos")]
+pub fn update_take_failure_note() -> Option<String> {
+    crate::macos::update::take_failure_note()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn update_take_failure_note() -> Option<String> {
+    None
+}
 
 
 /// 系统外观是否为深色（设置「跟随系统」用）。读不到时返回 None。

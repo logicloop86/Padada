@@ -3,7 +3,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+# 发布脚本可用 PADADA_VERSION 覆盖；默认仍取 Cargo.toml，行为与原来一致。
+VERSION="${PADADA_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)}"
 ARCH=$(uname -m)
 DIST="$ROOT/dist"
 APP="$DIST/Padada.app"

@@ -281,11 +281,11 @@ mod tests {
     #[test]
     fn every_menu_tag_maps_to_a_distinct_action() {
         let mut seen = std::collections::BTreeSet::new();
-        for tag in 0..10 {
+        for tag in 0..18 {
             let action = action_for_tag(tag).expect("tag must map");
             assert!(seen.insert(format!("{action:?}")));
         }
-        assert_eq!(action_for_tag(10), None);
+        assert_eq!(action_for_tag(18), None);
         assert_eq!(action_for_tag(-1), None);
     }
 }
