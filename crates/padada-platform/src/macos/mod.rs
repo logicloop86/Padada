@@ -21,7 +21,7 @@ mod paths;
 mod permission;
 mod pointer;
 mod record;
-mod record_frame;
+pub(crate) mod record_frame;
 mod shell;
 mod window_pin;
 mod pin_drag;
