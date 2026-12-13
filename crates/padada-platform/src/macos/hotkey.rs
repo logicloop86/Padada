@@ -35,7 +35,7 @@ use objc2_core_graphics::{
 };
 use padada_core::shortcut::{Action, Key, Trigger, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
 
-use crate::api::{HotkeyBackend, HotkeyControl, HotkeyEvent, HotkeyService};
+use crate::api::{HotkeyBackend, HotkeyControl, HotkeyError, HotkeyEvent, HotkeyService};
 
 const DOUBLE_TAP_MS: u128 = 420;
 /// tap 被系统禁用后，最多 50ms 就会重新启用一次。
@@ -63,9 +63,13 @@ impl HotkeyBackend for MacHotkey {
             .name("padada-hotkey".into())
             .spawn(move || run(initial, updates, events_tx, wake))
             .ok();
+        let (_mod_taps_tx, mod_taps) = channel::<u8>();
+        let (_errors_tx, errors) = channel::<HotkeyError>();
         HotkeyService {
             control: HotkeyControl::new(updates_tx),
             events,
+            mod_taps,
+            errors,
         }
     }
 }

@@ -709,6 +709,7 @@ impl<A: App> Shell<A> {
         };
         // 显式给窗口图标：任务栏/Alt-Tab 不再依赖 exe 资源是否被 Explorer 认出来。
         window.set_window_icon(self.icon.clone());
+        #[cfg(windows)]
         Self::round_corners(&window);
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
@@ -730,6 +731,7 @@ impl<A: App> Shell<A> {
         };
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
+        #[cfg(windows)]
         Self::round_corners(&window);
         self.windows.insert(window.id(), ViewportId::ROOT);
         self.root = Some(RootWindow {
@@ -790,10 +792,13 @@ impl<A: App> Shell<A> {
             }
         };
         window.set_window_icon(self.icon.clone());
+        #[cfg(windows)]
         Self::round_corners(&window);
+        #[cfg(windows)]
         if builder.title.as_deref().is_some_and(|t| t.contains("-pin-")) {
             Self::pin_shadow(&window);
         }
+        #[cfg(windows)]
         if builder.active == Some(false) {
             Self::set_click_through(&window);
         }
