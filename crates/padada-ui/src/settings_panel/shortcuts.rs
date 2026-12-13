@@ -12,9 +12,8 @@ use crate::widgets;
 
 use super::{SettingsAction, SettingsView};
 
-const CAP_W: f32 = 150.0;
-const BTN_W: f32 = 64.0;
-const GAP: f32 = 8.0;
+// 行内控件的宽高与间隙一律来自 layout::shortcuts（唯一真源），页面不再写魔数。
+use crate::layout::shortcuts::{BTN_W, CAP_W, GAP};
 
 /// 绑定冲突表：同 chord + 同作用域（全局/编辑器）才算冲突。
 pub(crate) fn conflicts(settings: &padada_core::Settings) -> BTreeMap<(String, bool), Vec<Action>> {
@@ -173,6 +172,9 @@ fn shortcuts_card(
                 CAP_W + GAP + BTN_W,
                 widgets::ROW_H,
                 |ui| {
+                    // 外层 ScrollArea 把 item_spacing.x 设成 0，右对齐子 Ui 会继承；
+                    // 若不再显式补 GAP，键帽会紧贴「录制」按钮（审计实测只差 2–3px）。
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     if widgets::button_enabled(
                         ui,
                         tr(lang, "录制", "Record"),
@@ -184,6 +186,7 @@ fn shortcuts_card(
                     {
                         actions.push(SettingsAction::ShortcutRecord(*action));
                     }
+                    ui.add_space(GAP);
                     let cap = widgets::key_capsule(ui, &text, CAP_W, dim);
                     if conflicts.is_some() {
                         ui.painter().rect_stroke(

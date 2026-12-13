@@ -33,10 +33,15 @@ pub fn ih_text_field(
 }
 
 /// 输入框文字区：右侧预留 `reserve_right`（与是否掩码解耦）。
+///
+/// 纵向补偿：字体层用 `FontTweak::y_offset_factor` 把 CJK 字形整体上移了
+/// `-TEXT_INK_FACTOR × 字号`（12pt 约 2.6px）。若文字区仍以框心居中，ink 就会
+/// 偏上、贴着输入框上边线。把文字区整体下移同样的量，让**墨迹**在框内上下对称。
 pub fn field_inner(rect: Rect, reserve_right: f32) -> Rect {
+    let dy = -crate::theme::TEXT_INK_FACTOR * crate::theme::size::SUB;
     Rect::from_min_max(
-        pos2(rect.min.x + 6.0, rect.min.y + 1.0),
-        pos2(rect.max.x - reserve_right, rect.max.y - 1.0),
+        pos2(rect.min.x + 6.0, rect.min.y + 1.0 + dy),
+        pos2(rect.max.x - reserve_right, rect.max.y - 1.0 + dy),
     )
 }
 
@@ -362,6 +367,15 @@ mod tests {
         let inner = field_inner(rect, 32.0);
         assert_eq!(inner.max.x, rect.max.x - 32.0);
         assert!(inner.max.x < eye_rect(rect).left() + 2.0);
+    }
+
+    #[test]
+    fn field_inner_biases_down_by_font_tweak() {
+        let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(252.0, 32.0));
+        let inner = field_inner(rect, 6.0);
+        let dy = -crate::theme::TEXT_INK_FACTOR * crate::theme::size::SUB;
+        assert!(dy > 0.0);
+        assert!((inner.center().y - rect.center().y - dy).abs() < 0.001);
     }
 
     #[test]

@@ -64,6 +64,12 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             actions.push(SettingsAction::HistoryLimit);
         }
 
+        // 两大功能块之间的通栏分隔线：滑杆底沿先留 14pt 呼吸位，再画线，
+        // 线下再留 14pt 过渡到下一组标题，避免滑杆被误读成属于下方开关。
+        ui.add_space(h::BLOCK_BREATH);
+        widgets::sep(ui);
+        ui.add_space(h::BLOCK_BREATH);
+
         if widgets::row_toggle_h2(
             ui,
             tr(lang, "记录剪贴板文本与文件", "Record clipboard text & files"),
