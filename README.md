@@ -27,6 +27,16 @@ Windows 10/11 是主战场；macOS 为一等支持（部分原生能力在独立
 > macOS 的全局热键、菜单栏图标、Vision OCR、麦克风、跨桌面贴图与拖出已分别实现在
 > `feat/mac-*` 分支，尚未合并到 `master`。
 
+## 下载与运行（Windows 绿色版）
+
+从 Releases 下载 `padada-0.1.0-win64.zip`，解压到任意目录，双击 `padada.exe`
+（或 `padada.cmd`）。程序常驻托盘，双击 Ctrl 截图；数据在
+`%LOCALAPPDATA%\padada`，不写注册表（手动开启开机启动除外）。
+
+- 系统要求：Windows 10/11 x64，无需安装 Rust 或额外运行库。
+- 未签名，首次运行可能有 SmartScreen 提示（更多信息 → 仍要运行）。
+- 完整说明与 SHA256 见 [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md)。
+
 ## 技术栈
 
 - **Rust**（edition 2021）；`rust-version = 1.95`（下限来自 `egui` / `epaint` 0.37，
