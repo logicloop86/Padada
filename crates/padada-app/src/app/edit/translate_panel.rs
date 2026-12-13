@@ -121,10 +121,10 @@ impl App {
                     ui.add_space(6.0);
                     // 对照：展开原文全文（只读），放在译文输入框上方。
                     if panel.compare {
+                        // 单层浮窗：原文不再套一层深色内框，只用 1px 淡线分隔。
                         let src_frame = egui::Frame::NONE
-                            .fill(theme::bg_input())
-                            .corner_radius(theme::cr(6))
-                            .inner_margin(6.0);
+                            .fill(egui::Color32::TRANSPARENT)
+                            .inner_margin(0.0);
                         src_frame.show(ui, |ui| {
                             egui::ScrollArea::vertical()
                                 .max_height(90.0)
@@ -164,10 +164,10 @@ impl App {
                         .wrap(),
                     );
                     ui.add_space(6.0);
+                    // 译文区与原文同属一张单层表面：不填底色、不画内框。
                     let text_frame = egui::Frame::NONE
-                        .fill(theme::bg_input())
-                        .corner_radius(theme::cr(6))
-                        .inner_margin(8.0);
+                        .fill(egui::Color32::TRANSPARENT)
+                        .inner_margin(0.0);
                     let frame_resp = text_frame.show(ui, |ui| {
                         egui::ScrollArea::vertical()
                             .max_height(220.0)
@@ -182,17 +182,12 @@ impl App {
                             .inner
                     });
                     let text_resp = frame_resp.inner;
-                    let outer = frame_resp.response.rect;
-                    let (w, c) = if text_resp.has_focus() {
-                        (1.5, theme::border_focus())
-                    } else {
-                        (1.0, theme::border_input())
-                    };
-                    ui.painter().rect_stroke(
-                        outer,
-                        theme::cr(6),
-                        egui::Stroke::new(w, c),
-                        egui::StrokeKind::Inside,
+                    let _ = text_resp;
+                    // 上方一条极淡分隔线，承接原文与译文。
+                    let sep = ui.available_rect_before_wrap();
+                    ui.painter().line_segment(
+                        [egui::pos2(sep.left(), sep.top() - 4.0), egui::pos2(sep.right(), sep.top() - 4.0)],
+                        egui::Stroke::new(1.0, theme::border_divider()),
                     );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
