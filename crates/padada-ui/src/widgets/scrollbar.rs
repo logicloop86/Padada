@@ -89,6 +89,18 @@ pub fn scrollbar_interact(
     Some(t * max_off)
 }
 
+fn visual_thumb(track: Rect, thumb: Rect, hot: bool) -> Rect {
+    if hot {
+        let w = (track.width() + 2.0).min(12.0).max(thumb.width());
+        Rect::from_min_max(
+            egui::pos2(thumb.max.x - w, thumb.min.y),
+            egui::pos2(thumb.max.x, thumb.max.y),
+        )
+    } else {
+        thumb
+    }
+}
+
 pub fn paint_scrollbar(
     painter: &Painter,
     track: Rect,
@@ -124,15 +136,8 @@ pub fn paint_scrollbar_state(
     let Some(r) = scrollbar_thumb(track, offset_y, content_h, view_h) else {
         return;
     };
-    // 悬停/拖动时滑块加宽到 6pt，并换更亮的 thumb 色（以右沿为锚，向左扩）。
-    let r = if hot {
-        Rect::from_min_max(
-            egui::pos2(r.max.x - 6.0, r.min.y),
-            egui::pos2(r.max.x, r.max.y),
-        )
-    } else {
-        r
-    };
+    // 悬停/拖动时比轨道宽 2pt（以右沿为锚，向左扩），绝不能比常态细。
+    let r = visual_thumb(track, r, hot);
     painter.rect_filled(
         r,
         cr(crate::layout::content::SCROLLBAR_RADIUS),
@@ -157,6 +162,17 @@ mod tests {
         let by_view = scrollbar_thumb(track, 0.0, 868.0, 444.0).unwrap();
         assert!(by_view.height() > by_track.height());
         assert!((by_view.height() / track.height() - 444.0 / 868.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn hover_thumb_never_shrinks() {
+        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(8.0, 400.0));
+        let thumb = Rect::from_min_size(pos2(0.0, 10.0), vec2(8.0, 80.0));
+        let hot = visual_thumb(track, thumb, true);
+        assert_eq!(thumb.width(), 8.0);
+        assert!(hot.width() > thumb.width(), "hover 应加粗，不能缩成 6pt");
+        assert_eq!(hot.max.x, thumb.max.x, "以右沿为锚");
+        assert_eq!(visual_thumb(track, thumb, false), thumb);
     }
 
     #[test]
