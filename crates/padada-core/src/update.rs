@@ -55,7 +55,7 @@ impl UpdateSource {
 
     pub fn label(self, lang: crate::Lang) -> &'static str {
         match self {
-            Self::Auto => crate::i18n::tr(lang, "自动（国内优先 Gitee）", "Auto (Gitee first in China)"),
+            Self::Auto => crate::i18n::tr(lang, "自动", "Auto"),
             Self::Gitee => "Gitee",
             Self::GitHub => "GitHub",
         }
@@ -70,7 +70,7 @@ pub const GITEE_FEED: &str =
 pub const GITHUB_FEED: &str =
     "https://raw.githubusercontent.com/logicloop86/Padada/master/updates/latest.json";
 
-/// 按设置和界面语言给出 feed 顺序：自动模式下中文环境优先 Gitee，其余优先 GitHub。
+/// 按设置和界面语言给出 feed 顺序（内部启发式；UI 只显示「自动」，不写地区）。
 pub fn feed_urls(source: UpdateSource, lang: crate::Lang) -> Vec<&'static str> {
     match source {
         UpdateSource::Gitee => vec![GITEE_FEED, GITHUB_FEED],
@@ -256,5 +256,14 @@ mod tests {
         let mut missing = m.clone();
         missing.signature.clear();
         assert!(verify_manifest(&missing, &pk).is_err());
+    }
+
+    #[test]
+    fn auto_label_is_region_neutral() {
+        let zh = UpdateSource::Auto.label(crate::Lang::Zh);
+        let en = UpdateSource::Auto.label(crate::Lang::En);
+        assert_eq!(zh, "自动");
+        assert_eq!(en, "Auto");
+        assert!(!zh.contains("国内") && !en.contains("China"));
     }
 }
