@@ -1,61 +1,69 @@
-# padada · 拍嗒
-
-[English](README.md) | [简体中文](README.chinese.md)
-
-<p align="center">
-  <img src="docs/readme/app-icon.png" width="112" alt="padada icon">
+<p align="right">
+  <b>English</b> · <a href="README.chinese.md">简体中文</a>
 </p>
 
 <p align="center">
-  <b>A fast, local-first screenshot, annotation and pin-to-screen tool for Windows.</b><br>
-  Rust + egui · single process · lives in the tray · no Electron, no browser runtime.
+  <img src="docs/readme/hero.png" alt="拍嗒 padada — a fast, local-first screenshot, annotation and pin tool for Windows" width="100%">
 </p>
 
 <p align="center">
-  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F26A21?style=flat-square">
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/Rust-1.95%2B-2F3238?style=flat-square">
-  <img alt="MIT" src="https://img.shields.io/badge/License-MIT-2E9B78?style=flat-square">
-  <img alt="v0.1.0" src="https://img.shields.io/badge/Version-0.1.0-FF9F43?style=flat-square">
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F97316?style=flat-square&labelColor=F3F4F6">
+  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="v0.1.0" src="https://img.shields.io/badge/Release-v0.1.0-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="MIT" src="https://img.shields.io/badge/License-MIT-374151?style=flat-square&labelColor=F3F4F6">
 </p>
 
 <p align="center">
-  <a href="https://github.com/logicloop86/Padada/releases"><b>Download</b></a> ·
-  <a href="https://gitee.com/myspace1111/padada/releases">Gitee mirror</a> ·
+  <a href="https://github.com/logicloop86/Padada/releases"><b>Download portable build</b></a> ·
+  <a href="https://gitee.com/myspace1111/padada/releases">China mirror (Gitee)</a> ·
   <a href="docs/SHORTCUTS.md">Shortcuts</a> ·
   <a href="docs/RELEASE_NOTES.md">Release notes</a> ·
   <a href="https://github.com/logicloop86/Padada/issues">Feedback</a>
 </p>
 
-![Editor](docs/readme/editor.png)
+## Core experience
 
-## Why padada
+<p align="center">
+  <img src="docs/readme/editor.png" alt="padada editor with code capture, annotations and the 2+1 toolbars" width="100%">
+</p>
 
-Double-tap <kbd>Ctrl</kbd>, drag a region, annotate, copy. padada freezes the screen
-before you choose, so the selection stays sharp and stable even on large or
-multi-monitor desktops. Everything runs locally; cloud OCR, translation and image
-upload only touch the network when you explicitly use them.
+Double-tap <kbd>Ctrl</kbd>, drag a region, annotate, copy. The screen is frozen
+before you choose, so selections stay sharp on large and multi-monitor desktops.
+Everything runs locally; cloud OCR, translation and image upload only run when
+you explicitly use them.
 
-| Settings | About |
+## Native light & dark UI
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/readme/settings-light.png" alt="padada light settings with update controls"><br>
+      <sub><b>Light</b> · follows the system theme</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/readme/settings-dark.png" alt="padada dark settings with update controls"><br>
+      <sub><b>Dark</b> · low-noise focus palette</sub>
+    </td>
+  </tr>
+</table>
+
+## Feature overview
+
+| Area | Capabilities |
 |---|---|
-| ![Settings](docs/readme/settings.png) | ![About](docs/readme/about.png) |
+| **Capture & selection** | Region, window snap, full screen, scrolling capture, magnifier, live color picker |
+| **Annotate & beautify** | Rectangle, arrow, numbered badge, mosaic, spotlight, text, one-click beautify & presets |
+| **Output & speed** | Pins, local history, region MP4 & GIF, local/cloud OCR, screenshot translation |
+| **Light & private** | Rust + egui, 7.1 MB portable build, no Electron, no telemetry, credentials stay local |
 
-## Features
+<details>
+<summary>About page & automatic updates</summary>
 
-- **Capture** — full screen, window hover, region selection, 8-way handles
-  (expand outward / shrink inward at 1:1), aspect lock, magnifier, color picker,
-  scrolling capture.
-- **Annotate** — rectangle, ellipse, line, arrow, pen, highlighter, mosaic, blur,
-  spotlight (multi-spotlight composition), numbered badges, text, image, eraser;
-  undo/redo, rotate, crop, multi-select, beautify (background, padding, radius,
-  shadow, presets).
-- **Output** — copy, save, pin to screen, history, image merge, text QR code,
-  image-host upload.
-- **Recording** — region MP4; region GIF at 5/10/15 fps, auto-save or ask where
-  to save.
-- **Text** — local OCR, cloud OCR providers, screenshot translation with 8 target
-  languages.
-- **Settings** — 12 pages, dark/light themes, Chinese/English UI, configurable
-  global shortcuts and toolbar.
+<p align="center">
+  <img src="docs/readme/about.png" alt="padada about page with version and update check" width="50%">
+</p>
+
+</details>
 
 ## Download & run
 
@@ -71,7 +79,7 @@ upload only touch the network when you explicitly use them.
 - No Rust toolchain or VC++ runtime is required — the MSVC CRT is linked statically.
 - Data lives in `%LOCALAPPDATA%\padada`; the portable package writes no registry
   entries unless you enable “start at login”.
-- macOS native features are in the source tree and passed Mac smoke testing, but no
+- macOS native features are merged and smoke-tested on macOS hardware, but no
   macOS package is published yet. macOS builds require Xcode Command Line Tools.
 - The build is **not code-signed**. On first run Windows SmartScreen may show
   “Windows protected your PC”; choose **More info → Run anyway**. Verify the
@@ -90,7 +98,7 @@ Settings and history in `%LOCALAPPDATA%\padada` are never touched.
 ## Development progress
 
 Windows 0.1.0 is the current public baseline. macOS native capabilities are
-merged into `master` and passed David’s Mac smoke test, but a macOS package is
+merged into `master` and smoke-tested on macOS hardware; a macOS package is
 **not published yet**.
 
 | Area | Windows | macOS |

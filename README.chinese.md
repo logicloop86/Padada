@@ -1,54 +1,67 @@
-# 拍嗒 padada
-
-[English](README.md) | [简体中文](README.chinese.md)
-
-<p align="center">
-  <img src="docs/readme/app-icon.png" width="112" alt="拍嗒图标">
+<p align="right">
+  <a href="README.md">English</a> · <b>简体中文</b>
 </p>
 
 <p align="center">
-  <b>Windows 上的快速截图、标注与贴图工具，本地优先。</b><br>
-  Rust + egui · 单进程常驻托盘 · 不用 Electron，不背浏览器运行时。
+  <img src="docs/readme/hero.png" alt="拍嗒 padada — Windows 轻量本地优先截图标注工具" width="100%">
 </p>
 
 <p align="center">
-  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F26A21?style=flat-square">
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/Rust-1.95%2B-2F3238?style=flat-square">
-  <img alt="MIT" src="https://img.shields.io/badge/License-MIT-2E9B78?style=flat-square">
-  <img alt="v0.1.0" src="https://img.shields.io/badge/Version-0.1.0-FF9F43?style=flat-square">
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F97316?style=flat-square&labelColor=F3F4F6">
+  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="v0.1.0" src="https://img.shields.io/badge/Release-v0.1.0-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="MIT" src="https://img.shields.io/badge/License-MIT-374151?style=flat-square&labelColor=F3F4F6">
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/myspace1111/padada/releases"><b>国内下载（Gitee）</b></a> ·
-  <a href="https://github.com/logicloop86/Padada/releases">GitHub Releases</a> ·
-  <a href="docs/SHORTCUTS.md">快捷键</a> ·
-  <a href="docs/RELEASE_NOTES.md">发布说明</a> ·
-  <a href="https://gitee.com/myspace1111/padada/issues">反馈</a>
+  <a href="https://gitee.com/myspace1111/padada/releases"><b>下载便携版（Gitee）</b></a> ·
+  <a href="https://github.com/logicloop86/Padada/releases">海外下载（GitHub）</a> ·
+  <a href="docs/SHORTCUTS.md">快捷键速查</a> ·
+  <a href="docs/RELEASE_NOTES.md">更新日志</a> ·
+  <a href="https://gitee.com/myspace1111/padada/issues">问题反馈</a>
 </p>
 
-![编辑器](docs/readme/editor.png)
+## 核心体验
 
-## 为什么用拍嗒
+<p align="center">
+  <img src="docs/readme/editor.png" alt="拍嗒编辑器：真实代码窗口、标注与 2+1 工具条" width="100%">
+</p>
 
-双击 <kbd>Ctrl</kbd>，框选，标注，复制。拍嗒会在框选前冻结屏幕，所以大屏和多屏
-下选区始终清晰、稳定。所有处理都在本机完成；云端 OCR、翻译、图床只在你主动
-使用时才联网。
+双击 <kbd>Ctrl</kbd>，框选、标注、复制一气呵成。框选前冻结屏幕，大屏与多屏下
+选区始终清晰稳定；所有处理默认在本机完成，云端 OCR/翻译/图床只在你主动使用时联网。
 
-| 设置 | 关于 |
+## 浅色与深色原生界面
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/readme/settings-light.png" alt="拍嗒浅色设置页，含更新开关与更新源"><br>
+      <sub><b>浅色</b> · 跟随系统外观</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/readme/settings-dark.png" alt="拍嗒深色设置页，含更新开关与更新源"><br>
+      <sub><b>深色</b> · 低噪专注配色</sub>
+    </td>
+  </tr>
+</table>
+
+## 功能概览
+
+| 模块 | 核心能力 |
 |---|---|
-| ![设置](docs/readme/settings.png) | ![关于](docs/readme/about.png) |
+| **捕捉与选区** | 区域 / 窗口吸附 / 全屏 / 滚动截图 / 像素放大镜 / 实时取色 |
+| **标注与美化** | 矩形 / 箭头 / 序号 / 马赛克 / 聚光灯 / 文字 / 一键美化与预设 |
+| **输出与效率** | 悬浮贴图 / 本地历史 / 区域 MP4 & GIF / 本机与云端 OCR / 截图翻译 |
+| **轻量与隐私** | Rust + egui，7.1 MB 绿色包，零 Electron，无遥测，凭据仅存本机 |
 
-## 功能
+<details>
+<summary>关于页与自动更新</summary>
 
-- **捕捉** — 全屏、窗口悬停、局部框选、8 向手柄（可向外扩/向内缩且保持 1:1）、
-  宽高比锁定、放大镜、取色、滚动截图。
-- **标注** — 矩形、椭圆、直线、箭头、画笔、高亮、马赛克、模糊、聚光灯
-  （多灯合成）、序号、文字、图片、橡皮；撤销重做、旋转、裁剪、多选、美化
-  （背景/留白/圆角/投影/预设）。
-- **输出** — 复制、保存、钉图、历史记录、图片合并、文本二维码、图床上传。
-- **录屏** — 区域 MP4；区域 GIF（5/10/15 fps，自动保存或录制后询问位置）。
-- **文字** — 本机 OCR、多云厂商 OCR、截图翻译（8 种目标语言）。
-- **设置** — 12 页、深浅双主题、中英双语、可配置全局快捷键与工具栏。
+<p align="center">
+  <img src="docs/readme/about.png" alt="拍嗒关于页：版本与检查更新" width="50%">
+</p>
+
+</details>
 
 ## 下载与运行
 
@@ -62,7 +75,7 @@
 
 - 无需安装 Rust，也无需额外 VC++ 运行库（MSVC CRT 已静态链接）。
 - 数据目录：`%LOCALAPPDATA%\padada`；绿色包不写注册表（手动开启“开机启动”除外）。
-- macOS 原生能力已合入源码并通过 Mac 冒烟，但尚未发布 macOS 安装包；Mac 构建需 Xcode Command Line Tools。
+- macOS 原生能力已并入源码并在 macOS 真机冒烟通过，但尚未发布安装包；Mac 构建需 Xcode Command Line Tools。
 - 当前构建**未签名**，首次运行 Windows SmartScreen 可能提示“Windows 已保护你的
   电脑”，点“更多信息 → 仍要运行”。请核对发布页的 SHA256。
 
@@ -76,8 +89,8 @@ Gitee raw 主源、GitHub raw 回退），24 小时内最多一次；也可在
 
 ## 开发进度
 
-Windows 0.1.0 是当前公开基线。macOS 原生能力已合入 `master` 并通过 David 的
-Mac 冒烟，但**尚未发布 macOS 安装包**。
+Windows 0.1.0 是当前公开基线。macOS 原生能力已并入 `master`，并已在 macOS
+真机冒烟通过；但**尚未发布 macOS 安装包**。
 
 | 模块 | Windows | macOS |
 |---|---|---|
