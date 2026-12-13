@@ -66,7 +66,7 @@ pub const WINDOWS_ASSET: &str = "windows-x64";
 /// 更新清单签名公钥（ed25519 raw, base64）。私钥离线保存，不进入仓库/CI。
 pub const UPDATE_PUBLIC_KEY: &str = "LDKoUSt9oDvKeHaEGAUfTfq9EOproZbUL/wi7Zi2VO0=";
 pub const GITEE_FEED: &str =
-    "https://gitee.com/myspace1111/Padada/raw/master/updates/latest.json";
+    "https://gitee.com/myspace1111/padada/raw/master/updates/latest.json";
 pub const GITHUB_FEED: &str =
     "https://raw.githubusercontent.com/logicloop86/Padada/master/updates/latest.json";
 
@@ -233,6 +233,7 @@ mod tests {
         let zh = feed_urls(UpdateSource::Auto, crate::Lang::Zh);
         let en = feed_urls(UpdateSource::Auto, crate::Lang::En);
         assert_eq!(zh[0], GITEE_FEED);
+        assert!(GITEE_FEED.starts_with("https://gitee.com/myspace1111/padada/"));
         assert_eq!(en[0], GITHUB_FEED);
         assert_eq!(feed_urls(UpdateSource::GitHub, crate::Lang::Zh)[0], GITHUB_FEED);
         assert_eq!(feed_urls(UpdateSource::Gitee, crate::Lang::En)[0], GITEE_FEED);
