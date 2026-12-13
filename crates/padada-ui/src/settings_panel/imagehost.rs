@@ -34,20 +34,6 @@ fn ih_fold_hint(lang: padada_core::i18n::Lang, expanded: bool) -> &'static str {
     }
 }
 
-/// 展开时若必填没填满，日志里补一行缺字段。已经有效则不写。
-fn ih_note_missing(view: &mut SettingsView, prov: padada_core::imagehost::Provider, clock: &str) {
-    let form = view.settings.imagehost.form_or_default(prov);
-    if form.is_valid(prov) {
-        return;
-    }
-    let missing = form.missing(prov);
-    let line = ih_stamp(
-        clock,
-        padada_core::imagehost::missing_line(view.settings.lang, &missing),
-    );
-    view.settings.imagehost.push_log(prov.id(), line);
-}
-
 /// 图床页：七行「一行一个开关」的卡，打开的那一行原地展开成配置卡。
 ///
 /// 七行 = 复制为 Markdown 链接 + 六个图床（真机顺序，实测滚到底确认过）。
@@ -169,8 +155,8 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             let toggled = fold.toggle_changed;
             if fold.toggled {
                 // 展开只打开表单，不拨动激活开关。
+                // 展开只显示表单；不写「缺少必填字段」，更不发起任何上传/验证。
                 view.settings.imagehost.form_mut(prov).expanded = true;
-                ih_note_missing(view, prov, &clock);
                 actions.push(SettingsAction::ImageHostSaved);
             } else if toggled {
                 {
@@ -180,9 +166,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                         f.expanded = true;
                     }
                 }
-                if enabled {
-                    ih_note_missing(view, prov, &clock);
-                }
+                // 打开启用开关同样只改状态；验证只在显式点「测试」时发生。
                 actions.push(SettingsAction::ImageHostSaved);
             }
             continue;
