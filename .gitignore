@@ -7,3 +7,7 @@
 
 __pycache__/
 *.pyc
+
+# 规划/内部草稿，不进入公开仓库
+/padada-Windows-复刻方案.md
+/极致性能优化与技术路线.md
