@@ -61,7 +61,7 @@ upload only touch the network when you explicitly use them.
 
 **Windows 10/11 x64 · portable ZIP · no installer**
 
-1. Download `padada-0.1.0-win64.zip` (7.1 MB / 7,098,160 bytes) from
+1. Download `padada-0.1.0-win64.zip` (7.1 MB / 7,098,159 bytes) from
    [GitHub Releases](https://github.com/logicloop86/Padada/releases).
 2. Extract it anywhere and run `padada.exe`. padada stays in the tray.
 3. Double-tap <kbd>Ctrl</kbd> to capture.
