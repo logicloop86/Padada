@@ -154,8 +154,9 @@ pub fn default_bindings() -> BTreeMap<String, String> {
     let cmd_shift = MOD_META | MOD_SHIFT;
 
     // ---- padada 出厂 ----
-    m.insert(Action::Capture.id().to_string(), dbl_cmd.clone());
-    m.insert(Action::CopyToClipboard.id().to_string(), dbl_cmd);
+    m.insert(Action::Capture.id().to_string(), dbl_cmd);
+    // 复制不再默认占用双击修饰键：双击 Ctrl 只负责截图。
+    m.insert(Action::CopyToClipboard.id().to_string(), String::new());
     m.insert(Action::SaveToFile.id().to_string(), key(MOD_META, 's'));
     m.insert(Action::PrevCapture.id().to_string(), key(0, ','));
     m.insert(Action::NextCapture.id().to_string(), key(0, '.'));
