@@ -156,7 +156,7 @@ impl App {
     }
 
     fn capture_fullscreen_now(&mut self, ctx: &egui::Context, bounds: Rect) {
-        let Ok(snapshot) = padada_platform::capture_screen(bounds) else {
+        let Ok(snapshot) = padada_platform::capture_desktop_frame(bounds) else {
             self.toast("抓屏失败");
             self.go_hidden(ctx);
             return;

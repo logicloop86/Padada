@@ -163,6 +163,9 @@ impl super::App {
                 "Padada is running in the background: double-tap Ctrl to capture. If the tray icon is under \"^\", drag it out to pin it",
             ));
         }
+        // A late copy completion must not hide a subsequent screenshot.
+        // The worker owns its export and history data independently.
+        self.copy_rx = None;
         self.reset_canvas_pan();
         self.selection = None;
         self.selection_is_window = false;

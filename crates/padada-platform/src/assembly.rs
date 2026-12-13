@@ -343,6 +343,17 @@ pub fn capture_screen(bounds: Rect) -> Result<Snapshot, PlatformError> {
     backend().screen.capture_monitor(bounds)
 }
 
+/// Wait for the old overlay to leave the desktop before a one-shot capture.
+/// Continuous recording and scrolling use capture_screen directly.
+pub fn capture_desktop_frame(bounds: Rect) -> Result<Snapshot, PlatformError> {
+    #[cfg(windows)]
+    {
+        // SAFETY: DwmFlush takes no pointers. Composition may be unavailable.
+        let _ = unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
+    }
+    capture_screen(bounds)
+}
+
 /// 进入编辑态后调用：这一次截图的像素已经在手，抓屏会话可以先放掉。
 pub fn drop_capture_session() {
     backend().screen.drop_session();

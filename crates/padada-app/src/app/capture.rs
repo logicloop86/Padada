@@ -77,7 +77,7 @@ impl App {
         // 抓屏是唤起路径上最大的一段：开始与返回各打一笔，慢的时候才分得清是
         // 抓屏本身慢、还是回退到了另一条后端。
         crate::app::timing::on_capture_start();
-        let Ok(snapshot) = padada_platform::capture_screen(bounds) else {
+        let Ok(snapshot) = padada_platform::capture_desktop_frame(bounds) else {
             self.window_list_rx = None;
             crate::app::timing::on_capture_failed("capture");
             self.toast("抓屏失败");
