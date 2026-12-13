@@ -74,3 +74,19 @@ pwsh -File tools/package.ps1 -Sign      # 打包并签名
 - 便携版：不写注册表；数据在 `%LOCALAPPDATA%\padada`。
 - 未做代码签名：SmartScreen 首次会提示，需要证书后补签。
 - 没有做安装器（MSI/Inno）。需要安装器时可在本目录产物之上接 WiX 或 Inno Setup。
+
+## 发布流程：只推 GitHub，Gitee 自动同步
+
+GitHub `logicloop86/Padada` 是唯一源，Gitee `myspace1111/Padada` 是镜像。
+
+1. 在 GitHub 配置加密 secret `GITEE_TOKEN`（Gitee 私人令牌，需 projects 权限）。
+2. push 分支/标签，或发布 GitHub Release；`.github/workflows/gitee-sync.yml` 会：
+   - `mirror-code`：`git push --mirror` 同步所有分支与标签；
+   - `mirror-release`（release published）：下载 GitHub Release 全部资产，按 tag
+     创建/更新 Gitee Release 并上传资产。
+3. 首次验证：在 GitHub Actions 里手动 **Run workflow**（workflow_dispatch），确认
+   Gitee 分支/标签出现；再发一个 draft release → publish 测试资产同步。
+4. 若 Gitee Release 里已有同名附件，当前会重复上传；清理旧附件后重跑即可。
+
+注意：Gitee 的「仓库镜像」只同步代码，不同步 Releases；因此这里用 Actions 同时做
+代码与发行版同步。token 只从 secret 注入，日志由 GitHub 自动掩码；不要开 `set -x`。

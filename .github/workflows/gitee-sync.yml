@@ -1,0 +1,105 @@
+name: gitee-sync
+
+# GitHub is the single source of truth. Every push / release is mirrored to
+# Gitee: branches and tags via git, release assets via the Gitee API.
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: gitee-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Mirror branches and tags to Gitee
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "GITEE_TOKEN secret is not configured" >&2
+            exit 1
+          fi
+          git config user.name "padada-gitee-sync"
+          git config user.email "actions@users.noreply.github.com"
+          # Fetch every branch/tag locally so --mirror can push the complete graph.
+          git fetch --prune origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+          # Token stays in this ephemeral remote; never run with set -x.
+          git remote add gitee "https://oauth2:${GITEE_TOKEN}@gitee.com/myspace1111/Padada.git"
+          git push --mirror gitee
+
+  mirror-release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download GitHub release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir assets
+          ls -l assets
+      - name: Create or update Gitee release and upload assets
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          API: https://gitee.com/api/v5/repos/myspace1111/Padada
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "GITEE_TOKEN secret is not configured" >&2
+            exit 1
+          fi
+          name=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name -q .name)
+          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body)
+          payload=$(jq -n --arg tag "$TAG" --arg name "$name" --arg body "$body" \
+            '{tag_name:$tag, name:$name, body:$body, prerelease:false}')
+          # Gitee has no upsert endpoint: find by tag, then create or update.
+          releases=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+            "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100")
+          id=$(jq -r --arg tag "$TAG" '.[] | select(.tag_name==$tag) | .id' <<<"$releases" | head -n1)
+          if [ -z "$id" ] || [ "$id" = "null" ]; then
+            created=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+              -X POST "${API}/releases?access_token=${GITEE_TOKEN}" \
+              -H "Content-Type: application/json" --data "$payload")
+            id=$(jq -r '.id' <<<"$created")
+            if [ -z "$id" ] || [ "$id" = "null" ]; then
+              echo "Gitee release create failed: $created" >&2
+              exit 1
+            fi
+          else
+            curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+              -X PATCH "${API}/releases/${id}?access_token=${GITEE_TOKEN}" \
+              -H "Content-Type: application/json" --data "$payload" >/dev/null
+          fi
+          existing=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+            "${API}/releases/${id}?access_token=${GITEE_TOKEN}" | jq -r '.assets[]?.name // empty')
+          for f in assets/*; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            if grep -Fxq "$name" <<<"$existing"; then
+              echo "skip existing asset $name"
+              continue
+            fi
+            echo "uploading $name"
+            curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+              -X POST "${API}/releases/${id}/attach_files?access_token=${GITEE_TOKEN}" \
+              -F "file=@${f}" >/dev/null
+          done
+          echo "Gitee release $TAG synced (id=$id)"
