@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    Padada 不是沙盒应用：App Sandbox 会阻止抓屏、全局热键、窗口枚举与
+    替换自身 .app，因此这里不添加 com.apple.security.app-sandbox。
+
+    Developer ID + Hardened Runtime 默认不需要额外 entitlement。
+    若将来引入需要 JIT 的脚本引擎，再按需添加
+    com.apple.security.cs.allow-jit（并确保只在必要时开启）。
+  -->
+</dict>
+</plist>

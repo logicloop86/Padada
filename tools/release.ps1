@@ -7,7 +7,10 @@ param(
     [string]$MacGitHubAssetUrl = "",
     [string]$MacAssetPath = "",
     [Parameter(Mandatory=$true)][string]$SigningKey,
-    [switch]$NoOpen
+    [switch]$NoOpen,
+    # 追加在末尾，避免改变既有参数的位置绑定。
+    [ValidateSet("x86_64", "arm64", "universal")]
+    [string]$MacArch = "x86_64"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -32,12 +35,13 @@ if ($MacGiteeAssetUrl -or $MacGitHubAssetUrl -or $MacAssetPath) {
     if (-not (Test-Path $MacAssetPath)) { throw "missing $MacAssetPath" }
     $macHash = (Get-FileHash $MacAssetPath -Algorithm SHA256).Hash.ToLower()
     $macSize = (Get-Item $MacAssetPath).Length
-    $assets["macos-x86_64"] = [ordered]@{
+    $macKey = "macos-$MacArch"
+    $assets[$macKey] = [ordered]@{
         urls = @($MacGiteeAssetUrl, $MacGitHubAssetUrl)
         sha256 = $macHash
         size = $macSize
     }
-    Write-Host "mac asset: $MacAssetPath sha256: $macHash ($macSize bytes)"
+    Write-Host "mac asset: $MacAssetPath ($macKey) sha256: $macHash ($macSize bytes)"
 }
 $json = [ordered]@{
     version = $Version

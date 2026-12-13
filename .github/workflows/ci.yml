@@ -14,5 +14,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: cargo test
         run: cargo test --workspace --locked
+      - name: packaging script static checks (macOS universal)
+        shell: bash
+        run: bash tools/tests/test-package-macos.sh
       - name: cargo build release
         run: cargo build --release -p padada-app --locked

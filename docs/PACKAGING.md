@@ -93,30 +93,69 @@ GitHub `logicloop86/Padada` 是唯一源，Gitee `myspace1111/Padada` 是镜像�
 
 ## macOS 构建与打包（CI）
 
-GitHub Actions `macos-build.yml` 在 `macos-14` 上跑
+GitHub Actions `macos-build.yml` 在 `macos-15-intel` 上跑
 `cargo check --workspace --all-targets --locked`、`cargo test --workspace --locked`，
-然后执行 `tools/package-macos.sh`，上传 `dist/*.dmg` 与 `dist/*.zip`。
+然后在**同一个 job** 内：
+
+1. `rustup target add aarch64-apple-darwin`；
+2. `PADADA_ARCH=x86_64 bash tools/package-macos.sh`（Intel 单架构）；
+3. `PADADA_ARCH=universal bash tools/package-macos.sh`：同时构建
+   `x86_64-apple-darwin` 与 `aarch64-apple-darwin`，用 `lipo -create` 合并进
+   `Padada.app/Contents/MacOS/padada`；
+4. `lipo -info` 校验含 `x86_64` 与 `arm64`；
+5. 上传 `dist/*.dmg`、`dist/*.zip` 与 `dist/SHA256.txt`。
+
+不需要容量紧张的 `macos-15` arm64 runner：arm64 切片在 Intel runner 上交叉编译，
+再由 `lipo` 合并。Intel 与 universal 产物一次 job 全部产出。
 
 本地 macOS 构建：
 
 ```bash
 cargo test --workspace --locked
+
+# 本机架构（默认）
 bash tools/package-macos.sh
+
+# 指定架构
+bash tools/package-macos.sh x86_64
+bash tools/package-macos.sh arm64
+bash tools/package-macos.sh --arch universal
+PADADA_ARCH=universal bash tools/package-macos.sh
+
+# 不构建，只打印将要执行的命令与产物名（Windows/Linux 也可跑）
+bash tools/package-macos.sh --arch universal --dry-run
+
 open dist/Padada.app
 ```
 
-产物：`dist/padada-<version>-macos-<arch>.dmg` / `.zip`，内含
-`Padada.app`（Info.plist、AppIcon.icns、MacOS/padada）。当前为 ad-hoc 签名，
-公开分发前仍需 Developer ID 签名 + `notarytool` 公证；DMG/zip 的 SHA256 写入
-`dist/SHA256.txt`。CI 在 macOS 14 运行，首次推送后以 Actions 日志为准迭代
-macOS 编译/测试问题（Windows 本机无法验证）。
+Universal 构建需要两个 target；脚本在 `rustup` 存在时会幂等执行
+`rustup target add x86_64-apple-darwin aarch64-apple-darwin`。也可手工预装：
+
+```bash
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+```
+
+产物命名：`dist/padada-<version>-macos-<arch>.dmg` / `.zip`，其中 `<arch>` 为
+`x86_64`、`arm64` 或 `universal`；内含 `Padada.app`（Info.plist、AppIcon.icns、
+MacOS/padada）。**Info.plist 不随架构变化**，仍只替换 `__VERSION__`。
+`dist/SHA256.txt` 汇总当前 dist 下全部 zip/dmg，因此同一 job 的 x86_64 与
+universal 会一起列出。
+
+当前为 ad-hoc 签名（`codesign --sign -`），公开分发前仍需 Developer ID 签名 +
+`notarytool` 公证；完整方案（证书、entitlements、stapler、验证命令、CI secrets）
+见 [`docs/MACOS-SIGNING.md`](MACOS-SIGNING.md)。注意签名必须在 `lipo` 之后，
+否则合并会破坏签名。
+
+Windows 本机无法执行 macOS 编译/打包；CI 首次推送后以 Actions 日志为准迭代。
+`tools/tests/test-package-macos.sh` 提供纯静态/干跑断言（脚本语法、架构解析、
+产物命名、CI 必需步骤、签名文档存在性），可在 Windows(Git Bash) 直接运行。
 
 ### macOS 本机打包：依赖与失败排查
 
 `tools/package-macos.sh` 面向 macOS 13+，需要：
 
-- Xcode Command Line Tools（提供 `codesign`、`iconutil`、`hdiutil`、`ditto`、`shasum`）：
-  `xcode-select --install`；用 `xcode-select -p` 确认路径。
+- Xcode Command Line Tools（提供 `codesign`、`iconutil`、`hdiutil`、`ditto`、`shasum`、
+  `lipo`）：`xcode-select --install`；用 `xcode-select -p` 确认路径。
 - Rust stable（`rustup` 安装即可；Apple Silicon 默认 `aarch64-apple-darwin`）。
 - 仓库根目录的 `assets/brand/icon-*.png`（16/32/64/128/256/512/1024），
   缺失时脚本会跳过 `.icns`，app 仍能启动但没有图标。
@@ -140,20 +179,22 @@ macOS 编译/测试问题（Windows 本机无法验证）。
    `hdiutil detach "/Volumes/Padada <version>"` 再重跑；zip 已生成时可直接用 zip。
 6. **app 打不开（“已损坏”/“无法验证开发者”）**：先 `codesign -dv --verbose=4 dist/Padada.app`
    看签名；未公证的包需右键打开或在“隐私与安全性”里允许。发布版必须公证。
-7. **架构不符**：脚本产物名带 `$(uname -m)`；Apple Silicon 上构建的是 arm64。
-   需要 Intel/Universal 时得加 `x86_64-apple-darwin` target 并用 `lipo` 合并，
-   属于阶段3，不在当前脚本范围。
+7. **架构不符 / universal 缺切片**：产物名由架构参数决定，不再依赖 `uname -m`。
+   Intel 用 `x86_64`，Apple Silicon 用 `arm64`，双架构用 `universal`。
+   Universal 构建后必须 `lipo -info dist/Padada.app/Contents/MacOS/padada`
+   看到 `x86_64 arm64`；缺 target 时先 `rustup target add aarch64-apple-darwin`。
 8. **版本号**：来自根 `Cargo.toml` 的 `version`，同时写进 Info.plist 与产物文件名；
    改版本后重新打包，不要手改 `dist` 里的旧包。
 
-本阶段只产出可运行 `.app`/dmg/zip；macOS 自动更新（下载-验签-替换-重启）是阶段2，
-当前 updater 仍只适用于 Windows，不要用它测试 Mac 包。
+本阶段产出可运行的 `.app`/dmg/zip，并已具备 macOS 自动更新（下载-验签-替换-重启，
+见 `docs/MACOS-UPDATE.md`）；更新清单的 macOS 资产键支持
+`macos-x86_64`、`macos-arm64`、`macos-universal`。
 
-## 0.2.0 双平台更新清单
+## 双平台更新清单
 
 Windows 本机先生成/打包 `padada-<version>-win64.zip`，再把 macOS CI 产物
 `.dmg` 下载到本地，用一次调用生成同时含 `windows-x64` 与 `macos-x86_64`
-的签名清单：
+的签名清单（0.2.0 实际发布示例）：
 
 ```powershell
 powershell -File tools/release.ps1 -Version 0.2.0 `
@@ -165,5 +206,20 @@ powershell -File tools/release.ps1 -Version 0.2.0 `
   -SigningKey <offline-key.pem> -NoOpen
 ```
 
-清单写入 `updates/latest.json`，macOS 客户端优先取 dmg；未提供 Mac 参数时保持
-0.1.x 的 Windows-only 行为。
+发布 universal 时把三个 Mac 路径换成 `padada-<version>-macos-universal.dmg`，
+并加 `-MacArch universal`（版本号必须与实际 Release 一致）：
+
+```powershell
+powershell -File tools/release.ps1 -Version 0.2.1 `
+  -GiteeAssetUrl  https://gitee.com/myspace1111/padada/releases/download/v0.2.1/padada-0.2.1-win64.zip `
+  -GitHubAssetUrl https://github.com/logicloop86/Padada/releases/download/v0.2.1/padada-0.2.1-win64.zip `
+  -MacGiteeAssetUrl  https://gitee.com/myspace1111/padada/releases/download/v0.2.1/padada-0.2.1-macos-universal.dmg `
+  -MacGitHubAssetUrl https://github.com/logicloop86/Padada/releases/download/v0.2.1/padada-0.2.1-macos-universal.dmg `
+  -MacAssetPath .\dist\padada-0.2.1-macos-universal.dmg `
+  -MacArch universal `
+  -SigningKey <offline-key.pem> -NoOpen
+```
+
+`-MacArch` 取 `x86_64`（默认，保持 0.2.0 行为）、`arm64` 或 `universal`，
+对应清单键 `macos-<arch>`。清单写入 `updates/latest.json`，macOS 客户端优先取
+精确架构，缺失时回退 `macos-universal`；未提供 Mac 参数时保持 Windows-only 行为。

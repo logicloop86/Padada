@@ -38,7 +38,8 @@ macOS 使用同一份清单与同一套 ed25519 验签，只新增资产键：
 }
 ```
 
-- 资产键：`macos-x86_64`、`macos-arm64`、`macos-universal`（后两者已预留）。
+- 资产键：`macos-x86_64`、`macos-arm64`、`macos-universal`
+  （`macos-arm64` 预留；`macos-universal` 由 macOS CI 同 job 产出）。
 - 客户端按 `std::env::consts::{OS, ARCH}` 选择：arm64 先找 `macos-arm64`，
   Intel 先找 `macos-x86_64`，都没有时回退 `macos-universal`；一个都没有就报
   「清单没有 macos-x86_64 资产」，不会静默跳过。
