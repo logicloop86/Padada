@@ -622,6 +622,20 @@ pub fn selection_handles(
 /// 一帧只画一张暗化层，再把每个聚光灯的洞用画布纹理还原。
 /// 逐个聚光灯画整屏暗化会叠加 alpha：三个叠加就接近全黑，这是多聚光灯黑屏的根因。
 /// 洞边界按导出同一 `spotlight_radius` 生成圆角多边形，并带 1px 羽化。
+fn spotlight_hole(a: &Annotation) -> Option<(padada_core::Rect, f32)> {
+    if a.points.len() < 2 {
+        return None;
+    }
+    let r = padada_core::Rect::from_points(a.points[0], a.points[1]);
+    if r.w <= 0.5 || r.h <= 0.5 {
+        return None;
+    }
+    let radius = padada_core::annotation::spotlight_radius(r)
+        .min(r.w * 0.5)
+        .min(r.h * 0.5);
+    Some((r, radius))
+}
+
 pub fn paint_spotlights(
     painter: &egui::Painter,
     anns: &[&Annotation],
@@ -629,18 +643,24 @@ pub fn paint_spotlights(
     image_rect: ERect,
     canvas: Option<CanvasTexture>,
 ) {
-    if anns.is_empty() {
+    if anns.is_empty() || image_rect.width() <= 0.0 || image_rect.height() <= 0.0 {
         return;
     }
+    // 先确认至少有一个可挖的洞，再画全屏暗层。拖动刚按下时 spotlight 可能
+    // 只有 1 个点/零尺寸，或画布纹理暂时为空；这时若先铺暗层就整窗变黑。
+    let holes: Vec<(&Annotation, padada_core::Rect, f32)> = anns
+        .iter()
+        .filter_map(|a| spotlight_hole(a).map(|(r, radius)| (*a, r, radius)))
+        .collect();
+    if holes.is_empty() {
+        return;
+    }
+    let Some(canvas) = canvas else { return };
     painter.rect_filled(
         image_rect,
         cr(0),
         Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA),
     );
-    let Some(canvas) = canvas else { return };
-    if image_rect.width() <= 0.0 || image_rect.height() <= 0.0 {
-        return;
-    }
     let uv_of = |p: egui::Pos2| {
         let u = (p.x - image_rect.min.x) / image_rect.width();
         let v = (p.y - image_rect.min.y) / image_rect.height();
@@ -649,14 +669,7 @@ pub fn paint_spotlights(
             canvas.uv.min.y + canvas.uv.height() * v,
         )
     };
-    for a in anns {
-        if a.points.len() < 2 {
-            continue;
-        }
-        let r = padada_core::Rect::from_points(a.points[0], a.points[1]);
-        let radius = padada_core::annotation::spotlight_radius(r)
-            .min(r.w * 0.5)
-            .min(r.h * 0.5);
+    for (a, r, radius) in holes {
         let pts: Vec<egui::Pos2> = round_rect_points(r, radius)
             .into_iter()
             .map(|p| to_screen(a.rotate_point(p)))
@@ -1330,5 +1343,24 @@ mod lens_tests {
         // 四个直角处不出现尖点，圆角起点至少在 x/y 内缩 radius。
         assert!(!pts.iter().any(|p| (p.x - 10.0).abs() < 0.01 && (p.y - 20.0).abs() < 0.01));
         assert!(pts.iter().any(|p| (p.y - 20.0).abs() < 0.01 && p.x > 15.9));
+    }
+
+    #[test]
+    fn invalid_spotlights_have_no_hole_and_do_not_dim() {
+        use padada_core::{Annotation, AnnotationKind, Pt};
+        let one = Annotation::new(1, AnnotationKind::Spotlight, vec![Pt::new(1.0, 2.0)]);
+        assert!(spotlight_hole(&one).is_none());
+        let zero = Annotation::new(
+            2,
+            AnnotationKind::Spotlight,
+            vec![Pt::new(10.0, 10.0), Pt::new(10.0, 10.0)],
+        );
+        assert!(spotlight_hole(&zero).is_none());
+        let good = Annotation::new(
+            3,
+            AnnotationKind::Spotlight,
+            vec![Pt::new(10.0, 10.0), Pt::new(80.0, 60.0)],
+        );
+        assert!(spotlight_hole(&good).is_some());
     }
 }
