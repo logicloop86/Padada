@@ -209,8 +209,9 @@ impl App {
             .current_history
             .clone()
             .unwrap_or_else(|| "__draft__".to_owned());
+        self.editor_draft_clock += 1;
         self.editor_drafts.insert(
-            key,
+            key.clone(),
             crate::app::EditorDraft {
                 doc,
                 active_id: self.active_id,
@@ -218,8 +219,36 @@ impl App {
                 multi: self.multi.clone(),
                 canvas_offset: self.canvas_offset,
                 canvas_zoom: self.canvas_zoom,
+                touched: self.editor_draft_clock,
             },
         );
+        // 最近最少用淘汰；最多 6 份草稿。
+        while self.editor_drafts.len() > 6 {
+            let oldest = self
+                .editor_drafts
+                .iter()
+                .min_by_key(|(_, d)| d.touched)
+                .map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) if k != key => {
+                    self.editor_drafts.remove(&k);
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// 清掉某条历史对应的草稿（删除/清空历史时用）。
+    pub(crate) fn forget_editor_draft(&mut self, id: &str) {
+        self.editor_drafts.remove(id);
+    }
+
+    /// 历史上限淘汰/删除后，只保留仍在历史里的草稿和当前新图槽位。
+    pub(crate) fn prune_editor_drafts(&mut self) {
+        let ids: std::collections::BTreeSet<String> =
+            self.history.iter().map(|e| e.id.clone()).collect();
+        self.editor_drafts
+            .retain(|k, _| k == "__draft__" || ids.contains(k));
     }
 
     /// 恢复一张按 id 暂存的草稿；返回是否命中。
@@ -282,6 +311,7 @@ impl App {
         let Some(img) = padada_platform::storage::load_history_image(&entry) else {
             return;
         };
+        self.editor_drafts.remove("__draft__");
         self.stash_editor_draft();
         let bounds = padada_platform::monitors()
             .iter()
@@ -684,5 +714,23 @@ mod draft_tests {
         assert_eq!(app.canvas_zoom, 2.0);
         assert_eq!(app.canvas_offset, egui::vec2(12.0, 7.0));
         assert_eq!(app.current_history.as_deref(), Some("h1"));
+    }
+
+    #[test]
+    fn editor_drafts_are_lru_limited_and_can_be_forgotten() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_cloud = padada_core::ocr::OcrCloudSettings::default();
+        app.mode = Mode::Edit;
+        for i in 0..10 {
+            app.current_history = Some(format!("h{i}"));
+            app.doc = Some(Doc::new(image::RgbaImage::new(8, 8)));
+            app.stash_editor_draft();
+        }
+        assert!(app.editor_drafts.len() <= 6);
+        assert!(!app.editor_drafts.contains_key("h0"));
+        let key = app.editor_drafts.keys().next().unwrap().clone();
+        app.forget_editor_draft(&key);
+        assert!(!app.editor_drafts.contains_key(&key));
     }
 }

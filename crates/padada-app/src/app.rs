@@ -61,6 +61,7 @@ pub(crate) struct EditorDraft {
     multi: std::collections::BTreeSet<u64>,
     canvas_offset: egui::Vec2,
     canvas_zoom: f32,
+    touched: u64,
 }
 
 pub struct App {
@@ -291,6 +292,7 @@ pub struct App {
     pub(crate) current_history: Option<String>,
     /// 历史图按 id 暂存的编辑草稿；切回同一张时恢复。
     pub(crate) editor_drafts: std::collections::BTreeMap<String, EditorDraft>,
+    pub(crate) editor_draft_clock: u64,
     /// 从编辑器打开设置，关闭设置后回到编辑。
     pub(crate) resume_edit_after_settings: bool,
     /// 钉图「另存为」的后台结果。
@@ -551,6 +553,7 @@ impl App {
             clipboard_rx,
             current_history: None,
             editor_drafts: std::collections::BTreeMap::new(),
+            editor_draft_clock: 0,
             resume_edit_after_settings: false,
             pin_save_rx: None,
             pins: Vec::new(),

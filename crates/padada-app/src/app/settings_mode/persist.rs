@@ -33,6 +33,7 @@ impl App {
 
     pub(crate) fn load_history(&mut self) {
         self.history = storage::list_history();
+        self.prune_editor_drafts();
     }
 
     /// 历史缩略图只在后台解码；主线程每帧非阻塞收结果、上传纹理。

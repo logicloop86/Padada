@@ -20,6 +20,8 @@ pub(crate) enum PinCommand {
     Ocr(image::RgbaImage),
     /// 另存为 PNG。
     SaveAs(image::RgbaImage),
+    /// 文本贴图另存为 .txt。
+    SaveTextAs(String),
     /// 关闭全部钉图。
     CloseAll,
 }
@@ -281,7 +283,11 @@ impl App {
                 }
                 Ok(Err(e)) => {
                     self.pin_save_rx = None;
-                    self.toast(format!("保存失败：{e}"));
+                    if e == "已取消" {
+                        self.toast("已取消");
+                    } else {
+                        self.toast(format!("保存失败：{e}"));
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -324,6 +330,39 @@ impl App {
                                     };
                                     image::DynamicImage::ImageRgba8(image)
                                         .save(&path)
+                                        .map(|()| path)
+                                        .map_err(|e| e.to_string())
+                                }
+                                None => Err("已取消".to_owned()),
+                            };
+                            let _ = tx.send(out);
+                            wake();
+                        });
+                        self.pin_save_rx = Some(rx);
+                    }
+                }
+                PinCommand::SaveTextAs(text) => {
+                    if self.pin_save_rx.is_some() {
+                        self.toast("正在保存钉图…");
+                    } else {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let wake = self.hotkey_wake.clone();
+                        std::thread::spawn(move || {
+                            let path = rfd::FileDialog::new()
+                                .set_file_name("padada-pin.txt")
+                                .add_filter("Text", &["txt"])
+                                .save_file();
+                            let out = match path {
+                                Some(path) => {
+                                    let path = if path
+                                        .extension()
+                                        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+                                    {
+                                        path
+                                    } else {
+                                        path.with_extension("txt")
+                                    };
+                                    std::fs::write(&path, text.as_bytes())
                                         .map(|()| path)
                                         .map_err(|e| e.to_string())
                                 }
@@ -389,7 +428,7 @@ impl App {
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             if let Some(text) = pin_text.clone() {
-                                text_pin_ui(ui, &text, &alive, seq, lang);
+                                text_pin_ui(ui, &text, &alive, seq, lang, &commands);
                                 return;
                             }
                             let rect = ui.max_rect();
@@ -898,6 +937,7 @@ fn text_pin_ui(
     alive: &Arc<AtomicBool>,
     seq: u64,
     lang: Lang,
+    commands: &Arc<Mutex<Vec<PinCommand>>>,
 ) {
     let full = ui.max_rect();
     ui.painter()
@@ -967,21 +1007,48 @@ fn text_pin_ui(
             .corner_radius(egui::CornerRadius::same(6))
             .inner_margin(8.0);
         let mut buffer = text.to_owned();
-        let resp = text_frame
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height((body.height() - 40.0).max(40.0))
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut buffer)
-                                .frame(egui::Frame::NONE)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(6),
-                        )
-                    })
-                    .inner
-            })
-            .inner;
+        let frame_resp = text_frame.show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height((body.height() - 40.0).max(40.0))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut buffer)
+                            .frame(egui::Frame::NONE)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(6),
+                    )
+                })
+                .inner
+        });
+        let resp = frame_resp.inner;
+        frame_resp.response.context_menu(|ui| {
+            if ui
+                .button(padada_core::i18n::tr(lang, "复制全部", "Copy all"))
+                .clicked()
+            {
+                let _ = padada_platform::clipboard::copy_text(text);
+            }
+            if ui
+                .button(padada_core::i18n::tr(lang, "另存为文本…", "Save as text…"))
+                .clicked()
+            {
+                commands
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(PinCommand::SaveTextAs(text.to_owned()));
+            }
+            ui.separator();
+            if ui
+                .button(padada_core::i18n::tr(lang, "关闭全部钉图", "Close all pins"))
+                .clicked()
+            {
+                commands
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(PinCommand::CloseAll);
+            }
+            let _ = alive;
+        });
         let (w, color) = if resp.has_focus() {
             (1.5, padada_ui::theme::border_focus())
         } else {
