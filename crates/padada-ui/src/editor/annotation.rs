@@ -623,6 +623,59 @@ pub fn selection_handles(
 ///
 /// egui 没有「带洞的矩形」，用四条外环色带 + 亮区四角的圆角补丁拼出来；
 /// 半径与导出同一算式（`padada_core::annotation::spotlight_radius`，按图片像素算再乘 spx 上屏）。
+/// 一帧只画一张暗化层，再把每个聚光灯的洞用画布纹理还原。
+/// 逐个聚光灯画整屏暗化会叠加 alpha：三个叠加就接近全黑，这是多聚光灯黑屏的根因。
+/// 旋转洞用四个旋转后的角点做带 UV 的 mesh，保证拖动旋转时洞跟着转，不会跳回未旋转位置。
+pub fn paint_spotlights(
+    painter: &egui::Painter,
+    anns: &[&Annotation],
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+    image_rect: ERect,
+    canvas: Option<CanvasTexture>,
+) {
+    if anns.is_empty() {
+        return;
+    }
+    painter.rect_filled(
+        image_rect,
+        cr(0),
+        Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA),
+    );
+    let Some(canvas) = canvas else { return };
+    if image_rect.width() <= 0.0 || image_rect.height() <= 0.0 {
+        return;
+    }
+    for a in anns {
+        if a.points.len() < 2 {
+            continue;
+        }
+        let r = padada_core::Rect::from_points(a.points[0], a.points[1]);
+        let corners = [
+            Pt::new(r.x, r.y),
+            Pt::new(r.right(), r.y),
+            Pt::new(r.right(), r.bottom()),
+            Pt::new(r.x, r.bottom()),
+        ];
+        let mut mesh = egui::Mesh::with_texture(canvas.id);
+        for p in corners {
+            let s = to_screen(a.rotate_point(p));
+            let u = (s.x - image_rect.min.x) / image_rect.width();
+            let v = (s.y - image_rect.min.y) / image_rect.height();
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: s,
+                uv: pos2(
+                    canvas.uv.min.x + canvas.uv.width() * u,
+                    canvas.uv.min.y + canvas.uv.height() * v,
+                ),
+                color: Color32::WHITE,
+            });
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(egui::Shape::mesh(mesh));
+    }
+}
+
 fn paint_spotlight_preview(painter: &egui::Painter, image: ERect, hole: ERect, radius: f32) {
     let dim = Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA);
     let h = hole.intersect(image);

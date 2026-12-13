@@ -262,5 +262,27 @@ mod magnifier_tests {
         assert!(far[0] < 30, "镜片外不应被改写：{far:?}");
     }
 }
-
-
+#[test]
+fn multiple_spotlights_dim_once_and_keep_each_hole_lit() {
+    let bg = image::RgbaImage::from_pixel(80, 80, image::Rgba([255, 255, 255, 255]));
+    let mut doc = Doc::new(bg);
+    for (i, (x, y)) in [(8.0, 8.0), (32.0, 32.0), (56.0, 56.0)].into_iter().enumerate() {
+        doc.annotations.push(Annotation::new(
+            i as u64 + 1,
+            AnnotationKind::Spotlight,
+            vec![Pt::new(x, y), Pt::new(x + 16.0, y + 16.0)],
+        ));
+    }
+    let out = crate::export::render(&doc);
+    for (x, y) in [(16, 16), (40, 40), (64, 64)] {
+        let p = out.get_pixel(x, y).0;
+        assert!(p[0] > 240, "hole ({x},{y})={p:?}");
+    }
+    let keep = 255u32 - SPOTLIGHT_DIM_ALPHA as u32;
+    let once = (255 * keep / 255) as u8;
+    let corner = out.get_pixel(40, 2).0;
+    assert!(
+        corner[0].abs_diff(once) <= 2,
+        "outside should be dimmed once ({once}), got {corner:?}"
+    );
+}

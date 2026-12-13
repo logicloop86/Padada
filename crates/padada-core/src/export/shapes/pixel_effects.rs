@@ -117,6 +117,57 @@ pub(super) fn blur_rotated(
     }
 }
 
+/// 多个聚光灯合成：整张图只压暗一次，像素落在任一灯洞里就保持原样。
+/// 逐灯调用 `draw_spotlight` 会把 150 alpha 反复叠加，3 个就接近全黑。
+pub(crate) fn draw_spotlights(
+    pixmap: &mut Pixmap,
+    anns: &[&crate::annotation::Annotation],
+) {
+    if anns.is_empty() {
+        return;
+    }
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let keep = 255u32 - SPOTLIGHT_DIM_ALPHA as u32;
+    let shapes: Vec<_> = anns
+        .iter()
+        .filter_map(|a| {
+            if a.points.len() < 2 {
+                return None;
+            }
+            let r = crate::geometry::Rect::from_points(a.points[0], a.points[1]);
+            let radius = spotlight_radius(r).min(r.w * 0.5).min(r.h * 0.5);
+            Some((r, radius, a.rotation_center(), a.rotation))
+        })
+        .collect();
+    if shapes.is_empty() {
+        return;
+    }
+    let data = pixmap.data_mut();
+    for y in 0..h {
+        for x in 0..w {
+            let p = crate::geometry::Pt::new(x as f32 + 0.5, y as f32 + 0.5);
+            let lit = shapes.iter().any(|(r, radius, center, angle)| {
+                let q = if angle.abs() > 0.001 {
+                    crate::annotation::rotate_around(p, *center, -*angle)
+                } else {
+                    p
+                };
+                in_round_rect(q, *r, *radius)
+            });
+            if lit {
+                continue;
+            }
+            let i = (y as usize * w as usize + x as usize) * 4;
+            for c in 0..3 {
+                data[i + c] = (data[i + c] as u32 * keep / 255) as u8;
+            }
+            data[i + 3] = ((SPOTLIGHT_DIM_ALPHA as u32)
+                + data[i + 3] as u32 * keep / 255)
+                .min(255) as u8;
+        }
+    }
+}
+
 fn in_round_rect(p: crate::geometry::Pt, r: crate::geometry::Rect, rad: f32) -> bool {
     if p.x < r.x || p.y < r.y || p.x > r.right() || p.y > r.bottom() {
         return false;

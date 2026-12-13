@@ -3,14 +3,14 @@
 use padada_core::i18n::tr;
 use padada_core::settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use padada_core::toolbar::{effective_shortcut, ToolbarItem};
-use padada_core::{Pt, Tool};
+use padada_core::{AnnotationKind, Pt, Tool};
 use egui::{pos2, vec2, Color32, FontId, Id, Rect as ERect, Sense, Stroke, Ui, Vec2};
 
 use crate::widgets;
 use crate::theme::{self, cr};
 
 use super::bars::{layout_bars, BarSizes};
-use super::{paint_annotation, EditorAction, EditorFrame, EditorView};
+use super::{paint_annotation, paint_spotlights, EditorAction, EditorFrame, EditorView};
 
 // 尺寸只认 `layout::editor`。比真机 32pt 大一档，方便点，也方便认图标。
 const TILE: f32 = crate::layout::editor::TOOL_TILE;
@@ -116,8 +116,24 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // 放大镜的实时镜片采样这张画布纹理；其余标注忽略它。
     let canvas = view.canvas_texture;
     let annotation_painter = painter.with_clip_rect(image_rect);
+    // 聚光灯单独合成：所有洞共用一张暗化层，避免多个聚光灯 alpha 叠加成全黑。
+    let mut spotlights: Vec<&padada_core::Annotation> = view
+        .pending
+        .iter()
+        .copied()
+        .filter(|a| matches!(a.kind, AnnotationKind::Spotlight))
+        .collect();
+    if let Some(a) = view
+        .drafting
+        .filter(|draft| !view.pending.iter().any(|pending| pending.id == draft.id))
+    {
+        if matches!(a.kind, AnnotationKind::Spotlight) {
+            spotlights.push(a);
+        }
+    }
+    paint_spotlights(&annotation_painter, &spotlights, &to_screen, image_rect, canvas);
     for a in view.pending {
-        if view.text_editing == Some(a.id) {
+        if view.text_editing == Some(a.id) || matches!(a.kind, AnnotationKind::Spotlight) {
             continue;
         }
         paint_annotation(&annotation_painter, a, &to_screen, spx, view.color, view.lang, image_rect, canvas);
@@ -126,7 +142,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         .drafting
         .filter(|draft| !view.pending.iter().any(|pending| pending.id == draft.id))
     {
-        if view.text_editing != Some(a.id) {
+        if view.text_editing != Some(a.id) && !matches!(a.kind, AnnotationKind::Spotlight) {
             paint_annotation(&painter, a, &to_screen, spx, view.color, view.lang, image_rect, canvas);
         }
     }

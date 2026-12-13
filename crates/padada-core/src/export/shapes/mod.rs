@@ -7,6 +7,7 @@ mod stroke;
 
 pub use stroke::stroke_outline;
 pub(super) use annotation::{draw_annotation, ellipse_path};
+pub(super) use pixel_effects::draw_spotlights;
 
 use tiny_skia::{Color, LineCap, LineJoin, Paint, Stroke};
 

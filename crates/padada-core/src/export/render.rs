@@ -4,8 +4,9 @@ use image::RgbaImage;
 use tiny_skia::Pixmap;
 
 use crate::document::Doc;
+use crate::AnnotationKind;
 
-use super::shapes::draw_annotation;
+use super::shapes::{draw_annotation, draw_spotlights};
 
 /// 主入口：输出最终图片。
 pub fn render(doc: &Doc) -> RgbaImage {
@@ -30,8 +31,22 @@ pub fn render_excluding(doc: &Doc, skip: &[u64]) -> RgbaImage {
         None => return (*doc.image).clone(),
     };
 
+    let mut spotlights_done = false;
     for a in &doc.annotations {
         if skip.contains(&a.id) {
+            continue;
+        }
+        if matches!(a.kind, AnnotationKind::Spotlight) {
+            if !spotlights_done {
+                let spots: Vec<&crate::annotation::Annotation> = doc
+                    .annotations
+                    .iter()
+                    .filter(|s| !skip.contains(&s.id))
+                    .filter(|s| matches!(s.kind, AnnotationKind::Spotlight))
+                    .collect();
+                draw_spotlights(&mut pixmap, &spots);
+                spotlights_done = true;
+            }
             continue;
         }
         draw_annotation(&mut pixmap, a);
