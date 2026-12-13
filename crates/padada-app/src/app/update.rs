@@ -124,9 +124,9 @@ impl super::App {
         if self.update_download_rx.is_some() {
             return;
         }
-        let dir = padada_platform::storage::data_dir()
-            .join("updates")
-            .join(&info.version);
+        // 暂存位置由平台决定：Windows 仍是数据目录（阶段 1 行为），
+        // macOS 放系统临时目录，替换完成后删除。
+        let dir = padada_platform::update::staging_dir(&info.version);
         // 文件名由资产格式决定（macOS 可能是 .dmg）；Windows 仍是 zip。
         let archive = dir.join(padada_core::update::asset_file_name(&info.asset));
         let staging = dir.join("staging");

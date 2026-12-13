@@ -255,6 +255,8 @@ NOTE={note}
 LOG={log}
 TEMP={temp}
 STAGE_DIR="$(dirname "$PENDING")"
+# 暂存目录形如 <version>/staging；连空掉的 <version> 一起清理。
+STAGE_ROOT="$(dirname "$STAGE_DIR")"
 PID={pid}
 exec >>"$LOG" 2>&1
 echo "[$(date '+%F %T')] update start pid=$PID"
@@ -278,7 +280,7 @@ if ! rm -rf "$APP" || ! ditto "$PENDING" "$APP"; then
   rm -rf "$APP"
   ditto "$BACKUP" "$APP" 2>/dev/null || true
   printf '%s\n' {err_replace} > "$NOTE"
-  rm -rf "$STAGE_DIR"
+  rm -rf "$STAGE_DIR" "$STAGE_ROOT"
   open -n "$APP" 2>/dev/null || true
   exit 11
 fi
@@ -289,7 +291,7 @@ if ! codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then
   rm -rf "$APP"
   ditto "$BACKUP" "$APP" 2>/dev/null || true
   printf '%s\n' {err_verify} > "$NOTE"
-  rm -rf "$STAGE_DIR"
+  rm -rf "$STAGE_DIR" "$STAGE_ROOT"
   open -n "$APP" 2>/dev/null || true
   exit 12
 fi
@@ -299,7 +301,7 @@ if ! open -n "$APP" 2>/dev/null; then
   rm -rf "$APP"
   ditto "$BACKUP" "$APP" 2>/dev/null || true
   printf '%s\n' {err_launch} > "$NOTE"
-  rm -rf "$STAGE_DIR"
+  rm -rf "$STAGE_DIR" "$STAGE_ROOT"
   open -n "$APP" 2>/dev/null || true
   exit 13
 fi

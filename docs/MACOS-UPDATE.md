@@ -31,7 +31,7 @@
 
 ```
 检查（portable::update::check，ed25519 验签）
-  → 下载到 <数据目录>/updates/<version>/padada-update.{zip,dmg}
+  → 下载到 <临时目录>/padada-updates/<version>/padada-update.{zip,dmg}
   → SHA256 校验
   → 解包：
        zip  → 校验条目（拒绝 ../、绝对路径、多顶层）→ ditto -x -k

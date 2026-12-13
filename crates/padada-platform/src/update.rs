@@ -14,6 +14,11 @@ pub use crate::portable::update::{
     UPDATE_ERR_BACKUP, UPDATE_ERR_LAUNCH, UPDATE_ERR_REPLACE, UPDATE_ERR_VERIFY,
 };
 
+/// 本次更新的下载/解包暂存目录（平台各自决定位置）。
+pub fn staging_dir(version: &str) -> PathBuf {
+    crate::assembly::update_staging_dir(version)
+}
+
 /// 解包到暂存目录，返回可直接安装的目标（Windows 是 `padada.exe`，macOS 是 `.app`）。
 pub fn extract(archive: &Path, dest: &Path) -> Result<PathBuf, String> {
     crate::assembly::update_extract(archive, dest)

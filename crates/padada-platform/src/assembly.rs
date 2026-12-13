@@ -675,6 +675,25 @@ pub fn trim_working_set() {}
 // 网络/SHA256/脚本文本在 `portable/update.rs`，两端共用。
 // ---------------------------------------------------------------------------
 
+/// 下载/解包的暂存目录。
+///
+/// Windows 保持阶段 1 的位置（数据目录 `updates/<version>`）；macOS 放系统临时
+/// 目录，替换脚本完成后整个目录删除。
+#[cfg(windows)]
+pub fn update_staging_dir(version: &str) -> PathBuf {
+    crate::storage::data_dir().join("updates").join(version)
+}
+
+#[cfg(target_os = "macos")]
+pub fn update_staging_dir(version: &str) -> PathBuf {
+    std::env::temp_dir().join("padada-updates").join(version)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn update_staging_dir(version: &str) -> PathBuf {
+    std::env::temp_dir().join("padada-updates").join(version)
+}
+
 #[cfg(windows)]
 pub fn update_extract(archive: &Path, dest: &Path) -> Result<PathBuf, String> {
     crate::win::update::extract(archive, dest)
