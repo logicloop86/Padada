@@ -19,12 +19,11 @@ pub fn row_block(ui: &mut Ui, height: f32, gap: f32, add: impl FnOnce(&mut Ui, R
         Sense::hover(),
     );
     let rect = Rect::from_min_size(slot.min, vec2(slot.width(), height));
-    paint_surface(
-        ui.painter(),
-        rect,
-        BLOCK_RADIUS,
-        theme::block_bg(),
-        Some(theme::block_stroke()),
+    // 单层表面：行块不再有自己的底与描边，只用 1px 极淡线分隔。
+    paint_surface(ui.painter(), rect, BLOCK_RADIUS, theme::bg_card(), None);
+    ui.painter().line_segment(
+        [pos2(rect.min.x, rect.max.y), pos2(rect.max.x, rect.max.y)],
+        Stroke::new(1.0, theme::border_divider()),
     );
     add(ui, rect);
     rect
@@ -51,7 +50,7 @@ pub fn sep_at(ui: &mut Ui, dy: f32) {
     let x1 = ui.max_rect().max.x;
     ui.painter().line_segment(
         [pos2(x0, top + 0.5), pos2(x1, top + 0.5)],
-        Stroke::new(1.0, theme::card_stroke()),
+        Stroke::new(1.0, theme::border_divider()),
     );
 }
 /// 整行可点的开关行：左侧主文字 + 可选副标题，右侧胶囊开关。返回是否被改变。

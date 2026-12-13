@@ -40,6 +40,48 @@ fn paint_gradient(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// CapCap 圆形渐变色珠（美化弹层的背景色预设）。
+///
+/// 圆的渐变无法直接交给 Mesh（没有圆形裁剪），这里按 12 条水平弦铺色：
+/// 每条弦的左右端点由圆方程算出，颜色在上下两端之间插值。开销可忽略，
+/// 但视觉上是真正的"圆里装渐变"，而不是两个半圆拼出来的假渐变。
+pub fn paint_gradient_bead(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    top: Color32,
+    bottom: Color32,
+) {
+    const STEPS: usize = 12;
+    let r = radius.max(1.0);
+    for i in 0..STEPS {
+        let t0 = i as f32 / STEPS as f32;
+        let t1 = (i + 1) as f32 / STEPS as f32;
+        let y0 = center.y - r + 2.0 * r * t0;
+        let y1 = center.y - r + 2.0 * r * t1;
+        // 取两端的较小半弦，保证整条弦都在圆内。
+        let dy = (y1 - center.y).abs().max((y0 - center.y).abs());
+        let half = (r * r - dy * dy).max(0.0).sqrt();
+        if half <= 0.0 {
+            continue;
+        }
+        let c = crate::theme::mix(top, bottom, (t0 + t1) / 2.0);
+        painter.rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(center.x - half, y0),
+                egui::pos2(center.x + half, y1),
+            ),
+            0,
+            c,
+        );
+    }
+    painter.circle_stroke(
+        center,
+        r,
+        egui::Stroke::new(1.0, crate::theme::border_divider()),
+    );
+}
+
 /// 用 `color` 覆盖 `rect` 的四个**圆角之外**的小区域，把直角“削”成圆角。
 ///
 /// 配合 [`paint_vertical_gradient`] 使用：渐变铺满整块 → 四角补背景色 → 视觉上是圆角渐变。

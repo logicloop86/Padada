@@ -135,7 +135,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         card1,
         g::CARD_RADIUS,
         theme::tool_card_bg(),
-        Some(theme::stroke_subtle()),
+        None,
     );
     crate::toolbar_preview::show(ui, card1.shrink(g::PREVIEW_PAD), layout);
 
@@ -168,7 +168,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         card2,
         g::CARD_RADIUS,
         theme::tool_card_bg(),
-        Some(theme::stroke_subtle()),
+        None,
     );
 
     let mut body = ui.new_child(

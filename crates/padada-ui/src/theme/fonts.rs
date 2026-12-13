@@ -28,12 +28,12 @@ pub fn title_font(size: f32) -> FontId {
 
 /// 6 级标准字阶（对齐规范 3.2 节）。
 pub mod size {
-    /// 设置页顶部标题
-    pub const PAGE_TITLE: f32 = 20.0;
+    /// 设置页顶部标题（CapCap 轻量化：17/600，不再 20+ 巨型标题）
+    pub const PAGE_TITLE: f32 = 17.0;
     /// 弹窗标题、卡片组主标题、关于页应用名
     pub const SECTION: f32 = 15.0;
-    /// 设置项主标签、侧栏导航、按钮/下拉/输入框正文
-    pub const BODY: f32 = 13.0;
+    /// 设置项主标签、侧栏导航、按钮/下拉/输入框正文（13.5/400）
+    pub const BODY: f32 = 13.5;
     /// 设置项副标题、分组小标题、菜单项、Toast、工具提示
     pub const SUB: f32 = 12.0;
     /// 状态胶囊、尺寸标签、放大镜 RGB/坐标、文件名预览、时间戳、路径

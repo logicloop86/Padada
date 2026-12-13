@@ -48,10 +48,10 @@ pub use toggle::*;
 /// 标准告警条：warning 语义底色/描边、16×12 内边距、标题 13、明细 12/18。
 pub fn alert_banner(ui: &mut egui::Ui, title: &str, items: &[String]) {
     let w = crate::layout::grid::card_width(ui.available_width());
+    // 轻柔语义带：无外框、12 圆角、16×12 内距（不再做成一张黄色厚卡片）。
     egui::Frame::new()
         .fill(crate::theme::warning_bg())
-        .stroke(egui::Stroke::new(1.0, crate::theme::warning_fg()))
-        .corner_radius(crate::theme::cr(8))
+        .corner_radius(crate::theme::cr(12))
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width((w - 32.0).max(1.0));

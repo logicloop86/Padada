@@ -107,6 +107,10 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         view.settings.imagehost.markdown_link = !md_on;
         actions.push(SettingsAction::ImageHostSaved);
     }
+    p.line_segment(
+        [pos2(rect.min.x, rect.max.y), pos2(rect.max.x, rect.max.y)],
+        egui::Stroke::new(1.0, theme::border_divider()),
+    );
 
     // ---- 行 2..7：六个图床 ----
     for prov in Provider::ALL {
@@ -167,6 +171,10 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 // 打开启用开关同样只改状态；验证只在显式点「测试」时发生。
                 actions.push(SettingsAction::ImageHostSaved);
             }
+            p.line_segment(
+                [pos2(r.min.x, r.max.y), pos2(r.max.x, r.max.y)],
+                egui::Stroke::new(1.0, theme::border_divider()),
+            );
             continue;
         }
 
@@ -230,6 +238,13 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             }
             actions.push(SettingsAction::ImageHostSaved);
         }
+
+        // 展开区：无边框柔和底色带（#F7F8FA / #232730），承接字段与按钮。
+        let band = Rect::from_min_max(
+            pos2(r.min.x, r.min.y + L::FIELDS_TOP - 10.0),
+            pos2(r.max.x, r.min.y + fields_end + 40.0),
+        );
+        p.rect_filled(band, crate::theme::cr(12), theme::bg_subtle());
 
         // 字段：标签右对齐 + 自己画底的输入框
         let mut child = ui.new_child(
@@ -315,7 +330,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             let line = ih_stamp(&clock, tr(lang, "已清空配置", "Configuration cleared"));
             view.settings.imagehost.push_log(prov.id(), line);
         }
-        if widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), true) {
+        if widgets::ih_button_primary(ui, save_rect, tr(lang, "保存", "Save"), true) {
             let missing = view.settings.imagehost.form_mut(prov).missing(prov);
             if missing.is_empty() {
                 view.settings.imagehost.form_mut(prov).is_default = true;
@@ -350,5 +365,9 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         );
         let log = view.settings.imagehost.log_of(prov.id()).to_vec();
         widgets::log_box(ui, prov.id(), log_rect, &log);
+        p.line_segment(
+            [pos2(r.min.x, r.max.y), pos2(r.max.x, r.max.y)],
+            egui::Stroke::new(1.0, theme::border_divider()),
+        );
     }
 }

@@ -27,10 +27,22 @@ pub struct Palette {
     pub bg_input: Color32,
     /// 下拉菜单 / 右键菜单 / 调色盘
     pub bg_popover: Color32,
-    /// 浮动工具栏 / 尺寸胶囊 / 钉图条
+    /// 浮动工具栏 / 尺寸胶囊 / 钉图条（轻雾 HUD）
     pub bg_overlay_bar: Color32,
     /// 全屏压暗遮罩
     pub bg_scrim: Color32,
+    /// 页内柔和展开带 / 分段槽底（比内容面低一档，无描边）
+    pub bg_subtle: Color32,
+
+    // ---- A2. 侧栏导航强调 ----
+    /// 选中胶囊渐变上端（亮钴蓝）
+    pub nav_active_top: Color32,
+    /// 选中胶囊渐变下端
+    pub nav_active_bottom: Color32,
+    /// 未选中导航图标底衬（22×22，极淡）
+    pub nav_icon_chip: Color32,
+    /// 选中导航图标底衬（白色半透明）
+    pub nav_icon_chip_active: Color32,
 
     // ---- B. 边框与分隔线 ----
     pub border_window: Color32,
@@ -103,6 +115,11 @@ impl Palette {
             "bg_popover" | "popup_bg" => &mut self.bg_popover,
             "bg_overlay_bar" | "toolbar_bg" => &mut self.bg_overlay_bar,
             "bg_scrim" => &mut self.bg_scrim,
+            "bg_subtle" | "bg_subtle_band" => &mut self.bg_subtle,
+            "nav_active_top" => &mut self.nav_active_top,
+            "nav_active_bottom" => &mut self.nav_active_bottom,
+            "nav_icon_chip" => &mut self.nav_icon_chip,
+            "nav_icon_chip_active" => &mut self.nav_icon_chip_active,
             "border_window" => &mut self.border_window,
             "border_panel" | "stroke_subtle" | "icon_chip_stroke" => &mut self.border_panel,
             "border_card" | "card_stroke" | "block_stroke" | "tool_tile_stroke" => {

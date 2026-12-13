@@ -1,18 +1,19 @@
-//! 设置窗口外壳：自绘顶栏、侧栏（搜索 + 分组）、内容面板、滚动条与右键菜单。
+//! 设置窗口外壳：自绘轻量标题栏、通高侧栏（弱化图标 + 蓝色渐变选中胶囊）、
+//! 单层内容表面、滚动条与右键菜单。
 
 use egui::{pos2, vec2, Align, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 use padada_core::i18n::tr;
 use padada_core::Lang;
 
 use crate::layout::content::{
-    PANEL_BOTTOM, PANEL_PAD, PANEL_RADIUS, PANEL_RIGHT, PANEL_TOP, PANEL_X, SCROLLBAR_BOTTOM,
-    SCROLLBAR_INSET, SCROLLBAR_W,
+    PAGE_BOTTOM, PAGE_PAD, PAGE_TOP, SCROLLBAR_BOTTOM, SCROLLBAR_INSET, SCROLLBAR_W, SECTION_GAP,
+    SURFACE_LEFT, SURFACE_TOP, TITLE_GAP,
 };
 use crate::layout::grid;
 use crate::layout::side::{
-    BOTTOM as SIDE_BOTTOM, DOT_D, DOT_LEFT, DOT_STEP, GROUP_GAP_AFTER, GROUP_GAP_BEFORE,
-    GROUP_LABEL_H, ICON_GLYPH, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT, PAD as SIDE_PAD,
-    QUIT_H, SEARCH_GAP, SEARCH_H, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
+    DOT_D, DOT_LEFT, DOT_STEP, GROUP_GAP_AFTER, GROUP_GAP_BEFORE, GROUP_LABEL_H, ICON_CHIP,
+    ICON_GLYPH, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT, LIST_TOP, QUIT_H,
+    SEARCH_GAP, SEARCH_H, TEXT_LEFT, W as SIDE_W,
 };
 use crate::nav_icons::{self, NavIcon};
 use crate::theme::{self, cr};
@@ -53,22 +54,20 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         *view.tab = SettingsTab::General;
     }
 
-    // ---- 侧栏面板 ----
-    let panel = Rect::from_min_size(
-        full.min + vec2(SIDE_PAD, SIDE_TOP),
-        vec2(SIDE_W, (full.height() - SIDE_TOP - SIDE_BOTTOM).max(240.0)),
+    // ---- 通高侧栏（贴窗口左边，顶栏之下）----
+    let sidebar = Rect::from_min_max(
+        pos2(0.0, SURFACE_TOP),
+        pos2(SIDE_W, full.max.y),
     );
-    ui.painter().rect_filled(panel, cr(grid::RADIUS_LG), theme::bg_sidebar());
-    ui.painter().rect_stroke(
-        panel,
-        cr(grid::RADIUS_LG),
+    ui.painter().rect_filled(sidebar, cr(0), theme::bg_sidebar());
+    ui.painter().line_segment(
+        [pos2(sidebar.max.x, sidebar.min.y), pos2(sidebar.max.x, sidebar.max.y)],
         Stroke::new(1.0, theme::border_panel()),
-        StrokeKind::Inside,
     );
 
     let search_rect = Rect::from_min_size(
-        panel.min + vec2(ITEM_INSET, SEARCH_GAP),
-        vec2(panel.width() - ITEM_INSET - ITEM_INSET_RIGHT, SEARCH_H),
+        pos2(sidebar.min.x + ITEM_INSET, sidebar.min.y + LIST_TOP),
+        vec2(SIDE_W - ITEM_INSET - ITEM_INSET_RIGHT, SEARCH_H),
     );
     let query_id = egui::Id::unique("padada-nav-search");
     let mut query = ui
@@ -81,23 +80,17 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         &mut query,
         search_rect,
         tr(lang, "搜索设置…", "Search settings…"),
-        3.0,
+        0.0,
     );
     ui.ctx().data_mut(|d| d.insert_temp(query_id, query.clone()));
 
     let exit_rect = Rect::from_min_size(
-        pos2(
-            panel.min.x + ITEM_INSET,
-            panel.max.y - 8.0 - QUIT_H,
-        ),
-        vec2(panel.width() - ITEM_INSET - ITEM_INSET_RIGHT, QUIT_H),
+        pos2(sidebar.min.x + ITEM_INSET, full.max.y - 12.0 - QUIT_H),
+        vec2(SIDE_W - ITEM_INSET - ITEM_INSET_RIGHT, QUIT_H),
     );
     let list_rect = Rect::from_min_max(
-        pos2(panel.min.x + ITEM_INSET, search_rect.max.y + SEARCH_GAP),
-        pos2(
-            panel.max.x - ITEM_INSET_RIGHT,
-            exit_rect.min.y - SEARCH_GAP,
-        ),
+        pos2(sidebar.min.x + ITEM_INSET, search_rect.max.y + SEARCH_GAP),
+        pos2(sidebar.max.x - ITEM_INSET_RIGHT, exit_rect.min.y - SEARCH_GAP),
     );
 
     let q = query.trim().to_lowercase();
@@ -127,12 +120,12 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
             ui.spacing_mut().scroll.floating = false;
             ui.spacing_mut().scroll.bar_width = 4.0;
             ui.spacing_mut().scroll.bar_inner_margin = 0.0;
-            ui.spacing_mut().scroll.bar_outer_margin = 2.0;
+            ui.spacing_mut().scroll.bar_outer_margin = 1.0;
             egui::ScrollArea::vertical()
                 .id_salt("settings-nav")
-                // 默认 640 高装得下；窗口缩到 560 时出现极细滚动条。
+                // 侧栏不做系统灰条：留白与分组已经足够，滚轮照常可用。
                 .scroll_bar_visibility(
-                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                 )
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -141,8 +134,6 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                     for tab in &tabs {
                         let group = tab.group();
                         if last_group != Some(group) {
-                            // 组与组之间留 12pt（组前）+ 组标题下 4pt（组后），
-                            // 比组内 2pt 的条目间隙大得多，四组一眼分明。
                             if last_group.is_some() {
                                 ui.add_space(GROUP_GAP_BEFORE);
                             }
@@ -160,8 +151,6 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                         paint_nav_item(ui, rect, *tab, lang, selected, resp.hovered());
                         if resp.clicked() && *view.tab != *tab {
                             *view.tab = *tab;
-                            // 公共 ScrollArea id 固定，egui 会沿用上一页滚动偏移；
-                            // 切页回到顶部，避免新页面从半截开始、内容与标题错位。
                             *view.scroll_init = Some(0.0);
                         }
                         if selected && need_reveal {
@@ -195,39 +184,33 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         actions.push(SettingsAction::QuitApp);
     }
 
-    // ---- 内容区大面板 ----
-    let content_panel = Rect::from_min_max(
-        pos2(panel.max.x + PANEL_X, full.min.y + PANEL_TOP),
-        pos2(full.max.x - PANEL_RIGHT, full.max.y - PANEL_BOTTOM),
+    // ---- 内容区：一整块单层表面 ----
+    let content = Rect::from_min_max(
+        pos2(SURFACE_LEFT, SURFACE_TOP),
+        pos2(full.max.x, full.max.y),
     );
-    ui.painter()
-        .rect_filled(content_panel, cr(PANEL_RADIUS), theme::bg_content());
-    ui.painter().rect_stroke(
-        content_panel,
-        cr(PANEL_RADIUS),
-        Stroke::new(1.0, theme::border_panel()),
-        StrokeKind::Inside,
-    );
+    ui.painter().rect_filled(content, cr(0), theme::bg_content());
 
     let inner = Rect::from_min_max(
-        pos2(content_panel.min.x + PANEL_PAD, content_panel.min.y + PANEL_PAD),
-        pos2(content_panel.max.x - PANEL_PAD, content_panel.max.y - PANEL_PAD),
+        pos2(content.min.x + PAGE_PAD, content.min.y + PAGE_TOP),
+        pos2(content.max.x - PAGE_PAD, content.max.y - PAGE_BOTTOM),
     );
-    // 流式单列居中：卡片宽取 min(可用宽, 620)，超出部分左右均分。
+    // 流式单列：宽度取 min(可用宽, 620)，超出部分左右均分。
     let card_w = grid::card_width(inner.width());
-    let content = Rect::from_min_max(
-        pos2(inner.center().x - card_w / 2.0, inner.min.y),
-        pos2(inner.center().x + card_w / 2.0, inner.max.y),
+    let page_x = inner.center().x - card_w / 2.0;
+    let page = Rect::from_min_max(
+        pos2(page_x, inner.min.y),
+        pos2(page_x + card_w, inner.max.y),
     );
     let mut child = ui.new_child(
         UiBuilder::new()
-            .max_rect(content)
+            .max_rect(page)
             .layout(Layout::top_down(Align::LEFT)),
     );
     child.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
     widgets::page_title(&mut child, view.tab.title(lang));
-    child.add_space(crate::layout::content::TITLE_GAP);
+    child.add_space(TITLE_GAP);
 
     let sb_drag_id = egui::Id::unique("padada-scrollbar-drag");
     let sb_target: Option<f32> = ui.ctx().data(|d| d.get_temp(sb_drag_id));
@@ -254,7 +237,7 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         scroll = scroll.vertical_scroll_offset(target);
     }
     let sc = scroll.show(&mut child, |ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 16.0);
+        ui.spacing_mut().item_spacing = vec2(0.0, SECTION_GAP);
         match *view.tab {
             SettingsTab::General => general(ui, view, &mut actions),
             SettingsTab::Shortcuts => shortcuts(ui, view, &mut actions),
@@ -272,14 +255,14 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
         ui.add_space(8.0);
     });
 
-    // 滚动条：轨道贴内容面板右侧 8pt 通道，与真实视口同高。
+    // 滚动条：贴内容表面右侧，与真实视口同高。
     let track = Rect::from_min_max(
         pos2(
-            content_panel.max.x - SCROLLBAR_INSET - SCROLLBAR_W,
+            content.max.x - SCROLLBAR_INSET - SCROLLBAR_W,
             sc.inner_rect.min.y,
         ),
         pos2(
-            content_panel.max.x - SCROLLBAR_INSET,
+            content.max.x - SCROLLBAR_INSET,
             sc.inner_rect.max.y - SCROLLBAR_BOTTOM,
         ),
     );
@@ -344,15 +327,24 @@ fn titlebar(
     view: &SettingsView<'_>,
     actions: &mut Vec<SettingsAction>,
 ) {
-    let bar = Rect::from_min_size(full.min, vec2(full.width(), SIDE_TOP));
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), SURFACE_TOP));
     ui.painter().rect_filled(bar, cr(0), theme::bg_titlebar());
     ui.painter().line_segment(
-        [pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)],
+        [pos2(bar.min.x, bar.max.y - 0.5), pos2(bar.max.x, bar.max.y - 0.5)],
         Stroke::new(1.0, theme::border_divider()),
     );
 
-    // 品牌图标 + 产品名
-    let icon = Rect::from_min_size(pos2(bar.min.x + 16.0, bar.center().y - 9.0), vec2(18.0, 18.0));
+    if view.window_controls_left {
+        mac_traffic_lights(ui, bar, actions);
+    }
+
+    // 品牌图标 + 产品名（macOS 时让开左侧红绿灯）
+    let brand_x = if view.window_controls_left {
+        DOT_LEFT + DOT_D + DOT_STEP * 2.0 + 14.0
+    } else {
+        16.0
+    };
+    let icon = Rect::from_min_size(pos2(bar.min.x + brand_x, bar.center().y - 9.0), vec2(18.0, 18.0));
     widgets::paint_app_icon(ui.painter(), icon);
     widgets::text_ink_left(
         ui.painter(),
@@ -366,15 +358,13 @@ fn titlebar(
         f32::INFINITY,
     );
 
-    if view.window_controls_left {
-        mac_traffic_lights(ui, bar, actions);
-    } else {
+    if !view.window_controls_left {
         windows_controls(ui, bar, actions);
     }
 
     // 空白顶栏区域可拖动窗口；控件矩形已经先注册，指针命中不会落到这里。
     let drag_rect = if view.window_controls_left {
-        Rect::from_min_max(pos2(bar.min.x + 90.0, bar.min.y), bar.max)
+        Rect::from_min_max(pos2(bar.min.x + brand_x + 100.0, bar.min.y), bar.max)
     } else {
         Rect::from_min_max(bar.min, pos2(bar.max.x - 96.0, bar.max.y))
     };
@@ -388,27 +378,36 @@ fn titlebar(
     }
 }
 
-/// Windows：右上角最小化 + 关闭（40×28），关闭悬停变危险红。
+/// Windows：右上角轻量线性最小化 + 关闭（36×26），关闭悬停变危险红。
 fn windows_controls(ui: &mut Ui, bar: Rect, actions: &mut Vec<SettingsAction>) {
+    use crate::layout::side::{
+        TITLE_CLOSE_H, TITLE_CLOSE_INSET_R, TITLE_CLOSE_RADIUS, TITLE_CLOSE_W,
+    };
     let close = Rect::from_min_size(
-        pos2(bar.max.x - 12.0 - 40.0, bar.center().y - 14.0),
-        vec2(40.0, 28.0),
+        pos2(
+            bar.max.x - TITLE_CLOSE_INSET_R - TITLE_CLOSE_W,
+            bar.center().y - TITLE_CLOSE_H / 2.0,
+        ),
+        vec2(TITLE_CLOSE_W, TITLE_CLOSE_H),
     );
-    let min = Rect::from_min_size(pos2(close.min.x - 4.0 - 40.0, close.min.y), vec2(40.0, 28.0));
+    let min = Rect::from_min_size(
+        pos2(close.min.x - 4.0 - TITLE_CLOSE_W, close.min.y),
+        vec2(TITLE_CLOSE_W, TITLE_CLOSE_H),
+    );
     let p = ui.painter();
 
     let min_resp = ui
         .interact(min, ui.scope_id().with("settings-min"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if min_resp.hovered() {
-        p.rect_filled(min, cr(6), theme::control_hover());
+        p.rect_filled(min, cr(TITLE_CLOSE_RADIUS), theme::tile_hover());
     }
     p.line_segment(
         [
             pos2(min.center().x - 6.0, min.center().y),
             pos2(min.center().x + 6.0, min.center().y),
         ],
-        Stroke::new(1.4, theme::text_primary()),
+        Stroke::new(1.2, theme::text_secondary()),
     );
     if min_resp.clicked() {
         ui.ctx()
@@ -419,22 +418,22 @@ fn windows_controls(ui: &mut Ui, bar: Rect, actions: &mut Vec<SettingsAction>) {
         .interact(close, ui.scope_id().with("settings-close"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if close_resp.hovered() {
-        p.rect_filled(close, cr(6), theme::danger_solid());
+        p.rect_filled(close, cr(TITLE_CLOSE_RADIUS), theme::danger_solid());
     }
     let ink = if close_resp.hovered() {
         theme::text_on_accent()
     } else {
-        theme::text_primary()
+        theme::text_secondary()
     };
     let c = close.center();
     let a = 5.0;
     p.line_segment(
         [pos2(c.x - a, c.y - a), pos2(c.x + a, c.y + a)],
-        Stroke::new(1.5, ink),
+        Stroke::new(1.4, ink),
     );
     p.line_segment(
         [pos2(c.x - a, c.y + a), pos2(c.x + a, c.y - a)],
-        Stroke::new(1.5, ink),
+        Stroke::new(1.4, ink),
     );
     if close_resp.clicked() {
         actions.push(SettingsAction::Close);
@@ -482,14 +481,18 @@ fn group_label(ui: &mut Ui, title: &str) {
         ui.allocate_exact_size(vec2(ui.available_width(), GROUP_LABEL_H), Sense::hover());
     widgets::text_ink_left(
         ui.painter(),
-        Rect::from_min_max(pos2(rect.min.x + 10.0, rect.min.y), rect.max),
+        Rect::from_min_max(pos2(rect.min.x + ITEM_INSET, rect.min.y), rect.max),
         title,
-        theme::text_caption(),
+        theme::text_sub(),
         theme::text_muted(),
         f32::INFINITY,
     );
 }
 
+/// 弱化图标 + 蓝色渐变选中胶囊。
+///
+/// 选中态是整行渐变胶囊（#4B8CF5 → #3172E8）+ 白色图标/文字 + 半透明白底衬；
+/// 未选中态只有 22×22 的极淡底衬，图标保留各页柔和彩色（CapCap 基因）。
 fn paint_nav_item(
     ui: &Ui,
     rect: Rect,
@@ -499,30 +502,50 @@ fn paint_nav_item(
     hovered: bool,
 ) {
     let p = ui.painter();
+    let radius = grid::RADIUS_NAV;
     if selected {
-        p.rect_filled(rect, cr(grid::RADIUS_SM), theme::accent_subtle());
+        widgets::paint_vertical_gradient(
+            p,
+            rect,
+            theme::nav_active_top(),
+            theme::nav_active_bottom(),
+        );
+        widgets::paint_corner_arcs(p, rect, radius as f32, theme::bg_sidebar());
     } else if hovered {
-        p.rect_filled(rect, cr(grid::RADIUS_SM), theme::tile_hover());
+        p.rect_filled(rect, cr(radius), theme::tile_hover());
     }
+
     let icon_rect = Rect::from_center_size(
-        pos2(rect.min.x + 10.0 + ICON_GLYPH / 2.0, rect.center().y),
+        pos2(rect.min.x + ITEM_INSET + ICON_CHIP / 2.0, rect.center().y),
         vec2(ICON_GLYPH, ICON_GLYPH),
     );
-    let fg = if selected {
-        theme::accent()
+    // 22×22 底衬只作为"弱化"的一层极淡方框。
+    let chip = Rect::from_center_size(icon_rect.center(), vec2(ICON_CHIP, ICON_CHIP));
+    if selected {
+        p.rect_filled(chip, cr(crate::layout::side::ICON_CHIP_RADIUS), theme::nav_icon_chip_active());
     } else {
-        theme::text_secondary()
+        p.rect_filled(chip, cr(crate::layout::side::ICON_CHIP_RADIUS), theme::nav_icon_chip());
+    }
+    let fg = if selected {
+        theme::text_on_accent()
+    } else {
+        tab.icon().tint()
     };
     nav_icons::paint(p, tab.icon(), icon_rect, fg);
+    let text_fg = if selected {
+        theme::text_on_accent()
+    } else {
+        theme::text_primary()
+    };
     widgets::text_ink_left(
         p,
         Rect::from_min_max(
-            pos2(rect.min.x + TEXT_LEFT - 10.0, rect.min.y),
-            pos2(rect.max.x, rect.max.y),
+            pos2(rect.min.x + TEXT_LEFT, rect.min.y),
+            pos2(rect.max.x - 6.0, rect.max.y),
         ),
         tab.title(lang),
         theme::text_body_medium(),
-        fg,
+        text_fg,
         f32::INFINITY,
     );
 }
@@ -530,18 +553,20 @@ fn paint_nav_item(
 fn paint_quit_item(ui: &Ui, rect: Rect, lang: Lang, hovered: bool) {
     let p = ui.painter();
     if hovered {
-        p.rect_filled(rect, cr(grid::RADIUS_SM), theme::tile_hover());
+        p.rect_filled(rect, cr(grid::RADIUS_NAV), theme::tile_hover());
     }
     let icon_rect = Rect::from_center_size(
-        pos2(rect.min.x + 10.0 + ICON_GLYPH / 2.0, rect.center().y),
+        pos2(rect.min.x + ITEM_INSET + ICON_CHIP / 2.0, rect.center().y),
         vec2(ICON_GLYPH, ICON_GLYPH),
     );
+    let chip = Rect::from_center_size(icon_rect.center(), vec2(ICON_CHIP, ICON_CHIP));
+    p.rect_filled(chip, cr(crate::layout::side::ICON_CHIP_RADIUS), theme::nav_icon_chip());
     nav_icons::paint(p, NavIcon::Quit, icon_rect, theme::danger_fg());
     widgets::text_ink_left(
         p,
         Rect::from_min_max(
-            pos2(rect.min.x + TEXT_LEFT - 10.0, rect.min.y),
-            pos2(rect.max.x, rect.max.y),
+            pos2(rect.min.x + TEXT_LEFT, rect.min.y),
+            pos2(rect.max.x - 6.0, rect.max.y),
         ),
         tr(lang, "退出应用", "Quit"),
         theme::text_body_medium(),

@@ -13,18 +13,18 @@ pub const ROW_GAP: f32 = 12.0;
 /// 第一行（Markdown）卡高度
 pub const MARKDOWN_H: f32 = 96.0;
 /// 卡片右沿相对内容区右沿的内缩（旧真机 706；Step 1 后外沿统一 724，内页待 Step 4 重算）
-/// 卡内左右内边距（标题 x = 卡左 + 14）
-pub const PAD_X: f32 = 16.0;
+/// 卡内左右内边距（单层表面：行文字与页面边距对齐）
+pub const PAD_X: f32 = 0.0;
 
 /// 第一行标题墨迹中心相对卡顶（真机 ink 108..120，卡顶 94）
-pub const MD_TITLE_DY: f32 = 21.0;
+pub const MD_TITLE_DY: f32 = 24.0;
 /// 第一行三行说明的墨迹中心（126..137 / 140..151 / 154..165）
-pub const MD_SUB_DY: [f32; 2] = [42.0, 60.0];
+pub const MD_SUB_DY: [f32; 2] = [46.0, 66.0];
 /// 单行卡标题墨迹中心相对卡顶（真机 ink 207..219，卡顶 191）
-pub const ROW_TITLE_DY: f32 = 26.0;
+pub const ROW_TITLE_DY: f32 = 28.0;
 /// 单行卡里开关的中心相对卡顶（真机滑块 205..220、卡顶 191 → 中心 21.5，
 /// 与标题墨迹对齐，而不是与卡中心对齐）
-pub const ROW_TOGGLE_DY: f32 = 21.5;
+pub const ROW_TOGGLE_DY: f32 = 28.0;
 /// 名称旁展开/收起箭头与开关之间的空隙。箭头本身的边长在 `widgets::CHEVRON_HIT`。
 pub const CHEVRON_GAP: f32 = 6.0;
 
@@ -34,9 +34,8 @@ pub const FIELDS_TOP: f32 = 43.0;
 pub const FIELD_H: f32 = super::control::FIELD_H;
 /// 输入框之间的竖向间距
 pub const FIELD_GAP: f32 = super::control::FIELD_GAP;
-/// 输入框右沿相对卡右的内缩（旧真机框右 695、卡右 706；Step 4 重算）
-// 旧真机量：框底色 441..691（宽 250、右缩 15 到卡右 706）。Step 4 随卡片变宽复测。
-pub const FIELD_RIGHT: f32 = 15.0;
+/// 输入框右沿相对内容右沿的内缩（单层表面：贴页边距）
+pub const FIELD_RIGHT: f32 = 0.0;
 /// 输入框宽度（旧真机 434..695）
 pub const FIELD_W: f32 = 252.0;
 /// 标签右沿与输入框左沿之间留的空（真机标签墨迹止于 428、框起 440）
@@ -48,8 +47,8 @@ pub const STATUS_DY: f32 = 242.0; // 仅作 COS(6 框) 的校验值，实际用 
 pub const LOG_TOP: f32 = 262.0;
 /// 日志框高度（真机 395..517）
 pub const LOG_H: f32 = 122.0;
-/// 日志框左右内缩（旧真机 287..693，卡 272..706）
-pub const LOG_INSET_L: f32 = 15.0;
-pub const LOG_INSET_R: f32 = 13.0;
+/// 日志框左右内缩（单层表面：贴页边距）
+pub const LOG_INSET_L: f32 = 0.0;
+pub const LOG_INSET_R: f32 = 0.0;
 /// 展开卡底部留白（真机日志底 517、卡底 528）
 pub const PANEL_PAD_BOTTOM: f32 = 11.0;

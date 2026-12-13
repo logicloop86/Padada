@@ -8,15 +8,21 @@ use super::{TOGGLE_H, TOGGLE_W};
 
 /// 开关动画时长（规范 3.7：120ms）。
 pub const TOGGLE_ANIM_SECS: f32 = 0.12;
-/// 圆钮直径与距轨道边距。
-pub const KNOB_D: f32 = 16.0;
-pub const KNOB_INSET: f32 = 3.0;
+/// CapCap 宽胶囊滑块：22×18 圆角胶囊（不是圆点）。
+pub const KNOB_W: f32 = 22.0;
+pub const KNOB_H: f32 = 18.0;
+/// 滑块距轨道边距（竖直居中：(26−18)/2 = 4）。
+pub const KNOB_INSET: f32 = 4.0;
 
-/// 圆钮中心与直径（0..1 进度）。绘制与测试共用同一份几何。
-pub fn knob_geometry(rect: Rect, t: f32) -> (egui::Pos2, f32) {
-    let travel = (rect.width() - KNOB_D - KNOB_INSET * 2.0).max(0.0);
-    let cx = rect.min.x + KNOB_INSET + KNOB_D / 2.0 + travel * t.clamp(0.0, 1.0);
-    (pos2(cx, rect.center().y), KNOB_D)
+/// 滑块矩形（0..1 进度）。绘制与测试共用同一份几何。
+pub fn knob_geometry(rect: Rect, t: f32) -> (Rect, f32, f32) {
+    let travel = (rect.width() - KNOB_W - KNOB_INSET * 2.0).max(0.0);
+    let x = rect.min.x + KNOB_INSET + travel * t.clamp(0.0, 1.0);
+    let r = Rect::from_min_size(
+        pos2(x, rect.center().y - KNOB_H / 2.0),
+        egui::vec2(KNOB_W, KNOB_H),
+    );
+    (r, KNOB_W, KNOB_H)
 }
 
 /// 只画开关本体，不处理交互（供行容器复用）。
@@ -48,8 +54,8 @@ pub fn paint_toggle_ex(
         knob = knob.gamma_multiply(0.45);
     }
     p.rect_filled(rect, cr((rect.height() / 2.0) as u8), track);
-    let (center, d) = knob_geometry(rect, t);
-    p.circle_filled(center, d / 2.0, knob);
+    let (knob_rect, _, _) = knob_geometry(rect, t);
+    p.rect_filled(knob_rect, cr((KNOB_H / 2.0) as u8), knob);
     if focused && enabled {
         p.rect_stroke(
             rect.expand(2.0),
@@ -104,18 +110,20 @@ mod tests {
     #[test]
     fn knob_matches_spec_and_stays_inside_track() {
         let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(TOGGLE_W, TOGGLE_H));
-        assert_eq!(TOGGLE_W, 40.0);
-        assert_eq!(TOGGLE_H, 22.0);
+        assert_eq!(TOGGLE_W, 44.0);
+        assert_eq!(TOGGLE_H, 26.0);
         for (t, check_left) in [(0.0, true), (1.0, false)] {
-            let (c, d) = knob_geometry(rect, t);
-            assert_eq!(d, 16.0);
+            let (k, w, h) = knob_geometry(rect, t);
+            assert_eq!(w, 22.0);
+            assert_eq!(h, 18.0);
             if check_left {
-                assert!((c.x - (rect.min.x + 3.0 + 8.0)).abs() < 0.01);
+                assert!((k.min.x - (rect.min.x + 4.0)).abs() < 0.01);
             } else {
-                assert!((c.x - (rect.max.x - 3.0 - 8.0)).abs() < 0.01);
+                assert!((k.max.x - (rect.max.x - 4.0)).abs() < 0.01);
             }
-            assert!(c.x - d / 2.0 >= rect.min.x + 2.99);
-            assert!(c.x + d / 2.0 <= rect.max.x - 2.99);
+            assert!(k.min.x >= rect.min.x + 3.99);
+            assert!(k.max.x <= rect.max.x - 3.99);
+            assert_eq!(k.center().y, rect.center().y);
         }
     }
 

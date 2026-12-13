@@ -51,11 +51,12 @@ pub fn apply_style(ctx: &egui::Context) {
         visuals.widgets.active.bg_fill = control_active();
         visuals.selection.bg_fill = accent_subtle();
         visuals.selection.stroke = Stroke::new(1.0, accent());
-        visuals.window_corner_radius = cr(12);
+        visuals.window_corner_radius = cr(14);
         visuals.window_stroke = stroke(border_window());
-        visuals.widgets.inactive.corner_radius = cr(6);
-        visuals.widgets.hovered.corner_radius = cr(6);
-        visuals.widgets.active.corner_radius = cr(6);
+        // CapCap 轻量化：控件统一 8 圆角（输入/下拉/按钮），菜单 10–12。
+        visuals.widgets.inactive.corner_radius = cr(8);
+        visuals.widgets.hovered.corner_radius = cr(8);
+        visuals.widgets.active.corner_radius = cr(8);
         style.visuals = visuals;
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(10.0, 6.0);

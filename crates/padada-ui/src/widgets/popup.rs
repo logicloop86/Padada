@@ -75,10 +75,10 @@ pub fn paint_popup_face(
     border: Color32,
     border_w: f32,
 ) {
-    p.rect_filled(rect, cr(6), bg);
+    p.rect_filled(rect, cr(crate::layout::control::RADIUS), bg);
     p.rect_stroke(
         rect,
-        cr(6),
+        cr(crate::layout::control::RADIUS),
         Stroke::new(border_w, border),
         egui::StrokeKind::Inside,
     );
@@ -96,7 +96,7 @@ pub fn paint_popup_face(
             pos2(rect.max.x - 24.0, rect.max.y + 1.0),
         ),
         label,
-        theme::text_sub(),
+        theme::text_body(),
         fg,
         f32::INFINITY,
     );
@@ -129,10 +129,10 @@ pub fn popup_choice_off(ui: &mut Ui, width: f32, label: &str) {
 }
 
 /// 菜单度量（规范 3.5）。
-pub const MENU_ROW_H: f32 = 30.0;
+pub const MENU_ROW_H: f32 = 32.0;
 pub const MENU_PAD: f32 = 4.0;
-pub const MENU_RADIUS: u8 = 8;
-pub const MENU_ROW_RADIUS: u8 = 6;
+pub const MENU_RADIUS: u8 = 12;
+pub const MENU_ROW_RADIUS: u8 = 8;
 
 /// 触发器当前填充态（Focus 是独立外环，不参与此优先级）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,7 +268,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
     } else {
         resp
     };
-    let base = face_bg.unwrap_or_else(theme::control_bg);
+    let base = face_bg.unwrap_or_else(theme::bg_input);
     let (bg, fg) = match trigger_state(
         enabled,
         resp.is_pointer_button_down_on(),
@@ -389,9 +389,9 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                         vec2(menu_w - 8.0, row_h),
                     );
                     let bg = if *selected {
-                        theme::accent_subtle()
+                        theme::accent()
                     } else if active_row == Some(i) {
-                        theme::control_bg()
+                        theme::tile_hover()
                     } else {
                         egui::Color32::TRANSPARENT
                     };
@@ -407,7 +407,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                             Rect::from_min_size(pos2(x, cy - 10.0), vec2(row_rect.width(), 20.0)),
                             "✓",
                             theme::text_body(),
-                            theme::accent(),
+                            theme::text_on_accent(),
                             f32::INFINITY,
                         );
                     }
@@ -420,7 +420,7 @@ pub fn popup_choice_sized_bg<T: PartialEq + Clone + 'static>(
                         text,
                         theme::text_body(),
                         if *selected {
-                            theme::accent()
+                            theme::text_on_accent()
                         } else {
                             theme::text_primary()
                         },
@@ -497,10 +497,10 @@ mod tests {
 
     #[test]
     fn trigger_has_five_states_and_spec_metrics() {
-        assert_eq!(MENU_ROW_H, 30.0);
+        assert_eq!(MENU_ROW_H, 32.0);
         assert_eq!(MENU_PAD, 4.0);
-        assert_eq!(MENU_RADIUS, 8);
-        assert_eq!(MENU_ROW_RADIUS, 6);
+        assert_eq!(MENU_RADIUS, 12);
+        assert_eq!(MENU_ROW_RADIUS, 8);
         assert_eq!(trigger_state(false, true, true), TriggerState::Disabled);
         assert_eq!(trigger_state(true, true, true), TriggerState::Active);
         assert_eq!(trigger_state(true, false, true), TriggerState::Hover);

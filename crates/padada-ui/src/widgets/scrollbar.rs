@@ -124,15 +124,8 @@ pub fn paint_scrollbar_state(
     if content_h <= view_h + 0.5 {
         return;
     }
-    // 真机实测（工具栏页，需滚动）：轨道 x 732..742、y 93..536，色 (46,48,55)；
-    // 滑块同宽、色 (162,163,167)，高 = 视口 × 内容比。
-    // 三点关键：① 有轨道（比面板底亮一档）② **常显**、不淡出
-    // ③ **不占位** —— 卡右边界任何页面都是 723，滚动条浮在右侧留白里。
-    painter.rect_filled(
-        track,
-        cr(crate::layout::content::SCROLLBAR_RADIUS),
-        theme::scroll_track(),
-    );
+    // CapCap 轻量化：不画灰色轨道，只保留一根低对比滑块（悬停才加深）。
+    // 滑块仍常显、不占位，几何与命中共用同一份。
     let Some(r) = scrollbar_thumb(track, offset_y, content_h, view_h) else {
         return;
     };

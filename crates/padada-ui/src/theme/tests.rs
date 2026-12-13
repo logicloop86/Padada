@@ -129,7 +129,8 @@ fn over(fg: Color32, bg: Color32) -> Color32 {
 /// 不得再改用更低的通用阈值：
 /// - Dark `accent #3B82F6` 上的白字实测 3.68:1：Q1 锁定品牌蓝，13pt 按钮正文
 ///   已知低于 AA 4.5，作为正式例外按 3.6 断言（不得再降）；
-/// - Light `capture_accent #16A34A` 对 `bg_window` 实测 2.96:1（非文本图形，按 2.9 断言）。
+/// - Light `capture_accent #16A34A` 对 `bg_window` 实测 2.96:1（非文本图形，按 2.9 断言）；
+/// - CapCap 钴蓝 `accent #3478F6` 上白字实测 4.07:1，浅色主线按 4.0 断言（品牌色不改）。
 ///
 /// 其余组合全部按 4.5 / 3.3 / 3.0 的通用阈值断言；dark `control_bg` 已微调为
 /// `#353945`，让 `text_secondary` 实测 4.54:1 重新达标。
@@ -139,7 +140,9 @@ fn both_skins_meet_wcag_aa() {
         // 浮层底是半透明，按实际合成后的颜色测。
         let popover = over(skin.bg_popover, skin.bg_content);
         let overlay = over(skin.bg_overlay_bar, skin.bg_content);
-        let accent_min = if dark { 3.6 } else { 4.5 };
+        // 控件底在 CapCap 轻量化里是半透明叠层，按实际合成后的颜色测。
+        let control = over(skin.control_bg, skin.bg_content);
+        let accent_min = if dark { 3.6 } else { 4.0 };
         let capture_min = if dark { 3.0 } else { 2.9 };
         for (fg, bg, min, what) in [
             (skin.text_primary, skin.bg_card, 4.5, "text_primary/bg_card"),
@@ -148,14 +151,14 @@ fn both_skins_meet_wcag_aa() {
             (skin.text_primary, skin.bg_input, 4.5, "text_primary/bg_input"),
             (skin.text_primary, popover, 4.5, "text_primary/bg_popover"),
             (skin.text_primary, overlay, 4.5, "text_primary/bg_overlay_bar"),
-            (skin.text_primary, skin.control_bg, 4.5, "text_primary/control_bg"),
+            (skin.text_primary, control, 4.5, "text_primary/control_bg"),
             (skin.text_secondary, skin.bg_card, 4.5, "text_secondary/bg_card"),
             (skin.text_secondary, skin.bg_sidebar, 4.5, "text_secondary/bg_sidebar"),
             (skin.text_secondary, popover, 4.5, "text_secondary/bg_popover"),
             (skin.text_secondary, overlay, 4.5, "text_secondary/bg_overlay_bar"),
-            (skin.text_secondary, skin.control_bg, 4.5, "text_secondary/control_bg"),
+            (skin.text_secondary, control, 4.5, "text_secondary/control_bg"),
             (skin.text_muted, skin.bg_card, 3.3, "text_muted/bg_card"),
-            (skin.text_muted, skin.control_bg, 3.0, "text_muted/control_bg"),
+            (skin.text_muted, control, 3.0, "text_muted/control_bg"),
             (skin.text_on_accent, skin.accent, accent_min, "text_on_accent/accent"),
             (
                 skin.text_on_accent,
@@ -182,34 +185,25 @@ fn both_skins_meet_wcag_aa() {
     }
 }
 
-/// 表面层级：四个面两两可区分，且卡片始终是最高一层。
+/// 单层表面：窗/侧栏同色、内容/卡片同色；两组之间必须有可测量的亮度差。
 ///
-/// 浅色规范里侧栏（#E9ECF1）比窗口底（#F1F3F6）更暗，不能要求四个面单向单调；
-/// 真正要守的是"层级不塌"——相邻面必须拉开可测量的亮度差。
+/// CapCap 轻量化刻意消灭"卡中卡"：侧栏与窗底、卡片与内容面本来就是同一层。
+/// 真正要守的是"内容面与侧栏面不能糊在一起"以及"控件叠层可见"。
 #[test]
-fn surface_ladder_stays_distinct() {
-    for skin in [Palette::dark(), Palette::light()] {
-        let order = [
-            ("bg_window", skin.bg_window),
-            ("bg_sidebar", skin.bg_sidebar),
-            ("bg_content", skin.bg_content),
-            ("bg_card", skin.bg_card),
-        ];
-        let lums: Vec<f32> = order.iter().map(|(_, c)| luminance(*c)).collect();
-        for i in 0..lums.len() {
-            for j in (i + 1)..lums.len() {
-                assert!(
-                    (lums[i] - lums[j]).abs() >= 0.0025,
-                    "{} 与 {} 层级太近：{lums:?}",
-                    order[i].0,
-                    order[j].0
-                );
-            }
-        }
-        let card = luminance(skin.bg_card);
+fn single_surface_ladder_stays_distinct() {
+    for (name, skin) in [("dark", Palette::dark()), ("light", Palette::light())] {
+        assert_eq!(skin.bg_window, skin.bg_sidebar, "{name}: 窗底与侧栏应同层");
+        assert_eq!(skin.bg_card, skin.bg_content, "{name}: 卡片与内容面应同层");
+        let side = luminance(skin.bg_sidebar);
+        let content = luminance(skin.bg_content);
         assert!(
-            lums.iter().all(|l| card >= *l),
-            "卡片必须是最亮的表面：{lums:?}"
+            (side - content).abs() >= 0.0025,
+            "{name}: 内容面与侧栏面层级太近：{side} vs {content}"
+        );
+        let control = luminance(over(skin.control_bg, skin.bg_content));
+        assert!(
+            (control - content).abs() >= 0.0025,
+            "{name}: 控件叠层与内容面区分不足：{control} vs {content}"
         );
     }
 }

@@ -160,12 +160,8 @@ pub fn colors(
     use ButtonState::*;
     use ButtonVariant::*;
     if state == Disabled {
-        // 规范：禁用保留轻底 + text_disabled，Ghost 也不例外（不再隐形无底）。
-        return (
-            Some(theme::control_disabled()),
-            theme::text_disabled(),
-            Some(theme::border_card()),
-        );
+        // CapCap 轻量化：禁用按钮不保留灰底，只把文字降档（"无底灰字"）。
+        return (None, theme::text_disabled(), None);
     }
     match variant {
         Primary => {
@@ -176,13 +172,14 @@ pub fn colors(
             };
             (Some(bg), theme::text_on_accent(), None)
         }
+        // 次按钮：白面细描边（浅色）/ 半透明面细描边（深色）。
         Secondary => {
             let bg = match state {
                 Active => theme::control_active(),
                 Hover | Focus => theme::control_hover(),
-                _ => theme::control_bg(),
+                _ => theme::bg_input(),
             };
-            (Some(bg), theme::text_primary(), Some(theme::border_card()))
+            (Some(bg), theme::text_primary(), Some(theme::border_input()))
         }
         Ghost => match state {
             Active => (Some(theme::tile_active()), theme::text_primary(), None),
@@ -240,6 +237,12 @@ pub fn segmented(ui: &mut Ui, id: &str, labels: &[&str], selected: usize) -> Opt
     let (slot, _) = ui.allocate_exact_size(vec2(total_w, 32.0), Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(slot, cr(crate::layout::grid::RADIUS_SM), theme::control_bg());
+    p.rect_stroke(
+        slot,
+        cr(crate::layout::grid::RADIUS_SM),
+        Stroke::new(1.0, theme::border_divider()),
+        egui::StrokeKind::Inside,
+    );
     let rects = segment_rects(slot, &widths, inset);
     let mut clicked = None;
     for (i, (seg, label)) in rects.iter().zip(labels).enumerate() {
@@ -277,18 +280,18 @@ mod tests {
     }
 
     #[test]
-    fn disabled_is_never_transparent_for_filled_variants() {
+    fn disabled_is_bare_text_in_every_variant() {
         for v in [
             ButtonVariant::Primary,
             ButtonVariant::Secondary,
             ButtonVariant::Danger,
+            ButtonVariant::Ghost,
         ] {
-            let (bg, fg, _) = colors(v, ButtonState::Disabled);
-            assert!(bg.is_some(), "禁用态必须保留轻底，否则按钮会消失");
+            let (bg, fg, stroke) = colors(v, ButtonState::Disabled);
+            assert!(bg.is_none(), "CapCap 轻量化禁用态不保留灰底");
+            assert!(stroke.is_none(), "禁用态不画描边");
             assert_eq!(fg, theme::text_disabled(), "禁用文字必须是 text_disabled");
         }
-        let (bg, _, _) = colors(ButtonVariant::Ghost, ButtonState::Disabled);
-        assert!(bg.is_some(), "规范要求禁用态保留轻底，Ghost 也不能隐形");
     }
 
     #[test]
