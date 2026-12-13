@@ -148,7 +148,7 @@ fn paint_pin_icon(p: &egui::Painter, r: egui::Rect, kind: u8, color: Color32) {
 
 impl App {
     /// 把当前编辑结果钉到屏幕上。
-    pub(crate) fn pin_current(&mut self, ctx: &Context) {
+    pub(crate) fn pin_current(&mut self, _ctx: &Context) {
         if self.pin_render_rx.is_some() {
             self.toast("正在生成钉图…");
             return;
@@ -156,29 +156,21 @@ impl App {
         let Some(doc) = self.doc.as_ref().map(|d| d.snapshot_for_export()) else {
             return;
         };
-        if self.settings.beautify.enabled {
-            let (beautify, wallpaper) = self.beautify_parts();
-            let (tx, rx) = std::sync::mpsc::channel();
-            let wake = self.hotkey_wake.clone();
-            std::thread::spawn(move || {
-                let img = export::render(&doc);
-                let img = padada_core::beautify::render(
-                    &img,
-                    &beautify,
-                    wallpaper.as_deref(),
-                );
-                let _ = tx.send(img);
-                wake();
-            });
-            self.pin_render_rx = Some(rx);
-            self.toast("正在生成钉图…");
-            return;
-        }
-        let img = export::render(&doc);
-        self.pin_image(ctx, &img);
-        if self.recorder.is_none() {
-            self.go_hidden(ctx);
-        }
+        let (beautify, wallpaper) = self.beautify_parts();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = self.hotkey_wake.clone();
+        std::thread::spawn(move || {
+            let img = export::render(&doc);
+            let img = if beautify.enabled {
+                padada_core::beautify::render(&img, &beautify, wallpaper.as_deref())
+            } else {
+                img
+            };
+            let _ = tx.send(img);
+            wake();
+        });
+        self.pin_render_rx = Some(rx);
+        self.toast("正在生成钉图…");
     }
 
     pub(crate) fn poll_pin_render(&mut self, ctx: &Context) {

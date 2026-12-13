@@ -29,6 +29,13 @@ impl App {
         }
     }
 
+    /// 退出编辑/关闭设置/退出应用前，把防抖中的美化设置立刻落盘。
+    pub(crate) fn flush_beautify_persist(&mut self) {
+        if self.beautify_persist_at.take().is_some() {
+            self.persist_settings();
+        }
+    }
+
     pub(crate) fn show_beautify_panel(&mut self, ctx: &egui::Context) {
         if !self.beautify_panel {
             return;
@@ -323,8 +330,7 @@ impl App {
         if changed {
             self.beautify_dirty = true;
             self.beautify_dirty_at = Some(std::time::Instant::now());
-            self.beautify_persist_at =
-                Some(std::time::Instant::now() + std::time::Duration::from_millis(200));
+            self.beautify_persist_at = Some(std::time::Instant::now());
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
         if self
