@@ -837,7 +837,7 @@ impl padada_shell::App for App {
             self.toast(msg);
         }
         for ev in hotkey_batch {
-            if !self.image_picker.is_pending() {
+            if self.recording.is_none() && self.recording_tool.is_none() && !self.image_picker.is_pending() {
                 self.handle_hotkey(&ctx, ev);
             }
         }
