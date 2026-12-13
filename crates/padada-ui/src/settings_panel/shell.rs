@@ -152,8 +152,11 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                         );
                         let selected = *view.tab == *tab;
                         paint_nav_item(ui, rect, *tab, lang, selected, resp.hovered());
-                        if resp.clicked() {
+                        if resp.clicked() && *view.tab != *tab {
                             *view.tab = *tab;
+                            // 公共 ScrollArea id 固定，egui 会沿用上一页滚动偏移；
+                            // 切页回到顶部，避免新页面从半截开始、内容与标题错位。
+                            *view.scroll_init = Some(0.0);
                         }
                         if selected && need_reveal {
                             resp.scroll_to_me(Some(egui::Align::Center));
