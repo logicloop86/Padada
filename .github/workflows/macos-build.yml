@@ -22,18 +22,38 @@ jobs:
         run: uname -a && sw_vers
 
   build:
-    # GitHub 2026-10 退役 macos-14；先出 macos-15-intel x86_64 包，
-    # arm64 容量排队不阻塞发布（Apple Silicon 可用 Rosetta 运行）。
+    # GitHub 2026-10 退役 macos-14。全部产物在同一个 macos-15-intel job 内完成：
+    # x86_64 用本机 target，arm64 交叉编译后用 lipo 合并成 universal，
+    # 不依赖容量紧张的 macos-15 arm64 runner。
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
+      - name: Add arm64 target
+        # 交叉编译 Apple Silicon 切片；package-macos.sh 也会幂等补装。
+        run: rustup target add aarch64-apple-darwin
+      - name: Packaging script self-test
+        # 纯静态/干跑断言，不需要真的编译；先于长时间构建失败得更快。
+        run: bash tools/tests/test-package-macos.sh
       - name: Check
         run: cargo check --workspace --all-targets --locked
       - name: Test
         run: cargo test --workspace --locked
-      - name: Build .app / dmg / zip
+      - name: Build x86_64 .app / dmg / zip
+        env:
+          PADADA_ARCH: x86_64
         run: bash tools/package-macos.sh
+      - name: Build universal .app / dmg / zip
+        env:
+          PADADA_ARCH: universal
+        run: bash tools/package-macos.sh
+      - name: Verify universal binary (lipo)
+        run: |
+          set -euo pipefail
+          BIN=dist/Padada.app/Contents/MacOS/padada
+          lipo -info "$BIN"
+          lipo -info "$BIN" | grep -Eq 'x86_64'
+          lipo -info "$BIN" | grep -Eq 'arm64'
       - name: Upload artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -41,4 +61,5 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/SHA256.txt
           if-no-files-found: error
