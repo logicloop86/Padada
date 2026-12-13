@@ -8,11 +8,19 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: macos-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  runner-smoke:
+    # 先验证 macOS runner 本身可用；失败不阻塞 build 诊断。
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-13, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Runner identity
+        run: uname -a && sw_vers
+
   build:
     runs-on: macos-14
     steps:
