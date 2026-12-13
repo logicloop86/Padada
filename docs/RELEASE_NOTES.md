@@ -33,3 +33,16 @@
 - 自动更新替换期间若断电/被强杀，不会自动回滚；需从临时备份手动恢复旧 `.app`。
 - 固定页头去重为启发式（相似度/30% 上限），特殊页面可能回退普通拼接。
 - 托盘图标可能被 Windows 收进「^」溢出区，可拖出固定。
+
+## 校验
+
+- Windows `padada-0.2.1-win64.zip`：
+  `6531794BADE461B44154172D9F345001B421E4188550BCA1F6818671BFE792FC`
+  （7,200,310 bytes）
+- macOS `padada-0.2.1-macos-universal.dmg`：
+  `59DF7AEA8FBA716F36FC4BD3531720651754A52A54C7E011181044D6048CF6B7`
+  （12,100,237 bytes）
+- macOS `padada-0.2.1-macos-universal.zip`：
+  `05CE0B1E2DE35DB1F5D676EB9E5BA026E2050D44549CBCAD59E9A43EEA9766CE`
+  （11,198,196 bytes）
+- `updates/latest.json` 为 ed25519 签名，双 asset 按 key 排序，`verify_update` 通过。
