@@ -184,3 +184,22 @@ pub fn default_bindings() -> BTreeMap<String, String> {
 
     m
 }
+/// 展示某个动作当前绑定。`None` = 未设置/清空，调用方不要再回落到默认值。
+/// 只有 map 里完全没有这个 id（老配置迁移前）才用默认绑定补一次。
+pub fn binding_label(
+    shortcuts: &BTreeMap<String, String>,
+    action: Action,
+    lang: Lang,
+    mac: bool,
+) -> Option<String> {
+    let default_raw = if shortcuts.contains_key(action.id()) {
+        None
+    } else {
+        default_bindings().remove(action.id())
+    };
+    let raw = match shortcuts.get(action.id()) {
+        Some(raw) => raw.as_str(),
+        None => default_raw.as_deref()?,
+    };
+    Trigger::parse(raw).map(|t| t.label_platform(lang, mac))
+}

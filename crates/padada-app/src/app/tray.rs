@@ -9,17 +9,17 @@ use super::{App, Mode};
 impl App {
     /// 按当前设置把托盘显示或收起。文案跟界面语言走。
     pub(crate) fn sync_tray(&self) {
-        use padada_core::shortcut::{default_bindings, Action, Trigger};
+        use padada_core::shortcut::{binding_label, Action};
         let lang = self.settings.lang;
-        let binds = default_bindings();
         let cut = |action: Action| {
-            self.settings
-                .shortcuts
-                .get(action.id())
-                .or_else(|| binds.get(action.id()))
-                .and_then(|raw| Trigger::parse(raw))
-                .map(|t| format!("  {}", t.label_platform(lang, cfg!(target_os = "macos"))))
-                .unwrap_or_default()
+            binding_label(
+                &self.settings.shortcuts,
+                action,
+                lang,
+                cfg!(target_os = "macos"),
+            )
+            .map(|label| format!("  {label}"))
+            .unwrap_or_default()
         };
         let with_cut = |text: &str, action: Action| format!("{text}{}", cut(action));
         let recording = self.recorder.is_some();

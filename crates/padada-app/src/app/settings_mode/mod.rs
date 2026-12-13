@@ -511,7 +511,7 @@ impl App {
                     }
                 }
                 SettingsAction::ShortcutClear(action) => {
-                    self.settings.shortcuts.remove(action.id());
+                    self.settings.shortcuts.insert(action.id().to_string(), String::new());
                     if self.recording == Some(action) {
                         self.recording = None;
                     }
@@ -607,11 +607,13 @@ impl App {
                         .insert(action.id().to_string(), t.to_id());
                     self.recording = None;
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 keymap::Recorded::Clear => {
-                    self.settings.shortcuts.remove(action.id());
+                    self.settings.shortcuts.insert(action.id().to_string(), String::new());
                     self.recording = None;
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 keymap::Recorded::Cancel => {
                     self.recording = None;
