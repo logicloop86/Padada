@@ -1,6 +1,6 @@
 # 拍嗒 padada
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) | [简体中文](README.chinese.md)
 
 <p align="center">
   <img src="docs/readme/app-icon.png" width="112" alt="拍嗒图标">
