@@ -135,6 +135,11 @@ impl App {
             self.selection = Some(rect);
             self.selection_is_window = false;
             self.confirm_selection(ctx);
+            // 开发期截图钩子：`--capture-rect` 直接进编辑器后再进入滚动截图，
+            // 用于拍摄三步提示窗。正常启动不带环境变量，不进入该分支。
+            if std::env::var_os("PADADA_DEBUG_SCROLL").is_some() {
+                self.begin_scroll_capture(ctx);
+            }
         }
     }
 

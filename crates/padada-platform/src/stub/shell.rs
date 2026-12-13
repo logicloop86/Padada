@@ -21,4 +21,12 @@ impl ShellBackend for StubShell {
         self.open_path(path.parent().unwrap_or(path))
             .map_err(|_| PlatformError::Unsupported(Capability::Shell))
     }
+
+    fn open_url(&self, url: &str) -> Result<(), PlatformError> {
+        Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| PlatformError::Failed(anyhow::Error::new(e).context("打开链接失败")))
+    }
 }

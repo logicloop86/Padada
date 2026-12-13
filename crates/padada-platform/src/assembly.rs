@@ -320,6 +320,11 @@ pub fn reveal_in_file_manager(path: &std::path::Path) -> Result<(), PlatformErro
     backend().shell.reveal_path(path)
 }
 
+/// 用系统默认浏览器打开 URL。
+pub fn open_url(url: &str) -> Result<(), PlatformError> {
+    backend().shell.open_url(url)
+}
+
 // ===================== 时间 =====================
 
 /// 本地墙上时钟（文件名模板的 `{date}` / `{time}` 用它）。

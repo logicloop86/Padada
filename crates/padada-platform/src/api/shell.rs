@@ -14,4 +14,7 @@ pub trait ShellBackend: Send + Sync {
 
     /// 在文件管理器里选中这个文件。
     fn reveal_path(&self, path: &Path) -> Result<(), PlatformError>;
+
+    /// 用系统默认浏览器打开 URL（上传链接的「打开」按钮）。
+    fn open_url(&self, url: &str) -> Result<(), PlatformError>;
 }

@@ -47,6 +47,13 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
         theme::text(),
         full.width() - 28.0,
     );
+    // 三步提示：① 已选区域（完成）→ ② 滚动（进行中）→ ③ 完成（按钮）。
+    // 只是一个静态步骤条，不拦截输入、不弹模态框。
+    paint_steps(
+        p,
+        Rect::from_min_max(full.min + vec2(14.0, 27.0), full.max - vec2(14.0, 72.0)),
+        view.lang,
+    );
 
     let auto_btn = Rect::from_min_size(pos2(full.max.x - 218.0, full.max.y - 34.0), vec2(64.0, 24.0));
     let manual_btn = Rect::from_min_size(pos2(full.max.x - 148.0, full.max.y - 34.0), vec2(64.0, 24.0));
@@ -55,7 +62,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
     if !view.started {
         widgets::text_ink_left(
             p,
-            Rect::from_min_max(full.min + vec2(14.0, 34.0), full.max - vec2(14.0, 42.0)),
+            Rect::from_min_max(full.min + vec2(14.0, 44.0), full.max - vec2(14.0, 40.0)),
             tr(
                 view.lang,
                 "自动会自己往下滚；手动由你滚动页面",
@@ -92,7 +99,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
 
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 30.0), full.max - vec2(14.0, 66.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 44.0), full.max - vec2(14.0, 60.0)),
         &format!(
             "{} {} · {} {} px",
             tr(view.lang, "已拼接", "Stitched"),
@@ -115,7 +122,7 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
     });
     widgets::text_ink_left(
         p,
-        Rect::from_min_max(full.min + vec2(14.0, 52.0), full.max - vec2(14.0, 38.0)),
+        Rect::from_min_max(full.min + vec2(14.0, 64.0), full.max - vec2(14.0, 38.0)),
         hint,
         theme::text_caption(),
         theme::text_dim(),
@@ -148,6 +155,37 @@ pub fn show(ui: &mut Ui, view: &ScrollView<'_>) -> Option<ScrollAction> {
         return Some(ScrollAction::Cancel);
     }
     None
+}
+
+fn paint_steps(p: &egui::Painter, rect: Rect, lang: Lang) {
+    let steps = [
+        (tr(lang, "① 选区域", "1 Area"), 84.0, theme::badge_ok_fg()),
+        (tr(lang, "② 滚动", "2 Scroll"), 84.0, theme::accent()),
+        (tr(lang, "③ 完成", "3 Done"), 64.0, theme::text_dim()),
+    ];
+    let mut x = rect.left();
+    for (i, (label, w, color)) in steps.into_iter().enumerate() {
+        widgets::text_ink_left(
+            p,
+            Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height())),
+            label,
+            theme::font(10.0),
+            color,
+            w,
+        );
+        x += w;
+        if i < 2 {
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_size(pos2(x, rect.top()), vec2(10.0, rect.height())),
+                "›",
+                theme::font(10.0),
+                theme::text_dim(),
+                10.0,
+            );
+            x += 10.0;
+        }
+    }
 }
 
 fn paint_button(p: &egui::Painter, rect: Rect, text: &str, bg: Color32, hovered: bool) {

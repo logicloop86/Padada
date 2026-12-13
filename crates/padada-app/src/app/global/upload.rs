@@ -1,7 +1,7 @@
 //! 图床上传：发起、选择图床、轮询结果与日志。
 
 use std::time::Duration;
-use crate::app::App;
+use crate::app::{App, BatchUploadEvent};
 
 impl App {
     pub(crate) fn start_upload(&mut self, ctx: &egui::Context) {
@@ -71,6 +71,16 @@ impl App {
             let out = padada_platform::upload::upload_image(&req).map_err(|e| e.to_string());
             if out.is_ok() && want_history {
                 if let Ok(entry) = padada_platform::storage::push_history(&img, history_limit) {
+                    // 上传成功的历史条目一落盘就带上链接，避免主线程按到达顺序
+                    // 猜测「哪个新条目对应这次上传」。
+                    let entry = match &out {
+                        Ok(url) => padada_platform::storage::set_history_link(
+                            &entry.id,
+                            Some(url.clone()),
+                        )
+                        .unwrap_or(entry),
+                        Err(_) => entry,
+                    };
                     let _ = history_tx.send(entry);
                 }
             }
@@ -87,7 +97,7 @@ impl App {
 
     /// 默认图床优先，其次第一家「已启用 + 必填齐全」的图床。
 
-    fn active_upload_provider(
+    pub(crate) fn active_upload_provider(
         &self,
     ) -> Option<(
         padada_core::imagehost::Provider,
@@ -189,15 +199,18 @@ impl App {
                     self.toast("测试上传成功");
                     return;
                 }
-                let link = if self.settings.imagehost.markdown_link {
-                    format!("![image]({url})")
-                } else {
-                    url.clone()
-                };
+                let link = padada_core::imagehost::format_link(
+                    &url,
+                    self.settings.imagehost.markdown_link,
+                );
                 if let Err(e) = padada_platform::clipboard::copy_text(&link) {
                     self.toast(format!("上传成功，但复制失败：{e}"));
                 } else {
                     self.toast_copied("已上传并复制链接");
+                }
+                // 编辑器里打开的是历史条目：把链接写回去，链接管理页立刻可见。
+                if let Some(id) = self.current_history.clone() {
+                    self.set_history_link(&id, url.clone());
                 }
                 self.debug_log(&format!("upload ok provider={provider}"));
                 self.log_upload(&provider, format!("上传成功: {url}"));
@@ -236,7 +249,7 @@ impl App {
     }
 
 
-    fn log_upload(&mut self, provider: &str, msg: String) {
+    pub(crate) fn log_upload(&mut self, provider: &str, msg: String) {
         if provider.is_empty() {
             return;
         }
@@ -247,7 +260,292 @@ impl App {
         self.persist_settings();
     }
 
+    /// 把上传成功后的链接写回历史条目（内存 + index.json）。
+    ///
+    /// 只改 `link` 字段：图片、缩略图和其它历史字段都不动。
+    pub(crate) fn set_history_link(&mut self, id: &str, url: String) {
+        if let Some(entry) = self.history.iter_mut().find(|e| e.id == id) {
+            entry.link = Some(url.clone());
+        }
+        padada_platform::storage::set_history_link(id, Some(url));
+    }
 
+    /// 删除链接记录；本地历史与图片保留。
+    pub(crate) fn remove_history_link(&mut self, id: &str) {
+        if let Some(entry) = self.history.iter_mut().find(|e| e.id == id) {
+            entry.link = None;
+        }
+        padada_platform::storage::set_history_link(id, None);
+    }
+
+    /// 历史页「上传所选」：把当前筛选结果里选中的条目建成队列。
+    pub(crate) fn start_selected_batch_upload(&mut self, ctx: &egui::Context) {
+        if self.upload_queue_busy
+            || self
+                .upload_queue
+                .as_ref()
+                .is_some_and(|q| !q.finished())
+        {
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "已有上传任务进行中，请稍候",
+                "another upload is running; wait for it to finish",
+            ));
+            return;
+        }
+        let visible: std::collections::BTreeSet<String> =
+            self.filtered_history_ids().into_iter().collect();
+        let ids: Vec<String> = self
+            .history_selected
+            .iter()
+            .filter(|id| visible.contains(*id))
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "先选中要上传的历史",
+                "select history entries to upload first",
+            ));
+            return;
+        }
+        let Some((provider, _values)) = self.active_upload_provider() else {
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "请先在设置 → 图床中启用并填好一家图床",
+                "enable and fill in an image host in Settings first",
+            ));
+            return;
+        };
+        let lang = self.settings.lang;
+        let mut items = Vec::new();
+        for id in &ids {
+            let Some(entry) = self.history.iter().find(|e| &e.id == id) else {
+                continue;
+            };
+            let label = entry.time_label();
+            if entry.kind != padada_core::history::HistoryKind::Screenshot
+                || entry.image.is_empty()
+            {
+                items.push(padada_core::upload_queue::QueueItem::skipped(
+                    entry.id.clone(),
+                    label,
+                    padada_core::i18n::tr(
+                        lang,
+                        "仅图片历史可上传",
+                        "only image history can be uploaded",
+                    ),
+                ));
+            } else {
+                items.push(padada_core::upload_queue::QueueItem::new(
+                    entry.id.clone(),
+                    label,
+                ));
+            }
+        }
+        let total = items.len();
+        self.upload_queue = Some(padada_core::upload_queue::UploadQueue::new(items));
+        self.upload_queue_provider = Some(provider.id().to_owned());
+        self.upload_queue_busy = false;
+        self.upload_queue_notified = false;
+        self.toast(format!(
+            "{} {} {}",
+            total,
+            padada_core::i18n::tr(lang, "项已加入上传队列", "queued"),
+            padada_core::i18n::tr(lang, "· 失败项可逐项重试", "· retry failures individually")
+        ));
+        ctx.request_repaint();
+    }
+
+    /// 单项重试：只把失败项放回队列，下一次 `pump` 继续。
+    pub(crate) fn retry_upload_item(&mut self, ctx: &egui::Context, index: usize) {
+        if self.upload_queue_busy {
+            return;
+        }
+        let Some(queue) = self.upload_queue.as_mut() else {
+            return;
+        };
+        if queue.retry(index) {
+            self.upload_queue_notified = false;
+            ctx.request_repaint();
+        }
+    }
+
+    /// 关闭队列。上传中不允许打断后台线程。
+    pub(crate) fn clear_upload_queue(&mut self) {
+        if self.upload_queue_busy {
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "上传中，完成后才能清空队列",
+                "upload in progress; clear the queue after it finishes",
+            ));
+            return;
+        }
+        self.upload_queue = None;
+        self.upload_queue_provider = None;
+        self.upload_queue_notified = false;
+    }
+
+    /// 每条消息只推进一项：取出下一个 Queued -> 标 Uploading -> 启动后台线程。
+    ///
+    /// 单项一个线程，让「进度 / 失败重试」都以同一份队列状态为准；
+    /// 顺序由队列保证，不并发占用图床的连接数。
+    pub(crate) fn pump_upload_queue(&mut self, ctx: &egui::Context) {
+        if self.upload_queue_busy {
+            return;
+        }
+        let Some(index) = self
+            .upload_queue
+            .as_ref()
+            .and_then(|q| q.next_queued())
+        else {
+            return;
+        };
+        let Some(id) = self
+            .upload_queue
+            .as_ref()
+            .and_then(|q| q.items().get(index))
+            .map(|i| i.id.clone())
+        else {
+            return;
+        };
+        let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() else {
+            if let Some(queue) = self.upload_queue.as_mut() {
+                queue.fail(
+                    index,
+                    padada_core::i18n::tr(
+                        self.settings.lang,
+                        "历史条目已不存在",
+                        "history entry no longer exists",
+                    ),
+                );
+            }
+            return;
+        };
+        let Some((provider, values)) = self.active_upload_provider() else {
+            if let Some(queue) = self.upload_queue.as_mut() {
+                queue.fail(
+                    index,
+                    padada_core::i18n::tr(
+                        self.settings.lang,
+                        "没有可用的图床配置",
+                        "no usable image host configuration",
+                    ),
+                );
+            }
+            return;
+        };
+        let Some(queue) = self.upload_queue.as_mut() else {
+            return;
+        };
+        if !queue.mark_uploading(index) {
+            return;
+        }
+        self.upload_queue_busy = true;
+        let provider_id = provider.id().to_owned();
+        self.upload_queue_provider = Some(provider_id.clone());
+        let compressed = matches!(
+            self.settings.quality_upload,
+            padada_core::settings::OutputQuality::Compressed
+        );
+        let jpeg_quality = self.settings.jpeg_quality;
+        let png_compression = self.settings.png_compression;
+        let file_name = if compressed {
+            format!("{}.jpg", entry.id)
+        } else {
+            entry.image.clone()
+        };
+        let path = padada_platform::storage::image_path(&entry);
+        let tx = self.upload_batch_tx.clone();
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> Result<String, String> {
+                let img = image::open(&path)
+                    .map_err(|e| format!("读取历史图片失败：{e}"))?
+                    .to_rgba8();
+                let (bytes, content_type) = if compressed {
+                    (
+                        padada_core::encode::jpeg_bytes(&img, jpeg_quality)
+                            .map_err(|e| e.to_string())?,
+                        "image/jpeg",
+                    )
+                } else {
+                    (
+                        padada_core::encode::png_bytes(&img, png_compression)
+                            .map_err(|e| e.to_string())?,
+                        "image/png",
+                    )
+                };
+                let req = padada_platform::upload::UploadRequest {
+                    provider: provider_id,
+                    file_name,
+                    content_type: content_type.to_owned(),
+                    bytes,
+                    values,
+                };
+                padada_platform::upload::upload_image(&req).map_err(|e| e.to_string())
+            })();
+            let _ = tx.send(BatchUploadEvent { index, result });
+            wake.request_repaint();
+        });
+    }
+
+    /// 每帧非阻塞收批量上传结果；成功时把链接写回对应历史条目。
+    pub(crate) fn poll_upload_queue(&mut self, ctx: &egui::Context) {
+        let mut events = Vec::new();
+        while let Ok(event) = self.upload_batch_rx.try_recv() {
+            events.push(event);
+        }
+        for event in events {
+            self.upload_queue_busy = false;
+            let provider = self.upload_queue_provider.clone().unwrap_or_default();
+            let (id, accepted) = {
+                let Some(queue) = self.upload_queue.as_mut() else {
+                    continue;
+                };
+                let id = queue
+                    .items()
+                    .get(event.index)
+                    .map(|i| i.id.clone())
+                    .unwrap_or_default();
+                let accepted = match &event.result {
+                    Ok(url) => queue.succeed(event.index, url.clone()),
+                    Err(e) => queue.fail(event.index, e.clone()),
+                };
+                (id, accepted)
+            };
+            if !accepted {
+                continue;
+            }
+            match event.result {
+                Ok(url) => {
+                    if !id.is_empty() {
+                        self.set_history_link(&id, url.clone());
+                    }
+                    self.log_upload(&provider, format!("上传成功: {url}"));
+                }
+                Err(e) => {
+                    self.log_upload(&provider, format!("上传失败: {e}"));
+                }
+            }
+        }
+        if let Some(queue) = self.upload_queue.as_ref() {
+            if queue.finished() && !queue.is_empty() && !self.upload_queue_notified {
+                self.upload_queue_notified = true;
+                let (done, failed, skipped, total) = queue.counts();
+                let lang = self.settings.lang;
+                self.toast(format!(
+                    "{} {done}/{total} · {} {failed} · {} {skipped}",
+                    padada_core::i18n::tr(lang, "上传完成", "Upload finished"),
+                    padada_core::i18n::tr(lang, "失败", "failed"),
+                    padada_core::i18n::tr(lang, "跳过", "skipped"),
+                ));
+            }
+        }
+        if self.upload_queue_busy || self.upload_queue.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
+    }
 }
 
 /// 上传失败 Toast 只显示 1 行分类；完整错误进诊断日志/图床日志。

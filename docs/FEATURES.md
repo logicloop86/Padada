@@ -51,11 +51,11 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 28 | 选区内滚动拼接 | 实时预览，拼完继续编辑 | core::stitch | 🟡 已实现：`core::stitch::step` + `app::global::capture_scroll_step`，边滚边拼；P 打开/关闭长图预览（预览态 Esc 只关预览、Enter 被忽略）；预览关闭后 Esc 取消并丢弃长图、Enter 才带长图进编辑器；待交互验收 |
+| 28 | 选区内滚动拼接 | 实时预览，拼完继续编辑 | core::stitch | 🟡 已实现：`core::stitch::Stitcher` + `app::global::capture_scroll_step`，边滚边拼；状态窗新增三步提示（① 选区域 → ② 滚动 → ③ 完成，≤3 步、无模态打断）；P 打开/关闭长图预览；预览关闭后 Esc 取消、Enter 带长图进编辑器；待交互验收 |
 | 29 | 自动/手动滚动 | 步长约选区高 15% | platform::input | 🟡 手动滚动与自动滚动都可用：手动每 200ms 抓一帧，自动每帧 `scroll_wheel_at` 滚 3 格（450ms 一帧，未按“选区高 15%”标定）；待交互验收 |
-| 30 | 重叠匹配拼接 | 只用重叠带匹配，失败回退 | core::stitch | ✅ 16 列行签名逐行比对，取平均差异最小的对齐；重叠不足 5% 判 `NoOverlap`，整帧接上保证不丢内容；`stitch.rs` 4 条单测 |
+| 30 | 重叠匹配拼接 | 只用重叠带匹配，失败回退 | core::stitch | ✅ 16 列行签名逐行比对，取平均差异最小的对齐；2026-12-14 新增 `detect_fixed_bands`（顶部/底部条带逐行相似度，纯函数）与 `Stitcher`：固定页头/页脚只在内容区匹配、页头/页脚各只出现一次；检测失败自动回退原整帧重叠拼接；`stitch.rs` 新增 6 条单测 |
 | 31 | 回滚保留内容 | 覆盖区不重复叠加 | core::stitch | 🟡 正常滚动只追加新增行、不重复叠加；向上回滚或重叠不足时整帧接上（会重复一屏，优先保证不丢内容） |
-| 32 | 干扰排除 | 滚动条/粘性头/视频/过卷/抖动 | core::stitch | 🟡 只有最大高度 20000px、连续 40 次抓屏失败放弃；自动滚动时连续 3 帧无变化自动收尾（手动模式不会自动停）；滚动条/粘性头/视频/过卷/抖动排除未做 |
+| 32 | 干扰排除 | 滚动条/粘性头/视频/过卷/抖动 | core::stitch | 🟡 粘性页头/页脚已按顶部/底部条带相似度自动去重（上限 30% 画面高，检测不可靠时放弃去重）；最大高度 20000px、连续 40 次抓屏失败放弃；自动滚动连续 3 帧无变化自动收尾；滚动条/视频/过卷/抖动排除未做 |
 | 33 | 原生分辨率输出 | 不走降级 | core::export | ✅ 按抓屏原分辨率（物理像素）1:1 裁切拼接，不降采样 |
 
 ## E. 输出
@@ -92,6 +92,8 @@
 | 51 | 历史面板全功能 | 分类/搜索/星标/批量删/预览/键盘导航/锁定 | ui::settings_panel + app | ✅ 列表/预览/单条删除/清空/星标/勾选批量删除/搜索/键盘导航/来源筛选（含文件）/历史锁定/独立弹窗/顶部刘海条面板有 |
 | 52 | 历史数量与策略 | 5-100 可配、收藏不清、复制提序 | core::settings + platform::storage | ✅ 上限可配、收藏不参与自动淘汰、复制后按 used_at 提到最前 |
 | 53 | 图床上传 | COS/Kodo/OSS/自定义、HMAC、进度、链接复制 | platform::upload | ✅ 2026-12-12（签名按官方文档实现，尚未用真实云账号回归；本地 mock 只覆盖 custom-http） |
+| 53a | 历史批量上传 | 多选历史一次上传，队列进度/失败逐项重试 | core::upload_queue + app::global::upload + ui::settings_panel | ✅ 2026-12-14（`UploadQueue` 纯状态机 + 逐项后台线程；复用六家 provider 与图床日志；失败项留在队列里可重试，本地历史不删） |
+| 53b | 上传链接管理 | 复制 Markdown/URL、打开、移除记录 | core::imagehost::link + platform::storage + ui::settings_panel | ✅ 2026-12-14（`HistoryEntry.link` 落 index.json；`set_history_link` 只改 link 字段；移除记录不删本地历史/图片） |
 | 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ✅ 2026-12-12 |
 | 55 | 8 种语言 | 简中/繁中/EN/JP/KR/FR/RU/VI | core::i18n | 🟡 简中/EN |
 | 56 | 自动更新 | 启动静默+关于页手动检查、版本/说明/下载/校验/替换重启与回滚、Gitee/GitHub 多源 | core::update + platform::update + app::update | ✅ Windows 2026-12-13；macOS 2026-12-14（macos-x86_64，zip/dmg + .app 替换回滚；arm64/universal 预留）。见 `docs/MACOS-UPDATE.md` |

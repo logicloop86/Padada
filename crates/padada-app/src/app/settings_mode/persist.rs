@@ -34,6 +34,10 @@ impl App {
     pub(crate) fn load_history(&mut self) {
         self.history = storage::list_history();
         self.prune_editor_drafts();
+        // 截图/端到端脚本用：启动即全选，省去逐行点勾选框。
+        if std::env::var_os("PADADA_DEBUG_SELECT_HISTORY").is_some() {
+            self.history_selected = self.history.iter().map(|e| e.id.clone()).collect();
+        }
     }
 
     /// 历史缩略图只在后台解码；主线程每帧非阻塞收结果、上传纹理。

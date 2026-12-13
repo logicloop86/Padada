@@ -32,7 +32,7 @@ impl App {
     // ------------------------------------------------------------------
 
     /// 当前搜索/分类筛选后的历史条目 id（本地时间参与搜索）。
-    fn filtered_history_ids(&self) -> Vec<String> {
+    pub(crate) fn filtered_history_ids(&self) -> Vec<String> {
         let q = self.history_query.trim().to_lowercase();
         self.history
             .iter()
@@ -213,6 +213,9 @@ impl App {
                 history_selected: &self.history_selected,
                 history_query: &mut self.history_query,
                 history_cursor: self.history_cursor.as_deref(),
+                upload_queue: self.upload_queue.as_ref(),
+                upload_busy: self.upload_queue_busy,
+                upload_provider: self.upload_queue_provider.as_deref(),
                 history_kind: self.history_kind,
                 tab: &mut self.settings_tab,
                 version: APP_VERSION,
@@ -341,6 +344,44 @@ impl App {
                         .cloned()
                         .collect();
                     self.export_history_batch(&ctx, ids);
+                }
+                SettingsAction::StartBatchUpload => self.start_selected_batch_upload(&ctx),
+                SettingsAction::RetryUploadItem(index) => self.retry_upload_item(&ctx, index),
+                SettingsAction::ClearUploadQueue => self.clear_upload_queue(),
+                SettingsAction::CopyHistoryLink { id, markdown } => {
+                    let url = self
+                        .history
+                        .iter()
+                        .find(|e| e.id == id)
+                        .and_then(|e| e.link.clone());
+                    if let Some(url) = url {
+                        let text = padada_core::imagehost::format_link(&url, markdown);
+                        if let Err(e) = padada_platform::clipboard::copy_text(&text) {
+                            self.toast(format!("复制失败：{e}"));
+                        } else {
+                            self.toast("已复制链接");
+                        }
+                    }
+                }
+                SettingsAction::OpenHistoryLink(id) => {
+                    let url = self
+                        .history
+                        .iter()
+                        .find(|e| e.id == id)
+                        .and_then(|e| e.link.clone());
+                    if let Some(url) = url {
+                        if let Err(e) = padada_platform::open_url(&url) {
+                            self.toast(format!("打开链接失败：{e}"));
+                        }
+                    }
+                }
+                SettingsAction::RemoveHistoryLink(id) => {
+                    self.remove_history_link(&id);
+                    self.toast(padada_core::i18n::tr(
+                        self.settings.lang,
+                        "已移除链接记录，本地历史保留",
+                        "link record removed; local history kept",
+                    ));
                 }
                 SettingsAction::ImageHostTest(provider) => {
                     self.start_test_upload(&ctx, provider);

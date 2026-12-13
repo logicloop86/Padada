@@ -766,7 +766,336 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     if selected_n > 0 && export_resp.clicked() {
         actions.push(SettingsAction::ExportSelectedHistory);
     }
+
+    // ================= 卡 5：批量上传 =================
+    // 复用历史多选：把「当前筛选结果里选中的」条目交给队列逐项上传。
+    // 队列与重试状态由 app 层持有，UI 只画进度并发出动作。
+    ui.add_space(12.0);
+    let queue = view.upload_queue;
+    let qrows = queue.map(|q| q.items().len().min(6)).unwrap_or(0);
+    let card5_h = if queue.is_some() {
+        92.0 + qrows as f32 * 22.0
+    } else {
+        84.0
+    };
+    let card5 = Rect::from_min_size(ui.cursor().min, vec2(card_w, card5_h));
+    ui.allocate_rect(card5, Sense::hover());
+    widgets::paint_card(ui.painter(), card5, crate::layout::tool_grid::CARD_RADIUS);
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(card5.left() + crate::layout::row::PAD, card5.top() + 10.0),
+            pos2(card5.right() - 10.0, card5.top() + 30.0),
+        ),
+        tr(lang, "批量上传", "Batch upload"),
+        theme::text_body_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(card5.left() + crate::layout::row::PAD, card5.top() + 30.0),
+            pos2(card5.right() - 10.0, card5.top() + 48.0),
+        ),
+        tr(
+            lang,
+            "多选历史后一次上传到当前图床；失败可逐项重试，本地历史不受影响",
+            "Upload selected history to the active host; retry failures individually, local history is kept",
+        ),
+        theme::font(theme::size::SUB),
+        theme::text_dim(),
+        f32::INFINITY,
+    );
+
+    let upload_btn = Rect::from_min_size(
+        pos2(card5.left() + crate::layout::row::PAD, card5.top() + 54.0),
+        vec2(112.0, 22.0),
+    );
+    let upload_label = if selected_n == 0 {
+        tr(lang, "先选中条目", "Select first").to_owned()
+    } else {
+        format!("{} {selected_n}", tr(lang, "上传所选", "Upload"))
+    };
+    let upload_resp = ui.interact(
+        upload_btn,
+        ui.scope_id().with("hist-batch-upload"),
+        Sense::click(),
+    );
+    widgets::paint_chip(ui.painter(), upload_btn, &upload_label, upload_resp.hovered());
+    if selected_n > 0 && upload_resp.clicked() {
+        actions.push(SettingsAction::StartBatchUpload);
+    }
+    if let Some(q) = queue {
+        let (done, failed, _skipped, total) = q.counts();
+        let provider = view.upload_provider.unwrap_or("");
+        let status = if view.upload_busy {
+            tr(lang, "上传中…", "Uploading…")
+        } else if q.finished() {
+            tr(lang, "已结束", "Finished")
+        } else {
+            tr(lang, "等待中", "Queued")
+        };
+        widgets::text_ink_left(
+            ui.painter(),
+            Rect::from_min_max(
+                pos2(upload_btn.right() + 10.0, upload_btn.top() - 2.0),
+                pos2(card5.right() - 78.0, upload_btn.bottom() + 2.0),
+            ),
+            &format!(
+                "{}: {} · {}/{} · {} {}",
+                tr(lang, "图床", "Host"),
+                if provider.is_empty() { "—" } else { provider },
+                done,
+                total,
+                tr(lang, "失败", "failed"),
+                failed
+            ),
+            theme::text_caption(),
+            theme::text_dim(),
+            f32::INFINITY,
+        );
+        widgets::text_ink_left(
+            ui.painter(),
+            Rect::from_min_max(
+                pos2(card5.right() - 70.0, upload_btn.top() - 2.0),
+                pos2(card5.right() - 10.0, upload_btn.bottom() + 2.0),
+            ),
+            status,
+            theme::text_caption(),
+            if view.upload_busy {
+                theme::accent()
+            } else {
+                theme::text_dim()
+            },
+            60.0,
+        );
+        // 结束（或没有后台任务）时允许清空队列；上传中不打断。
+        let clear = Rect::from_min_size(
+            pos2(card5.right() - crate::layout::row::PAD - 76.0, card5.top() + 10.0),
+            vec2(76.0, 22.0),
+        );
+        let clear_resp = ui.interact(
+            clear,
+            ui.scope_id().with("hist-batch-clear"),
+            Sense::click(),
+        );
+        widgets::paint_chip(
+            ui.painter(),
+            clear,
+            tr(lang, "清空队列", "Clear queue"),
+            clear_resp.hovered() && !view.upload_busy,
+        );
+        if clear_resp.clicked() && !view.upload_busy {
+            actions.push(SettingsAction::ClearUploadQueue);
+        }
+        for (i, item) in q.items().iter().take(6).enumerate() {
+            let row = Rect::from_min_size(
+                pos2(
+                    card5.left() + crate::layout::row::PAD,
+                    card5.top() + 82.0 + i as f32 * 22.0,
+                ),
+                vec2(card_w - crate::layout::row::PAD * 2.0, 20.0),
+            );
+            let (dot, state_text) = match &item.state {
+                padada_core::upload_queue::ItemState::Queued => {
+                    (theme::text_dim(), tr(lang, "等待", "queued").to_owned())
+                }
+                padada_core::upload_queue::ItemState::Uploading => {
+                    (theme::accent(), tr(lang, "上传中", "uploading").to_owned())
+                }
+                padada_core::upload_queue::ItemState::Done(_) => (
+                    theme::badge_ok_fg(),
+                    tr(lang, "已上传", "uploaded").to_owned(),
+                ),
+                padada_core::upload_queue::ItemState::Failed(e) => {
+                    (theme::status_warn(), ellipsize(e, 28))
+                }
+                padada_core::upload_queue::ItemState::Skipped(e) => {
+                    (theme::text_dim(), ellipsize(e, 28))
+                }
+            };
+            ui.painter().circle_filled(
+                pos2(row.left() + 4.0, row.center().y),
+                3.0,
+                dot,
+            );
+            widgets::text_ink_left(
+                ui.painter(),
+                Rect::from_min_max(
+                    pos2(row.left() + 14.0, row.top()),
+                    pos2(row.left() + 120.0, row.bottom()),
+                ),
+                &ellipsize(&item.label, 14),
+                theme::text_caption(),
+                theme::text(),
+                106.0,
+            );
+            widgets::text_ink_left(
+                ui.painter(),
+                Rect::from_min_max(
+                    pos2(row.left() + 126.0, row.top()),
+                    pos2(row.right() - 58.0, row.bottom()),
+                ),
+                &state_text,
+                theme::text_caption(),
+                theme::text_dim(),
+                (row.width() - 190.0).max(40.0),
+            );
+            if item.state.is_failed() {
+                let retry = Rect::from_min_size(
+                    pos2(row.right() - 52.0, row.center().y - 9.0),
+                    vec2(52.0, 18.0),
+                );
+                let resp = ui.interact(
+                    retry,
+                    ui.scope_id().with(("hist-batch-retry", i)),
+                    Sense::click(),
+                );
+                widgets::paint_chip(
+                    ui.painter(),
+                    retry,
+                    tr(lang, "重试", "Retry"),
+                    resp.hovered(),
+                );
+                if resp.clicked() {
+                    actions.push(SettingsAction::RetryUploadItem(i));
+                }
+            }
+        }
+    }
+
+    // ================= 卡 6：上传链接 =================
+    // 只列出带链接的历史条目；「移除」只清 link 字段，图片与历史条目都保留。
+    ui.add_space(12.0);
+    let links: Vec<&padada_core::HistoryEntry> = view
+        .history
+        .iter()
+        .filter(|e| e.link.is_some())
+        .take(6)
+        .collect();
+    let card6_h = if links.is_empty() {
+        72.0
+    } else {
+        58.0 + links.len() as f32 * 26.0
+    };
+    let card6 = Rect::from_min_size(ui.cursor().min, vec2(card_w, card6_h));
+    ui.allocate_rect(card6, Sense::hover());
+    widgets::paint_card(ui.painter(), card6, crate::layout::tool_grid::CARD_RADIUS);
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(card6.left() + crate::layout::row::PAD, card6.top() + 10.0),
+            pos2(card6.right() - 10.0, card6.top() + 30.0),
+        ),
+        tr(lang, "上传链接", "Upload links"),
+        theme::text_body_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(card6.left() + crate::layout::row::PAD, card6.top() + 30.0),
+            pos2(card6.right() - 10.0, card6.top() + 48.0),
+        ),
+        tr(
+            lang,
+            "复制 Markdown / URL、打开或移除记录；移除不会删除本地历史",
+            "Copy Markdown/URL, open, or remove the record; removing keeps local history",
+        ),
+        theme::font(theme::size::SUB),
+        theme::text_dim(),
+        f32::INFINITY,
+    );
+    if links.is_empty() {
+        widgets::text_ink_left(
+            ui.painter(),
+            Rect::from_min_max(
+                pos2(card6.left() + crate::layout::row::PAD, card6.top() + 50.0),
+                pos2(card6.right() - 10.0, card6.top() + 68.0),
+            ),
+            tr(lang, "还没有上传链接", "No upload links yet"),
+            theme::text_caption(),
+            theme::text_dim(),
+            f32::INFINITY,
+        );
+    } else {
+        for (i, entry) in links.iter().enumerate() {
+            let row = Rect::from_min_size(
+                pos2(
+                    card6.left() + crate::layout::row::PAD,
+                    card6.top() + 52.0 + i as f32 * 26.0,
+                ),
+                vec2(card_w - crate::layout::row::PAD * 2.0, 24.0),
+            );
+            let Some(url) = entry.link.as_deref() else {
+                continue;
+            };
+            widgets::text_ink_left(
+                ui.painter(),
+                Rect::from_min_max(
+                    pos2(row.left(), row.top()),
+                    pos2(row.left() + 104.0, row.bottom()),
+                ),
+                &padada_core::history::format_time_offset(
+                    entry.created_at,
+                    view.local_offset_secs,
+                ),
+                theme::text_caption(),
+                theme::text(),
+                104.0,
+            );
+            let btns_w = 34.0 + 4.0 + 34.0 + 4.0 + 44.0 + 4.0 + 48.0;
+            widgets::text_ink_left(
+                ui.painter(),
+                Rect::from_min_max(
+                    pos2(row.left() + 112.0, row.top()),
+                    pos2(row.right() - btns_w - 8.0, row.bottom()),
+                ),
+                &ellipsize(url, 44),
+                theme::text_caption(),
+                theme::text_dim(),
+                (row.width() - 112.0 - btns_w - 8.0).max(60.0),
+            );
+            let specs = [
+                (34.0, tr(lang, "MD", "MD"), SettingsAction::CopyHistoryLink {
+                    id: entry.id.clone(),
+                    markdown: true,
+                }),
+                (34.0, tr(lang, "URL", "URL"), SettingsAction::CopyHistoryLink {
+                    id: entry.id.clone(),
+                    markdown: false,
+                }),
+                (44.0, tr(lang, "打开", "Open"), SettingsAction::OpenHistoryLink(entry.id.clone())),
+                (48.0, tr(lang, "移除", "Remove"), SettingsAction::RemoveHistoryLink(entry.id.clone())),
+            ];
+            let mut x = row.right() - btns_w;
+            for (idx, (w, label, action)) in specs.into_iter().enumerate() {
+                let r = Rect::from_min_size(pos2(x, row.center().y - 9.0), vec2(w, 18.0));
+                let resp = ui.interact(
+                    r,
+                    ui.scope_id().with(("hist-link-btn", i, idx)),
+                    Sense::click(),
+                );
+                widgets::paint_chip(ui.painter(), r, label, resp.hovered());
+                if resp.clicked() {
+                    actions.push(action);
+                }
+                x += w + 4.0;
+            }
+        }
+    }
 }
+
+fn ellipsize(text: &str, max_chars: usize) -> String {
+    let mut out: String = text.chars().take(max_chars).collect();
+    if text.chars().count() > max_chars {
+        out.push('…');
+    }
+    out
+}
+
 #[derive(Clone, Copy)]
 enum HistAction {
     Copy,

@@ -38,6 +38,11 @@ pub struct HistoryEntry {
     /// 文字历史的原文（可直接复制纯文本）。
     #[serde(default)]
     pub text: Option<String>,
+    /// 最近一次上传成功后的公开链接；None = 还没上传过。
+    ///
+    /// 只记录链接，不复制图片；删除链接记录时本地历史与图片都保留。
+    #[serde(default)]
+    pub link: Option<String>,
 }
 
 impl HistoryEntry {
