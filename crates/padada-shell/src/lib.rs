@@ -3,6 +3,8 @@
 //! 除根窗口外，还支持 egui 的 deferred viewport（贴图小窗）：每个 viewport 一个原生窗口、
 //! 一个 softbuffer surface；纹理表全进程共享一份（字体图集只上传一次）。
 
+mod gpu;
+
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -56,6 +58,9 @@ pub const fn multi_viewport_supported() -> bool {
 pub trait App {
     fn setup(&mut self, _ctx: &Context) {}
     fn ui(&mut self, ui: &mut egui::Ui);
+    fn accelerate_canvas(&self) -> bool {
+        false
+    }
     fn clear_color(&self) -> Color32 {
         Color32::from_rgb(11, 11, 12)
     }
@@ -107,7 +112,8 @@ pub fn run_with<A: App + 'static>(
 struct Surface {
     window: Arc<Window>,
     _context: softbuffer::Context<Arc<Window>>,
-    surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
+    surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
+    gpu: gpu::Backend,
     renderer: Renderer,
     /// 上次呈现的尺寸与帧序号，用来跳过"内容没变"的整帧呈现。
     presented_size: Option<(u32, u32)>,
@@ -120,7 +126,8 @@ impl Surface {
         Ok(Self {
             window,
             _context: context,
-            surface,
+            surface: Some(surface),
+            gpu: gpu::Backend::new(),
             renderer: Renderer::new(),
             presented_size: None,
         })
@@ -190,10 +197,25 @@ fn render_and_present(
         return FrameStats::default();
     };
     let target = (w.get(), h.get());
-    if surface.presented_size != Some(target) && surface.surface.resize(w, h).is_err() {
+    let screen = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [target.0, target.1],
+        pixels_per_point,
+    };
+    if surface.gpu.present(screen, primitives, clear) {
+        surface.surface = None;
+        surface.presented_size = None;
         return FrameStats::default();
     }
-    let Ok(mut buffer) = surface.surface.buffer_mut() else {
+    if surface.surface.is_none() {
+        surface.surface = softbuffer::Surface::new(&surface._context, surface.window.clone()).ok();
+    }
+    let Some(cpu) = &mut surface.surface else {
+        return FrameStats::default();
+    };
+    if surface.presented_size != Some(target) && cpu.resize(w, h).is_err() {
+        return FrameStats::default();
+    }
+    let Ok(mut buffer) = cpu.buffer_mut() else {
         return FrameStats::default();
     };
     // Win32 后端：age()==1 表示这块缓冲就是上一帧呈现过的画面（单缓冲，无双缓冲错位）。
@@ -337,11 +359,16 @@ impl<A: App> Shell<A> {
     /// 避免拖动窗口时 1000+ fps 把单核跑满；攒下的请求交给 about_to_wait。
     fn request_redraw(&mut self, window: &Arc<Window>) {
         let now = Instant::now();
-        if now.saturating_duration_since(self.last_redraw) >= Duration::from_millis(8) {
+        let interval = if self.app.accelerate_canvas() && !self.root.as_ref().is_some_and(|r| r.surface.gpu.active()) {
+            Duration::from_micros(16_667)
+        } else {
+            Duration::from_millis(8)
+        };
+        if now.saturating_duration_since(self.last_redraw) >= interval {
             self.last_redraw = now;
             window.request_redraw();
         } else {
-            let at = now + Duration::from_millis(8);
+            let at = self.last_redraw + interval;
             self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
         }
     }
@@ -642,9 +669,14 @@ impl<A: App> Shell<A> {
             .handle_platform_output(&root.surface.window, full.platform_output.clone());
 
         let mut delta = std::mem::take(&mut full.textures_delta);
-        root.surface.renderer.mark_textures_dirty(&delta);
+        let gpu = &mut root.surface.gpu;
+        gpu.prepare(self.app.accelerate_canvas(), &root.surface.window, &self.textures);
+        gpu.update(&delta);
+        if !gpu.active() {
+            root.surface.renderer.mark_textures_dirty(&delta);
+        }
         self.textures.apply(&delta);
-        delta.clear();
+
 
         let ppp = full.pixels_per_point;
         let size = root.surface.window.inner_size();
@@ -655,7 +687,8 @@ impl<A: App> Shell<A> {
         let mut nverts = 0usize;
         let mut nidx = 0usize;
         let mut biggest = 0usize;
-        for p in &prims {
+        let trace = std::env::var_os("PADADA_SHELL_TRACE").is_some();
+        for p in if trace { prims.as_slice() } else { &[] } {
             if let egui::epaint::Primitive::Mesh(m) = &p.primitive {
                 nprims += 1;
                 nverts += m.vertices.len();
@@ -665,8 +698,11 @@ impl<A: App> Shell<A> {
         }
         let t = Instant::now();
         let stats = render_and_present(&mut root.surface, &self.textures, &prims, ppp, clear);
+        root.surface.gpu.free(&delta);
+        delta.clear();
         self.app.on_present();
-        if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+        if trace {
+            eprintln!("[shell] gpu={}", root.surface.gpu.active());
             eprintln!(
                 "[shell] root {}x{} tris={} meshes={} verts={} idx={} big={} px={} dirty={} full={} raster={:.2}ms",
                 size.width,
@@ -731,6 +767,10 @@ impl<A: App> Shell<A> {
         vp.state
             .handle_platform_output(&window, full.platform_output.clone());
         let mut delta = std::mem::take(&mut full.textures_delta);
+        if let Some(root) = &mut self.root {
+            root.surface.gpu.update(&delta);
+            root.surface.gpu.free(&delta);
+        }
         vp.surface.renderer.mark_textures_dirty(&delta);
         self.textures.apply(&delta);
         delta.clear();

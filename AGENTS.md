@@ -1,3 +1,6 @@
+# GPU 分支规则修订
+用户要求降低标注 CPU 占用并兼容老电脑。本分支允许 shell 使用 egui-wgpu 硬件呈现，保留 padada-render 作为无硬件加速时的 CPU 回退。下文 CPU 限定相应放宽。
+
 # AGENTS.md — Padada 项目开发宪法
 
 > 本文件是本项目的**最高约束**。任何一次开发、重构、修复，都必须先读本文件，并严格按此执行。
@@ -51,6 +54,8 @@
 
   | 能力 | 唯一实现位置 |
   |---|---|
+  | GPU canvas | `padada-shell::gpu` |
+  | Shared texture snapshot | `padada-render::TextureStore::snapshot` |
   | 点/矩形几何、归一化、手柄、裁剪 | `padada-core::geometry` |
   | 选区宽高比约束、预设循环 | `padada-core::aspect` |
   | 标注模型、命中测试 | `padada-core::annotation` |

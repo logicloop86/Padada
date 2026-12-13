@@ -524,6 +524,10 @@ impl App {
 
 impl padada_shell::App for App {
     /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
+    fn accelerate_canvas(&self) -> bool {
+        matches!(self.mode, Mode::Capture | Mode::Edit)
+    }
+
     fn clear_color(&self) -> egui::Color32 {
         theme::window_bg()
     }

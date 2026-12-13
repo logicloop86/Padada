@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+wgpu = { version = '30', default-features = false, features = ['dx12', 'metal', 'vulkan'] }
+egui-wgpu = { version = '=0.37.0', default-features = false }
+pollster = '0.3'
 egui = { workspace = true }
 egui-winit = "=0.37.0"
 winit = "0.30"
