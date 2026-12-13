@@ -20,6 +20,7 @@ pub(crate) struct GifSession {
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     frames: Arc<AtomicUsize>,
+    limit: Arc<AtomicBool>,
     path: std::path::PathBuf,
     done: std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>,
 }
@@ -147,7 +148,12 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
         let stem = self.expanded_record_name(&dir, size);
-        let path = super::output::unique_path(&dir.join(format!("{stem}.gif")));
+        let manual = self.settings.record_format == padada_core::settings::RecordFormat::Manual;
+        let path = if manual {
+            super::output::unique_path(&dir.join(format!("{stem}-recording.gif")))
+        } else {
+            super::output::unique_path(&dir.join(format!("{stem}.gif")))
+        };
         let scale = self.screen_scale.max(0.0001);
         let region = self.selection.map(|sel| {
             let width = (sel.w.round() as u32).max(2) & !1;
@@ -168,6 +174,8 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicUsize::new(0));
+        let limit = Arc::new(AtomicBool::new(false));
+        let limit2 = limit.clone();
         let (tx, done) = std::sync::mpsc::channel();
         let path2 = path.clone();
         let stop2 = stop.clone();
@@ -184,7 +192,8 @@ impl App {
                     if let Ok(img) = padada_platform::capture_screen(bounds) {
                         let frame = padada_core::gif_encode::fit_max_side(&img.image, 800);
                         let bytes = frame.width() as usize * frame.height() as usize * 4;
-                        if memory + bytes > 256 * 1024 * 1024 {
+                        if memory + bytes > 256 * 1024 * 1024 || out.len() + 1 >= 600 {
+                            limit2.store(true, Ordering::Relaxed);
                             break;
                         }
                         memory += bytes;
@@ -208,7 +217,9 @@ impl App {
         });
         self.move_window_offscreen(ctx);
         self.go_hidden(ctx);
-        self.gif = Some(GifSession { stop, paused, frames, path: path.clone(), done });
+        self.gif = Some(GifSession { stop, paused, frames, limit, path: path.clone(), done });
+        self.record_manual = manual;
+        self.record_default_name = manual.then(|| stem.clone());
         self.record_started = Some(Instant::now());
         self.record_paused_at = None;
         self.record_paused_total = Duration::ZERO;
@@ -267,7 +278,9 @@ impl App {
             .map(std::path::Path::to_path_buf)
             .unwrap_or_else(padada_platform::storage::default_save_dir);
         let lang = self.settings.lang;
-        let file_name = format!("{stem}.mp4");
+        let is_gif = temp.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+        let ext = if is_gif { "gif" } else { "mp4" };
+        let file_name = format!("{stem}.{ext}");
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         std::thread::spawn(move || {
@@ -275,7 +288,14 @@ impl App {
                 rfd::AsyncFileDialog::new()
                     .set_directory(&dir)
                     .set_file_name(&file_name)
-                    .add_filter(padada_core::tr!(lang, "MP4 视频", "MP4 video"), &["mp4"])
+                    .add_filter(
+                        if is_gif {
+                            padada_core::tr!(lang, "GIF 动图", "GIF image")
+                        } else {
+                            padada_core::tr!(lang, "MP4 视频", "MP4 video")
+                        },
+                        &[ext],
+                    )
                     .save_file(),
             )
             .map(|h| h.path().to_path_buf());
@@ -406,6 +426,46 @@ impl App {
     }
 
     pub(crate) fn poll_record(&mut self, ctx: &egui::Context) {
+        if let Some(g) = self.gif.as_ref() {
+            if let Ok(result) = g.done.try_recv() {
+                let limit = g.limit.load(Ordering::Relaxed);
+                let path = g.path.clone();
+                let manual = self.record_manual;
+                let stem = self.record_default_name.clone().unwrap_or_else(|| "padada-rec".to_owned());
+                self.gif = None;
+                self.record_started = None;
+                self.record_frame = None;
+                self.record_paused_at = None;
+                self.record_paused_total = Duration::ZERO;
+                if limit {
+                    self.toast("已达到 GIF 上限，已停止并保存");
+                }
+                match result {
+                    Ok(p) => {
+                        if manual {
+                            self.start_manual_save(ctx, &p, &stem);
+                        } else {
+                            self.naming_daily_key = None;
+                            self.toast(format!("已保存录制：{}", p.display()));
+                            if self.settings.show_in_finder {
+                                let _ = padada_platform::shell::reveal_in_file_manager(&p);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.debug_log(&format!("gif fail {e}"));
+                        self.toast(format!("GIF 编码失败：{e}"));
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+                self.record_manual = false;
+                self.record_default_name = None;
+                self.record_output = None;
+                self.sync_tray();
+                ctx.request_repaint();
+            }
+        }
+
         if let Some(request) = self.pending_record.take() {
             self.open_recording(ctx, request);
         }
@@ -420,13 +480,17 @@ impl App {
                         .unwrap_or_else(|| (std::path::PathBuf::new(), "padada-rec".to_owned()));
                     match dest {
                         Some(dest) => {
+                            let want_ext = temp
+                                .extension()
+                                .map(|e| e.to_string_lossy().to_string())
+                                .unwrap_or_else(|| "mp4".to_owned());
                             let dest = if dest
                                 .extension()
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("mp4"))
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case(&want_ext))
                             {
                                 dest
                             } else {
-                                super::output::unique_path(&dest.with_extension("mp4"))
+                                super::output::unique_path(&dest.with_extension(&want_ext))
                             };
                             match move_file(&temp, &dest) {
                                 Ok(()) => {

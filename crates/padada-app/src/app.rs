@@ -704,7 +704,12 @@ impl padada_shell::App for App {
     /// 隐藏态根窗口已加 `WS_EX_TOOLWINDOW`、不在任务栏 / Alt-Tab 里，
     /// 所以这里不是用户找入口的主路径；稳定入口是托盘菜单。
     fn on_activate(&mut self, ctx: &egui::Context) {
-        if self.mode == Mode::Hidden && self.pending_initial.is_none() {
+        if self.mode == Mode::Hidden
+            && self.pending_initial.is_none()
+            && self.record_started.is_none()
+            && self.gif.is_none()
+            && self.record_rx.is_none()
+        {
             self.show_settings_window(ctx);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

@@ -12,7 +12,10 @@ const SETTINGS_SIZE: (f32, f32) = (padada_ui::layout::WINDOW_W, padada_ui::layou
 
 impl super::App {
     pub(crate) fn show_recording_window(&self, ctx: &Context) {
-        let [w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
+        let [mut w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
+        if self.gif.is_some() {
+            w = w.max(340.0);
+        }
         let display = self.screen_bounds;
         let rect = Rect::new(
             display.x + (display.w - w) / 2.0,
