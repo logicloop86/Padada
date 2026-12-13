@@ -28,6 +28,9 @@ pub(super) fn recording_tab(
             RecordFormat::Manual => tr(lang, "录制后选择保存位置", "Choose location when saving").to_owned(),
             RecordFormat::Mp4 => tr(lang, "自动保存为 MP4", "Save as MP4 automatically").to_owned(),
             RecordFormat::Gif => tr(lang, "自动保存为 GIF", "Save as GIF automatically").to_owned(),
+            RecordFormat::GifManual => {
+                tr(lang, "录制后选择保存位置（GIF）", "Choose location (GIF)").to_owned()
+            }
         }
     };
 

@@ -32,10 +32,12 @@ pub enum RecordFormat {
     Mp4,
     /// 自动保存为 GIF。
     Gif,
+    /// 录制后选择保存位置（GIF）。
+    GifManual,
 }
 
 impl RecordFormat {
-    pub const ALL: [Self; 3] = [Self::Manual, Self::Mp4, Self::Gif];
+    pub const ALL: [Self; 4] = [Self::Manual, Self::Mp4, Self::Gif, Self::GifManual];
 }
 
 /// 文件名预设。真机下拉是这六项，「恢复默认」等价于「简短」。
