@@ -51,3 +51,27 @@
 - SHA256 不匹配：清单与发布包不一致，重新生成 `latest.json`，不要强行安装。
 - 安装回滚：更新后启动失败时脚本会恢复备份；也可手动重新解压官方 ZIP。
 - 本机无法实跑 Actions；首次发布需在 GitHub 手动触发 `gitee-sync` 验证 secret 与权限。
+
+## 签名与密钥管理
+
+- **私钥离线保存**：`D:\AiProjects\padada-release\keys\padada-update-ed25519.pem`。
+  私钥绝不进入仓库、CI secret 或日志；请把它和离线备份放在一起（丢失后只能换公钥
+  发一版过渡包）。
+- **公钥**：`LDKoUSt9oDvKeHaEGAUfTfq9EOproZbUL/wi7Zi2VO0=`，嵌入
+  `padada_core::update::UPDATE_PUBLIC_KEY`，同时见 `updates/update-pubkey.txt`。
+- `tools/release.ps1` 生成 latest.json 后调用 `tools/sign_update.py`，用
+  `openssl pkeyutl -sign -rawin` 对「去掉 signature 字段的规范 JSON」签名。
+  签名对象字段顺序固定为 version/pub_date/notes/assets，紧凑 JSON、UTF-8。
+- 客户端收到清单后先验签；缺签名、坏签名、字段被改动都会中止并提示
+  「更新源校验失败」，不解析、不提供继续安装。
+
+## 断电/崩溃恢复
+
+替换脚本把备份放在 `%TEMP%\padada-update-<pid>\backup`。若更新过程中断电或脚本被
+强杀，安装目录可能停在半更新状态：
+
+1. 找到最近的 `%TEMP%\padada-update-*\backup`；
+2. 把其中 `padada.exe` 连同 README/LICENSE/SHA256 覆盖回安装目录；
+3. 或直接重新解压官方 ZIP（设置与历史在 `%LOCALAPPDATA%\padada`，不受影响）。
+
+脚本正常成功或失败回滚后会删除备份；残留备份可安全删除。

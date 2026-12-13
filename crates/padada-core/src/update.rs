@@ -21,6 +21,8 @@ pub struct UpdateManifest {
     pub pub_date: String,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub signature: String,
     pub assets: BTreeMap<String, UpdateAsset>,
 }
 
@@ -61,6 +63,8 @@ impl UpdateSource {
 }
 
 pub const WINDOWS_ASSET: &str = "windows-x64";
+/// 更新清单签名公钥（ed25519 raw, base64）。私钥离线保存，不进入仓库/CI。
+pub const UPDATE_PUBLIC_KEY: &str = "LDKoUSt9oDvKeHaEGAUfTfq9EOproZbUL/wi7Zi2VO0=";
 pub const GITEE_FEED: &str =
     "https://gitee.com/myspace1111/Padada/raw/master/updates/latest.json";
 pub const GITHUB_FEED: &str =
@@ -150,6 +154,49 @@ pub fn available(manifest: &UpdateManifest, current: &str) -> Result<Option<Upda
     }))
 }
 
+#[derive(Serialize)]
+struct ManifestPayload<'a> {
+    version: &'a str,
+    pub_date: &'a str,
+    notes: &'a str,
+    assets: &'a std::collections::BTreeMap<String, UpdateAsset>,
+}
+
+/// 签名对象：去掉 signature 字段后的规范 JSON（结构体字段顺序）。
+pub fn canonical_manifest_bytes(m: &UpdateManifest) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(&ManifestPayload {
+        version: &m.version,
+        pub_date: &m.pub_date,
+        notes: &m.notes,
+        assets: &m.assets,
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// 校验清单的 ed25519 签名；失败时不解析/不提供继续安装。
+pub fn verify_manifest(m: &UpdateManifest, public_key_b64: &str) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    if m.signature.is_empty() {
+        return Err("更新清单缺少签名".into());
+    }
+    let key = STANDARD
+        .decode(public_key_b64)
+        .map_err(|_| "内置公钥损坏".to_string())?;
+    let key: [u8; 32] = key
+        .try_into()
+        .map_err(|_| "内置公钥长度错误".to_string())?;
+    let vk = VerifyingKey::from_bytes(&key).map_err(|_| "内置公钥非法".to_string())?;
+    let sig = STANDARD
+        .decode(&m.signature)
+        .map_err(|_| "更新源校验失败：签名格式错误".to_string())?;
+    let sig = Signature::from_slice(&sig)
+        .map_err(|_| "更新源校验失败：签名长度错误".to_string())?;
+    let bytes = canonical_manifest_bytes(m)?;
+    vk.verify(&bytes, &sig)
+        .map_err(|_| "更新源校验失败：签名不匹配".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +236,24 @@ mod tests {
         assert_eq!(en[0], GITHUB_FEED);
         assert_eq!(feed_urls(UpdateSource::GitHub, crate::Lang::Zh)[0], GITHUB_FEED);
         assert_eq!(feed_urls(UpdateSource::Gitee, crate::Lang::En)[0], GITEE_FEED);
+    }
+
+    #[test]
+    fn manifest_signature_accepts_good_rejects_tamper() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use ed25519_dalek::{Signer, SigningKey};
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let pk = STANDARD.encode(sk.verifying_key().as_bytes());
+        let mut m = parse_manifest(manifest()).unwrap();
+        let bytes = canonical_manifest_bytes(&m).unwrap();
+        m.signature = STANDARD.encode(sk.sign(&bytes).to_bytes());
+        assert!(verify_manifest(&m, &pk).is_ok());
+        assert!(verify_manifest(&m, UPDATE_PUBLIC_KEY).is_err());
+        let mut bad = m.clone();
+        bad.version = "9.9.9".into();
+        assert!(verify_manifest(&bad, &pk).is_err());
+        let mut missing = m.clone();
+        missing.signature.clear();
+        assert!(verify_manifest(&missing, &pk).is_err());
     }
 }

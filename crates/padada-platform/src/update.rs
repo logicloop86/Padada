@@ -10,6 +10,10 @@ use sha2::{Digest, Sha256};
 const MAX_BYTES: u64 = 100 * 1024 * 1024;
 const ALLOWED_FILES: [&str; 4] = ["padada.exe", "README.txt", "LICENSE.txt", "SHA256.txt"];
 
+fn url_ok(url: &str) -> bool {
+    url.starts_with("https://") || (cfg!(test) && url.starts_with("http://127.0.0.1:"))
+}
+
 fn agent(timeout_secs: u64) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(5))
@@ -18,10 +22,10 @@ fn agent(timeout_secs: u64) -> ureq::Agent {
 }
 
 /// 依次尝试 feed，返回第一份成功解析的清单与实际使用的 URL。
-pub fn check(urls: &[&str]) -> Result<(UpdateManifest, String), String> {
+pub fn check(urls: &[&str], public_key: &str) -> Result<(UpdateManifest, String), String> {
     let mut last = String::new();
     for url in urls {
-        if !url.starts_with("https://") {
+        if !url_ok(url) {
             last = "更新源必须是 HTTPS".to_owned();
             continue;
         }
@@ -30,7 +34,11 @@ pub fn check(urls: &[&str]) -> Result<(UpdateManifest, String), String> {
             .call()
             .map_err(|e| format!("网络错误：{e}"))
             .and_then(|r| r.into_string().map_err(|e| format!("读取失败：{e}")))
-            .and_then(|body| padada_core::update::parse_manifest(&body));
+            .and_then(|body| padada_core::update::parse_manifest(&body))
+            .and_then(|m| {
+                padada_core::update::verify_manifest(&m, public_key)?;
+                Ok(m)
+            });
         match result {
             Ok(m) => return Ok((m, (*url).to_owned())),
             Err(e) => last = format!("{url}: {e}"),
@@ -55,7 +63,7 @@ pub fn download(
     }
     let mut last = String::new();
     for url in &asset.urls {
-        if !url.starts_with("https://") {
+        if !url_ok(url) {
             last = "下载地址必须是 HTTPS".into();
             continue;
         }
@@ -157,6 +165,10 @@ pub fn extract(zip_path: &Path, dest: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dest).map_err(|e| format!("创建暂存目录失败：{e}"))?;
     let file = std::fs::File::open(zip_path).map_err(|e| format!("打开 ZIP 失败：{e}"))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("ZIP 格式错误：{e}"))?;
+    if archive.len() > 4 {
+        return Err("安装包文件数超过上限".into());
+    }
+    let mut total: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
@@ -167,6 +179,10 @@ pub fn extract(zip_path: &Path, dest: &Path) -> Result<PathBuf, String> {
         }
         if entry.is_dir() {
             continue;
+        }
+        total = total.saturating_add(entry.size());
+        if total > 200 * 1024 * 1024 {
+            return Err("安装包解压后超过 200MB".into());
         }
         let out = dest.join(&name);
         let mut f = std::fs::File::create(&out).map_err(|e| format!("写入 {name} 失败：{e}"))?;
@@ -295,6 +311,15 @@ mod tests {
     }
 
     #[test]
+    fn ps_quote_handles_spaces_and_apostrophes() {
+        let p = Path::new("C:\\Users\\O'Brien\\Program Files\\padada");
+        assert_eq!(
+            ps_quote(p),
+            "'C:\\Users\\O''Brien\\Program Files\\padada'"
+        );
+    }
+
+    #[test]
     fn sha_mismatch_is_rejected() {
         let base = std::env::temp_dir().join(format!("padada-sha-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
@@ -302,6 +327,49 @@ mod tests {
         std::fs::write(&p, b"abc").unwrap();
         assert!(verify_sha256(&p, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").is_ok());
         assert!(verify_sha256(&p, "00").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn serve_once(body: Vec<u8>) -> (u16, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let head = format!(
+                "HTTP/1.1 200 OK
+Content-Length: {}
+Connection: close
+
+",
+                body.len()
+            );
+            s.write_all(head.as_bytes()).unwrap();
+            s.write_all(&body).unwrap();
+        });
+        (port, handle)
+    }
+
+    #[test]
+    fn download_and_extract_local_host() {
+        let (base, zip_path) = zip_with(&[("padada.exe", b"hello")]);
+        let bytes = std::fs::read(&zip_path).unwrap();
+        let digest = Sha256::digest(&bytes);
+        let sha = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let (port, h) = serve_once(bytes);
+        let asset = UpdateAsset {
+            urls: vec![format!("http://127.0.0.1:{port}/a.zip")],
+            sha256: sha,
+            size: 5,
+        };
+        let dst = base.join("download.zip");
+        let cancel = AtomicBool::new(false);
+        download(&asset, &dst, &cancel, |_, _| {}).unwrap();
+        h.join().unwrap();
+        let exe = extract(&dst, &base.join("stage")).unwrap();
+        assert_eq!(std::fs::read(exe).unwrap(), b"hello");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

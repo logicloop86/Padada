@@ -107,7 +107,7 @@ impl super::App {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let refs: Vec<&str> = urls.iter().map(String::as_str).collect();
-            let result = padada_platform::update::check(&refs).and_then(|(m, used)| {
+            let result = padada_platform::update::check(&refs, padada_core::update::UPDATE_PUBLIC_KEY).and_then(|(m, used)| {
                 Ok((available(&m, env!("CARGO_PKG_VERSION"))?, used))
             });
             let _ = tx.send(result);

@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$GiteeAssetUrl,
     [Parameter(Mandatory=$true)][string]$GitHubAssetUrl,
     [string]$Notes = "",
+    [Parameter(Mandatory=$true)][string]$SigningKey,
     [switch]$NoOpen
 )
 $ErrorActionPreference = "Stop"
@@ -29,6 +30,8 @@ $json = [ordered]@{
 $out = Join-Path $root "updates\latest.json"
 New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
 $json | ConvertTo-Json -Depth 6 | Set-Content -Path $out -Encoding UTF8
+python (Join-Path $PSScriptRoot "sign_update.py") $out $SigningKey
+if ($LASTEXITCODE -ne 0) { throw "sign_update failed" }
 Write-Host "zip: $zip"
 Write-Host "sha256: $hash ($size bytes)"
 Write-Host "feed: $out"
