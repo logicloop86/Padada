@@ -138,6 +138,10 @@ impl Hardware {
     async fn try_backend(backends: wgpu::Backends) -> Option<Self> {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
+        // The same HWND returns to GDI for settings. A flip-model HWND swap
+        // chain can keep displaying its last buffer over subsequent GDI frames.
+        // A detachable composition visual releases that layer with the surface.
+        desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
         let instance = wgpu::Instance::new(desc);
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {

@@ -339,24 +339,7 @@ struct Shell<A> {
     last_redraw: Instant,
 }
 
-/// 渲染 + 呈现：像素**直接画进 softbuffer 的缓冲**。
-///
-/// 以前是「渲染进自己的 Vec（24MB）→ 再整块/按条拷到 softbuffer」，
-/// 那 24MB 和那次拷贝都是白花的：softbuffer 的缓冲本来就是上一帧的画面，
-/// 脏矩形重画可以直接在它上面做。
-///
-/// Age::Fresh（首帧 / 刚 resize）时缓冲内容不可信，强制整帧重画。
-/// GPU 退出（Ready → Idle/Cpu）时，CPU egui Renderer 里的旧纹理可能从未收到
-/// GPU 期间的增量；把 store 里所有存活纹理整份标脏一次。
-fn full_textures_delta(textures: &TextureStore) -> egui::TexturesDelta {
-    let mut delta = egui::TexturesDelta::default();
-    for (id, image) in textures.snapshot() {
-        delta.set.insert(id, vec![image].into());
-    }
-    delta
-}
-
-fn needs_full_texture_sync(was_active: bool, now_active: bool) -> bool {
+fn needs_cpu_repaint(was_active: bool, now_active: bool) -> bool {
     was_active && !now_active
 }
 
@@ -368,6 +351,13 @@ fn redraw_interval(gpu_active: bool) -> Duration {
     }
 }
 
+/// 渲染 + 呈现：像素**直接画进 softbuffer 的缓冲**。
+///
+/// 以前是「渲染进自己的 Vec（24MB）→ 再整块/按条拷到 softbuffer」，
+/// 那 24MB 和那次拷贝都是白花的：softbuffer 的缓冲本来就是上一帧的画面，
+/// 脏矩形重画可以直接在它上面做。
+///
+/// Age::Fresh（首帧 / 刚 resize）时缓冲内容不可信，强制整帧重画。
 fn render_and_present(
     surface: &mut Surface,
     textures: &TextureStore,
@@ -392,10 +382,8 @@ fn render_and_present(
             surface.presented_size = None;
             return FrameStats::default();
         }
-        if needs_full_texture_sync(was_gpu, surface.gpu.active()) {
-            let full = full_textures_delta(textures);
-            eprintln!("[gpu] present failed -> Cpu; mark {} textures dirty", full.set.len());
-            surface.renderer.mark_textures_dirty(&full);
+        if needs_cpu_repaint(was_gpu, surface.gpu.active()) {
+            surface.renderer.invalidate_frame();
         }
     }
     if surface.surface.is_none() {
@@ -1008,10 +996,8 @@ impl<A: App> Shell<A> {
         gpu.prepare(self.app.accelerate_canvas(), &root.surface.window, &self.textures);
         gpu.update(&delta);
         let now_gpu = gpu.active();
-        if needs_full_texture_sync(was_gpu, now_gpu) {
-            let full = full_textures_delta(&self.textures);
-            eprintln!("[gpu] Ready -> Cpu; mark {} textures dirty", full.set.len());
-            root.surface.renderer.mark_textures_dirty(&full);
+        if needs_cpu_repaint(was_gpu, now_gpu) {
+            root.surface.renderer.invalidate_frame();
         } else if !now_gpu {
             root.surface.renderer.mark_textures_dirty(&delta);
         }
@@ -1316,14 +1302,14 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
 
 #[cfg(test)]
 mod redraw_tests {
-    use super::{needs_full_texture_sync, redraw_interval};
+    use super::{needs_cpu_repaint, redraw_interval};
 
     #[test]
-    fn full_texture_sync_only_on_gpu_to_cpu_transition() {
-        assert!(needs_full_texture_sync(true, false));
-        assert!(!needs_full_texture_sync(true, true));
-        assert!(!needs_full_texture_sync(false, false));
-        assert!(!needs_full_texture_sync(false, true));
+    fn cpu_repaint_only_on_gpu_to_cpu_transition() {
+        assert!(needs_cpu_repaint(true, false));
+        assert!(!needs_cpu_repaint(true, true));
+        assert!(!needs_cpu_repaint(false, false));
+        assert!(!needs_cpu_repaint(false, true));
     }
 
     #[test]

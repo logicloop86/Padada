@@ -490,6 +490,31 @@ mod tap_tests {
     use std::sync::mpsc::channel;
 
     #[test]
+    fn repeated_ctrl_capture_never_dispatches_clipboard_edit() {
+        let mut settings = padada_core::settings::Settings::default();
+        settings.shortcuts.insert(Action::EditClipboardImage.id().into(), "double:meta".into());
+        settings.clamp();
+        let (tx, rx) = channel();
+        let (mod_taps, _taps) = channel();
+        let mut hook = HookState {
+            mods: ModBits::default(),
+            bound: parse_bindings(&settings.shortcuts),
+            taps: [Tap::default(); 4],
+            events: tx,
+            mod_taps,
+            wake: Arc::new(|| {}),
+        };
+        for _ in 0..2 {
+            for _ in 0..2 {
+                hook.on_key(0xA2, true);
+                hook.on_key(0xA2, false);
+            }
+            let actions: Vec<_> = rx.try_iter().map(|e| e.action).collect();
+            assert_eq!(actions, vec![Action::Capture]);
+        }
+    }
+
+    #[test]
     fn double_tap_reports_action_and_modifier_bits() {
         let (events_tx, events) = channel();
         let (taps_tx, taps) = channel();

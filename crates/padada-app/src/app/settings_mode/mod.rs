@@ -12,6 +12,21 @@ use padada_ui::theme;
 use super::{App, APP_VERSION};
 
 impl App {
+    fn bind_global_shortcut(&mut self, action: padada_core::shortcut::Action, t: Trigger) {
+        self.recording = None;
+        if let Some(owner) = self.settings.shortcut_owner(action, t) {
+            let lang = self.settings.lang;
+            let name = owner.name(lang);
+            self.toast(format!("{} {name}", padada_core::i18n::tr(
+                lang, "快捷键已被占用，原设置未更改。占用功能", "Shortcut already assigned to"
+            )));
+            return;
+        }
+        self.settings.shortcuts.insert(action.id().to_string(), t.to_id());
+        self.persist_settings();
+        self.sync_tray();
+    }
+
     // ------------------------------------------------------------------
     // 视图
     // ------------------------------------------------------------------
@@ -47,6 +62,12 @@ impl App {
         // 最小尺寸兜底：有的窗口管理器允许程序绕过 WM_GETMINMAXINFO 改尺寸，
         // 这里发现小于 780×560 就再喂一次下限，保证布局不被压坏。
         let vp = ctx.viewport_rect().size();
+        // The first frame can still report the hidden 2x2 viewport. Keep the
+        // pending settings resize instead of overriding it with the minimum.
+        if vp.x <= 4.0 && vp.y <= 4.0 {
+            ctx.request_repaint();
+            return;
+        }
         if vp.x < padada_ui::layout::WINDOW_MIN_W - 0.5
             || vp.y < padada_ui::layout::WINDOW_MIN_H - 0.5
         {
@@ -628,12 +649,7 @@ impl App {
         if let Some(action) = self.recording {
             match keymap::recorded(&ctx) {
                 keymap::Recorded::Set(t) => {
-                    self.settings
-                        .shortcuts
-                        .insert(action.id().to_string(), t.to_id());
-                    self.recording = None;
-                    self.persist_settings();
-                    self.sync_tray();
+                    self.bind_global_shortcut(action, t);
                 }
                 keymap::Recorded::Clear => {
                     self.settings.shortcuts.insert(action.id().to_string(), String::new());
@@ -648,11 +664,7 @@ impl App {
             }
             if self.recording == Some(action) {
                 if let Some(t) = self.double_mod_record(&ctx) {
-                    self.settings
-                        .shortcuts
-                        .insert(action.id().to_string(), t.to_id());
-                    self.recording = None;
-                    self.persist_settings();
+                    self.bind_global_shortcut(action, t);
                 }
             }
             ctx.request_repaint();

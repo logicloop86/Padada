@@ -15,6 +15,7 @@ mod autostart;
 mod clipboard_watch;
 mod clock;
 mod d3d;
+pub(crate) mod desktop_icons;
 mod elevation;
 mod fonts;
 mod hotkey;

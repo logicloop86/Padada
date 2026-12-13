@@ -65,6 +65,12 @@ pub(crate) struct EditorDraft {
     touched: u64,
 }
 
+struct PendingCapture {
+    bounds: Rect,
+    started: Instant,
+    fullscreen: bool,
+}
+
 pub struct App {
     /// 全局快捷键服务。**必须等事件循环建好之后再启动**，见 `start_hotkeys`。
     pub(crate) hotkeys: Option<padada_platform::hotkey::HotkeyService>,
@@ -218,8 +224,7 @@ pub struct App {
     pub(crate) countdown_total: u32,
     /// 倒计时归零后待抓屏的目标屏；等窗口移出屏幕后再抓，避免拍到自身。
     pub(crate) countdown_pending_capture: Option<Rect>,
-    /// 全屏截图等待根窗移出屏幕后再抓，避免第一帧窗口还没让开/尺寸未就绪。
-    pub(crate) pending_fullscreen: Option<(Rect, Instant)>, // (目标屏, 开始等待时刻)
+    pending_capture: Option<PendingCapture>,
     /// 后台 OCR 的结果通道（None = 没在识别）。
     pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
     /// 最近一次发起的 OCR provider id，用于结果面板来源标识。
@@ -548,7 +553,7 @@ impl App {
             countdown_bounds: None,
             countdown_total: 0,
             countdown_pending_capture: None,
-            pending_fullscreen: None,
+            pending_capture: None,
             ocr_rx: None,
             ocr_last_provider: None,
             ocr_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -765,7 +770,7 @@ impl padada_shell::App for App {
         // 开发期探针（--perf-probe）：按真实时序自己触发截图，见 perf_probe.rs。
         self.run_perf_probe(&ctx);
         self.poll_update(&ctx);
-        self.poll_pending_fullscreen(&ctx);
+        self.poll_pending_capture(&ctx);
         // 调试入口：首帧消费一次，之后完全走正常流程。
         if let Some(initial) = self.pending_initial.take() {
             match initial {
@@ -832,7 +837,9 @@ impl padada_shell::App for App {
             self.toast(msg);
         }
         for ev in hotkey_batch {
-            if !self.image_picker.is_pending() {
+            let binding = self.mode == Mode::Settings
+                && (self.recording.is_some() || self.recording_tool.is_some());
+            if !binding && !self.image_picker.is_pending() {
                 self.handle_hotkey(&ctx, ev);
             }
         }

@@ -4,7 +4,7 @@ use egui::Context;
 use padada_core::i18n::tr;
 use padada_platform::tray::{self, TrayAction};
 
-use super::{App, Mode};
+use super::App;
 
 impl App {
     /// 按当前设置把托盘显示或收起。文案跟界面语言走。
@@ -70,16 +70,8 @@ impl App {
                 continue;
             }
             match action {
-                TrayAction::Screenshot => {
-                    if self.mode != Mode::Capture {
-                        self.begin_capture(ctx);
-                    }
-                }
-                TrayAction::CaptureFullScreen => {
-                    if !matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
-                        self.begin_fullscreen_capture(ctx);
-                    }
-                }
+                TrayAction::Screenshot => self.begin_capture(ctx),
+                TrayAction::CaptureFullScreen => self.request_capture(ctx, true),
                 TrayAction::MergeImages => self.merge_images(ctx),
                 TrayAction::QrCode => self.qr_from_clipboard(ctx),
                 TrayAction::Upload => {

@@ -48,13 +48,7 @@ impl App {
     ///
     /// `screen_scale` = 冻结帧像素 / 逻辑点，是前两者之间**唯一**的桥。
     pub(crate) fn begin_capture(&mut self, ctx: &Context) {
-        // 这一次要铺在哪块屏。读不到指针就回退主屏（平台层已兜底）。
-        let Some(target) = padada_platform::monitor_under_pointer() else {
-            crate::app::timing::on_capture_failed("monitor");
-            self.toast("抓屏失败");
-            return;
-        };
-        self.begin_capture_on(ctx, target.bounds);
+        self.request_capture(ctx, false);
     }
 
     /// 抓指定的一块屏并进入框选态（倒计时结束后走这条，避免指针移动换了屏）。
@@ -72,8 +66,22 @@ impl App {
         // 窗口枚举和抓屏互不依赖。枚举放后台，抓屏在主线程，两边重叠。
         // 抓屏通常更慢，等它返回时窗口列表多半已经在通道里。
         let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        #[cfg(windows)]
+        let (screen_tx, screen_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(platform_windows::list_top_windows());
+            // Publish ordinary windows first, even if Explorer is slow.
+            if tx.send(platform_windows::list_top_windows()).is_err() {
+                return;
+            }
+            wake.request_repaint();
+            #[cfg(windows)]
+            if let Ok((screen, scale)) = screen_rx.recv() {
+                let icons = platform_windows::desktop_icons(screen, scale);
+                if tx.send(icons).is_ok() {
+                    wake.request_repaint();
+                }
+            }
         });
         self.window_list.clear();
         self.window_list_rx = Some(rx);
@@ -83,7 +91,7 @@ impl App {
         // 抓屏是唤起路径上最大的一段：开始与返回各打一笔，慢的时候才分得清是
         // 抓屏本身慢、还是回退到了另一条后端。
         crate::app::timing::on_capture_start();
-        let Ok(snapshot) = padada_platform::capture_screen(bounds) else {
+        let Ok(snapshot) = padada_platform::capture_desktop_frame(bounds) else {
             self.window_list_rx = None;
             crate::app::timing::on_capture_failed("capture");
             self.toast("抓屏失败");
@@ -93,6 +101,8 @@ impl App {
             Some(snapshot.path.as_str()),
             snapshot.fallback.map(|f| f.as_str()),
         );
+        #[cfg(windows)]
+        let _ = screen_tx.send((snapshot.bounds, snapshot.image_scale));
         let view_img = snapshot.image;
         self.capture_pixels = Some((view_img.width(), view_img.height()));
 
@@ -607,13 +617,15 @@ impl App {
         let Some(rx) = self.window_list_rx.as_ref() else {
             return;
         };
-        match rx.try_recv() {
-            Ok(list) => {
-                self.window_list = list;
-                self.window_list_rx = None;
+        loop {
+            match rx.try_recv() {
+                Ok(list) => self.window_list.extend(list),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.window_list_rx = None;
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.window_list_rx = None,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 

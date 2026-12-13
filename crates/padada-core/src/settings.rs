@@ -394,6 +394,52 @@ const LEGACY_IMAGE_PREFIX: &str = concat!("cap", "cap-");
 const LEGACY_RECORD_PREFIX: &str = concat!("cap", "cap-rec-");
 
 impl Settings {
+    pub fn shortcut_owner(
+        &self,
+        except: crate::shortcut::Action,
+        trigger: crate::shortcut::Trigger,
+    ) -> Option<crate::shortcut::Action> {
+        use crate::shortcut::{Action, Trigger};
+        fn canonical(t: Trigger) -> Trigger {
+            #[cfg(windows)]
+            {
+                use crate::shortcut::{MOD_CTRL, MOD_META};
+                let normalize = |m: u8| if m & MOD_CTRL != 0 {
+                    (m & !MOD_CTRL) | MOD_META
+                } else {
+                    m
+                };
+                return match t {
+                    Trigger::DoubleMod(m) => Trigger::DoubleMod(normalize(m)),
+                    Trigger::Key { mods, key } => Trigger::Key { mods: normalize(mods), key },
+                };
+            }
+            #[cfg(not(windows))]
+            t
+        }
+        Action::ALL.into_iter().find(|&action| {
+            action != except && self.shortcuts.get(action.id())
+                .and_then(|v| Trigger::parse(v))
+                .is_some_and(|other| canonical(other) == canonical(trigger))
+        })
+    }
+
+    fn repair_clipboard_shortcut(&mut self) {
+        use crate::shortcut::{Action, Trigger, default_bindings};
+        let edit = Action::EditClipboardImage;
+        let Some(trigger) = self.shortcuts.get(edit.id()).and_then(|v| Trigger::parse(v)) else {
+            return;
+        };
+        // Capture comes first in Action::ALL. A second action would replace
+        // the new desktop with the previous selection from the clipboard.
+        if self.shortcut_owner(edit, trigger) == Some(Action::Capture) {
+            let fallback = default_bindings().remove(edit.id()).unwrap_or_default();
+            let free = Trigger::parse(&fallback)
+                .is_some_and(|t| self.shortcut_owner(edit, t).is_none());
+            self.shortcuts.insert(edit.id().into(), if free { fallback } else { String::new() });
+        }
+    }
+
     /// 历史保留数量收敛到合法范围。
     pub fn clamp(&mut self) {
         // 项目改名之前落盘的文件名模板仍是旧前缀：启动时静默换成本项目名，
@@ -483,6 +529,7 @@ impl Settings {
             }
             self.shortcuts_rev = 1;
         }
+        self.repair_clipboard_shortcut();
     }
 }
 
@@ -568,6 +615,24 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.image_template, "padada-{date}-{time}");
         assert_eq!(s.record_template, "padada-rec-{date}-{time}");
+    }
+
+    #[test]
+    fn clipboard_conflict_preserves_capture_and_other_custom_shortcuts() {
+        let mut s = Settings::default();
+        let edit = "edit_clipboard_image";
+        s.shortcuts.insert(edit.into(), "double:meta".into());
+        s.clamp();
+        assert_eq!(s.shortcuts[edit], "shift+cmd+0");
+        assert_eq!(s.shortcuts["capture"], "double:meta");
+        s.shortcuts.insert("ocr".into(), "shift+cmd+0".into());
+        s.shortcuts.insert(edit.into(), "double:meta".into());
+        s.clamp();
+        assert_eq!(s.shortcuts[edit], "");
+        assert_eq!(s.shortcuts["ocr"], "shift+cmd+0");
+        s.shortcuts.insert(edit.into(), "alt+7".into());
+        s.clamp();
+        assert_eq!(s.shortcuts[edit], "alt+7");
     }
 
     #[test]

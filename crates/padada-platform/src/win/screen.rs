@@ -20,8 +20,7 @@
 //! # 静态桌面的坑
 //!
 //! `AcquireNextFrame` 只在该屏**发生更新**时给帧；桌面静止时会超时。
-//! 超时的那一刻把复制对象丢掉重建：新建对象的第一帧必定是当前画面。
-//! 设备本身缓存复用，重建只重做 `DuplicateOutput`。
+//! 超时或只有鼠标更新时，通过 GDI 重新获取桌面。
 //!
 //! # 坐标
 //!
@@ -78,8 +77,7 @@ const MAX_FAILURES: u32 = 3;
 fn fast_capture() -> bool {
     static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FAST.get_or_init(|| match std::env::var("PADADA_FAST_CAPTURE") {
-        // 默认开：DXGI + 过期帧复用把唤起从 ~68ms 压到 ~32ms。
-        // 显式设 0/false/off 才退回纯 GDI（省下那 ~74MB）。
+        // DXGI by default, with an explicit GDI compatibility switch.
         Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"),
         Err(_) => true,
     })
@@ -317,6 +315,7 @@ impl WinScreen {
                 ));
                 Ok(image)
             }
+            // A timeout is not evidence that the desktop stayed unchanged.
             // 桌面静止：这一帧还没来，等用户下一次操作就会有；本次走 GDI。
             Err(FrameError::Stale(e)) => {
                 debug(format_args!(
@@ -325,7 +324,7 @@ impl WinScreen {
                 ));
                 Err(CaptureFallback::StaleFrame)
             }
-            // 连取几次都是黑帧（或没有可复用的上一帧）：这条 GPU 路这次确实给不出画面。
+            // No usable image after retrying transient black frames.
             Err(FrameError::Blank) => {
                 debug(format_args!(
                     "连续黑帧（{:.2}ms），本次回退 GDI",
@@ -381,8 +380,7 @@ impl ScreenBackend for WinScreen {
     fn prewarm(&self) {
         // 只把 D3D 设备建好（几 MB），**不**建复制会话。
         //
-        // 会话 + 缓存帧要 ~74MB，待机常驻不值得；而现建一次只要 ~10ms，
-        // 建好之后整个会话周期都复用（空闲回收才放）。
+        // Defer creation of the duplication session until capture.
         if !fast_capture() {
             return;
         }
@@ -413,15 +411,10 @@ impl ScreenBackend for WinScreen {
     fn flush_cache(&self) {
         // 隐藏态（app 调 trim_working_set）：GDI 位图立刻放掉，几毫秒就能重建。
         //
-        // 复制会话 + 它缓存的那一帧先留着——下一次唤起要靠「桌面没变就复用上一帧」
-        // 才能从 ~68ms 压到 ~32ms。但它俩加起来 ~74MB，不能一直占着：
-        // 隐藏之后交给空闲回收线程，超过 PADADA_CAPTURE_KEEP_SECS（默认 300 秒）
-        // 没有新的抓屏就放掉并把工作集还给系统。
+        // Keep the device warm, but never carry queued overlay frames across captures.
         if let Ok(mut st) = self.state.lock() {
             st.gdi = None;
-            if !fast_capture() {
-                st.duplication = None;
-            }
+            st.duplication = None;
         }
         if fast_capture() {
             spawn_idle_release(self.state.clone());
@@ -517,8 +510,7 @@ fn desktop_keys(monitor: &MonitorInfo) -> (DesktopRect, DesktopRect) {
     (physical, logical)
 }
 
-/// 取帧失败的三种性质：等不到新帧（可以复用上一帧）vs 拿到黑帧（值得再等一帧）
-/// vs 对象已废（必须重建）。
+// Stale and blank frames require a fresh fallback. Fatal errors invalidate the session.
 enum FrameError {
     Stale(anyhow::Error),
     /// 连续取到的帧都没有合成内容（全黑）。不能交出去，也不该立刻回退 GDI。
@@ -526,18 +518,15 @@ enum FrameError {
     Fatal(anyhow::Error),
 }
 
-/// 一块屏的复制对象，外加「最近交付的那一帧」。
-///
-/// 缓存帧存在的理由：桌面静止时 AcquireNextFrame 只会超时，但**桌面没变**，
-/// 上一帧就是当前画面。以前这里把超时当失败、回退 GDI（再多付 40ms），
-/// 于是「开了快抓屏反而更慢」。只有**同一个复制会话**里的缓存才可信——
-/// 会话重建过就说明中间可能换过画面，那时宁可回退 GDI。
+fn full_frame(key: DesktopRect, width: u32, height: u32) -> bool {
+    key.2 - key.0 == width as i32 && key.3 - key.1 == height as i32
+}
+
 struct Duplication {
     key: DesktopRect,
     duplication: IDXGIOutputDuplication,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
-    last: Option<RgbaImage>,
 }
 
 impl Duplication {
@@ -575,7 +564,6 @@ impl Duplication {
                         duplication,
                         device: device.clone(),
                         context: context.clone(),
-                        last: None,
                     });
                 }
             }
@@ -583,48 +571,16 @@ impl Duplication {
         Err(anyhow!("没有与目标矩形匹配的 DXGI 输出"))
     }
 
-    /// 取一帧并转成 RGBA。失败统一当成"这次不可用"：调用方重建、回退 GDI。
-    ///
-    /// # 为什么要连着取几次
-    ///
-    /// 桌面复制在两种时刻会先给一张**全黑帧**：刚建会话（桌面还没合成进来）、
-    /// 以及桌面刚整屏切换（我们的框选窗刚收起）。实测 100 次里有 2 次，每次都让
-    /// 旧逻辑回退 GDI，白付 60–120ms。
-    ///
-    /// 现在的处理：黑帧不算结果，接着等下一帧（8ms 超时）；
-    /// 等到超时说明桌面真的静止，那时本会话的上一帧**就是**当前画面，直接复用；
-    /// 连取 3 次都是黑帧（或没有可复用的上一帧）才回退 GDI。
+    // Retry transient black frames, but never substitute an earlier screenshot.
     fn frame(&mut self) -> Result<RgbaImage, FrameError> {
-        // 见过黑帧之后就不能再拿「上一帧」冒充了：那说明画面正在切换，
-        // 上一帧很可能是切换前的（比如还盖着我们的框选窗）。
-        let mut saw_blank = false;
         for _ in 0..3 {
-            match self.acquire_once() {
-                Ok(image) if !blank_frame(&image) => {
-                    // 留一份给「下一个静止帧」用；克隆 24MB 约 2–3ms，
-                    // 比回退 GDI 便宜一个数量级。
-                    self.last = Some(image.clone());
-                    return Ok(image);
-                }
-                // 黑帧：不能交出去（框选背景会全黑），也不进缓存（下次静止会把它当桌面）。
-                Ok(_) => {
-                    saw_blank = true;
-                }
-                Err(FrameError::Stale(e)) if !saw_blank => {
-                    // 桌面静止：本会话上一帧就是当前画面，直接复用。
-                    return match self.last.as_ref() {
-                        Some(image) => Ok(image.clone()),
-                        None => Err(FrameError::Stale(e)),
-                    };
-                }
-                // 见过黑帧、现在又没新帧：画面还在切换中，多等一帧。
-                Err(FrameError::Stale(_)) => {}
-                Err(e) => return Err(e),
+            let image = self.acquire_once()?;
+            if !blank_frame(&image) {
+                return Ok(image);
             }
         }
         Err(FrameError::Blank)
     }
-
     /// 取一次帧（含类型转换与释放帧），不做黑帧判断与缓存。
     fn acquire_once(&mut self) -> Result<RgbaImage, FrameError> {
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
@@ -642,12 +598,16 @@ impl Duplication {
                 Err(e) => return Err(FrameError::Fatal(anyhow!("AcquireNextFrame: {e}"))),
             }
         }
-        let result = self.copy_resource(&resource);
+        let result = if info.LastPresentTime == 0 {
+            Err(FrameError::Stale(anyhow!("pointer-only update")))
+        } else {
+            self.copy_resource(&resource).map_err(FrameError::Fatal)
+        };
         // SAFETY: 与上面的 AcquireNextFrame 成对；重复释放只会返回错误，不影响结果。
         unsafe {
             let _ = self.duplication.ReleaseFrame();
         }
-        result.map_err(FrameError::Fatal)
+        result
     }
 
     fn copy_resource(&mut self, resource: &Option<IDXGIResource>) -> Result<RgbaImage> {
@@ -662,8 +622,8 @@ impl Duplication {
                 return Err(anyhow!("不支持的桌面格式 {:?}", desc.Format));
             }
             let (w, h) = (desc.Width, desc.Height);
-            if w == 0 || h == 0 {
-                return Err(anyhow!("桌面帧尺寸为 0"));
+            if !full_frame(self.key, w, h) {
+                return Err(anyhow!("unexpected desktop dimensions {w}x{h} for {:?}", self.key));
             }
 
             // staging **用完即弃**：4K 下一张就是 22MB，缓存着会让框选/编辑态
@@ -803,6 +763,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn full_frame_requires_physical_monitor_size() {
+        let (key, _) = desktop_keys(&monitor(Rect::new(-1536.0, 0.0, 1536.0, 960.0), 2.0));
+        assert!(full_frame(key, 3072, 1920));
+        assert!(!full_frame(key, 1536, 960));
+        assert!(!full_frame(key, 3072, 960));
+        assert!(!full_frame(key, 1920, 3072));
+    }
     /// 逻辑点 × scale → 物理像素矩形；两个候选都要给对，DXGI 才匹配得上。
     #[test]
     fn desktop_keys_cover_physical_and_logical() {
