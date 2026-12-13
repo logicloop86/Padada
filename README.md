@@ -3,7 +3,7 @@
 用 **Rust + egui** 从零实现的 Windows 截图与标注工具，交互和界面对齐 macOS 版
 [padada](https://github.com/realskyrin/padada)。
 
-单进程常驻托盘：双击 Ctrl 唤起 → 全屏冻结帧框选 → 标注编辑 → 复制 / 保存 / 钉图。
+单进程常驻托盘：双击 Ctrl 唤起 → 全屏冻结帧框选 → 标注编辑 → 复制（Ctrl+C / Enter）/ 保存 / 钉图。
 Windows 10/11 是主战场；macOS 为一等支持（部分原生能力在独立分支，见下）；Linux 预留。
 
 ## 核心功能
