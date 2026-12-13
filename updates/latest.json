@@ -1,0 +1,16 @@
+{
+  "version": "0.1.0",
+  "pub_date": "2026-12-13T08:31:25Z",
+  "notes": "首个公开版：截图/标注/贴图/长截图/录屏(GIF/MP4)/OCR/翻译/图床上传；新增自动更新（签名清单，Gitee/GitHub 双源）、GPU 加速与滚动条修复。",
+  "assets": {
+    "windows-x64": {
+      "urls": [
+        "https://gitee.com/myspace1111/Padada/releases/download/v0.1.0/padada-0.1.0-win64.zip",
+        "https://github.com/logicloop86/Padada/releases/download/v0.1.0/padada-0.1.0-win64.zip"
+      ],
+      "sha256": "2df06a98c1692816043dd92a3bdae401145b87c6164b4950c660daf73b87fe9b",
+      "size": 7099419
+    }
+  },
+  "signature": "RbOm6uG4Hxw7SyOctcupNB/sNz4Pt/t+I+gFNkQnKQLs3SK3XIL25CuvyDU8gJ9XodWI4ST3QtRzgjhzxXnZCw=="
+}
