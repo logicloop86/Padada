@@ -96,7 +96,7 @@
 | 53b | 上传链接管理 | 复制 Markdown/URL、打开、移除记录 | core::imagehost::link + platform::storage + ui::settings_panel | ✅ 2026-12-14（`HistoryEntry.link` 落 index.json；`set_history_link` 只改 link 字段；移除记录不删本地历史/图片） |
 | 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ✅ 2026-12-12 |
 | 55 | 8 种语言 | 简中/繁中/EN/JP/KR/FR/RU/VI | core::i18n | 🟡 简中/EN |
-| 56 | 自动更新 | 启动静默+关于页手动检查、版本/说明/下载/校验/替换重启与回滚、Gitee/GitHub 多源 | core::update + platform::update + app::update | ✅ Windows 2026-12-13；macOS 2026-12-14（macos-x86_64 + universal 由 CI 产出，zip/dmg + .app 替换回滚；arm64 预留）。见 `docs/MACOS-UPDATE.md` |
+| 56 | 自动更新 | 启动静默+关于页手动检查、版本/说明/下载/校验/替换重启与回滚、Gitee/GitHub 多源 | core::update + platform::update + app::update | ✅ Windows 2026-12-13；macOS 2026-12-14（macos-x86_64 + universal 由 CI 产出，zip/dmg + .app 替换回滚；arm64 预留）。2026-12-14 后台自动下载：`Settings::auto_download_update`（默认开、旧配置兼容）、手动检查也触发下载、下载线程 + SHA256 + 清单 ed25519、关于页进度/百分比/取消/「已就绪」徽标、Toast + 托盘气泡 + 托盘悬停进度、立即重启或退出时安装（ready.json 跨重启恢复）、失败写 `updates/update-error.log` 可重试。见 `docs/AUTO-UPDATE.md` |
 | 57 | 版本详情 | 构建配置 + commit | app::settings | 🟡 版本号有 |
 | 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ✅ 2026-12-12 |
 | 59 | Agent CLI | capture/windows/annotate/run/validate/schema/displays | bin: padada-cli | ⬜ |
@@ -509,6 +509,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 | D19 | `Ctrl+Shift+3` 全屏直进编辑器 | 画布按「1 图像像素 = 1 屏幕点」铺开：3072×1920 的图在 1536×960 窗口里只露左上 1/4，尺寸标签写 3072×1920，动作栏压在画面上 | 与框选路径一致：按 `screen_scale` 缩到整屏 | `target/fullshot_base.png`（基线同样如此，**非本轮引入**） | ⬜ 待修 |
+| D21 | 更新就绪的 macOS 托盘气泡 | 只更新菜单栏图标 tooltip（`TrayCommand::SetTip`）与关于页徽标/Toast；`Notify` 在 macOS 分支空实现 | macOS 用 UserNotifications 弹系统通知（需用户授权） | 本轮后台更新 | ⬜ 待接 UserNotifications；不影响更新本身 |
 | D20 | Win11 通知区图标默认位置 | 新 exe 路径首次注册时被折进 `^` 溢出面板；`NIM_ADD=1`、`Shell_NotifyIconGetRect` 落在溢出槽位；`IsPromoted=1` + 重启 Explorer 在本机仍未把它拉到可见区 | 用户期望打开即在任务栏可见区 | 本机 `tray-after-explorer.png` | 🟡 稳定入口是托盘菜单；隐藏态根窗口已加 `WS_EX_TOOLWINDOW` 并删任务栏按钮（`fix/behavior-align`），不再靠任务栏按钮兜底。托盘图标仍注册、菜单可用；要进可见区需用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开，或把它从 `^` 拖出。**已落地（Step 7）**：保持 `with_skip_taskbar(true)` 关窗彻底隐藏任务栏图标；首次隐藏到托盘弹一次性引导 Toast（`tray_guide_shown` 持久化）。 |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。

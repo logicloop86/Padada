@@ -57,6 +57,11 @@ fn ps_quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "''"))
 }
 
+/// PowerShell 单引号字面量：字符串里的单引号写成两个。
+fn ps_literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
 /// 生成并分离启动更新脚本：等当前进程退出 → 备份安装目录 → 覆盖 → 启动新版；
 /// 失败恢复备份并启动旧版。脚本放 %TEMP%，不进入安装包。
 ///
@@ -80,40 +85,18 @@ pub fn launch_install(staged: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&temp).map_err(|e| format!("创建临时目录失败：{e}"))?;
     let script = temp.join("apply-update.ps1");
     let backup = temp.join("backup");
-    let script_body = format!(
-        r#"param([int]$AppPid)
-Wait-Process -Id $AppPid -Timeout 30 -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 600
-$app = {app}
-$stage = {stage}
-$backup = {backup}
-$files = @('padada.exe','README.txt','LICENSE.txt','SHA256.txt')
-try {{
-  if (Test-Path $backup) {{ Remove-Item $backup -Recurse -Force }}
-  Copy-Item $app $backup -Recurse -Force
-  foreach ($f in $files) {{
-    $src = Join-Path $stage $f
-    if (Test-Path $src) {{ Copy-Item $src (Join-Path $app $f) -Force }}
-  }}
-  Start-Process (Join-Path $app 'padada.exe')
-  Start-Sleep -Seconds 3
-  Remove-Item $backup -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue
-  Remove-Item {temp} -Recurse -Force -ErrorAction SilentlyContinue
-  exit 0
-}} catch {{
-  Copy-Item (Join-Path $backup '*') $app -Recurse -Force -ErrorAction SilentlyContinue
-  Start-Process (Join-Path $app 'padada.exe')
-  exit 1
-}}
-"#,
-        app = ps_quote(&app_dir),
-        stage = ps_quote(&staging),
-        backup = ps_quote(&backup),
-        temp = ps_quote(&temp),
-    );
-    std::fs::write(&script, script_body).map_err(|e| format!("写入更新脚本失败：{e}"))?;
+    // 失败原因写在数据目录里，下次启动由 `take_failure_note` 读出并显示在关于页。
+    let note = crate::storage::install_failure_note_path();
+    if let Some(dir) = note.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建更新目录失败：{e}"))?;
+    }
+    let script_body = install_script_body(&app_dir, &staging, &backup, &note, &temp);
+    // PowerShell 5.1 对无 BOM 的 .ps1 按系统 ANSI 解码；脚本里有中文失败提示，
+    // 必须写 UTF-8 BOM，否则写出的 note 会变成乱码。
+    let mut script_bytes = Vec::with_capacity(script_body.len() + 3);
+    script_bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    script_bytes.extend_from_slice(script_body.as_bytes());
+    std::fs::write(&script, script_bytes).map_err(|e| format!("写入更新脚本失败：{e}"))?;
     let pid = std::process::id().to_string();
     let mut cmd = std::process::Command::new("powershell");
     cmd.args([
@@ -131,6 +114,58 @@ try {{
     cmd.spawn()
         .map_err(|e| format!("启动更新脚本失败：{e}"))?;
     Ok(())
+}
+
+/// 替换脚本正文。成功时清掉旧 note，失败时写 note 并回滚、重启旧版。
+fn install_script_body(app: &Path, stage: &Path, backup: &Path, note: &Path, temp: &Path) -> String {
+    format!(
+        r#"param([int]$AppPid)
+Wait-Process -Id $AppPid -Timeout 30 -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 600
+$app = {app}
+$stage = {stage}
+$backup = {backup}
+$note = {note}
+$files = @('padada.exe','README.txt','LICENSE.txt','SHA256.txt')
+try {{
+  if (Test-Path $backup) {{ Remove-Item $backup -Recurse -Force }}
+  Copy-Item $app $backup -Recurse -Force
+  foreach ($f in $files) {{
+    $src = Join-Path $stage $f
+    if (Test-Path $src) {{ Copy-Item $src (Join-Path $app $f) -Force }}
+  }}
+  Start-Process (Join-Path $app 'padada.exe')
+  Start-Sleep -Seconds 3
+  Remove-Item $backup -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path $note) {{ Remove-Item $note -Force -ErrorAction SilentlyContinue }}
+  Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue
+  Remove-Item {temp} -Recurse -Force -ErrorAction SilentlyContinue
+  exit 0
+}} catch {{
+  Copy-Item (Join-Path $backup '*') $app -Recurse -Force -ErrorAction SilentlyContinue
+  # UTF8 无 BOM：Rust 端按纯文本读取，不会把 BOM 带进 Toast。
+  [System.IO.File]::WriteAllText($note, {err}, (New-Object System.Text.UTF8Encoding($false)))
+  Start-Process (Join-Path $app 'padada.exe')
+  exit 1
+}}
+"#,
+        app = ps_quote(app),
+        stage = ps_quote(stage),
+        backup = ps_quote(backup),
+        note = ps_quote(note),
+        temp = ps_quote(temp),
+        err = ps_literal(crate::portable::update::UPDATE_ERR_REPLACE),
+    )
+}
+
+/// 读取并清除上次替换失败留下的提示（脚本 catch 分支写入）。
+pub fn take_failure_note() -> Option<String> {
+    let path = crate::storage::install_failure_note_path();
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let text = text.trim_start_matches('\u{feff}').trim().to_owned();
+    (!text.is_empty()).then_some(text)
 }
 
 #[cfg(test)]
@@ -174,6 +209,24 @@ mod tests {
         let (base, zip) = zip_with(&[("padada.exe", b"x"), ("tool.exe", b"x")]);
         assert!(extract(&zip, &base.join("out")).is_err());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn install_script_records_failure_and_clears_note_on_success() {
+        let body = install_script_body(
+            Path::new("C:\\Program Files\\padada"),
+            Path::new("C:\\Temp\\staging"),
+            Path::new("C:\\Temp\\backup"),
+            Path::new("C:\\Users\\O'Brien\\AppData\\Local\\padada\\updates\\install-failure.txt"),
+            Path::new("C:\\Temp\\padada-update-1"),
+        );
+        assert!(body.contains("$note = 'C:\\Users\\O''Brien"), "{body}");
+        assert!(body.contains("[System.IO.File]::WriteAllText($note,"), "{body}");
+        assert!(body.contains(crate::portable::update::UPDATE_ERR_REPLACE), "{body}");
+        // 成功分支必须清掉上一次的失败提示。
+        assert!(body.contains("if (Test-Path $note) { Remove-Item $note"), "{body}");
+        // 回滚后必须把旧版重新拉起来。
+        assert!(body.contains("Copy-Item (Join-Path $backup '*') $app"), "{body}");
     }
 
     #[test]

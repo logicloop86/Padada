@@ -67,6 +67,9 @@ impl App {
         self.sync_tray();
         self.tray
             .wait_icon_removed(std::time::Duration::from_millis(300));
+        // 已下载并校验完成的更新：在进程退出前启动替换脚本。
+        // 脚本会等本进程退出后再替换，失败时自动回滚旧版。
+        self.maybe_install_ready_on_exit();
         std::process::exit(0);
     }
 

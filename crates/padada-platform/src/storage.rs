@@ -19,6 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use image::RgbaImage;
 use padada_core::history::{HistoryEntry, HistoryKind};
+use padada_core::update::ReadyUpdate;
 use padada_core::Settings;
 
 /// 应用数据目录（根目录由平台层提供）。
@@ -28,6 +29,59 @@ pub fn data_dir() -> PathBuf {
 
 pub fn history_dir() -> PathBuf {
     data_dir().join("history")
+}
+
+// ---------- 自动更新标记 / 错误日志 ----------
+
+fn updates_dir() -> PathBuf {
+    data_dir().join("updates")
+}
+
+fn ready_update_path() -> PathBuf {
+    updates_dir().join("ready.json")
+}
+
+fn update_error_path() -> PathBuf {
+    updates_dir().join("update-error.log")
+}
+
+/// 退出替换脚本失败时留下的提示文件（Windows PowerShell / macOS bash 共用）。
+pub fn install_failure_note_path() -> PathBuf {
+    updates_dir().join("install-failure.txt")
+}
+
+/// 上次已下载并校验完成、等待安装的更新（跨进程重启恢复）。
+pub fn load_ready_update() -> Option<ReadyUpdate> {
+    let text = std::fs::read_to_string(ready_update_path()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// 记下「更新已就绪」。写失败不是致命错误：进程内仍会安装，只是重启后要重新下载。
+pub fn save_ready_update(ready: &ReadyUpdate) {
+    ensure(&updates_dir());
+    if let Ok(text) = serde_json::to_string_pretty(ready) {
+        let _ = std::fs::write(ready_update_path(), text);
+    }
+}
+
+pub fn clear_ready_update() {
+    let _ = std::fs::remove_file(ready_update_path());
+}
+
+/// 最近一次更新失败原因（关于页错误日志 + 下次启动仍可见）。
+pub fn load_update_error() -> Option<String> {
+    let text = std::fs::read_to_string(update_error_path()).ok()?;
+    let text = text.trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+pub fn save_update_error(msg: &str) {
+    ensure(&updates_dir());
+    let _ = std::fs::write(update_error_path(), msg);
+}
+
+pub fn clear_update_error() {
+    let _ = std::fs::remove_file(update_error_path());
 }
 
 fn ensure(dir: &Path) {

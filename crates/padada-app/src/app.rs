@@ -348,8 +348,17 @@ pub struct App {
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
     pub(crate) update_info: Option<padada_core::update::UpdateInfo>,
+    /// 自动下载状态机（唯一的状态源；显示文案/进度都从它派生）。
+    pub(crate) update_state: padada_core::update::AutoUpdateState,
+    /// 已下载并校验完成、等待安装的更新。
+    pub(crate) update_ready: Option<padada_core::update::ReadyUpdate>,
+    /// 最近一次更新失败的原因（关于页错误日志显示）。
+    pub(crate) update_error: Option<String>,
     pub(crate) update_status: String,
-    pub(crate) update_progress: Option<(u64, u64)>,
+    /// 本次检查是否由用户手动触发（手动检查发现新版本后总是下载）。
+    pub(crate) update_manual_check: bool,
+    /// 最后一次写进托盘提示的下载百分比（每 10% 更新一次，避免刷爆托盘线程）。
+    pub(crate) update_tray_pct: Option<u32>,
     pub(crate) update_check_rx: Option<Receiver<Result<(Option<padada_core::update::UpdateInfo>, String), String>>>,
     pub(crate) update_download_rx: Option<Receiver<update::DownloadEvent>>,
     pub(crate) update_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -514,6 +523,8 @@ impl App {
                 Some(beautify_wallpaper_rx)
             }
         };
+        // 数据目录在构造前算一次：更新就绪标记与失败日志都放在它下面。
+        let data_dir = storage::data_dir();
         let mut app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -689,8 +700,12 @@ impl App {
             pending_record: None,
             record_rx: None,
             update_info: None,
+            update_state: padada_core::update::AutoUpdateState::Idle,
+            update_ready: None,
+            update_error: None,
             update_status: String::new(),
-            update_progress: None,
+            update_manual_check: false,
+            update_tray_pct: None,
             update_check_rx: None,
             update_download_rx: None,
             update_cancel: None,
@@ -715,7 +730,7 @@ impl App {
             pins: Vec::new(),
             pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,
-            data_dir: storage::data_dir(),
+            data_dir: data_dir.clone(),
             pending_initial: initial,
             pending_image: None,
             bench: std::env::args()
@@ -723,10 +738,33 @@ impl App {
                 .then(Bench::default),
             perm: padada_platform::PermissionWatch::spawn(),
         };
-        // 上次更新脚本回滚了旧版时会留下一条失败原因：启动即显示，不静默。
-        // 这是启动路径的一次性读取，不在 UI 帧里。
+        // 启动路径的一次性更新状态恢复（不在 UI 帧里）：
+        // 1) 自动下载开关 → 初始状态（关 = Disabled）；
+        // 2) 上次已下载好的更新（ready.json）→ 恢复 Ready，让「下次退出自动安装」跨重启成立；
+        // 3) 上次失败原因（错误日志 + 安装脚本回滚 note）→ 关于页错误日志。
+        padada_core::update::advance_auto_update(
+            &mut app.update_state,
+            padada_core::update::AutoUpdateEvent::SetAutoDownload(
+                app.settings.auto_download_update,
+            ),
+        );
+        app.update_error = storage::load_update_error();
+        if let Some(ready) = storage::load_ready_update() {
+            if std::path::Path::new(&ready.staged).exists() {
+                app.update_state = padada_core::update::AutoUpdateState::Ready;
+                app.update_status = format!("更新已就绪 v{}", ready.version);
+                app.update_ready = Some(ready);
+                // 已就绪视为成功路径：清掉上次失败日志。
+                app.update_error = None;
+                storage::clear_update_error();
+            } else {
+                // 暂存文件被系统清理：丢弃标记，提示重新检查更新。
+                storage::clear_ready_update();
+                app.record_update_failure("上次下载的更新文件已丢失，请重新检查更新");
+            }
+        }
         if let Some(note) = padada_platform::update::take_failure_note() {
-            app.update_status = note.clone();
+            app.record_update_failure(note.clone());
             app.toast(note);
         }
         app.apply_debug_hooks();
@@ -789,21 +827,40 @@ impl App {
             }
         }
         if let Ok(mode) = std::env::var("PADADA_DEBUG_UPDATE") {
+            use padada_core::update::{AutoUpdateState, UpdateAsset, UpdateInfo};
             let notes = std::env::var("PADADA_DEBUG_UPDATE_NOTES").unwrap_or_else(|_| {
                 "• 修复 Toast 多行高度与截断\n• 翻译页卡片间距与输入框居中\n• 更新弹窗遮罩与行高"
                     .to_owned()
             });
-            self.update_info = Some(padada_core::update::UpdateInfo {
+            self.update_info = Some(UpdateInfo {
                 version: "9.9.9".to_owned(),
                 notes,
                 asset_key: padada_core::update::WINDOWS_ASSET.to_owned(),
-                asset: padada_core::update::UpdateAsset {
+                asset: UpdateAsset {
                     urls: Vec::new(),
                     sha256: String::new(),
                     size: 1000,
                 },
             });
-            self.update_progress = (mode == "progress").then_some((410, 1000));
+            // 仅用于截图核对：available / progress / ready / failed。
+            self.update_state = match mode.as_str() {
+                "progress" => AutoUpdateState::Downloading {
+                    got: 410,
+                    total: 1000,
+                },
+                "ready" => AutoUpdateState::Ready,
+                "failed" => AutoUpdateState::Failed("下载失败：连接被重置".to_owned()),
+                _ => AutoUpdateState::Idle,
+            };
+            self.update_status = match mode.as_str() {
+                "progress" => "正在下载 v9.9.9…".to_owned(),
+                "ready" => "更新已就绪 v9.9.9".to_owned(),
+                "failed" => "更新失败：下载失败：连接被重置".to_owned(),
+                _ => "发现新版本 v9.9.9（来源：Gitee）".to_owned(),
+            };
+            if mode == "failed" {
+                self.update_error = Some("下载失败：连接被重置".to_owned());
+            }
         }
     }
 }
