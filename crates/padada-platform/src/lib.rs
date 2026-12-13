@@ -149,6 +149,6 @@ pub mod shell {
 /// 菜单栏 / 托盘。
 pub mod tray {
     pub use crate::api::{TrayAction, TrayControl, TrayLabels};
-    pub use crate::assembly::{spawn_tray, tray_supported};
+    pub use crate::assembly::{pump_tray, spawn_tray, tray_supported};
 }
 pub use assembly::trim_working_set;
