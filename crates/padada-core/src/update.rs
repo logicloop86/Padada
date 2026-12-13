@@ -447,4 +447,27 @@ mod tests {
         assert_eq!(en, "Auto");
         assert!(!zh.contains("国内") && !en.contains("China"));
     }
+
+    #[test]
+    fn two_asset_manifest_canonical_is_sorted_and_roundtrips() {
+        // JSON 的书写顺序 windows 在前；BTreeMap/canonical 必须输出 macos 在前。
+        let raw = r#"{
+          "version":"0.2.0",
+          "pub_date":"2026-12-13T18:00:00Z",
+          "notes":"n",
+          "assets":{
+            "windows-x64":{"urls":["https://e.com/w.zip"],"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":10},
+            "macos-x86_64":{"urls":["https://e.com/m.dmg"],"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":20}
+          }
+        }"#;
+        let mut m = parse_manifest(raw).unwrap();
+        let bytes = canonical_manifest_bytes(&m).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.find("macos-x86_64").unwrap() < text.find("windows-x64").unwrap());
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use ed25519_dalek::{Signer, SigningKey};
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        m.signature = STANDARD.encode(sk.sign(&bytes).to_bytes());
+        assert!(verify_manifest(&m, &STANDARD.encode(sk.verifying_key().to_bytes())).is_ok());
+    }
 }

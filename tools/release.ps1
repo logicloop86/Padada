@@ -50,6 +50,8 @@ New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
 $json | ConvertTo-Json -Depth 6 | Set-Content -Path $out -Encoding UTF8
 python (Join-Path $PSScriptRoot "sign_update.py") $out $SigningKey
 if ($LASTEXITCODE -ne 0) { throw "sign_update failed" }
+cargo run -q -p padada-core --example verify_update -- $out
+if ($LASTEXITCODE -ne 0) { throw "manifest signature verify failed" }
 Write-Host "zip: $zip"
 Write-Host "sha256: $hash ($size bytes)"
 Write-Host "feed: $out"
