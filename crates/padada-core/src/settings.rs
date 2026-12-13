@@ -167,9 +167,9 @@ impl ToolStyle {
 /// 外观主题（Q7）：跟随系统 / 浅色 / 深色。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ThemePref {
-    #[default]
     System,
     Light,
+    #[default]
     Dark,
 }
 
@@ -326,7 +326,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             lang: Lang::Zh,
-            theme: ThemePref::System,
+            theme: ThemePref::Dark,
             magnifier: true,
             magnifier_zoom: 8.0,
             show_size_label: true,
@@ -916,15 +916,17 @@ mod theme_pref_tests {
     use super::*;
 
     #[test]
-    fn theme_defaults_to_system_and_roundtrips() {
+    fn theme_defaults_to_dark_and_preserves_saved_choice() {
         let s = Settings::default();
-        assert_eq!(s.theme, ThemePref::System);
+        assert_eq!(s.theme, ThemePref::Dark);
         let json = serde_json::to_string(&s).unwrap();
-        assert!(json.contains("\"theme\":\"System\""));
+        assert!(json.contains("\"theme\":\"Dark\""));
         let back: Settings = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.theme, ThemePref::System);
-        let dark = serde_json::from_str::<Settings>(r#"{"theme":"Dark"}"#).unwrap();
-        assert_eq!(dark.theme, ThemePref::Dark);
+        assert_eq!(back.theme, ThemePref::Dark);
+        let system = serde_json::from_str::<Settings>(r#"{"theme":"System"}"#).unwrap();
+        assert_eq!(system.theme, ThemePref::System);
+        let light = serde_json::from_str::<Settings>(r#"{"theme":"Light"}"#).unwrap();
+        assert_eq!(light.theme, ThemePref::Light);
     }
 }
 
@@ -963,5 +965,17 @@ mod ocr_legacy_id_tests {
         assert_eq!(s.history_limit, 42);
         let back = serde_json::to_string(&s.ocr_provider).unwrap();
         assert_eq!(back, r#""openai-compatible""#);
+    }
+
+    #[test]
+    fn new_settings_default_to_dark_theme() {
+        assert_eq!(Settings::default().theme, ThemePref::Dark);
+        let parsed: Settings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(parsed.theme, ThemePref::Dark);
+        // 旧配置保存过 Light/System 时必须尊重原值。
+        let light: Settings = serde_json::from_value(serde_json::json!({"theme":"Light"})).unwrap();
+        assert_eq!(light.theme, ThemePref::Light);
+        let system: Settings = serde_json::from_value(serde_json::json!({"theme":"System"})).unwrap();
+        assert_eq!(system.theme, ThemePref::System);
     }
 }
