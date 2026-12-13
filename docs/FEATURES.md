@@ -574,3 +574,14 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 顶部停靠条：底部再收紧 12–16pt、裸滚轮横向滚动未改。
 - macOS 托盘：`macos/tray.rs` 仍为 unsupported，4 组菜单无法实机实现，待 macOS 接入状态栏项后按 Windows 同结构补。
 - 钉图 Ctrl+滚轮为整窗 LWA_ALPHA（桌面可透出），悬停条显示时 alpha=1；若与个别 DWM 组合冲突则退回图片不透明度并记录。
+
+## 2026-12-13 桌面图标吸附与截图时序（fix/desktop-icon-snap）
+
+- 桌面图标通过真实 `SysListView32`（Progman/WorkerW → SHELLDLL_DefView）用
+  UI Automation / MSAA 读取；失败时静默返回空列表，仍可手动框选，不崩溃。
+- 截图入口统一先隐藏/移走主窗，等 `root_is_offscreen` 后再抓；等待 700ms
+  仍不就绪则**取消本次截图**并写 `desktop capture cancelled: window still
+  onscreen`，不再「照抓」一张可能包含自身窗口的帧（有意行为变化）。
+- 已知限制：多显示器不同 DPI 时，副屏桌面图标按目标屏 `scale` 折算，位置可能
+  有偏差；主屏与同 DPI 多屏正常。桌面图标读取依赖 Explorer 的辅助功能接口，
+  被系统策略拒绝时回退手动框选。
