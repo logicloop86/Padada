@@ -59,6 +59,9 @@ impl App {
 
     /// 抓指定的一块屏并进入框选态（倒计时结束后走这条，避免指针移动换了屏）。
     pub(crate) fn begin_capture_on(&mut self, ctx: &Context, bounds: Rect) {
+        if self.history_popup {
+            self.close_history_popup(ctx);
+        }
         // 新的截图会话不复用上一张图的 OCR 结果面板。
         self.translate_panel = None;
         self.translate_panel_rect = None;
