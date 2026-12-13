@@ -27,6 +27,7 @@ pub(super) fn recording_tab(
         match f {
             RecordFormat::Manual => tr(lang, "录制后选择保存位置", "Choose location when saving").to_owned(),
             RecordFormat::Mp4 => tr(lang, "自动保存为 MP4", "Save as MP4 automatically").to_owned(),
+            RecordFormat::Gif => tr(lang, "自动保存为 GIF", "Save as GIF automatically").to_owned(),
         }
     };
 
@@ -88,6 +89,35 @@ pub(super) fn recording_tab(
             actions.push(SettingsAction::RecordFormat(next));
         }
         widgets::sep_at(ui, -1.0);
+
+        if view.settings.record_format == RecordFormat::Gif {
+            let fps = view.settings.record_gif_fps;
+            if let Some(next) = widgets::row_widget_h(
+                ui,
+                tr(lang, "GIF 帧率", "GIF frame rate"),
+                rl::SELECT_W,
+                rl::ROW_H1,
+                |ui| {
+                    widgets::popup_choice(
+                        ui,
+                        "rec-gif-fps",
+                        rl::SELECT_W,
+                        &fps,
+                        &[5u32, 10, 15],
+                        |v| format!("{v} fps"),
+                        None,
+                    )
+                    .and_then(|p| match p {
+                        widgets::Pick::Item(v) => Some(v),
+                        widgets::Pick::Footer => None,
+                    })
+                },
+            ) {
+                view.settings.record_gif_fps = next;
+                actions.push(SettingsAction::RecordGifFps(next));
+            }
+            widgets::sep_at(ui, -1.0);
+        }
 
         // ---- 行2：录制系统音频 ----
         if audio_row(

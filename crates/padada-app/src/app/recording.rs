@@ -1,5 +1,7 @@
 //! 录制启动、停止和输出保存。
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{App, Mode};
@@ -14,9 +16,17 @@ pub(super) fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io
     }
 }
 
+pub(crate) struct GifSession {
+    stop: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
+    frames: Arc<AtomicUsize>,
+    path: std::path::PathBuf,
+    done: std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>,
+}
+
 impl App {
     pub(crate) fn toggle_recording_from_global(&mut self, ctx: &egui::Context) {
-        if self.recorder.is_some() || self.pending_record.is_some() || self.mode == Mode::Edit {
+        if self.recorder.is_some() || self.gif.is_some() || self.pending_record.is_some() || self.mode == Mode::Edit {
             self.toggle_recording(ctx);
         } else {
             self.toast(padada_core::tr!(
@@ -37,7 +47,7 @@ impl App {
             }
             return;
         }
-        if self.recorder.is_some() {
+        if self.recorder.is_some() || self.gif.is_some() {
             self.stop_recording(ctx);
         } else {
             self.start_recording(ctx);
@@ -47,6 +57,10 @@ impl App {
     fn start_recording(&mut self, ctx: &egui::Context) {
         if self.record_rx.is_some() || self.record_save_rx.is_some() {
             self.toast("正在保存上一段录制…");
+            return;
+        }
+        if self.settings.record_format == padada_core::settings::RecordFormat::Gif {
+            self.start_gif_recording(ctx);
             return;
         }
         if !padada_platform::record::record_supported() {
@@ -116,6 +130,95 @@ impl App {
         } else {
             self.open_recording(ctx, req);
         }
+    }
+
+    fn start_gif_recording(&mut self, ctx: &egui::Context) {
+        let dir = self
+            .settings
+            .record_dir
+            .as_ref()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                padada_platform::storage::default_save_dir()
+                    .parent()
+                    .map(|p| p.join("record"))
+                    .unwrap_or_else(|| padada_platform::storage::default_save_dir().join("record"))
+            });
+        let _ = std::fs::create_dir_all(&dir);
+        let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
+        let stem = self.expanded_record_name(&dir, size);
+        let path = super::output::unique_path(&dir.join(format!("{stem}.gif")));
+        let scale = self.screen_scale.max(0.0001);
+        let region = self.selection.map(|sel| {
+            let width = (sel.w.round() as u32).max(2) & !1;
+            let height = (sel.h.round() as u32).max(2) & !1;
+            padada_platform::record::RecordRegion {
+                x: (self.screen_bounds.x * scale + sel.x).round() as i32,
+                y: (self.screen_bounds.y * scale + sel.y).round() as i32,
+                width,
+                height,
+                pixels_per_point: scale,
+            }
+        });
+        let bounds = region
+            .as_ref()
+            .map(|r| padada_core::Rect::new(r.x as f32, r.y as f32, r.width as f32, r.height as f32))
+            .unwrap_or(self.screen_bounds);
+        let fps = self.settings.record_gif_fps.clamp(1, 30);
+        let stop = Arc::new(AtomicBool::new(false));
+        let paused = Arc::new(AtomicBool::new(false));
+        let frames = Arc::new(AtomicUsize::new(0));
+        let (tx, done) = std::sync::mpsc::channel();
+        let path2 = path.clone();
+        let stop2 = stop.clone();
+        let paused2 = paused.clone();
+        let frames2 = frames.clone();
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let interval = Duration::from_millis(1000 / fps.max(1) as u64);
+            let mut out = Vec::new();
+            let mut memory = 0usize;
+            let mut next = Instant::now();
+            while !stop2.load(Ordering::Relaxed) && out.len() < 600 {
+                if !paused2.load(Ordering::Relaxed) {
+                    if let Ok(img) = padada_platform::capture_screen(bounds) {
+                        let frame = padada_core::gif_encode::fit_max_side(&img.image, 800);
+                        let bytes = frame.width() as usize * frame.height() as usize * 4;
+                        if memory + bytes > 256 * 1024 * 1024 {
+                            break;
+                        }
+                        memory += bytes;
+                        out.push(frame);
+                        frames2.store(out.len(), Ordering::Relaxed);
+                    }
+                }
+                next += interval;
+                let now = Instant::now();
+                if next > now {
+                    std::thread::sleep(next - now);
+                } else {
+                    next = now;
+                }
+            }
+            let result = padada_core::gif_encode::save_gif(&out, fps, &path2)
+                .map(|()| path2.clone())
+                .map_err(|e| e.to_string());
+            let _ = tx.send(result);
+            wake.request_repaint_of(egui::ViewportId::ROOT);
+        });
+        self.move_window_offscreen(ctx);
+        self.go_hidden(ctx);
+        self.gif = Some(GifSession { stop, paused, frames, path: path.clone(), done });
+        self.record_started = Some(Instant::now());
+        self.record_paused_at = None;
+        self.record_paused_total = Duration::ZERO;
+        self.record_output = Some(path);
+        self.record_frame = region.and_then(padada_platform::record_frame::show);
+        self.sync_tray();
+        self.show_recording_window(ctx);
+        self.debug_log(&format!("gif start fps={fps} bounds={bounds:?}"));
+        self.toast("开始录制 GIF…");
+        ctx.request_repaint();
     }
 
     fn open_recording(&mut self, ctx: &egui::Context, req: padada_platform::record::RecordRequest) {
@@ -194,6 +297,22 @@ impl App {
     }
 
     fn stop_recording_with(&mut self, ctx: &egui::Context, discard: bool) {
+        if let Some(g) = self.gif.take() {
+            g.stop.store(true, Ordering::Relaxed);
+            self.record_frame = None;
+            self.record_discard = discard;
+            self.record_started = None;
+            self.record_paused_at = None;
+            self.record_paused_total = Duration::ZERO;
+            self.record_rx = Some(g.done);
+            self.record_output = Some(g.path);
+            self.record_manual = false;
+            self.record_default_name = None;
+            self.sync_tray();
+            self.toast("正在编码 GIF…");
+            ctx.request_repaint_after(Duration::from_millis(80));
+            return;
+        }
         let Some(mut rec) = self.recorder.take() else {
             return;
         };
@@ -223,10 +342,15 @@ impl App {
                 self.record_paused_at.map(|t| t.elapsed()),
             )
         });
-        let pause_supported = self
-            .recorder
-            .as_ref()
-            .is_some_and(|rec| rec.pause_supported());
+        let pause_supported = self.gif.is_some()
+            || self
+                .recorder
+                .as_ref()
+                .is_some_and(|rec| rec.pause_supported());
+        let gif_info = self.gif.as_ref().map(|g| {
+            let n = g.frames.load(Ordering::Relaxed);
+            (n, n as u64 * 800 * 800 * 4)
+        });
         let view = padada_ui::recording::RecordingView {
             elapsed,
             paused: self.record_paused_at.is_some(),
@@ -235,6 +359,7 @@ impl App {
             mic: self.settings.record_mic,
             lang: self.settings.lang,
             status: (elapsed.is_none()).then_some("正在保存录制…"),
+            gif: gif_info,
         };
         match padada_ui::recording::show(ui, &view) {
             Some(padada_ui::recording::RecordingAction::Stop) => {
@@ -252,6 +377,19 @@ impl App {
 
     /// 暂停/继续：计时按实际录制时长剔除暂停段。
     fn toggle_record_pause(&mut self, ctx: &egui::Context) {
+        if let Some(g) = self.gif.as_ref() {
+            if self.record_paused_at.is_some() {
+                g.paused.store(false, Ordering::Relaxed);
+                if let Some(at) = self.record_paused_at.take() {
+                    self.record_paused_total += at.elapsed();
+                }
+            } else {
+                g.paused.store(true, Ordering::Relaxed);
+                self.record_paused_at = Some(Instant::now());
+            }
+            ctx.request_repaint();
+            return;
+        }
         let Some(rec) = self.recorder.as_mut() else {
             return;
         };
@@ -328,6 +466,9 @@ impl App {
         match rx.try_recv() {
             Ok(Ok(path)) => {
                 self.record_rx = None;
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")) {
+                    self.debug_log(&format!("gif ok path={}", path.display()));
+                }
                 self.record_output = None;
                 if self.record_discard {
                     self.record_discard = false;
@@ -354,6 +495,13 @@ impl App {
             }
             Ok(Err(e)) => {
                 self.record_rx = None;
+                if self
+                    .record_output
+                    .as_ref()
+                    .is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")))
+                {
+                    self.debug_log(&format!("gif fail {e}"));
+                }
                 self.record_output = None;
                 self.record_manual = false;
                 self.record_default_name = None;

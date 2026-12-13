@@ -279,6 +279,7 @@ pub struct App {
     /// 预览纹理里已烘焙的标注数量（之后的用矢量叠加，不等导出）。
     pub(crate) baked: usize,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
+    pub(crate) gif: Option<recording::GifSession>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
@@ -572,6 +573,7 @@ impl App {
             last_image_px: None,
             baked: 0,
             recorder: None,
+            gif: None,
             record_started: None,
             pending_record: None,
             record_rx: None,
