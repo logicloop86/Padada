@@ -23,6 +23,7 @@ pub(super) use preview::vector_shape_preview;
 
 impl App {
 
+
     /// 复制到剪贴板，并写入历史。
     ///
     /// 全部放后台线程：剪贴板被别的程序占用时 arboard 会退避重试（最长约 1 秒），
@@ -392,4 +393,5 @@ mod tests {
         assert_eq!(next.file_name().unwrap().to_string_lossy(), "a-2.png");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
 }

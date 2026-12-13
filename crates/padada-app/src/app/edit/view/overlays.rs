@@ -26,6 +26,11 @@ impl App {
                 // 缩放时不重烘：沿用现有纹理缩放显示，完全不卡；
                 // 下一次标注变更会按新尺寸自动重烘，画面自然变清晰。
             }
+            // 目标是对**当前底图**算的；换图后即使显示尺寸碰巧相同，身份也要更新。
+            self.preview_target_src = match self.doc.as_ref() {
+                Some(doc) => std::sync::Arc::downgrade(&doc.image),
+                None => std::sync::Weak::new(),
+            };
         }
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
