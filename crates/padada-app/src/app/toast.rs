@@ -188,6 +188,24 @@ impl App {
             .with_inner_size([w, h])
             .with_position(pos);
         ctx.show_viewport_deferred(id, builder, move |ctx, _class| {
+            // ViewportBuilder 的尺寸/位置只在首次创建时生效；Toast 存活期间来了
+            // 新文案（1 行→3 行）必须显式改视口，否则旧窗口把新 galley 裁边。
+            let size_ok = ctx.input(|i| {
+                i.viewport()
+                    .inner_rect
+                    .is_some_and(|r| (r.width() - w).abs() < 1.0 && (r.height() - h).abs() < 1.0)
+            });
+            if !size_ok {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+            }
+            let pos_ok = ctx.input(|i| {
+                i.viewport()
+                    .outer_rect
+                    .is_some_and(|r| (r.min.x - pos.x).abs() < 1.0 && (r.min.y - pos.y).abs() < 1.0)
+            });
+            if !pos_ok {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+            }
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
