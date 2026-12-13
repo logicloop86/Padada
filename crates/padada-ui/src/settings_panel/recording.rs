@@ -72,7 +72,7 @@ pub(super) fn recording_tab(
         let f = view.settings.record_format;
         if let Some(next) = widgets::row_widget_h(
             ui,
-            tr(lang, "录制保存方式", "Save after recording"),
+            tr(lang, "录制格式", "Format"),
             rl::SELECT_W,
             rl::ROW_H1,
             |ui| {

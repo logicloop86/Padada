@@ -88,13 +88,13 @@ pub fn show(ui: &mut Ui, view: &RecordingView<'_>) -> Option<RecordingAction> {
         widgets::text_ink_left(
             &painter,
             Rect::from_min_max(
-                pos2(pill.min.x + 88.0, pill.min.y),
+                pos2(pill.min.x + 74.0, pill.min.y),
                 pos2(pill.max.x - 210.0, pill.max.y),
             ),
             &if view.paused {
-                format!("已暂停 · {frames} 帧 · {:.1} MB", bytes as f64 / 1048576.0)
+                format!("已暂停 · {frames}帧 · {:.1}M", bytes as f64 / 1048576.0)
             } else {
-                format!("GIF · {frames} 帧 · {:.1} MB", bytes as f64 / 1048576.0)
+                format!("GIF {frames}帧 · {:.1}M", bytes as f64 / 1048576.0)
             },
             theme::text_micro(),
             theme::text_secondary(),
@@ -171,7 +171,7 @@ pub fn show(ui: &mut Ui, view: &RecordingView<'_>) -> Option<RecordingAction> {
             );
         }
     }
-    if view.paused {
+    if view.paused && view.gif.is_none() {
         widgets::text_ink_left(
             &painter,
             Rect::from_min_max(pos2(pill.min.x + 150.0, pill.min.y), pos2(pill.max.x - 110.0, pill.max.y)),
