@@ -63,9 +63,13 @@ impl HotkeyBackend for MacHotkey {
             .name("padada-hotkey".into())
             .spawn(move || run(initial, updates, events_tx, wake))
             .ok();
+        let (_mod_taps_tx, mod_taps) = channel::<u8>();
+        let (_errors_tx, errors) = channel::<HotkeyError>();
         HotkeyService {
             control: HotkeyControl::new(updates_tx),
             events,
+            mod_taps,
+            errors,
         }
     }
 }

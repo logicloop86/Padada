@@ -58,7 +58,7 @@ impl TrayBackend for MacTray {
             });
         });
         (
-            connected_tray_with_kick(cmd_tx, Arc::new(|| {}), icon_ready),
+            connected_tray_with_kick(cmd_tx, Arc::new(|| {}), icon_ready, Arc::new(AtomicBool::new(false))),
             action_rx,
         )
     }

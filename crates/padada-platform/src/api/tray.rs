@@ -36,7 +36,7 @@ pub enum TrayAction {
 }
 
 /// 菜单上的三句文案。由 app 按当前语言填好再交下来，平台层不自己翻译。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TrayLabels {
     pub screenshot: String,
     pub fullscreen: String,

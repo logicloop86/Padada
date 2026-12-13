@@ -127,7 +127,9 @@ pub mod record_frame {
     pub use crate::api::RecordRegion;
     #[cfg(windows)]
     pub use crate::win::record_frame::{show, RecordFrame};
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub use crate::macos::record_frame::{show, RecordFrame};
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub use crate::stub::record_frame::{show, RecordFrame};
 }
 
