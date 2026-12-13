@@ -95,40 +95,24 @@ impl App {
         match shot {
             Ok(snapshot) => {
                 if let Some(frame) = crop_frame(&snapshot.image, sc.selection) {
-                    match padada_core::stitch::step(&sc.prev, &frame) {
+                    match sc.stitcher.push(&frame) {
                         padada_core::stitch::Step::Appended(added) => {
-                            let w = sc.stitched.width();
-                            let h0 = sc.prev.height();
-                            let next_h = sc.stitched.height().saturating_add(added);
-                            if next_h > 20_000 || added == 0 || added > h0 {
+                            if sc.stitcher.height() > 20_000 || added == 0 {
                                 sc.hint = Some("已达到最大高度，点击完成".into());
                             } else {
-                                // step 只告诉我们 overlap；真正接上去的是 next 末尾 added 行，
-                                // 这样长图才会一帧一帧往上长，而不是每次都被两张帧的临时图覆盖。
-                                let strip = image::imageops::crop_imm(
-                                    &frame,
-                                    0,
-                                    h0 - added,
-                                    w,
-                                    added,
-                                )
-                                .to_image();
-                                let mut out =
-                                    image::RgbaImage::new(w, sc.stitched.height() + added);
-                                image::imageops::overlay(&mut out, &sc.stitched, 0, 0);
-                                image::imageops::overlay(
-                                    &mut out,
-                                    &strip,
-                                    0,
-                                    sc.stitched.height() as i64,
-                                );
-                                sc.stitched = out;
-                                sc.prev = frame;
                                 sc.frames += 1;
                                 sc.misses = 0;
                                 sc.stalls = 0;
                                 sc.last_change = Instant::now();
-                                sc.hint = None;
+                                let bands = sc.stitcher.bands();
+                                sc.hint = if sc.stitcher.dedup_active() && bands.any() {
+                                    Some(format!(
+                                        "已自动去除固定页头 {}px / 页脚 {}px",
+                                        bands.header, bands.footer
+                                    ))
+                                } else {
+                                    None
+                                };
                             }
                         }
                         padada_core::stitch::Step::Unchanged => {
@@ -141,20 +125,8 @@ impl App {
                             });
                         }
                         padada_core::stitch::Step::NoOverlap => {
-                            // 滚太快没对上重叠：整帧接上去，宁可重复一屏也不丢内容。
-                            let w = sc.stitched.width();
-                            let h0 = frame.height();
-                            let mut out =
-                                image::RgbaImage::new(w, sc.stitched.height() + h0);
-                            image::imageops::overlay(&mut out, &sc.stitched, 0, 0);
-                            image::imageops::overlay(
-                                &mut out,
-                                &frame,
-                                0,
-                                sc.stitched.height() as i64,
-                            );
-                            sc.stitched = out;
-                            sc.prev = frame;
+                            // 滚太快/内容变化太大：整帧接上去，宁可重复一屏也不丢内容。
+                            sc.stitcher.append_whole(&frame);
                             sc.frames += 1;
                             sc.misses = 0;
                             sc.stalls = 0;
@@ -177,7 +149,7 @@ impl App {
         // 连续抓屏失败 40 次才放弃，避免设备异常时无限空转。
         let stop = (sc.auto && sc.stalls >= 3)
             || sc.misses >= 40
-            || sc.stitched.height() > 20_000;
+            || sc.stitcher.height() > 20_000;
         // 抓完这一帧再把页面往前滚，下一次 tick（450ms 后）抓滚过的内容。
         if sc.auto && !stop {
             let x = sc.scroll_pt.x * sc.scale;

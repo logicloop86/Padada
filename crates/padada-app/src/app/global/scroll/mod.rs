@@ -69,8 +69,7 @@ impl App {
             bounds.y + (sel.y + sel.h * 0.5) / scale,
         );
         self.scroll = Some(ScrollCapture {
-            stitched: initial.clone(),
-            prev: initial,
+            stitcher: padada_core::stitch::Stitcher::new(initial),
             selection: sel,
             bounds,
             scale,
@@ -143,7 +142,7 @@ impl App {
             return;
         };
         let frames = sc.frames;
-        let height = sc.stitched.height();
+        let height = sc.stitcher.height();
         let hint = sc.hint.clone();
         let auto = sc.auto;
         let started = sc.started;
@@ -218,8 +217,18 @@ impl App {
         padada_platform::restore_pointer();
         self.fill_screen(ctx, sc.bounds);
         if keep && sc.frames > 0 {
-            self.open_image_doc(ctx, sc.stitched);
-            self.toast(format!("已拼接 {} 帧", sc.frames));
+            let dedup = sc.stitcher.dedup_active();
+            let bands = sc.stitcher.bands();
+            let img = sc.stitcher.into_finished();
+            self.open_image_doc(ctx, img);
+            if dedup {
+                self.toast(format!(
+                    "已拼接 {} 帧 · 已去除固定页头 {}px / 页脚 {}px",
+                    sc.frames, bands.header, bands.footer
+                ));
+            } else {
+                self.toast(format!("已拼接 {} 帧", sc.frames));
+            }
         } else {
             self.mode = Mode::Edit;
             if keep {

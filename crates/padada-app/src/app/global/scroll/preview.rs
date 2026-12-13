@@ -65,14 +65,14 @@ impl App {
         if self.scroll_preview_at.elapsed() >= Duration::from_millis(600) {
             if let Some(sc) = self.scroll.as_ref() {
                 let (w, h) = (
-                    sc.stitched.width().max(1) as f32,
-                    sc.stitched.height().max(1) as f32,
+                    sc.stitcher.image().width().max(1) as f32,
+                    sc.stitcher.image().height().max(1) as f32,
                 );
                 let scale = (1400.0 / w).min(1600.0 / h).min(1.0);
                 let tw = (w * scale).round().max(1.0) as u32;
                 let th = (h * scale).round().max(1.0) as u32;
                 let img = image::imageops::resize(
-                    &sc.stitched,
+                    sc.stitcher.image(),
                     tw,
                     th,
                     image::imageops::FilterType::Triangle,

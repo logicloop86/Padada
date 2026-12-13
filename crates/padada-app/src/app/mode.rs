@@ -48,8 +48,8 @@ pub enum ScrollShotPhase {
 
 /// 滚动截图的运行态。
 pub struct ScrollCapture {
-    pub stitched: image::RgbaImage,
-    pub prev: image::RgbaImage,
+    /// 长图与重叠状态都在这里；固定页头/页脚去重也由它完成。
+    pub stitcher: padada_core::stitch::Stitcher,
     pub selection: Rect,
     pub bounds: Rect,
     pub scale: f32,
