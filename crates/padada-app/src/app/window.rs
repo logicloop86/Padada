@@ -143,6 +143,9 @@ impl super::App {
         // 组合下会被合成器继续拉伸显示，桌面看起来像蒙了一层模糊的旧截图。
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         self.debug_log("root hide: offscreen + Visible(false)");
+        // shell 会在下一次重绘前把仍在屏幕外的根窗恢复可见；这次 activate
+        // 不是用户打开设置，1 秒内不要弹设置窗，否则截图结束会闪一下。
+        self.suppress_activate_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
         self.mode = Mode::Hidden;
         // Q6/D20：首次隐藏到托盘时提示一次入口（持久化 tray_guide_shown）。
         if self.tray.icon_ready() && !self.settings.tray_guide_shown {
