@@ -63,3 +63,19 @@ fn win_double_modifier_round_trips() {
     assert_eq!(trigger.to_id(), "double:win");
     assert_eq!(Trigger::parse("double:win"), Some(trigger));
 }
+#[test]
+fn cleared_binding_has_no_label_and_is_not_replaced_by_default() {
+    let mut m = crate::shortcut::default_bindings();
+    m.insert(Action::Capture.id().to_owned(), "f1".to_owned());
+    assert_eq!(
+        crate::shortcut::binding_label(&m, Action::Capture, Lang::Zh, false).as_deref(),
+        Some("F1")
+    );
+    m.insert(Action::Capture.id().to_owned(), String::new());
+    assert!(crate::shortcut::binding_label(&m, Action::Capture, Lang::Zh, false).is_none());
+    m.remove(Action::Capture.id());
+    assert_eq!(
+        crate::shortcut::binding_label(&m, Action::Capture, Lang::Zh, false).as_deref(),
+        Some("双击 Ctrl")
+    );
+}

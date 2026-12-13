@@ -519,4 +519,21 @@ mod tap_tests {
         note_press(3, &[], &mut tap_state, false, &events_tx, &taps_tx, &wake);
         assert_eq!(taps.try_recv().ok(), Some(padada_core::shortcut::MOD_WIN));
     }
+
+    #[test]
+    fn rebound_capture_does_not_fire_on_double_ctrl() {
+        let (events_tx, events) = channel();
+        let (taps_tx, taps) = channel();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        // Capture 改成 F1 后，绑定里不再有 DoubleMod(Ctrl)。
+        let bound = vec![Bound {
+            action: Action::Capture,
+            trigger: Trigger::parse("f1").unwrap(),
+        }];
+        let mut tap_state = [Tap::default(); 4];
+        note_press(0, &bound, &mut tap_state, false, &events_tx, &taps_tx, &wake);
+        note_press(0, &bound, &mut tap_state, false, &events_tx, &taps_tx, &wake);
+        assert_eq!(taps.try_recv().ok(), Some(padada_core::shortcut::MOD_META));
+        assert!(events.try_recv().is_err(), "改绑 F1 后双击 Ctrl 不应触发截图");
+    }
 }
