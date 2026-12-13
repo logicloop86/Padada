@@ -13,7 +13,7 @@
 |---|---|---|
 | `macos-x86_64` | Intel Mac（macos-15-intel CI 产物） | 本次实现 |
 | `macos-arm64` | Apple Silicon 专用包 | 预留 |
-| `macos-universal` | 通用包 | 预留 |
+| `macos-universal` | 通用包（x86_64 + arm64） | macOS CI 同 job 产出 |
 
 选择逻辑只有一份：`padada_core::update::asset_keys(target_os, target_arch)`。
 
@@ -92,7 +92,9 @@ Windows 的 `extract` / PowerShell 脚本逻辑保持原样，只是迁到 `win/
 - 默认 `--format zip`，也支持 `dmg`；
 - **合并**已有 `updates/latest.json` 的 `assets`，不会覆盖 `windows-x64`；
 - 调 `tools/sign_update.py` 重新签名；
-- `--arch arm64|universal` 已预留，CI 暂只产出 x86_64。
+- `--arch universal` 已可用：`macos-build.yml` 在 `macos-15-intel` 同 job 产出
+  `padada-<version>-macos-universal.{zip,dmg}`，用 `--arch universal` 生成清单条目；
+  `--arch arm64` 仍可本地手工构建后使用。
 
 ## 5. 测试
 
@@ -137,8 +139,10 @@ CI：`.github/workflows/macos-build.yml` 在 `macos-15-intel` 上执行
 
 ## 6. 已知限制
 
-- Apple Silicon 专用包 / universal 包尚未在 CI 产出；清单键与选择逻辑已就绪，
-  产物出来后只需用 `tools/release-macos.sh --arch arm64|universal --no-build` 追加条目。
+- Apple Silicon 专用包仍未单独产出；universal 包已由 `macos-build.yml` 在
+  `macos-15-intel` 同 job 用 `lipo` 合并产出，可直接用
+  `tools/release-macos.sh --arch universal` 追加清单条目。
+  `macos-arm64` 专用包可本地构建后用 `--arch arm64 --no-build` 追加。
 - 自动更新只支持 `.app` 发行版；从 DMG 直接运行时需用户先拖入「应用程序」。
 - 私有签名私钥仍必须离线保存，不进入仓库/CI。
 

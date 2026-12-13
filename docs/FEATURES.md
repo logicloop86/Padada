@@ -94,7 +94,7 @@
 | 53 | 图床上传 | COS/Kodo/OSS/自定义、HMAC、进度、链接复制 | platform::upload | ✅ 2026-12-12（签名按官方文档实现，尚未用真实云账号回归；本地 mock 只覆盖 custom-http） |
 | 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ✅ 2026-12-12 |
 | 55 | 8 种语言 | 简中/繁中/EN/JP/KR/FR/RU/VI | core::i18n | 🟡 简中/EN |
-| 56 | 自动更新 | 启动静默+关于页手动检查、版本/说明/下载/校验/替换重启与回滚、Gitee/GitHub 多源 | core::update + platform::update + app::update | ✅ Windows 2026-12-13；macOS 2026-12-14（macos-x86_64，zip/dmg + .app 替换回滚；arm64/universal 预留）。见 `docs/MACOS-UPDATE.md` |
+| 56 | 自动更新 | 启动静默+关于页手动检查、版本/说明/下载/校验/替换重启与回滚、Gitee/GitHub 多源 | core::update + platform::update + app::update | ✅ Windows 2026-12-13；macOS 2026-12-14（macos-x86_64 + universal 由 CI 产出，zip/dmg + .app 替换回滚；arm64 预留）。见 `docs/MACOS-UPDATE.md` |
 | 57 | 版本详情 | 构建配置 + commit | app::settings | 🟡 版本号有 |
 | 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ✅ 2026-12-12 |
 | 59 | Agent CLI | capture/windows/annotate/run/validate/schema/displays | bin: padada-cli | ⬜ |

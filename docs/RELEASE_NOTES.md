@@ -55,7 +55,8 @@
 
 - Windows 包未签名，首次运行可能出现 SmartScreen 提示。
 - macOS 包为 ad-hoc 签名，公开分发前仍需 Developer ID + notarytool。
-- macOS 当前只有 x86_64 产物；arm64/Universal 为后续工作。
+- macOS 当前只有 x86_64 产物；universal（x86_64 + arm64）已在本分支接入 CI，
+  下一版发布起提供，详见文末「macOS Universal 构建」。
 - 自动更新替换期间若断电/被强杀，不会自动恢复；需从临时目录的备份手动恢复旧 .app。
 - 托盘图标可能被 Windows 收进「^」溢出区，可拖出固定。
 
@@ -71,3 +72,28 @@
   `09C2EB78407E9D435D4AA93FDF231C0D1CAECB14E21B7CD5D04B5889783A9259`
   （6,343,793 bytes）
 - 更新清单 `updates/latest.json` 为 ed25519 签名；客户端拒绝未签名/校验失败。
+
+## macOS Universal 构建（0.2.0 之后）
+
+0.2.0 已发布包仍为 Intel x86_64。本分支起，`macos-build.yml` 在
+`macos-15-intel` 的同一个 job 内产出两套产物：
+
+- `padada-<version>-macos-x86_64.dmg` / `.zip`（保持原有 Intel 包）；
+- `padada-<version>-macos-universal.dmg` / `.zip`：`x86_64-apple-darwin` 与
+  `aarch64-apple-darwin` 分别编译后由 `lipo -create` 合并；
+  CI 用 `lipo -info` 断言二进制同时含 `x86_64` 与 `arm64`。
+
+配套变化：
+
+- 本地可用 `bash tools/package-macos.sh universal`（或
+  `PADADA_ARCH=universal`、`--arch universal`）打包；`--dry-run` 只打印计划，
+  可在非 macOS 上校验命名与命令。
+- 更新清单新增 `macos-universal` 资产键；客户端按架构先找
+  `macos-arm64` / `macos-x86_64`，缺失时回退 universal。
+  `tools/release.ps1` 新增 `-MacArch universal`，`tools/release-macos.sh`
+  可用 `--arch universal`。
+- 产物命名固定为 `padada-<version>-macos-<arch>.*`；Info.plist 不随架构变化。
+- 签名与公证方案见 `docs/MACOS-SIGNING.md`。当前产物仍是 ad-hoc 签名，
+  Developer ID + notarytool 公证尚未接入，公开分发前必须补齐。
+- `tools/tests/test-package-macos.sh` 提供静态/干跑断言，Windows 本机也可运行；
+  实际 arm64 交叉编译与 lipo 合并以 macOS CI 日志为准。
