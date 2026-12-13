@@ -46,6 +46,13 @@ pub struct MagnifierSource {
     pub radius: f32,
 }
 
+/// 马赛克块尺寸的可选范围（与编辑器滑块一致）。
+pub const MOSAIC_BLOCK_MIN: f32 = 4.0;
+pub const MOSAIC_BLOCK_MAX: f32 = 32.0;
+
+/// 一键预设：小 / 中 / 大。样式条的三个胶囊按钮只写这三个值。
+pub const MOSAIC_BLOCK_PRESETS: [f32; 3] = [6.0, 12.0, 20.0];
+
 /// 工具类型（工具栏上的按钮 = 一个工具）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Tool {
@@ -761,6 +768,16 @@ pub fn dashed_segments(points: &[Pt], closed: bool, dash: f32, gap: f32) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mosaic_presets_are_inside_the_slider_range_and_increasing() {
+        for (i, v) in MOSAIC_BLOCK_PRESETS.iter().enumerate() {
+            assert!(*v >= MOSAIC_BLOCK_MIN && *v <= MOSAIC_BLOCK_MAX, "{v}");
+            if i > 0 {
+                assert!(*v > MOSAIC_BLOCK_PRESETS[i - 1]);
+            }
+        }
+    }
 
     #[test]
     fn returning_stroke_bounds_include_every_turn_and_the_stroke_edges() {

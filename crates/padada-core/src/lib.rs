@@ -24,9 +24,11 @@ pub mod naming;
 pub mod perf;
 pub mod permission;
 pub mod settings;
+pub mod sensitive;
 pub mod shortcut;
 pub mod stitch;
 pub mod toolbar;
+pub mod watermark;
 pub mod window_effect;
 
 pub use annotation::{Annotation, AnnotationKind, Tool, SPOTLIGHT_DIM_ALPHA};

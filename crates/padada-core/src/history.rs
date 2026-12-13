@@ -74,6 +74,62 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// 历史批量导出格式（另存）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExportFormat {
+    #[default]
+    Png,
+    Jpeg,
+}
+
+impl ExportFormat {
+    pub const ALL: [Self; 2] = [Self::Png, Self::Jpeg];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpeg",
+        }
+    }
+
+    /// 写文件用的扩展名（不含点）。
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Jpeg => "JPEG",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.id() == id)
+    }
+}
+
+#[cfg(test)]
+mod export_format_tests {
+    use super::ExportFormat;
+
+    #[test]
+    fn ids_and_extensions_are_stable() {
+        for f in ExportFormat::ALL {
+            let json = serde_json::to_string(&f).unwrap();
+            assert_eq!(json, format!("\"{}\"", f.id()));
+            assert_eq!(ExportFormat::from_id(f.id()), Some(f));
+        }
+        assert_eq!(ExportFormat::Png.ext(), "png");
+        assert_eq!(ExportFormat::Jpeg.ext(), "jpg");
+        assert_eq!(ExportFormat::default(), ExportFormat::Png);
+    }
+}
+
 pub fn format_time(unix: u64) -> String {
     let days = (unix / 86_400) as i64;
     let secs = unix % 86_400;
