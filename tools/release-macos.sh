@@ -15,9 +15,10 @@
 #     [--notes "..."] [--arch x86_64|arm64|universal] [--format zip|dmg] \
 #     [--feed updates/latest.json] [--no-build]
 #
-# 产物默认由 tools/package-macos.sh 构建（文件名带 `uname -m`）。
-# arm64 / universal 尚未在当前 CI 产出，参数已预留：先手工构建出对应文件，
-# 再用 --no-build + --arch 生成清单条目即可。
+# 产物默认由 tools/package-macos.sh 构建（文件名带架构标签）。
+# universal 由 `.github/workflows/macos-build.yml` 在同一 macos-15-intel job 产出
+# （x86_64 + arm64 交叉编译后 lipo 合并），可直接用 --arch universal 生成清单条目；
+# 手工构建 arm64/universal 时同样先跑 `bash tools/package-macos.sh universal`。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +35,7 @@ FEED="$ROOT/updates/latest.json"
 DO_BUILD=1
 
 usage() {
-  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -74,12 +75,12 @@ case "$ARCH" in
 esac
 
 if [ "$DO_BUILD" -eq 1 ]; then
-  # 让 App/zip/dmg 的版本号与清单一致；不设时 package-macos.sh 仍读 Cargo.toml。
-  PADADA_VERSION="$VERSION" bash "$ROOT/tools/package-macos.sh"
+  # 让 App/zip/dmg 的版本号、架构与清单一致；不设版本时 package-macos.sh 仍读 Cargo.toml。
+  PADADA_VERSION="$VERSION" PADADA_ARCH="$ARCH" bash "$ROOT/tools/package-macos.sh"
 fi
 
 ARTIFACT="$ROOT/dist/padada-$VERSION-macos-$ARCH.$FORMAT"
-[ -f "$ARTIFACT" ] || die "找不到产物 $ARTIFACT（package-macos.sh 按 uname -m 命名；架构不符请先手工构建）"
+[ -f "$ARTIFACT" ] || die "找不到产物 $ARTIFACT（先用 PADADA_ARCH=$ARCH 构建：bash tools/package-macos.sh $ARCH）"
 
 HASH="$(shasum -a 256 "$ARTIFACT" | awk '{print $1}')"
 SIZE="$(stat -f%z "$ARTIFACT")"
