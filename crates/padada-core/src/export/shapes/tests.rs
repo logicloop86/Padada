@@ -262,5 +262,60 @@ mod magnifier_tests {
         assert!(far[0] < 30, "镜片外不应被改写：{far:?}");
     }
 }
-
-
+#[test]
+fn multiple_spotlights_dim_once_and_keep_each_hole_lit() {
+    let bg = image::RgbaImage::from_pixel(80, 80, image::Rgba([255, 255, 255, 255]));
+    let mut doc = Doc::new(bg);
+    for (i, (x, y)) in [(8.0, 8.0), (32.0, 32.0), (56.0, 56.0)].into_iter().enumerate() {
+        doc.annotations.push(Annotation::new(
+            i as u64 + 1,
+            AnnotationKind::Spotlight,
+            vec![Pt::new(x, y), Pt::new(x + 16.0, y + 16.0)],
+        ));
+    }
+    let out = crate::export::render(&doc);
+    for (x, y) in [(16, 16), (40, 40), (64, 64)] {
+        let p = out.get_pixel(x, y).0;
+        assert!(p[0] > 240, "hole ({x},{y})={p:?}");
+    }
+    let keep = 255u32 - SPOTLIGHT_DIM_ALPHA as u32;
+    let once = (255 * keep / 255) as u8;
+    let corner = out.get_pixel(40, 2).0;
+    assert!(
+        corner[0].abs_diff(once) <= 2,
+        "outside should be dimmed once ({once}), got {corner:?}"
+    );
+}
+#[test]
+fn spotlight_edges_are_antialiased_and_annotations_stay_on_top() {
+    let bg = image::RgbaImage::from_pixel(80, 80, image::Rgba([255, 255, 255, 255]));
+    let mut doc = Doc::new(bg);
+    doc.annotations.push(Annotation::new(
+        1,
+        AnnotationKind::Spotlight,
+        vec![Pt::new(8.0, 8.0), Pt::new(48.0, 40.0)],
+    ));
+    let mut rect = Annotation::new(
+        2,
+        AnnotationKind::Rect,
+        vec![Pt::new(55.0, 55.0), Pt::new(72.0, 72.0)],
+    );
+    rect.filled = true;
+    rect.color = [255, 0, 0, 255];
+    doc.annotations.push(rect);
+    let out = crate::export::render(&doc);
+    // 圆角边缘有 0..1 覆盖率，出现过介于原白与全暗之间的像素。
+    let mut aa = false;
+    for y in 6..14 {
+        for x in 6..14 {
+            let v = out.get_pixel(x, y).0[0];
+            if (70..245).contains(&v) {
+                aa = true;
+            }
+        }
+    }
+    assert!(aa, "圆角边缘应有抗锯齿中间值");
+    // 聚光灯统一在底层：后加的红色矩形不应被压暗。
+    let on_top = out.get_pixel(60, 60).0;
+    assert!(on_top[0] > 240 && on_top[1] < 20, "annotation on top={on_top:?}");
+}

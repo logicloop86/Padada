@@ -4,8 +4,9 @@ use image::RgbaImage;
 use tiny_skia::Pixmap;
 
 use crate::document::Doc;
+use crate::AnnotationKind;
 
-use super::shapes::draw_annotation;
+use super::shapes::{draw_annotation, draw_spotlights};
 
 /// 主入口：输出最终图片。
 pub fn render(doc: &Doc) -> RgbaImage {
@@ -30,8 +31,16 @@ pub fn render_excluding(doc: &Doc, skip: &[u64]) -> RgbaImage {
         None => return (*doc.image).clone(),
     };
 
+    // 聚光灯统一在最底层：先一次性压暗所有洞，再画其它标注。
+    let spots: Vec<&crate::annotation::Annotation> = doc
+        .annotations
+        .iter()
+        .filter(|s| !skip.contains(&s.id))
+        .filter(|s| matches!(s.kind, AnnotationKind::Spotlight))
+        .collect();
+    draw_spotlights(&mut pixmap, &spots);
     for a in &doc.annotations {
-        if skip.contains(&a.id) {
+        if skip.contains(&a.id) || matches!(a.kind, AnnotationKind::Spotlight) {
             continue;
         }
         draw_annotation(&mut pixmap, a);

@@ -15,6 +15,7 @@ mod view;
 
 pub use annotation::{
     paint_annotation, paint_hover_frame, paint_selection_box, paint_selection_frame,
+    paint_spotlights,
     rotation_handle_geometry, selection_handles, tool_name, CanvasTexture,
 };
 pub use view::{show, toolbar_action};
