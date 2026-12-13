@@ -178,7 +178,7 @@ impl App {
             capture_pixels.map(|pixels| ImageMap::from_rect(full.translate(self.canvas_offset), pixels))
         });
         let drag_original = shifted_capture_map.and_then(|map| self.update_capture_drag(&ctx, map));
-        let (Some(tex_handle), Some((w, h))) = (
+        let (Some((tex_handle, uv)), Some((w, h))) = (
             self.preview_tex.clone(),
             self.doc.as_ref().map(|d| d.size()),
         ) else {
@@ -254,10 +254,7 @@ impl App {
             let selection = self.selection?;
             let original = drag_original?;
             let frozen = self.frozen_tex.as_ref()?;
-            let uv = egui::Rect::from_min_max(
-                pos2(selection.x / pixel_w as f32, selection.y / pixel_h as f32),
-                pos2(selection.right() / pixel_w as f32, selection.bottom() / pixel_h as f32),
-            );
+            let uv = padada_ui::map::selection_uv(selection, (pixel_w, pixel_h));
             let original_preview_rect = self.doc.as_ref()
                 .filter(|doc| !doc.annotations.is_empty())
                 .and(shifted_capture_map)
@@ -323,17 +320,7 @@ impl App {
             .map(|d| overlay_annotations(d, self.baked, &self.live_annotations))
             .unwrap_or_default();
         let view = EditorView {
-            texture: &tex_handle,
-            // 实时镜片采样预览纹理。拖动选区时画布换成冻结帧（capture_drag），
-            // 两者不是同一张图，此时宁可让镜片退回半透明底，也不采样错的内容。
-            canvas_texture: if drag_preview.is_some() {
-                None
-            } else {
-                Some(editor::CanvasTexture {
-                    id: tex_handle.id(),
-                    uv: egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                })
-            },
+            texture: editor::CanvasTexture { id: tex_handle.id(), uv },
             // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
             // 未选中标注时保留 8 手柄微调选区；拖动草稿或已松开时显示手柄。
             frame_editable: self.selected.is_none()

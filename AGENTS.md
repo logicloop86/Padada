@@ -95,6 +95,7 @@
 
   | 能力 | 唯一实现位置 |
   |---|---|
+  | Frozen selection UV | `padada_ui::map::selection_uv` |
   | GPU canvas | `padada-shell::gpu` |
   | Shared texture snapshot | `padada-render::TextureStore::snapshot` |
   | 点/矩形几何、归一化、手柄、裁剪 | `padada-core::geometry` |

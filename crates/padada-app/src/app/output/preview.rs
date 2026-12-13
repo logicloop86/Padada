@@ -1,0 +1,142 @@
+//! Editor texture ownership and preview rasterization.
+use super::App;
+use egui::Context;
+use padada_core::export;
+use padada_ui::tex;
+use std::borrow::Cow;
+
+/// 预览纹理的硬上限（宽度）。
+///
+/// 这里**不再按核心数降档**：上限原来写 2200/1600，结果 3072×1920 的整屏选区
+/// 被烘成 2200 宽再拉回 3072 显示，整幅画面糊成一片（用户 2026-12-10 报的
+/// 「截图过后整体变模糊」）。烘焙本来就推迟到空闲 150ms，1:1 只会让那次烘焙
+/// 慢几十毫秒，换来的是像素级清晰。
+///
+/// 上限只用来兜住「放大到离谱」的情况（比如缩放到 4 倍，显示宽 12000）。
+fn preview_max_w() -> u32 {
+    4096
+}
+
+pub(crate) fn vector_shape_preview(doc: &padada_core::Doc) -> bool {
+    use padada_core::AnnotationKind::{Arrow, Ellipse, Line, Pen, Rect};
+    // Keep short strokes on the existing live overlay. Cap work per frame
+    // for long freehand sessions and retain baked rendering for pixel effects.
+    let mut remaining = 256usize;
+    doc.annotations.iter().all(|a| match a.kind {
+        Rect | Ellipse | Line | Arrow => true,
+        Pen if !a.sketch && a.points.len() <= remaining => {
+            remaining -= a.points.len();
+            true
+        }
+        _ => false,
+    })
+}
+
+impl App {
+    /// 标注变更后重建预览纹理。
+    pub(crate) fn rebuild_preview(&mut self, ctx: &Context) {
+        self.prepare_preview(ctx, None);
+    }
+
+    // Only the caller that just cropped this exact frozen frame can opt in.
+    // An undo, rotation or history restore can have identical bounds but different pixels.
+    pub(crate) fn preview_from_capture(&mut self, ctx: &Context) {
+        let shared = (|| {
+            let doc = self.doc.as_ref()?;
+            let tex = self.frozen_tex.as_ref()?;
+            let pixels = self.capture_pixels?;
+            let sel = self.selection?;
+            let (w, h) = doc.size();
+            if tex.size() != [pixels.0 as usize, pixels.1 as usize] {
+                return None;
+            }
+            let src = padada_core::Rect::new(
+                sel.x.round().max(0.0),
+                sel.y.round().max(0.0),
+                w as f32,
+                h as f32,
+            );
+            if src.right() > pixels.0 as f32 || src.bottom() > pixels.1 as f32 {
+                return None;
+            }
+            Some((tex.clone(), padada_ui::map::selection_uv(src, pixels)))
+        })();
+        self.prepare_preview(ctx, shared);
+    }
+
+    fn prepare_preview(
+        &mut self,
+        ctx: &Context,
+        shared: Option<(egui::TextureHandle, egui::Rect)>,
+    ) {
+        let Some(doc) = &self.doc else { return };
+        let base_only = vector_shape_preview(doc);
+        // 正在拖动的那一组标注由 UI 矢量叠加绘制，烘进纹理只会留下旧位置的残影。
+        let live = &self.live_annotations;
+        let shared = shared.filter(|_| base_only);
+        self.preview_tex = shared.or_else(|| {
+            let img = if base_only {
+                Cow::Borrowed(doc.image.as_ref())
+            } else if live.is_empty() {
+                Cow::Owned(export::render(doc))
+            } else {
+                Cow::Owned(export::render_excluding(doc, live))
+            };
+            // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
+            // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
+            let fitted: std::borrow::Cow<'_, image::RgbaImage> = match self.last_image_px {
+                Some((w0, h0)) if w0 > 0 && h0 > 0 => {
+                    // 放大后显示尺寸可能到 4K 甚至更大：烘焙纹理要封顶，
+                    // 否则每落一笔都要缩放+上传几十 MB，快速连画直接丢笔。
+                    // 封顶后放大时走纹理缩放（略软），但落笔永远不卡。
+                    let max_w = preview_max_w();
+                    let (mut w, mut h) = (w0, h0);
+                    if w > max_w {
+                        h = ((h as u64 * max_w as u64) / w as u64).max(1) as u32;
+                        w = max_w;
+                    }
+                    // 目标尺寸与来源一致时直接复用，省一次整图拷贝（4K 24MB）。
+                    //
+                    // 8px 量化是「向上取整到 8 的倍数」，所以目标天生可能比原图多 0..7px：
+                    // 2937×1652 会算成 2944×1656。为这几像素做整图 Triangle 重采样
+                    // 实测要 130ms+（3072×1920 上采样甚至 1s），而显示侧本来就是
+                    // LINEAR 采样，差 8px 以内肉眼不可分 —— 直接复用原图，
+                    // 否则每次松手/落笔都要白卡一百多毫秒。
+                    let close_to_native =
+                        w.abs_diff(img.width()) <= 8 && h.abs_diff(img.height()) <= 8;
+                    if (w == img.width() && h == img.height()) || close_to_native {
+                        img
+                    } else {
+                        std::borrow::Cow::Owned(image::imageops::resize(
+                            img.as_ref(),
+                            w,
+                            h,
+                            image::imageops::FilterType::Triangle,
+                        ))
+                    }
+                }
+                _ => tex::fit_width(&img, preview_max_w()),
+            };
+            // 烘焙产物本来就是「预乘/不透明」的 image（export::render 出自 tiny-skia），
+            // 走 upload_owned 把像素缓冲直接交给 egui，省掉一次整图拷贝和转换（5-10ms）。
+            let handle = match fitted {
+                Cow::Owned(img) => {
+                    tex::upload_owned(ctx, "preview", img, egui::TextureOptions::LINEAR)
+                }
+                Cow::Borrowed(img) => tex::upload(ctx, "preview", img),
+            };
+            Some((
+                handle,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            ))
+        });
+        self.preview_base = if base_only {
+            std::sync::Arc::downgrade(&doc.image)
+        } else {
+            Default::default()
+        };
+        self.baked = if base_only { 0 } else { doc.annotations.len() };
+        self.preview_dirty = false;
+        self.live_bake_pending = false;
+    }
+}

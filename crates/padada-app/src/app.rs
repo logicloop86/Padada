@@ -109,7 +109,7 @@ pub struct App {
     // 编辑态
     pub(crate) doc: Option<Doc>,
     pub(crate) preview_base: std::sync::Weak<image::RgbaImage>,
-    pub(crate) preview_tex: Option<TextureHandle>,
+    pub(crate) preview_tex: Option<(TextureHandle, egui::Rect)>,
     pub(crate) preview_dirty: bool,
     /// 正在拖动/变换、由矢量叠加实时绘制的标注 id。
     ///

@@ -61,7 +61,6 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             .drag_started_by(egui::PointerButton::Primary);
     }
 
-    let full_uv = ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     // D19：缩放 <100% 时画布外统一压暗，别露出 window_bg 让人误认成桌面。
     if image_rect.width() < full.width() - 2.0 || image_rect.height() < full.height() - 2.0 {
         painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
@@ -70,11 +69,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         painter.image(drag.frozen.id(), image_rect, drag.uv, Color32::WHITE);
         if let Some(original) = drag.original_preview_rect {
             painter.with_clip_rect(image_rect).image(
-                view.texture.id(), original, full_uv, Color32::WHITE,
+                view.texture.id, original, view.texture.uv, Color32::WHITE,
             );
         }
     } else {
-        painter.image(view.texture.id(), image_rect, full_uv, Color32::WHITE);
+        painter.image(view.texture.id, image_rect, view.texture.uv, Color32::WHITE);
     }
     if view.preferred_rect.is_some() {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
@@ -114,7 +113,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     // ---------- 草稿标注 ----------
     // 放大镜的实时镜片采样这张画布纹理；其余标注忽略它。
-    let canvas = view.canvas_texture;
+    let canvas = view.capture_drag.is_none().then_some(view.texture);
     let annotation_painter = painter.with_clip_rect(image_rect);
     // 聚光灯单独合成：所有洞共用一张暗化层，避免多个聚光灯 alpha 叠加成全黑。
     let mut spotlights: Vec<&padada_core::Annotation> = view
