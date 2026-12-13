@@ -5,6 +5,19 @@ use padada_core::export;
 use padada_ui::tex;
 use std::borrow::Cow;
 
+/// `last_image_px` 只对“算它时的那张底图”有效；换图/裁剪/旋转/撤销换图后
+/// 旧尺寸不能拿去重采样新图。
+fn bake_target_for(
+    target: Option<(u32, u32)>,
+    source: &std::sync::Weak<image::RgbaImage>,
+    image: &std::sync::Arc<image::RgbaImage>,
+) -> Option<(u32, u32)> {
+    match source.upgrade() {
+        Some(src) if std::sync::Arc::ptr_eq(&src, image) => target,
+        _ => None,
+    }
+}
+
 /// 预览纹理的硬上限（宽度）。
 ///
 /// 这里**不再按核心数降档**：上限原来写 2200/1600，结果 3072×1920 的整屏选区
@@ -70,6 +83,8 @@ impl App {
         shared: Option<(egui::TextureHandle, egui::Rect)>,
     ) {
         let Some(doc) = &self.doc else { return };
+        let bake_target =
+            bake_target_for(self.last_image_px, &self.preview_target_src, &doc.image);
         let base_only = vector_shape_preview(doc);
         // 正在拖动的那一组标注由 UI 矢量叠加绘制，烘进纹理只会留下旧位置的残影。
         let live = &self.live_annotations;
@@ -84,7 +99,7 @@ impl App {
             };
             // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
             // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
-            let fitted: std::borrow::Cow<'_, image::RgbaImage> = match self.last_image_px {
+            let fitted: std::borrow::Cow<'_, image::RgbaImage> = match bake_target {
                 Some((w0, h0)) if w0 > 0 && h0 > 0 => {
                     // 放大后显示尺寸可能到 4K 甚至更大：烘焙纹理要封顶，
                     // 否则每落一笔都要缩放+上传几十 MB，快速连画直接丢笔。
@@ -138,5 +153,23 @@ impl App {
         self.baked = if base_only { 0 } else { doc.annotations.len() };
         self.preview_dirty = false;
         self.live_bake_pending = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bake_target_for;
+
+    #[test]
+    fn stale_preview_target_is_ignored_after_base_replaced() {
+        let first = std::sync::Arc::new(image::RgbaImage::new(2, 2));
+        let source = std::sync::Arc::downgrade(&first);
+        assert_eq!(bake_target_for(Some((99, 99)), &source, &first), Some((99, 99)));
+        let second = std::sync::Arc::new(image::RgbaImage::new(2, 2));
+        assert_eq!(bake_target_for(Some((99, 99)), &source, &second), None);
+        assert_eq!(
+            bake_target_for(Some((99, 99)), &std::sync::Weak::new(), &second),
+            None
+        );
     }
 }

@@ -278,6 +278,9 @@ pub struct App {
     pub(crate) preview_last: std::time::Instant,
     /// 画布显示的物理像素尺寸（按 8px 量化），预览按它烘焙以命中 1:1 直拷。
     pub(crate) last_image_px: Option<(u32, u32)>,
+    /// `last_image_px` 是为哪张底图算的。换图/裁剪/旋转/撤销换图后自动失效，
+    /// 不依赖各入口手动复位。
+    pub(crate) preview_target_src: std::sync::Weak<image::RgbaImage>,
     /// 预览纹理里已烘焙的标注数量（之后的用矢量叠加，不等导出）。
     pub(crate) baked: usize,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
@@ -576,6 +579,7 @@ impl App {
             scroll_preview_at: std::time::Instant::now(),
             preview_last: std::time::Instant::now(),
             last_image_px: None,
+            preview_target_src: std::sync::Weak::new(),
             baked: 0,
             recorder: None,
             gif: None,
