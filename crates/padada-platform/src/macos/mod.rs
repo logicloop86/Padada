@@ -23,6 +23,7 @@ mod pointer;
 mod record;
 pub(crate) mod record_frame;
 mod shell;
+pub(crate) mod update;
 mod window_pin;
 mod pin_drag;
 mod tray;

@@ -13,6 +13,7 @@ pub(crate) mod clipboard_watch;
 mod screen;
 mod ocr_cloud;
 mod translate;
+pub(crate) mod update;
 mod upload;
 // 窗口枚举只在非 Windows 走 xcap：Windows 的 xcap 枚举不到 Chrome /
 // 资源管理器 / 系统设置（见 `win/window.rs` 的说明），那一端改用原生实现。

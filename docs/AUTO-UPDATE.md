@@ -26,13 +26,49 @@
 - `urls` 按顺序尝试；客户端还会按「更新源」设置重排 feed：Auto 按界面语言选择一个起始源
   （内部启发式，UI 不展示地区字样），失败逐个回退。
 
+### macOS 资产
+
+macOS 使用同一份清单与同一套 ed25519 验签，只新增资产键：
+
+```json
+"macos-x86_64": {
+  "urls": [".../padada-0.2.0-macos-x86_64.zip"],
+  "sha256": "<64 hex>",
+  "size": 12345678
+}
+```
+
+- 资产键：`macos-x86_64`、`macos-arm64`、`macos-universal`（后两者已预留）。
+- 客户端按 `std::env::consts::{OS, ARCH}` 选择：arm64 先找 `macos-arm64`，
+  Intel 先找 `macos-x86_64`，都没有时回退 `macos-universal`；一个都没有就报
+  「清单没有 macos-x86_64 资产」，不会静默跳过。
+- `urls` 指向 `.zip` 或 `.dmg` 均可：zip 用 `ditto` 解压，dmg 用 `hdiutil` 挂载。
+- Windows 的 `windows-x64` 选择逻辑未改动。
+
 ## 发布流程
+
+### Windows
 
 1. `cargo build --release -p padada-app --locked`
 2. `tools/release.ps1 -Version 0.1.1 -GiteeAssetUrl ... -GitHubAssetUrl ... -Notes "..."`
    —— 内部调用 `tools/package.ps1 -NoOpen`，生成 zip/SHA256 并写 `updates/latest.json`。
 3. 把 zip 上传到 GitHub Release 和 Gitee Release（Actions 的 gitee-sync 会同步 Releases）。
 4. 提交 `updates/latest.json` 并推送 GitHub；Gitee 镜像同步后，国内用户即可收到更新。
+
+### macOS
+
+```bash
+bash tools/release-macos.sh \
+  --version 0.2.0 \
+  --gitee-url  https://gitee.com/<owner>/<repo>/releases/download/v0.2.0/padada-0.2.0-macos-x86_64.zip \
+  --github-url https://github.com/<owner>/<repo>/releases/download/v0.2.0/padada-0.2.0-macos-x86_64.zip \
+  --signing-key /path/to/padada-update-ed25519.pem \
+  --notes "..." [--format zip|dmg] [--arch x86_64|arm64|universal] [--no-build]
+```
+
+- 默认调用 `tools/package-macos.sh` 产出 `.app` / zip / dmg，计算 SHA256 + size，
+  **合并**已有 `assets`（不会删掉 `windows-x64`），再调 `sign_update.py` 重新签名。
+- 字段与 Windows 完全一致：`urls`、`sha256`、`size`。
 
 ## 客户端行为
 
