@@ -254,6 +254,9 @@ pub struct Settings {
     /// 不能靠结构体的 `#[serde(default)]`：那会填 `Settings::default()`，而默认值已经是迁过的 1。
     #[serde(default = "toolbar_rev_unset")]
     pub toolbar_rev: u32,
+    /// 快捷键默认值迁移代次。0 = 旧配置，需要把 copy 的旧默认 double:meta 清掉。
+    #[serde(default)]
+    pub shortcuts_rev: u32,
     /// 编辑器工具快捷键覆盖：工具 id → 绑定文本（"" = 显式无绑定，缺项 = 用默认）
     #[serde(default)]
     pub tool_shortcuts: std::collections::BTreeMap<String, String>,
@@ -345,6 +348,7 @@ impl Default for Settings {
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
             toolbar_rev: 6,
+            shortcuts_rev: 1,
             tool_shortcuts: std::collections::BTreeMap::new(),
             countdown_secs: 3,
             window_shadow: true,
@@ -453,12 +457,64 @@ impl Settings {
         for (id, trigger) in crate::shortcut::default_bindings() {
             self.shortcuts.entry(id).or_insert(trigger);
         }
+        // 一次性迁移：旧版 copy 默认也是 double:meta，双击 Ctrl 会同时 copy。
+        // 只清理仍是旧默认值的 copy；用户自定义键或已改过的配置不动。
+        if self.shortcuts_rev < 1 {
+            let copy_id = crate::shortcut::Action::CopyToClipboard.id();
+            if self
+                .shortcuts
+                .get(copy_id)
+                .is_some_and(|v| v == "double:meta")
+            {
+                self.shortcuts.insert(copy_id.to_owned(), String::new());
+            }
+            self.shortcuts_rev = 1;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_default_unbinds_once_without_touching_custom_bindings() -> serde_json::Result<()> {
+        use crate::shortcut::Action;
+        let mut old: Settings = serde_json::from_value(serde_json::json!({
+            "shortcuts": {
+                "capture": "f1",
+                "copy_to_clipboard": "double:meta"
+            }
+        }))?;
+        old.clamp();
+        assert_eq!(old.shortcuts.get("capture").map(String::as_str), Some("f1"));
+        assert_eq!(
+            old.shortcuts.get(Action::CopyToClipboard.id()).map(String::as_str),
+            Some("")
+        );
+        assert_eq!(old.shortcuts_rev, 1);
+
+        let mut custom: Settings = serde_json::from_value(serde_json::json!({
+            "shortcuts": { "copy_to_clipboard": "ctrl+c" }
+        }))?;
+        custom.clamp();
+        assert_eq!(
+            custom.shortcuts.get(Action::CopyToClipboard.id()).map(String::as_str),
+            Some("ctrl+c")
+        );
+
+        // 迁移只做一次：之后用户自己再绑 double:meta 不被清。
+        let mut later: Settings = serde_json::from_value(serde_json::json!({
+            "shortcuts_rev": 1,
+            "shortcuts": { "copy_to_clipboard": "double:meta" }
+        }))?;
+        later.clamp();
+        assert_eq!(
+            later.shortcuts.get(Action::CopyToClipboard.id()).map(String::as_str),
+            Some("double:meta")
+        );
+        Ok(())
+    }
 
     #[test]
     fn legacy_manual_values_migrate_to_format_plus_ask() -> serde_json::Result<()> {

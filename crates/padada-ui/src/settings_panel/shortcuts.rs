@@ -204,12 +204,14 @@ mod tests {
     #[test]
     fn default_bindings_do_not_conflict_across_scopes() {
         let users = conflicts(&Settings::default());
-        // 截图（全局）与编辑器内复制都用 double:meta，但作用域不同，不算冲突。
+        // 截图（全局）独占 double:meta；复制默认不再绑定，所以编辑器作用域
+        // 不应再出现 CopyToClipboard。作用域隔离仍由其余默认键覆盖。
         let dbl = Trigger::DoubleMod(padada_core::shortcut::MOD_META).to_id();
         let global = users.get(&(dbl.clone(), true)).cloned().unwrap_or_default();
         let editor = users.get(&(dbl, false)).cloned().unwrap_or_default();
         assert!(global.contains(&Action::Capture));
-        assert!(editor.contains(&Action::CopyToClipboard));
+        assert!(!global.contains(&Action::CopyToClipboard));
+        assert!(!editor.contains(&Action::CopyToClipboard));
         assert!(global.iter().all(|a| a.is_global()));
         assert!(editor.iter().all(|a| !a.is_global()));
     }
