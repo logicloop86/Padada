@@ -6,7 +6,7 @@
 mod drag;
 mod press;
 
-use padada_core::{geometry, AnnotationKind, Rect, Tool};
+use padada_core::{crop_to_doc, geometry, AnnotationKind, Pt, Rect, Tool};
 use padada_platform::clipboard;
 use padada_ui::editor::EditorFrame;
 use padada_ui::map::ImageMap;
@@ -15,6 +15,16 @@ use egui::Context;
 
 use super::TextEditor;
 use crate::app::{App, Drag};
+
+/// 编辑态手柄把「相对当前文档」的裁剪矩形换算回冻结帧绝对坐标。
+/// 向外可扩到整屏，向内只缩；超出冻结帧的部分钳掉。
+fn frame_crop_abs(old_sel: Rect, crop: Rect, frozen: (u32, u32)) -> Rect {
+    let x = (old_sel.x + crop.x).max(0.0);
+    let y = (old_sel.y + crop.y).max(0.0);
+    let right = (old_sel.x + crop.x + crop.w).min(frozen.0 as f32);
+    let bottom = (old_sel.y + crop.y + crop.h).min(frozen.1 as f32);
+    Rect::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
+}
 
 impl App {
     /// 编辑态选区微调：返回 true 表示本帧输入已被手柄消费。
@@ -66,7 +76,12 @@ impl App {
             return true;
         };
         let (dw, dh) = doc.size();
-        let bounds = Rect::new(0.0, 0.0, dw as f32, dh as f32);
+        let sel_origin = self.selection.map(|s| Pt::new(s.x, s.y)).unwrap_or(Pt::new(0.0, 0.0));
+        let bounds = if self.frozen.is_some() {
+            Rect::new(-sel_origin.x, -sel_origin.y, self.frozen_w(), self.frozen_h())
+        } else {
+            Rect::new(0.0, 0.0, dw as f32, dh as f32)
+        };
         if let Some(p) = pointer {
             let ip = map.to_image(p);
             if let Some(next) = geometry::resize_by_handle(original, handle, ip, bounds, None) {
@@ -77,8 +92,45 @@ impl App {
             self.drag = Drag::None;
             if let Some(crop) = self.frame_crop.take() {
                 if crop.w >= 2.0 && crop.h >= 2.0 {
-                    if let Some(doc) = self.doc.as_mut() {
+                    let old_sel = self
+                        .selection
+                        .unwrap_or(Rect::new(0.0, 0.0, dw as f32, dh as f32));
+                    if let Some(frozen) = self.frozen.clone() {
+                        // 手柄坐标是相对当前文档的；换回整屏绝对坐标后从冻结帧
+                        // 重新裁剪，向外扩才有像素可拿，向内缩也不会把旧图放大。
+                        let abs = frame_crop_abs(
+                            old_sel,
+                            crop,
+                            (frozen.width(), frozen.height()),
+                        );
+                        if abs.w >= 2.0 && abs.h >= 2.0 {
+                            if let Some(new_doc) = crop_to_doc(&frozen, Pt::new(0.0, 0.0), abs) {
+                                if let Some(doc) = self.doc.as_mut() {
+                                    doc.resize_image(
+                                        (*new_doc.image).clone(),
+                                        old_sel.x - abs.x,
+                                        old_sel.y - abs.y,
+                                    );
+                                }
+                                self.selection = Some(abs);
+                            }
+                        }
+                    } else if let Some(doc) = self.doc.as_mut() {
                         doc.crop(crop);
+                        self.selection = Some(Rect::new(
+                            0.0,
+                            0.0,
+                            doc.image.width() as f32,
+                            doc.image.height() as f32,
+                        ));
+                    }
+                    if let (Some(sel), Some(doc)) = (self.selection, self.doc.as_ref()) {
+                        self.debug_log(&format!(
+                            "frame crop sel={:?} doc={}x{}",
+                            sel,
+                            doc.image.width(),
+                            doc.image.height()
+                        ));
                     }
                     self.selected = None;
                     self.active_id = None;
@@ -332,4 +384,23 @@ pub(super) struct DragOutcome {
     live_begin: Option<Vec<u64>>,
     dirty: bool,
     sample: Option<[u8; 3]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_crop_expands_and_shrinks_in_absolute_coords() {
+        let old = Rect::new(100.0, 120.0, 200.0, 160.0);
+        // 相对文档往外扩 50：绝对选区一起扩，不缩画面。
+        let grow = frame_crop_abs(old, Rect::new(-50.0, -20.0, 300.0, 200.0), (1536, 960));
+        assert_eq!(grow, Rect::new(50.0, 100.0, 300.0, 200.0));
+        // 往内缩 30：只改选区尺寸，原点跟着走。
+        let shrink = frame_crop_abs(old, Rect::new(30.0, 20.0, 140.0, 100.0), (1536, 960));
+        assert_eq!(shrink, Rect::new(130.0, 140.0, 140.0, 100.0));
+        // 超出冻结帧被钳制。
+        let clamp = frame_crop_abs(old, Rect::new(150.0, 100.0, 300.0, 300.0), (400, 400));
+        assert_eq!(clamp, Rect::new(250.0, 220.0, 150.0, 180.0));
+    }
 }

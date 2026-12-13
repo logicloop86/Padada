@@ -123,6 +123,15 @@ impl Doc {
         self.commit_image(beautified);
     }
 
+    /// 编辑态选区重裁：换底图并平移标注，但保留撤销/重做历史
+    /// （`replace_image` 会清空栈，只适合旋转这种不跨坐标系的操作）。
+    pub fn resize_image(&mut self, new_image: RgbaImage, dx: f32, dy: f32) {
+        self.commit_image(new_image);
+        for a in &mut self.annotations {
+            a.translate(dx, dy);
+        }
+    }
+
     /// 把旧图移进撤销栈、换上新图（唯一入口）。
     fn commit_image(&mut self, new_image: RgbaImage) {
         let old = std::mem::replace(&mut self.image, std::sync::Arc::new(new_image));
@@ -554,5 +563,28 @@ mod tests {
         assert!((a.points[0].y - 1.0).abs() < 1e-4);
         assert!((a.points[1].x - 0.5).abs() < 1e-4);
         assert!((a.points[1].y - 3.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn resize_image_keeps_undo_history_and_restores_before_crop() {
+        let mut doc = Doc::new(RgbaImage::new(10, 8));
+        doc.create(
+            Tool::Rect,
+            vec![Pt::new(2.0, 3.0), Pt::new(6.0, 7.0)],
+            [255, 0, 0, 255],
+            2.0,
+            20.0,
+        )
+        .unwrap();
+        doc.snapshot(); // 模拟之前已有编辑历史
+        doc.resize_image(RgbaImage::new(5, 4), -2.0, -1.0);
+        assert_eq!(doc.size(), (5, 4));
+        assert_eq!(doc.annotations[0].points[0], Pt::new(0.0, 2.0));
+        assert!(doc.can_undo());
+        assert!(doc.undo());
+        assert_eq!(doc.size(), (10, 8));
+        assert_eq!(doc.annotations[0].points[0], Pt::new(2.0, 3.0));
+        assert!(doc.redo());
+        assert_eq!(doc.size(), (5, 4));
     }
 }
