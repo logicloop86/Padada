@@ -4,6 +4,50 @@ use std::time::{Duration, Instant};
 
 use super::App;
 
+/// Toast 正文最大行数；超出时按真实排版二分截断并补省略号（见 `truncate_to_rows`）。
+const TOAST_MAX_ROWS: usize = 3;
+/// 每行行高（13pt，约 1.54x）。
+const TOAST_LINE_H: f32 = 20.0;
+/// 上下内边距之和：1 行 44 / 2 行 64 / 3 行 84。
+const TOAST_V_PAD: f32 = 24.0;
+
+/// 把一段文字截到至多 `max_rows` 行，超出部分用省略号收尾。
+///
+/// 旧实现只按 `chars * max_rows / total_rows` 截一次，遇到 CJK 折行、标点悬挂
+/// 或省略号本身占位时仍会剩 4–5 行；而高度又被 `clamp(1, 3)` 锁死，最后两行
+/// 直接被裁掉。这里用**真实排版行数**做二分查找，保证最终的 `galley` 一定
+/// ≤ `max_rows`，高度可按 `galley.size().y` 精确给出。
+fn truncate_to_rows(text: &str, max_rows: usize, rows_of: impl Fn(&str) -> usize) -> String {
+    if rows_of(text) <= max_rows {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let make = |keep: usize| {
+        let mut s: String = chars[..keep].iter().collect();
+        s.push('…');
+        s
+    };
+    // 行数随保留字数单调不减，可以二分找「最大仍 ≤ max_rows 的保留数」，
+    // 避免逐字回退时对长文本做上百次排版。
+    if chars.len() <= 1 || rows_of(&make(0)) > max_rows {
+        return "…".to_owned();
+    }
+    let (mut lo, mut hi, mut best) = (0usize, chars.len() - 1, 0usize);
+    while lo <= hi {
+        let mid = (lo + hi) / 2;
+        if rows_of(&make(mid)) <= max_rows {
+            best = mid;
+            lo = mid + 1;
+        } else {
+            if mid == 0 {
+                break;
+            }
+            hi = mid - 1;
+        }
+    }
+    make(best)
+}
+
 /// 0 info / 1 success / 2 warning / 3 error；返回级别与展示时长。
 fn toast_level(msg: &str) -> (u8, u64) {
     let lower = msg.to_lowercase();
@@ -105,21 +149,31 @@ impl App {
                 egui::TextFormat {
                     font_id: font.clone(),
                     color: egui::Color32::WHITE,
-                    line_height: Some(20.0),
+                    line_height: Some(TOAST_LINE_H),
                     ..Default::default()
                 },
             );
             job
         };
-        let mut body = text.clone();
-        let mut galley = ctx.fonts_mut(|f| f.layout_job(job(&body)));
-        if galley.rows.len() > 3 {
-            let keep = (body.chars().count() * 3 / galley.rows.len()).saturating_sub(1);
-            body = body.chars().take(keep).collect::<String>() + "…";
-            galley = ctx.fonts_mut(|f| f.layout_job(job(&body)));
-        }
-        let lines = galley.rows.len().clamp(1, 3);
-        let h = 24.0 + 20.0 * lines as f32;
+        // 截断到 ≤3 行：`chars*3/rows` 单次估算在 CJK 折行时仍会剩 4–5 行，
+        // 再被旧的高度 clamp 裁掉。这里以真实 galley.rows 为准（二分）。
+        //
+        // 结果按「文本 + 宽度」缓存到 ctx：viewport 每帧都会进来，不能每帧重排。
+        let fit_key = egui::Id::unique(("padada-toast-fit", &text, max_text_w as i32));
+        let cached = ctx.data(|d| d.get_temp::<String>(fit_key));
+        let body = match cached {
+            Some(b) => b,
+            None => {
+                let b = truncate_to_rows(&text, TOAST_MAX_ROWS, |s| {
+                    ctx.fonts_mut(|f| f.layout_job(job(s)).rows.len())
+                });
+                ctx.data_mut(|d| d.insert_temp(fit_key, b.clone()));
+                b
+            }
+        };
+        let galley = ctx.fonts_mut(|f| f.layout_job(job(&body)));
+        // 高度按**最终** galley 给：1 行 44 / 2 行 64 / 3 行 84，上下留白恒定 24。
+        let h = TOAST_V_PAD + galley.size().y.max(TOAST_LINE_H);
         let job_for_paint = job(&body);
         let level = self.toast_view_level;
         // 主屏 bounds 含任务栏；再抬 96pt，避免提示压在任务栏上。
@@ -146,9 +200,14 @@ impl App {
                         egui::Stroke::new(1.0, egui::Color32::from_white_alpha(38)),
                         egui::StrokeKind::Inside,
                     );
+                    // 文字块整体在胶囊里竖直居中；图标与**首行文字中线**对齐，
+                    // 多行时不会浮在两行缝隙里（审计 P0-1 建议）。
+                    let galley = painter.layout_job(job_for_paint.clone());
+                    let text_top = rect.center().y - galley.size().y / 2.0;
+                    let first_line_cy = text_top + TOAST_LINE_H / 2.0;
                     // 14pt 语义图标：成功绿勾 / 信息蓝 i / 警告琥珀 ! / 错误红 ×。
                     let ic = egui::Rect::from_center_size(
-                        egui::pos2(rect.min.x + 24.0, rect.center().y),
+                        egui::pos2(rect.min.x + 24.0, first_line_cy),
                         egui::vec2(16.0, 16.0),
                     );
                     let color = match level {
@@ -182,9 +241,8 @@ impl App {
                             painter.circle_filled(egui::pos2(ic.center().x, ic.bottom() - 2.0), 1.0, color);
                         }
                     }
-                    let galley = painter.layout_job(job_for_paint.clone());
                     painter.galley(
-                        egui::pos2(rect.min.x + 44.0, rect.center().y - galley.size().y / 2.0),
+                        egui::pos2(rect.min.x + 44.0, text_top),
                         galley,
                         egui::Color32::WHITE,
                     );
@@ -201,7 +259,37 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::toast_level;
+    use super::{toast_level, truncate_to_rows};
+
+    /// 假排版：每 10 个字符算一行（含省略号），用于验证截断不变式。
+    fn fake_rows(s: &str) -> usize {
+        s.chars().count().div_ceil(10)
+    }
+
+    #[test]
+    fn truncate_keeps_short_text_verbatim() {
+        assert_eq!(truncate_to_rows("已复制", 3, fake_rows), "已复制");
+        // 恰好 3 行（30 字）不截断。
+        let three = "a".repeat(30);
+        assert_eq!(truncate_to_rows(&three, 3, fake_rows), three);
+    }
+
+    #[test]
+    fn truncate_never_exceeds_max_rows_and_ends_with_ellipsis() {
+        for n in [31usize, 45, 120] {
+            let long = "中".repeat(n);
+            let out = truncate_to_rows(&long, 3, fake_rows);
+            assert!(fake_rows(&out) <= 3, "{n} 字截断后仍 {} 行", fake_rows(&out));
+            assert!(out.ends_with('…'), "{n} 字截断后缺省略号：{out}");
+        }
+    }
+
+    #[test]
+    fn truncate_handles_empty_and_single_char() {
+        assert_eq!(truncate_to_rows("", 3, fake_rows), "");
+        assert_eq!(truncate_to_rows("x", 3, fake_rows), "x");
+    }
+
 
     #[test]
     fn toast_levels_cover_zh_and_en() {

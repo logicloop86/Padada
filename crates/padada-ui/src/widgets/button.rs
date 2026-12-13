@@ -3,7 +3,7 @@
 //! 页面只允许调用这里，不许再自己 `allocate` + `rect_filled` 画按钮；
 //! 旧页面里的 `wide_button` / `chip_button` 也复用同一份绘制核。
 
-use egui::{vec2, Response, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Rect, Response, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 
@@ -197,6 +197,73 @@ pub fn colors(
     }
 }
 
+/// 分段控件的几何（**唯一实现**，绘制与命中共用）。
+///
+/// 外槽是一个圆角底，选中滑块在内缩 `inset` 的矩形里，**不贴槽底**；
+/// 三段宽度由各自文字宽 + 左右内边距算出。
+pub fn segment_rects(slot: Rect, widths: &[f32], inset: f32) -> Vec<Rect> {
+    let mut x = slot.min.x + inset;
+    widths
+        .iter()
+        .map(|w| {
+            let r = Rect::from_min_size(
+                pos2(x, slot.min.y + inset),
+                vec2(*w, (slot.height() - inset * 2.0).max(1.0)),
+            );
+            x += *w;
+            r
+        })
+        .collect()
+}
+
+/// 分段选择控件（如外观主题「深色 / 浅色 / 跟随系统」）。
+///
+/// 旧实现把三个 `Ghost/Primary` 按钮直接排在行里：没有统一槽底，浅色未选中段
+/// 与卡片同色、边界发平，选中块贴住行底。这里用一段圆角槽底 + 内缩 2pt 的
+/// 强调色滑块，高度 32pt。返回被点击的索引。
+pub fn segmented(ui: &mut Ui, id: &str, labels: &[&str], selected: usize) -> Option<usize> {
+    let font = theme::text_sub();
+    let pad_x = 12.0;
+    let inset = 2.0;
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|l| {
+            let tw = ui.fonts_mut(|f| {
+                f.layout_no_wrap((*l).to_owned(), font.clone(), theme::text())
+                    .size()
+                    .x
+            });
+            (tw + pad_x * 2.0).max(48.0)
+        })
+        .collect();
+    let total_w: f32 = widths.iter().sum::<f32>() + inset * 2.0;
+    let (slot, _) = ui.allocate_exact_size(vec2(total_w, 32.0), Sense::hover());
+    let p = ui.painter().clone();
+    p.rect_filled(slot, cr(crate::layout::grid::RADIUS_SM), theme::control_bg());
+    let rects = segment_rects(slot, &widths, inset);
+    let mut clicked = None;
+    for (i, (seg, label)) in rects.iter().zip(labels).enumerate() {
+        let resp = ui.interact(
+            *seg,
+            ui.scope_id().with((id, i)),
+            Sense::click(),
+        ).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if i == selected {
+            p.rect_filled(*seg, cr(4), theme::accent());
+            text_ink_centered(&p, *seg, label, font.clone(), theme::text_on_accent(), seg.width());
+        } else {
+            if resp.hovered() {
+                p.rect_filled(*seg, cr(4), theme::tile_hover());
+            }
+            text_ink_centered(&p, *seg, label, font.clone(), theme::text_secondary(), seg.width());
+        }
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+    }
+    clicked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +289,21 @@ mod tests {
         }
         let (bg, _, _) = colors(ButtonVariant::Ghost, ButtonState::Disabled);
         assert!(bg.is_some(), "规范要求禁用态保留轻底，Ghost 也不能隐形");
+    }
+
+    #[test]
+    fn segmented_pill_is_inset_and_does_not_touch_slot_bottom() {
+        let slot = Rect::from_min_size(pos2(10.0, 20.0), vec2(200.0, 32.0));
+        let rects = segment_rects(slot, &[50.0, 50.0, 76.0], 2.0);
+        assert_eq!(rects.len(), 3);
+        for r in &rects {
+            assert!(slot.contains_rect(*r), "分段不能越出槽底");
+            assert!((r.top() - (slot.top() + 2.0)).abs() < 0.001);
+            assert!((r.bottom() - (slot.bottom() - 2.0)).abs() < 0.001, "选中块不贴槽底");
+        }
+        // 三段首尾相接、不重叠。
+        assert!((rects[1].left() - rects[0].right()).abs() < 0.001);
+        assert!((rects[2].left() - rects[1].right()).abs() < 0.001);
     }
 
     #[test]

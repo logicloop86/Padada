@@ -10,9 +10,9 @@ use crate::layout::content::{
 };
 use crate::layout::grid;
 use crate::layout::side::{
-    BOTTOM as SIDE_BOTTOM, DOT_D, DOT_LEFT, DOT_STEP, GROUP_LABEL_H, ICON_GLYPH, ITEM_GAP, ITEM_H,
-    ITEM_INSET, ITEM_INSET_RIGHT, PAD as SIDE_PAD, QUIT_H, SEARCH_GAP, SEARCH_H, TEXT_LEFT,
-    TOP as SIDE_TOP, W as SIDE_W,
+    BOTTOM as SIDE_BOTTOM, DOT_D, DOT_LEFT, DOT_STEP, GROUP_GAP_AFTER, GROUP_GAP_BEFORE,
+    GROUP_LABEL_H, ICON_GLYPH, ITEM_GAP, ITEM_H, ITEM_INSET, ITEM_INSET_RIGHT, PAD as SIDE_PAD,
+    QUIT_H, SEARCH_GAP, SEARCH_H, TEXT_LEFT, TOP as SIDE_TOP, W as SIDE_W,
 };
 use crate::nav_icons::{self, NavIcon};
 use crate::theme::{self, cr};
@@ -141,7 +141,13 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
                     for tab in &tabs {
                         let group = tab.group();
                         if last_group != Some(group) {
+                            // 组与组之间留 12pt（组前）+ 组标题下 4pt（组后），
+                            // 比组内 2pt 的条目间隙大得多，四组一眼分明。
+                            if last_group.is_some() {
+                                ui.add_space(GROUP_GAP_BEFORE);
+                            }
                             group_label(ui, SettingsTab::group_title(group, lang));
+                            ui.add_space(GROUP_GAP_AFTER);
                             last_group = Some(group);
                         } else {
                             ui.add_space(ITEM_GAP);

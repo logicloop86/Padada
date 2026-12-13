@@ -29,23 +29,10 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
                     (padada_core::ThemePref::Light, tr(lang, "浅色", "Light")),
                     (padada_core::ThemePref::System, tr(lang, "跟随系统", "System")),
                 ];
-                for (theme, label) in items {
-                    let variant = if pref == theme {
-                        widgets::ButtonVariant::Primary
-                    } else {
-                        widgets::ButtonVariant::Ghost
-                    };
-                    if widgets::button_enabled(
-                        ui,
-                        label,
-                        variant,
-                        widgets::ButtonSize::Sm,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        picked_pref = Some(theme);
-                    }
+                let labels: Vec<&str> = items.iter().map(|(_, l)| *l).collect();
+                let selected = items.iter().position(|(t, _)| *t == pref).unwrap_or(0);
+                if let Some(idx) = widgets::segmented(ui, "theme-seg", &labels, selected) {
+                    picked_pref = Some(items[idx].0);
                 }
             },
         );

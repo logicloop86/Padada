@@ -30,10 +30,10 @@ pub const CHEVRON_GAP: f32 = 6.0;
 
 /// 展开卡：字段区顶部相对卡顶（真机 COS 首框 233、卡顶 191 → 42）
 pub const FIELDS_TOP: f32 = 43.0;
-/// 输入框高度
-pub const FIELD_H: f32 = 32.0;
+/// 输入框高度（与翻译页共用 `layout::control` 的唯一来源）
+pub const FIELD_H: f32 = super::control::FIELD_H;
 /// 输入框之间的竖向间距
-pub const FIELD_GAP: f32 = 12.0;
+pub const FIELD_GAP: f32 = super::control::FIELD_GAP;
 /// 输入框右沿相对卡右的内缩（旧真机框右 695、卡右 706；Step 4 重算）
 // 旧真机量：框底色 441..691（宽 250、右缩 15 到卡右 706）。Step 4 随卡片变宽复测。
 pub const FIELD_RIGHT: f32 = 15.0;

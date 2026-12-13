@@ -29,6 +29,18 @@ pub const TICK_SPAN: f32 = 399.0;
 pub const TICK_COUNT2: usize = 10;
 /// 行 1 的刻度点数（真机 20 个、间距 21）
 pub const TICK_COUNT: usize = 20;
+/// 卡 1 内两大功能块（图片 / 文本）之间的呼吸位：分隔线上下各一段（12–16pt）。
+pub const BLOCK_BREATH: f32 = 14.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_breath_is_in_ergonomic_range() {
+        assert!((12.0..=16.0).contains(&BLOCK_BREATH));
+    }
+}
 
 /// 第 2 张卡（显示方式示意图）：365 → 546
 pub const CARD2_H: f32 = 181.0;

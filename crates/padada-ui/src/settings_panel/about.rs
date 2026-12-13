@@ -227,12 +227,23 @@ v{}",
     }
 
     if let Some(info) = view.update_info {
-        let scrim = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("update-scrim"));
-        ui.ctx().layer_painter(scrim).rect_filled(
-            ui.max_rect(),
-            0,
-            crate::theme::bg_scrim(),
-        );
+        // 遮罩必须是**独立 Area**（Order::Middle），且在本帧的 Window 之前创建：
+        // - 用 `layer_painter(Foreground)` 会盖住 Window（旧 bug）；
+        // - 用 `layer_painter(Middle)` 又不在 `areas.order()` 里，会被排到 Window 之后；
+        // 只有 Area 才能稳定地排在同为 Middle 的 Window 之下。
+        // 覆盖 `ctx.content_rect()` 而不是 `ui.max_rect()`：后者只是滚动内容列，
+        // 底部「关于」卡片会从遮罩边缘直穿出来。
+        egui::Area::new(egui::Id::unique("update-scrim"))
+            .order(egui::Order::Middle)
+            .fixed_pos(egui::Pos2::ZERO)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                let screen = ui.ctx().content_rect();
+                // 先占据整屏，保证 Area 的裁剪矩形是整屏（否则只画不占地时
+                // Area 的 min_rect 仍是 0×0，遮罩会被裁掉）。
+                ui.allocate_rect(screen, Sense::hover());
+                ui.painter().rect_filled(screen, 0, crate::theme::bg_scrim());
+            });
         let frame = egui::Frame::new()
             .fill(crate::theme::bg_popover())
             .stroke(egui::Stroke::new(1.0, crate::theme::border_popover()))
@@ -249,15 +260,33 @@ v{}",
                 widgets::text_ink_left(ui.painter(), egui::Rect::from_min_size(ui.cursor().min, egui::vec2(400.0, 20.0)), &title, theme::text_section(), theme::text(), f32::INFINITY);
                 ui.add_space(24.0);
                 if !info.notes.is_empty() {
-                    ui.label(egui::RichText::new(&info.notes).size(13.0));
+                    let job = update_notes_job(&info.notes, ui.available_width());
+                    ui.add(egui::Label::new(job).wrap());
                     ui.add_space(20.0);
                 }
                 if let Some((got, total)) = view.update_progress {
-                    let pct = if total > 0 { got as f32 / total as f32 } else { 0.0 };
+                    let pct = if total > 0 { (got as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                    // 状态文案左、百分比右；下面是 8pt 圆角轨道 + 主色填充，
+                    // 不在细条里塞文字（审计 P0-4）。
                     ui.horizontal(|ui| {
-                        ui.label(format!("{}%", (pct * 100.0).round() as i32));
+                        ui.label(
+                            egui::RichText::new(tr(lang, "正在下载更新…", "Downloading update…"))
+                                .font(theme::text_sub())
+                                .color(theme::text_secondary()),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("{}%", (pct * 100.0).round() as i32))
+                                        .font(theme::text_sub())
+                                        .color(theme::text_secondary()),
+                                );
+                            },
+                        );
                     });
-                    ui.add(egui::ProgressBar::new(pct).desired_height(8.0));
+                    ui.add_space(8.0);
+                    paint_update_progress(ui, pct);
                     ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if widgets::button(ui, tr(lang, "取消", "Cancel"), widgets::ButtonVariant::Secondary, widgets::ButtonSize::Md).clicked() {
@@ -276,5 +305,57 @@ v{}",
                     });
                 }
             });
+    }
+}
+
+/// 更新下载进度条：8pt 高圆角轨道 + 主色填充（全宽，不塞文字）。
+fn paint_update_progress(ui: &mut Ui, pct: f32) {
+    const H: f32 = 8.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), H), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, cr(4), theme::slider_track());
+    let w = rect.width() * pct.clamp(0.0, 1.0);
+    if w > 0.5 {
+        p.rect_filled(
+            Rect::from_min_size(rect.min, vec2(w, rect.height())),
+            cr(4),
+            theme::accent(),
+        );
+    }
+}
+
+/// 更新日志正文的排版：正文 13pt（`text_body`）+ 行高 20px（约 1.54x）。
+///
+/// 用裸 `ui.label` 时 egui 走西文紧凑行距（~1.2x），中文多行会贴在一起；
+/// 统一在这里给 `TextFormat::line_height`，避免调用处各写一份。
+fn update_notes_job(text: &str, max_width: f32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = max_width;
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat {
+            font_id: theme::text_body(),
+            color: theme::text_secondary(),
+            line_height: Some(20.0),
+            ..Default::default()
+        },
+    );
+    job
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_notes_use_body_13_and_20px_leading() {
+        let job = update_notes_job("修复若干问题", 300.0);
+        assert_eq!(job.wrap.max_width, 300.0);
+        assert_eq!(job.sections.len(), 1);
+        let f = &job.sections[0].format;
+        assert_eq!(f.font_id.size, theme::size::BODY);
+        assert_eq!(f.line_height, Some(20.0));
+        assert_eq!(f.color, theme::text_secondary());
     }
 }
