@@ -289,7 +289,7 @@ pub struct App {
     pub(crate) update_info: Option<padada_core::update::UpdateInfo>,
     pub(crate) update_status: String,
     pub(crate) update_progress: Option<(u64, u64)>,
-    pub(crate) update_check_rx: Option<Receiver<Result<Option<padada_core::update::UpdateInfo>, String>>>,
+    pub(crate) update_check_rx: Option<Receiver<Result<(Option<padada_core::update::UpdateInfo>, String), String>>>,
     pub(crate) update_download_rx: Option<Receiver<update::DownloadEvent>>,
     pub(crate) update_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) update_startup_at: Option<Instant>,

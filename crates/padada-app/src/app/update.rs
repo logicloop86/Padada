@@ -26,16 +26,16 @@ impl super::App {
         }
         if let Some(rx) = self.update_check_rx.as_ref() {
             match rx.try_recv() {
-                Ok(Ok(Some(info))) => {
+                Ok(Ok((Some(info), used))) => {
                     self.update_check_rx = None;
-                    self.update_status = format!("发现新版本 v{}", info.version);
+                    self.update_status = format!("发现新版本 v{}（来源：{}）", info.version, source_name(&used));
                     self.update_info = Some(info);
                     self.settings.update_last_check = unix_now();
                     self.persist_settings();
                 }
-                Ok(Ok(None)) => {
+                Ok(Ok((None, used))) => {
                     self.update_check_rx = None;
-                    self.update_status = "已是最新版本".to_owned();
+                    self.update_status = format!("已是最新版本（来源：{}）", source_name(&used));
                     self.settings.update_last_check = unix_now();
                     self.persist_settings();
                 }
@@ -107,8 +107,8 @@ impl super::App {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let refs: Vec<&str> = urls.iter().map(String::as_str).collect();
-            let result = padada_platform::update::check(&refs).and_then(|(m, _used)| {
-                available(&m, env!("CARGO_PKG_VERSION"))
+            let result = padada_platform::update::check(&refs).and_then(|(m, used)| {
+                Ok((available(&m, env!("CARGO_PKG_VERSION"))?, used))
             });
             let _ = tx.send(result);
             ctx.request_repaint();
@@ -184,6 +184,10 @@ impl super::App {
         self.settings.update_check = on;
         self.persist_settings();
     }
+}
+
+fn source_name(url: &str) -> &'static str {
+    if url.contains("gitee.com") { "Gitee" } else if url.contains("github") { "GitHub" } else { "自定义" }
 }
 
 fn unix_now() -> u64 {
