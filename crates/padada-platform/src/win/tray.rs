@@ -16,8 +16,8 @@ use std::thread;
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
-    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
+    Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO,
+    NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -195,14 +195,67 @@ fn apply_commands(
     ready: &AtomicBool,
 ) {
     while let Ok(cmd) = cmd_rx.try_recv() {
-        let TrayCommand::SetVisible {
-            visible: next,
-            labels,
-        } = cmd;
-        *visible = next;
-        *menu = rebuild_menu(*menu, &labels);
-        MENU.with(|slot| *slot.borrow_mut() = *menu);
-        ensure_icon(hwnd, icon, next, ready);
+        match cmd {
+            TrayCommand::SetVisible {
+                visible: next,
+                labels,
+            } => {
+                *visible = next;
+                *menu = rebuild_menu(*menu, &labels);
+                MENU.with(|slot| *slot.borrow_mut() = *menu);
+                ensure_icon(hwnd, icon, next, ready);
+            }
+            TrayCommand::Notify { title, body } => {
+                // 图标不在通知区域时气泡无处可挂；静默忽略，页面内徽标仍然可见。
+                if ready.load(Ordering::Acquire) {
+                    show_balloon(hwnd, icon, &title, &body);
+                }
+            }
+            TrayCommand::SetTip { tip } => {
+                if ready.load(Ordering::Acquire) {
+                    update_tip(hwnd, icon, &tip);
+                }
+            }
+        }
+    }
+}
+
+/// 只更新悬停提示，不动图标/菜单；下载进度走这里，节流由调用方负责。
+fn update_tip(
+    hwnd: HWND,
+    icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+    tip: &str,
+) {
+    let mut data = notify_data(hwnd, icon);
+    data.uFlags = NIF_TIP;
+    data.szTip = [0u16; 128];
+    for (i, unit) in tip.encode_utf16().take(127).enumerate() {
+        data.szTip[i] = unit;
+    }
+    unsafe {
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}
+
+/// 用 `NIF_INFO` 让通知区域图标弹一条非阻塞气泡（不抢焦点、不阻塞主线程）。
+fn show_balloon(
+    hwnd: HWND,
+    icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+    title: &str,
+    body: &str,
+) {
+    let mut data = notify_data(hwnd, icon);
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_INFO;
+    // 系统字段有固定上限：szInfo 256、szInfoTitle 64，含结尾 0。
+    for (i, unit) in body.encode_utf16().take(255).enumerate() {
+        data.szInfo[i] = unit;
+    }
+    for (i, unit) in title.encode_utf16().take(63).enumerate() {
+        data.szInfoTitle[i] = unit;
+    }
+    unsafe {
+        Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 }
 

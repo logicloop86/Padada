@@ -1,8 +1,13 @@
-//! 关于页：应用卡 / 信息列表 / 错误日志卡。
+//! 关于页：应用卡 / 信息列表 / 更新进度卡 / 错误日志卡。
+//!
+//! 更新流程不弹模态：检查、下载、就绪、失败都在本页以状态行 + 进度条呈现，
+//! 就绪时值列变成「已就绪」徽标，并提供「立即重启更新」。
 
 use padada_core::brand;
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};
+use padada_core::update::AutoUpdateState;
+use padada_core::Lang;
+use egui::{pos2, vec2, Color32, Painter, Rect, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -24,7 +29,27 @@ pub(super) fn about(
     const LIST_TOP: f32 = 100.0;
     // Step 1 起全站卡片统一 grid::card_width（上限 620）；旧真机本页 706/434 已废止。
     let w = crate::layout::grid::card_width(ui.available_width());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 380.0), Sense::hover());
+
+    // 更新进度卡高度由状态决定；它只在本页出现，不参与全局布局锚点。
+    let update_card_h = match view.update_state {
+        AutoUpdateState::Downloading { .. } => 92.0,
+        AutoUpdateState::Ready | AutoUpdateState::Failed(_) => 68.0,
+        AutoUpdateState::Checking | AutoUpdateState::Installing => 44.0,
+        AutoUpdateState::Disabled | AutoUpdateState::Idle => 0.0,
+    };
+    let update_card_gap = if update_card_h > 0.0 { 12.0 } else { 0.0 };
+
+    let rows: [(&str, String); 3] = [
+        (tr(lang, "版本", "Version"), format!("v{}", view.version)),
+        (tr(lang, "数据目录", "Data folder"), view.data_dir.to_owned()),
+        (tr(lang, "检查更新", "Check for updates"), String::new()),
+    ];
+    let rows_h = 49.0 + ROW_H * (rows.len() as f32 - 1.0);
+    let update_card_top = LIST_TOP + rows_h + 2.0 + 15.0;
+    let error_top = update_card_top + update_card_h + update_card_gap;
+    let total_h = error_top + 47.0 + 12.0;
+
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), total_h), Sense::hover());
     let p = ui.painter().clone();
     let (x0, y0) = (rect.min.x, rect.min.y);
 
@@ -76,19 +101,6 @@ pub(super) fn about(
     );
 
     // ---- 信息列表卡：只列本项目自己的信息，不指向外部仓库
-    let update_value = if let Some((got, total)) = view.update_progress {
-        if total > 0 { format!("下载中 {:.0}%", got as f32 * 100.0 / total as f32) } else { "下载中…".into() }
-    } else if view.update_status.is_empty() {
-        tr(lang, "检查更新", "Check for updates").to_owned()
-    } else {
-        view.update_status.to_owned()
-    };
-    let rows: [(&str, String); 3] = [
-        (tr(lang, "版本", "Version"), format!("v{}", view.version)),
-        (tr(lang, "数据目录", "Data folder"), view.data_dir.to_owned()),
-        (tr(lang, "检查更新", "Check for updates"), update_value),
-    ];
-    let rows_h = 49.0 + ROW_H * (rows.len() as f32 - 1.0);
     let c2 = Rect::from_min_size(pos2(x0, y0 + LIST_TOP), vec2(w, rows_h + 2.0));
     widgets::paint_card(&p, c2, crate::layout::grid::RADIUS_LG);
 
@@ -115,15 +127,24 @@ pub(super) fn about(
             theme::text(),
             f32::INFINITY,
         );
-        widgets::text_ink_right(
-            &p,
-            Rect::from_min_max(pos2(x0 + 130.0, cy - 6.0), pos2(x0 + w - 15.0, cy + 10.0)),
-            value,
-            theme::text_body(),
-            theme::text_dim(),
-            w - 130.0 - 15.0,
+        let value_rect = Rect::from_min_max(
+            pos2(x0 + 130.0, cy - 6.0),
+            pos2(x0 + w - 15.0, cy + 10.0),
         );
-        // 版本 / 数据目录整行可点：复制版本信息 / 打开数据目录。
+        if i == 2 {
+            paint_update_value(&p, value_rect, view, lang);
+        } else {
+            let shown = ellipsize_value(&p, value, value_rect.width(), theme::text_body(), theme::text_dim());
+            widgets::text_ink_right(
+                &p,
+                value_rect,
+                &shown,
+                theme::text_body(),
+                theme::text_dim(),
+                f32::INFINITY,
+            );
+        }
+        // 版本 / 数据目录 / 更新整行可点。
         let row_rect = Rect::from_min_size(pos2(x0, top), vec2(w, h));
         let resp = ui
             .interact(row_rect, ui.scope_id().with(("about-row", i)), Sense::click())
@@ -143,14 +164,25 @@ pub(super) fn about(
                 theme::text_primary(),
                 f32::INFINITY,
             );
-            widgets::text_ink_right(
-                &p,
-                Rect::from_min_max(pos2(x0 + 130.0, cy - 6.0), pos2(x0 + w - 15.0, cy + 10.0)),
-                value,
-                theme::text_body(),
-                theme::text_secondary(),
-                w - 130.0 - 15.0,
-            );
+            if i == 2 {
+                paint_update_value(&p, value_rect, view, lang);
+            } else {
+                let shown = ellipsize_value(
+                    &p,
+                    value,
+                    value_rect.width(),
+                    theme::text_body(),
+                    theme::text_secondary(),
+                );
+                widgets::text_ink_right(
+                    &p,
+                    value_rect,
+                    &shown,
+                    theme::text_body(),
+                    theme::text_secondary(),
+                    f32::INFINITY,
+                );
+            }
         }
         if resp.clicked() {
             if i == 0 {
@@ -163,13 +195,29 @@ v{}",
             } else if i == 1 {
                 actions.push(SettingsAction::OpenDataDir);
             } else {
-                actions.push(SettingsAction::CheckUpdate);
+                match view.update_state {
+                    // 已就绪：点这一行等价于「立即重启更新」。
+                    AutoUpdateState::Ready => actions.push(SettingsAction::InstallUpdate),
+                    // 下载/安装中：这一行不做事，取消/安装按钮在进度卡里。
+                    AutoUpdateState::Downloading { .. } | AutoUpdateState::Installing => {}
+                    _ => actions.push(SettingsAction::CheckUpdate),
+                }
             }
         }
     }
 
+    // ---- 更新进度卡（只在检查/下载/就绪/失败/安装时出现）
+    if update_card_h > 0.0 {
+        let card = Rect::from_min_size(
+            pos2(x0, y0 + update_card_top),
+            vec2(w, update_card_h),
+        );
+        widgets::paint_card(&p, card, crate::layout::grid::RADIUS_LG);
+        paint_update_card(ui, &p, card, view, lang, actions);
+    }
+
     // ---- 错误日志卡
-    let c3 = Rect::from_min_size(pos2(x0, y0 + LIST_TOP + rows_h + 2.0 + 15.0), vec2(w, 47.0));
+    let c3 = Rect::from_min_size(pos2(x0, y0 + error_top), vec2(w, 47.0));
     widgets::paint_card(&p, c3, crate::layout::grid::RADIUS_LG);
     widgets::text_ink_left(
         &p,
@@ -179,12 +227,25 @@ v{}",
         theme::text(),
         f32::INFINITY,
     );
+    let log_text = view
+        .update_error
+        .unwrap_or_else(|| tr(lang, "暂无错误日志", "No errors yet"));
+    let log_color = if view.update_error.is_some() {
+        theme::danger_fg()
+    } else {
+        theme::text_dim()
+    };
+    let log_rect = Rect::from_min_max(
+        pos2(x0 + 130.0, c3.center().y - 6.0),
+        pos2(x0 + w - 24.0, c3.center().y + 10.0),
+    );
+    let log_shown = ellipsize_value(&p, log_text, log_rect.width(), theme::text_body(), log_color);
     widgets::text_ink_right(
         &p,
-        Rect::from_min_max(pos2(x0 + 14.0, c3.center().y - 6.0), pos2(x0 + w - 24.0, c3.center().y + 10.0)),
-        tr(lang, "暂无错误日志", "No errors yet"),
+        log_rect,
+        &log_shown,
         theme::text_body(),
-        theme::text_dim(),
+        log_color,
         f32::INFINITY,
     );
     widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_secondary());
@@ -225,94 +286,286 @@ v{}",
     if log_resp.clicked() {
         actions.push(SettingsAction::OpenLogDir);
     }
+}
 
-    if let Some(info) = view.update_info {
-        // 遮罩必须是**独立 Area**（Order::Middle），且在本帧的 Window 之前创建：
-        // - 用 `layer_painter(Foreground)` 会盖住 Window（旧 bug）；
-        // - 用 `layer_painter(Middle)` 又不在 `areas.order()` 里，会被排到 Window 之后；
-        // 只有 Area 才能稳定地排在同为 Middle 的 Window 之下。
-        // 覆盖 `ctx.content_rect()` 而不是 `ui.max_rect()`：后者只是滚动内容列，
-        // 底部「关于」卡片会从遮罩边缘直穿出来。
-        egui::Area::new(egui::Id::unique("update-scrim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .interactable(false)
-            .show(ui.ctx(), |ui| {
-                let screen = ui.ctx().content_rect();
-                // 先占据整屏，保证 Area 的裁剪矩形是整屏（否则只画不占地时
-                // Area 的 min_rect 仍是 0×0，遮罩会被裁掉）。
-                ui.allocate_rect(screen, Sense::hover());
-                ui.painter().rect_filled(screen, 0, crate::theme::bg_scrim());
-            });
-        let frame = egui::Frame::new()
-            .fill(crate::theme::bg_popover())
-            .stroke(egui::Stroke::new(1.0, crate::theme::border_popover()))
-            .corner_radius(crate::theme::cr(12))
-            .inner_margin(24);
-        egui::Window::new(tr(lang, "发现新版本", "Update available"))
-            .fixed_size([400.0, 0.0])
-            .collapsible(false)
-            .resizable(false)
-            .frame(frame)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ui.ctx(), |ui| {
-                let title = format!("v{}", info.version);
-                widgets::text_ink_left(ui.painter(), egui::Rect::from_min_size(ui.cursor().min, egui::vec2(400.0, 20.0)), &title, theme::text_section(), theme::text(), f32::INFINITY);
-                ui.add_space(24.0);
-                if !info.notes.is_empty() {
-                    let job = update_notes_job(&info.notes, ui.available_width());
-                    ui.add(egui::Label::new(job).wrap());
-                    ui.add_space(20.0);
-                }
-                if let Some((got, total)) = view.update_progress {
-                    let pct = if total > 0 { (got as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
-                    // 状态文案左、百分比右；下面是 8pt 圆角轨道 + 主色填充，
-                    // 不在细条里塞文字（审计 P0-4）。
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(tr(lang, "正在下载更新…", "Downloading update…"))
-                                .font(theme::text_sub())
-                                .color(theme::text_secondary()),
-                        );
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                ui.label(
-                                    egui::RichText::new(format!("{}%", (pct * 100.0).round() as i32))
-                                        .font(theme::text_sub())
-                                        .color(theme::text_secondary()),
-                                );
-                            },
-                        );
-                    });
-                    ui.add_space(8.0);
-                    paint_update_progress(ui, pct);
-                    ui.add_space(16.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::button(ui, tr(lang, "取消", "Cancel"), widgets::ButtonVariant::Secondary, widgets::ButtonSize::Md).clicked() {
-                            actions.push(SettingsAction::CancelUpdate);
-                        }
-                    });
-                } else {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::button(ui, tr(lang, "立即更新", "Update now"), widgets::ButtonVariant::Primary, widgets::ButtonSize::Md).clicked() {
-                            actions.push(SettingsAction::InstallUpdate);
-                        }
-                        ui.add_space(8.0);
-                        if widgets::button(ui, tr(lang, "稍后", "Later"), widgets::ButtonVariant::Secondary, widgets::ButtonSize::Md).clicked() {
-                            actions.push(SettingsAction::LaterUpdate);
-                        }
-                    });
-                }
-            });
+/// 信息列表第 3 行的值：普通状态右对齐文字；就绪时画「已就绪」徽标。
+fn paint_update_value(p: &Painter, rect: Rect, view: &SettingsView, lang: Lang) {
+    if view.update_state.is_ready() {
+        let w = 54.0;
+        let h = 16.0;
+        let chip = Rect::from_min_size(
+            pos2(rect.right() - w, rect.center().y - h / 2.0),
+            vec2(w, h),
+        );
+        p.rect_filled(chip, cr(4), theme::success_bg());
+        widgets::text_ink_centered(
+            p,
+            chip,
+            tr(lang, "已就绪", "Ready"),
+            theme::text_micro(),
+            theme::success_fg(),
+            chip.width(),
+        );
+        return;
+    }
+    let (text, color) = update_row_text(view, lang);
+    let shown = ellipsize_value(p, &text, rect.width(), theme::text_body(), color);
+    widgets::text_ink_right(
+        p,
+        rect,
+        &shown,
+        theme::text_body(),
+        color,
+        f32::INFINITY,
+    );
+}
+
+/// 更新行文案与颜色（纯展示，状态机是唯一来源）。
+fn update_row_text(view: &SettingsView, lang: Lang) -> (String, Color32) {
+    match view.update_state {
+        AutoUpdateState::Checking => (
+            tr(lang, "正在检查更新…", "Checking for updates…").to_owned(),
+            theme::text_dim(),
+        ),
+        AutoUpdateState::Downloading { .. } => (
+            view.update_state
+                .percent()
+                .map(|pct| format!("{} {pct}%", tr(lang, "下载中", "Downloading")))
+                .unwrap_or_else(|| tr(lang, "下载中…", "Downloading…").to_owned()),
+            theme::accent(),
+        ),
+        AutoUpdateState::Ready => (String::new(), theme::success_fg()),
+        AutoUpdateState::Failed(_) => (
+            tr(lang, "更新失败", "Update failed").to_owned(),
+            theme::danger_fg(),
+        ),
+        AutoUpdateState::Installing => (
+            tr(lang, "正在安装…", "Installing…").to_owned(),
+            theme::text_dim(),
+        ),
+        AutoUpdateState::Disabled => {
+            if view.update_status.is_empty() {
+                (
+                    tr(lang, "自动下载已关闭", "Auto-download off").to_owned(),
+                    theme::text_dim(),
+                )
+            } else {
+                (view.update_status.to_owned(), theme::text_dim())
+            }
+        }
+        AutoUpdateState::Idle => {
+            if view.update_status.is_empty() {
+                (
+                    tr(lang, "检查更新", "Check for updates").to_owned(),
+                    theme::text_dim(),
+                )
+            } else {
+                (view.update_status.to_owned(), theme::text_dim())
+            }
+        }
     }
 }
 
-/// 更新下载进度条：8pt 高圆角轨道 + 主色填充（全宽，不塞文字）。
-fn paint_update_progress(ui: &mut Ui, pct: f32) {
-    const H: f32 = 8.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), H), Sense::hover());
-    let p = ui.painter();
+/// 更新进度卡：下载中显示百分比/进度条/取消；就绪显示「立即重启更新」；
+/// 失败显示「重试」；检查/安装中只显示状态。
+fn paint_update_card(
+    ui: &mut Ui,
+    p: &Painter,
+    card: Rect,
+    view: &SettingsView,
+    lang: Lang,
+    actions: &mut Vec<SettingsAction>,
+) {
+    let left = card.min.x + 14.0;
+    let right = card.max.x - 14.0;
+    let version = view.update_version.unwrap_or("");
+    match view.update_state {
+        AutoUpdateState::Downloading { .. } => {
+            let pct = view.update_state.percent().unwrap_or(0);
+            let title = if version.is_empty() {
+                tr(lang, "正在下载更新…", "Downloading update…").to_owned()
+            } else {
+                format!(
+                    "{} v{version}…",
+                    tr(lang, "正在下载", "Downloading")
+                )
+            };
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_max(
+                    pos2(left, card.min.y + 8.0),
+                    pos2(right - 60.0, card.min.y + 30.0),
+                ),
+                &title,
+                theme::text_body_medium(),
+                theme::text(),
+                f32::INFINITY,
+            );
+            widgets::text_ink_right(
+                p,
+                Rect::from_min_max(
+                    pos2(right - 60.0, card.min.y + 8.0),
+                    pos2(right, card.min.y + 30.0),
+                ),
+                &format!("{pct}%"),
+                theme::text_body(),
+                theme::text_dim(),
+                f32::INFINITY,
+            );
+            // 8pt 圆角轨道 + 主色填充
+            let bar = Rect::from_min_max(
+                pos2(left, card.min.y + 36.0),
+                pos2(right, card.min.y + 44.0),
+            );
+            paint_progress_bar(p, bar, pct as f32 / 100.0);
+            let btn = Rect::from_min_size(
+                pos2(right - 64.0, card.min.y + 52.0),
+                vec2(64.0, 32.0),
+            );
+            about_button(
+                ui,
+                btn,
+                "update-cancel",
+                tr(lang, "取消", "Cancel"),
+                widgets::ButtonVariant::Secondary,
+                actions,
+                SettingsAction::CancelUpdate,
+            );
+        }
+        AutoUpdateState::Ready => {
+            let title = if version.is_empty() {
+                tr(lang, "更新已就绪", "Update ready").to_owned()
+            } else {
+                format!(
+                    "{} v{version}",
+                    tr(lang, "更新已就绪", "Update ready")
+                )
+            };
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_max(pos2(left, card.min.y + 8.0), pos2(right - 130.0, card.min.y + 30.0)),
+                &title,
+                theme::text_body_medium(),
+                theme::text(),
+                f32::INFINITY,
+            );
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_max(pos2(left, card.min.y + 32.0), pos2(right - 130.0, card.min.y + 54.0)),
+                tr(
+                    lang,
+                    "下次退出应用时自动安装",
+                    "Installs automatically when you quit",
+                ),
+                theme::text_sub(),
+                theme::text_dim(),
+                f32::INFINITY,
+            );
+            let btn = Rect::from_min_size(
+                pos2(right - 116.0, card.min.y + 18.0),
+                vec2(116.0, 32.0),
+            );
+            about_button(
+                ui,
+                btn,
+                "update-install",
+                tr(lang, "立即重启更新", "Restart now"),
+                widgets::ButtonVariant::Primary,
+                actions,
+                SettingsAction::InstallUpdate,
+            );
+        }
+        AutoUpdateState::Failed(_) => {
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_max(pos2(left, card.min.y + 8.0), pos2(right - 80.0, card.min.y + 30.0)),
+                tr(lang, "更新失败", "Update failed"),
+                theme::text_body_medium(),
+                theme::danger_fg(),
+                f32::INFINITY,
+            );
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_max(pos2(left, card.min.y + 32.0), pos2(right - 80.0, card.min.y + 54.0)),
+                tr(
+                    lang,
+                    "已记录到下方错误日志，可重试或稍后自动重试",
+                    "Logged below; retry now or it will retry later",
+                ),
+                theme::text_sub(),
+                theme::text_dim(),
+                f32::INFINITY,
+            );
+            let btn = Rect::from_min_size(
+                pos2(right - 68.0, card.min.y + 18.0),
+                vec2(68.0, 32.0),
+            );
+            about_button(
+                ui,
+                btn,
+                "update-retry",
+                tr(lang, "重试", "Retry"),
+                widgets::ButtonVariant::Secondary,
+                actions,
+                SettingsAction::CheckUpdate,
+            );
+        }
+        AutoUpdateState::Checking | AutoUpdateState::Installing => {
+            let text = if matches!(view.update_state, AutoUpdateState::Checking) {
+                tr(lang, "正在检查更新…", "Checking for updates…")
+            } else {
+                tr(lang, "正在安装更新…", "Installing update…")
+            };
+            widgets::text_ink_left(
+                p,
+                Rect::from_min_max(
+                    pos2(left, card.min.y),
+                    pos2(right, card.max.y),
+                ),
+                text,
+                theme::text_body_medium(),
+                theme::text_dim(),
+                f32::INFINITY,
+            );
+        }
+        AutoUpdateState::Disabled | AutoUpdateState::Idle => {}
+    }
+}
+
+/// 固定矩形按钮：绘制与命中用同一份 `rect`（页面是绝对布局，不能走 `ui.add`）。
+fn about_button(
+    ui: &mut Ui,
+    rect: Rect,
+    id: &'static str,
+    text: &str,
+    variant: widgets::ButtonVariant,
+    actions: &mut Vec<SettingsAction>,
+    action: SettingsAction,
+) {
+    let resp = ui
+        .interact(rect, ui.scope_id().with(("about-btn", id)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let state = widgets::resolve_state(
+        true,
+        resp.is_pointer_button_down_on(),
+        resp.hovered(),
+    );
+    widgets::paint_button(
+        ui.painter(),
+        rect,
+        text,
+        variant,
+        widgets::ButtonSize::Sm,
+        state,
+        resp.has_focus(),
+    );
+    if resp.clicked() {
+        actions.push(action);
+    }
+}
+
+/// 8pt 高圆角进度条。
+fn paint_progress_bar(p: &Painter, rect: Rect, pct: f32) {
     p.rect_filled(rect, cr(4), theme::slider_track());
     let w = rect.width() * pct.clamp(0.0, 1.0);
     if w > 0.5 {
@@ -324,38 +577,15 @@ fn paint_update_progress(ui: &mut Ui, pct: f32) {
     }
 }
 
-/// 更新日志正文的排版：正文 13pt（`text_body`）+ 行高 20px（约 1.54x）。
-///
-/// 用裸 `ui.label` 时 egui 走西文紧凑行距（~1.2x），中文多行会贴在一起；
-/// 统一在这里给 `TextFormat::line_height`，避免调用处各写一份。
-fn update_notes_job(text: &str, max_width: f32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = max_width;
-    job.append(
-        text,
-        0.0,
-        egui::TextFormat {
-            font_id: theme::text_body(),
-            color: theme::text_secondary(),
-            line_height: Some(20.0),
-            ..Default::default()
-        },
-    );
-    job
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn update_notes_use_body_13_and_20px_leading() {
-        let job = update_notes_job("修复若干问题", 300.0);
-        assert_eq!(job.wrap.max_width, 300.0);
-        assert_eq!(job.sections.len(), 1);
-        let f = &job.sections[0].format;
-        assert_eq!(f.font_id.size, theme::size::BODY);
-        assert_eq!(f.line_height, Some(20.0));
-        assert_eq!(f.color, theme::text_secondary());
-    }
+/// 单行右对齐文字的超长省略（用真实排版宽度判断，避免折行压到下一行）。
+fn ellipsize_value(
+    p: &Painter,
+    text: &str,
+    max_w: f32,
+    font: egui::FontId,
+    color: Color32,
+) -> String {
+    widgets::ellipsize(text, max_w, |s| {
+        p.layout_no_wrap(s.to_owned(), font.clone(), color).size().x
+    })
 }

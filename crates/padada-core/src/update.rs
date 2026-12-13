@@ -36,6 +36,187 @@ pub struct UpdateInfo {
     pub asset: UpdateAsset,
 }
 
+/// 已下载并通过校验、等待安装的更新。
+///
+/// 只记录版本与暂存路径；真正的替换仍由平台层的 `launch_install` 完成。
+/// 序列化到 `<数据目录>/updates/ready.json`，让「下次退出/重启自动安装」
+/// 在进程重启后仍然成立（暂存文件被系统清理时会校验后丢弃）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyUpdate {
+    pub version: String,
+    /// 解压后的可安装目标（Windows 是 `padada.exe`，macOS 是 `Padada.app`）。
+    pub staged: String,
+}
+
+/// 后台自动更新的状态机。纯逻辑，不联网、不碰文件。
+///
+/// 状态与「是否自动下载」是两个维度：`Disabled` 只表示自动下载关闭且当前空闲；
+/// 用户手动检查时仍会进入 `Checking`，并在发现新版本后下载。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AutoUpdateState {
+    /// 自动下载关闭，当前没有进行中的任务。
+    Disabled,
+    /// 空闲（启动检查尚未到期 / 已是最新版本 / 用户取消后）。
+    Idle,
+    /// 正在检查更新清单。
+    Checking,
+    /// 正在后台下载；`total == 0` 表示服务端没给 Content-Length。
+    Downloading { got: u64, total: u64 },
+    /// 下载 + SHA256 + ed25519 验签全部通过，等待安装。
+    Ready,
+    /// 检查 / 下载 / 校验失败；字符串是给用户看的原因（同时写进关于页错误日志）。
+    Failed(String),
+    /// 正在退出替换安装。
+    Installing,
+}
+
+impl AutoUpdateState {
+    /// 是否有进行中的后台任务。
+    pub fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Checking | Self::Downloading { .. } | Self::Installing
+        )
+    }
+
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Self::Ready)
+    }
+
+    /// 下载进度（已收字节, 总字节）；非下载态返回 None。
+    pub fn progress(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Downloading { got, total } => Some((*got, *total)),
+            _ => None,
+        }
+    }
+
+    /// 下载百分比（0-100）；总字节未知时返回 None。
+    pub fn percent(&self) -> Option<u32> {
+        let (got, total) = self.progress()?;
+        (total > 0).then(|| (got as f32 * 100.0 / total as f32).round().clamp(0.0, 100.0) as u32)
+    }
+}
+
+/// 自动更新状态机的输入事件。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AutoUpdateEvent {
+    /// 「自动下载更新」开关变化（启动时也要发一次，用于把初始态对齐到设置）。
+    SetAutoDownload(bool),
+    /// 发起检查（启动限频 / 用户手动）。
+    CheckRequested,
+    /// 检查完成。`auto_download` 为 true 时，发现新版本后立刻进入下载。
+    ///
+    /// 手动检查传 true（用户已明确表达更新意图），启动静默检查传设置值。
+    CheckFinished { found: bool, auto_download: bool },
+    /// 后台线程已开始下载。
+    DownloadStarted { total: u64 },
+    /// 下载进度。
+    Progress { got: u64, total: u64 },
+    /// 下载 + SHA256 + 验签全部通过。
+    DownloadFinished,
+    /// 任何一步失败。
+    Failed(String),
+    /// 开始退出替换安装。
+    InstallStarted,
+    /// 用户取消下载。
+    Cancelled,
+}
+
+/// 状态机要求调用方执行的额外动作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoUpdateStep {
+    /// 什么都不用做。
+    None,
+    /// 主线程应在后台线程启动下载。
+    StartDownload,
+    /// 可以弹「更新已就绪」提示（Toast / 托盘气泡 / 关于页徽标）。
+    NotifyReady,
+}
+
+/// 推进自动更新状态机。
+///
+/// 纯函数式的核心：所有 I/O（起线程、写文件、弹提示）都由 app 层按返回的
+/// `AutoUpdateStep` 执行，因此状态迁移可以完整单测。
+pub fn advance_auto_update(
+    state: &mut AutoUpdateState,
+    event: AutoUpdateEvent,
+) -> AutoUpdateStep {
+    use AutoUpdateEvent as Ev;
+    use AutoUpdateState as St;
+
+    match event {
+        Ev::SetAutoDownload(on) => {
+            if on {
+                if matches!(state, St::Disabled) {
+                    *state = St::Idle;
+                }
+            } else if matches!(state, St::Idle | St::Checking) {
+                // 进行中的下载/安装不因为关开关而中断。
+                *state = St::Disabled;
+            }
+            AutoUpdateStep::None
+        }
+        Ev::CheckRequested => {
+            // 已就绪 / 安装中 / 正在下载时不重复检查；失败后允许重试。
+            if !matches!(
+                state,
+                St::Ready | St::Installing | St::Downloading { .. } | St::Checking
+            ) {
+                *state = St::Checking;
+            }
+            AutoUpdateStep::None
+        }
+        Ev::CheckFinished {
+            found,
+            auto_download,
+        } => {
+            if found && auto_download {
+                *state = St::Downloading { got: 0, total: 0 };
+                AutoUpdateStep::StartDownload
+            } else {
+                *state = if auto_download { St::Idle } else { St::Disabled };
+                AutoUpdateStep::None
+            }
+        }
+        Ev::DownloadStarted { total } => {
+            if !matches!(state, St::Installing) {
+                *state = St::Downloading { got: 0, total };
+            }
+            AutoUpdateStep::None
+        }
+        Ev::Progress { got, total } => {
+            if matches!(state, St::Downloading { .. }) {
+                *state = St::Downloading { got, total };
+            }
+            AutoUpdateStep::None
+        }
+        Ev::DownloadFinished => {
+            *state = St::Ready;
+            AutoUpdateStep::NotifyReady
+        }
+        Ev::Failed(msg) => {
+            *state = St::Failed(msg);
+            AutoUpdateStep::None
+        }
+        Ev::InstallStarted => {
+            if matches!(state, St::Ready | St::Failed(_)) {
+                *state = St::Installing;
+            }
+            AutoUpdateStep::None
+        }
+        Ev::Cancelled => {
+            *state = St::Idle;
+            AutoUpdateStep::None
+        }
+    }
+}
+
+/// 退出应用时是否应执行替换安装：只有下载并校验完成（`Ready`）才安装。
+pub fn should_install_on_exit(state: &AutoUpdateState) -> bool {
+    matches!(state, AutoUpdateState::Ready)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum UpdateSource {
     #[default]
@@ -464,6 +645,149 @@ mod tests {
         assert_eq!(zh, "自动");
         assert_eq!(en, "Auto");
         assert!(!zh.contains("国内") && !en.contains("China"));
+    }
+
+    // ---- 自动下载状态机 ----
+
+    fn drive(events: &[AutoUpdateEvent]) -> (AutoUpdateState, Vec<AutoUpdateStep>) {
+        let mut state = AutoUpdateState::Idle;
+        let steps = events
+            .iter()
+            .cloned()
+            .map(|ev| advance_auto_update(&mut state, ev))
+            .collect();
+        (state, steps)
+    }
+
+    #[test]
+    fn state_disabled_follows_auto_download_setting() {
+        let mut state = AutoUpdateState::Idle;
+        assert_eq!(
+            advance_auto_update(&mut state, AutoUpdateEvent::SetAutoDownload(false)),
+            AutoUpdateStep::None
+        );
+        assert_eq!(state, AutoUpdateState::Disabled);
+
+        // 关着的时候手动检查仍然允许进入 Checking。
+        advance_auto_update(&mut state, AutoUpdateEvent::CheckRequested);
+        assert_eq!(state, AutoUpdateState::Checking);
+
+        // 重新打开：空闲态回到 Idle。
+        let mut state = AutoUpdateState::Disabled;
+        advance_auto_update(&mut state, AutoUpdateEvent::SetAutoDownload(true));
+        assert_eq!(state, AutoUpdateState::Idle);
+
+        // 进行中的下载不会因为关开关被打断。
+        let mut state = AutoUpdateState::Downloading { got: 1, total: 2 };
+        advance_auto_update(&mut state, AutoUpdateEvent::SetAutoDownload(false));
+        assert_eq!(state, AutoUpdateState::Downloading { got: 1, total: 2 });
+    }
+
+    #[test]
+    fn state_check_then_download_when_allowed() {
+        let (state, steps) = drive(&[
+            AutoUpdateEvent::CheckRequested,
+            AutoUpdateEvent::CheckFinished {
+                found: true,
+                auto_download: true,
+            },
+            AutoUpdateEvent::DownloadStarted { total: 1000 },
+        ]);
+        assert_eq!(steps[0], AutoUpdateStep::None);
+        assert_eq!(steps[1], AutoUpdateStep::StartDownload);
+        assert_eq!(state, AutoUpdateState::Downloading { got: 0, total: 1000 });
+    }
+
+    #[test]
+    fn state_found_but_auto_download_off_stays_disabled() {
+        let (state, steps) = drive(&[
+            AutoUpdateEvent::SetAutoDownload(false),
+            AutoUpdateEvent::CheckRequested,
+            AutoUpdateEvent::CheckFinished {
+                found: true,
+                auto_download: false,
+            },
+        ]);
+        assert_eq!(steps[2], AutoUpdateStep::None);
+        assert_eq!(state, AutoUpdateState::Disabled);
+
+        // 没发现新版本时同样回到空闲/关闭，不启动下载。
+        let (state, steps) = drive(&[
+            AutoUpdateEvent::CheckRequested,
+            AutoUpdateEvent::CheckFinished {
+                found: false,
+                auto_download: true,
+            },
+        ]);
+        assert_eq!(steps[1], AutoUpdateStep::None);
+        assert_eq!(state, AutoUpdateState::Idle);
+    }
+
+    #[test]
+    fn state_download_progress_and_ready() {
+        let mut state = AutoUpdateState::Downloading { got: 0, total: 0 };
+        advance_auto_update(
+            &mut state,
+            AutoUpdateEvent::Progress {
+                got: 410,
+                total: 1000,
+            },
+        );
+        assert_eq!(state, AutoUpdateState::Downloading { got: 410, total: 1000 });
+        assert_eq!(state.percent(), Some(41));
+        assert!(state.is_busy() && !state.is_ready());
+
+        let step = advance_auto_update(&mut state, AutoUpdateEvent::DownloadFinished);
+        assert_eq!(step, AutoUpdateStep::NotifyReady);
+        assert_eq!(state, AutoUpdateState::Ready);
+        assert!(state.is_ready() && !state.is_busy());
+        assert!(should_install_on_exit(&state));
+    }
+
+    #[test]
+    fn state_failure_records_reason_and_can_retry() {
+        let (state, _) = drive(&[AutoUpdateEvent::Failed("下载失败：断网".into())]);
+        assert_eq!(state, AutoUpdateState::Failed("下载失败：断网".into()));
+        assert!(!should_install_on_exit(&state));
+
+        // 失败后手动重试必须能从 Failed 回到 Checking。
+        let mut retry = state;
+        advance_auto_update(&mut retry, AutoUpdateEvent::CheckRequested);
+        assert_eq!(retry, AutoUpdateState::Checking);
+    }
+
+    #[test]
+    fn state_installing_only_from_ready_or_failed() {
+        let mut ready = AutoUpdateState::Ready;
+        advance_auto_update(&mut ready, AutoUpdateEvent::InstallStarted);
+        assert_eq!(ready, AutoUpdateState::Installing);
+        assert!(!should_install_on_exit(&ready));
+
+        let mut failed = AutoUpdateState::Failed("x".into());
+        advance_auto_update(&mut failed, AutoUpdateEvent::InstallStarted);
+        assert_eq!(failed, AutoUpdateState::Installing);
+
+        let mut downloading = AutoUpdateState::Downloading { got: 0, total: 0 };
+        advance_auto_update(&mut downloading, AutoUpdateEvent::InstallStarted);
+        assert_eq!(downloading, AutoUpdateState::Downloading { got: 0, total: 0 });
+    }
+
+    #[test]
+    fn state_cancel_returns_to_idle() {
+        let mut state = AutoUpdateState::Downloading { got: 5, total: 10 };
+        advance_auto_update(&mut state, AutoUpdateEvent::Cancelled);
+        assert_eq!(state, AutoUpdateState::Idle);
+    }
+
+    #[test]
+    fn ready_update_marker_roundtrips() {
+        let ready = ReadyUpdate {
+            version: "0.3.0".into(),
+            staged: "C:\\Users\\me\\AppData\\Local\\padada\\updates\\0.3.0\\staging\\padada.exe".into(),
+        };
+        let json = serde_json::to_string(&ready).unwrap();
+        let back: ReadyUpdate = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, ready);
     }
 
     #[test]

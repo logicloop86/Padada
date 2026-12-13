@@ -86,7 +86,15 @@ pub struct TrayLabels {
 /// macOS 构建里"never read"。api/ 禁用 cfg，所以用 allow 压掉。
 pub enum TrayCommand {
     #[allow(dead_code)]
-    SetVisible { visible: bool, labels: TrayLabels },
+    // labels 很大（约 480B），装箱避免把整个通道消息撑大。
+    SetVisible {
+        visible: bool,
+        labels: Box<TrayLabels>,
+    },
+    /// 非阻塞气泡提示（Windows 通知区域；不支持气泡的平台忽略）。
+    Notify { title: String, body: String },
+    /// 更新托盘图标的悬停提示（下载进度等）。
+    SetTip { tip: String },
 }
 
 /// 控制已经在跑的托盘线程。不支持的平台上发送会被丢掉。
@@ -111,7 +119,34 @@ impl TrayControl {
     pub fn set_visible(&self, visible: bool, labels: TrayLabels) {
         self.want_visible.store(visible, Ordering::Release);
         if let Some(tx) = &self.tx {
-            let _ = tx.send(TrayCommand::SetVisible { visible, labels });
+            let _ = tx.send(TrayCommand::SetVisible {
+                visible,
+                labels: Box::new(labels),
+            });
+        }
+        if let Some(kick) = &self.kick {
+            kick();
+        }
+    }
+
+    /// 弹一条托盘气泡提示。不支持托盘气泡的平台会静默丢弃，
+    /// 调用方仍需用页面内徽标/Toast 兜底。
+    pub fn notify(&self, title: impl Into<String>, body: impl Into<String>) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(TrayCommand::Notify {
+                title: title.into(),
+                body: body.into(),
+            });
+        }
+        if let Some(kick) = &self.kick {
+            kick();
+        }
+    }
+
+    /// 更新托盘图标的悬停提示（下载进度 41% 之类）。
+    pub fn set_tip(&self, tip: impl Into<String>) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(TrayCommand::SetTip { tip: tip.into() });
         }
         if let Some(kick) = &self.kick {
             kick();

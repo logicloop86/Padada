@@ -729,12 +729,17 @@ pub fn update_launch_install(staged: &Path) -> Result<(), String> {
     crate::stub::update::launch_install(staged)
 }
 
+#[cfg(windows)]
+pub fn update_take_failure_note() -> Option<String> {
+    crate::win::update::take_failure_note()
+}
+
 #[cfg(target_os = "macos")]
 pub fn update_take_failure_note() -> Option<String> {
     crate::macos::update::take_failure_note()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn update_take_failure_note() -> Option<String> {
     None
 }

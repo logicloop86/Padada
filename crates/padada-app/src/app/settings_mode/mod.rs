@@ -205,6 +205,12 @@ impl App {
 
         let update_source = self.settings.update_source;
         let update_check = self.settings.update_check;
+        // 版本号优先取「发现的新版本」，其次取上次已下载就绪的版本。
+        let update_version = self
+            .update_info
+            .as_ref()
+            .map(|i| i.version.as_str())
+            .or_else(|| self.update_ready.as_ref().map(|r| r.version.as_str()));
         let actions = {
             let mut view = SettingsView {
                 settings: &mut self.settings,
@@ -240,8 +246,9 @@ impl App {
                 record_system_audio_available,
                 record_microphone_available,
                 update_status: &self.update_status,
-                update_info: self.update_info.as_ref(),
-                update_progress: self.update_progress,
+                update_state: &self.update_state,
+                update_version,
+                update_error: self.update_error.as_deref(),
                 update_source,
                 update_check,
                 clock: &clock,
@@ -697,11 +704,12 @@ impl App {
                     self.check_updates(&ctx, true);
                 }
                 SettingsAction::InstallUpdate => {
-                    self.start_update_download(&ctx);
-                }
-                SettingsAction::LaterUpdate => {
-                    self.update_info = None;
-                    self.update_status = "已稍后提醒".to_owned();
+                    // 下载已完成 → 立即重启安装；否则（用户提前点）开始下载。
+                    if self.update_state.is_ready() {
+                        self.install_ready_now(&ctx);
+                    } else {
+                        self.start_update_download(&ctx);
+                    }
                 }
                 SettingsAction::CancelUpdate => {
                     self.cancel_update_download();
@@ -711,6 +719,9 @@ impl App {
                 }
                 SettingsAction::SetUpdateCheck(on) => {
                     self.set_update_check(on);
+                }
+                SettingsAction::SetAutoDownload(on) => {
+                    self.set_auto_download(&ctx, on);
                 }
                 SettingsAction::AutoStart(enabled) => {
                     self.settings.auto_start = enabled;

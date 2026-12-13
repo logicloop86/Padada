@@ -203,9 +203,7 @@ fn finish_app(app: &Path) -> Result<(), String> {
 }
 
 fn note_path() -> PathBuf {
-    crate::storage::data_dir()
-        .join("updates")
-        .join("install-failure.txt")
+    crate::storage::install_failure_note_path()
 }
 
 /// 读取并清除上次更新失败留下的提示（若脚本回滚了旧版）。

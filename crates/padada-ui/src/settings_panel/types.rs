@@ -277,11 +277,13 @@ pub enum SettingsAction {
     RecordFormat(padada_core::settings::RecordFormat),
     RecordSave(padada_core::settings::RecordSave),
     CheckUpdate,
+    /// 立即重启并安装已就绪的更新。
     InstallUpdate,
-    LaterUpdate,
     CancelUpdate,
     SetUpdateSource(padada_core::update::UpdateSource),
     SetUpdateCheck(bool),
+    /// 「自动下载更新」开关。
+    SetAutoDownload(bool),
     RecordGifFps(u32),
     RecordSystemAudio(bool),
     RecordMic(bool),
@@ -360,8 +362,12 @@ pub struct SettingsView<'a> {
     pub record_system_audio_available: bool,
     pub record_microphone_available: bool,
     pub update_status: &'a str,
-    pub update_info: Option<&'a padada_core::update::UpdateInfo>,
-    pub update_progress: Option<(u64, u64)>,
+    /// 自动更新状态机（检查 / 下载 / 就绪 / 失败 / 安装）。
+    pub update_state: &'a padada_core::update::AutoUpdateState,
+    /// 更新版本号（发现新版本或已就绪时用于显示）。
+    pub update_version: Option<&'a str>,
+    /// 最近一次更新失败原因（关于页错误日志卡）。
+    pub update_error: Option<&'a str>,
     pub update_source: padada_core::update::UpdateSource,
     pub update_check: bool,
     /// 当前墙上时钟 `HH:MM:SS`，由 app 层查平台注入（UI 不碰系统时间，铁律三）。

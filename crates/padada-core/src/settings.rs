@@ -142,6 +142,7 @@ fn zoom_default() -> f32 { 2.0 }
 fn jpeg_quality_default() -> u8 { 82 }
 fn gif_fps_default() -> u32 { 10 }
 fn update_check_default() -> bool { true }
+fn auto_download_default() -> bool { true }
 fn record_save_unset() -> RecordSave { RecordSave::Auto }
 fn png_compression_default() -> u8 { 6 }
 
@@ -261,6 +262,12 @@ pub struct Settings {
     /// 启动后静默检查更新（默认开）。
     #[serde(default = "update_check_default")]
     pub update_check: bool,
+    /// 发现新版本后在后台自动下载（默认开）。
+    ///
+    /// 旧配置没有这个键时也必须按 true 处理；缺少 `#[serde(default)]` 会让整份
+    /// `Settings` 反序列化失败并静默回默认值。
+    #[serde(default = "auto_download_default")]
+    pub auto_download_update: bool,
     /// 更新源：自动 / Gitee / GitHub。
     #[serde(default)]
     pub update_source: crate::update::UpdateSource,
@@ -393,6 +400,7 @@ impl Default for Settings {
             toolbar_rev: 6,
             shortcuts_rev: 1,
             update_check: true,
+            auto_download_update: true,
             update_source: crate::update::UpdateSource::Auto,
             update_last_check: 0,
             tool_shortcuts: std::collections::BTreeMap::new(),
@@ -955,6 +963,28 @@ mod tests {
         assert!(!u.watermark.enabled);
         assert_eq!(u.history_export_suffix, "-export");
         assert_eq!(u.history_export_format, crate::history::ExportFormat::Png);
+    }
+}
+
+#[cfg(test)]
+mod auto_download_settings_tests {
+    use super::*;
+
+    #[test]
+    fn auto_download_defaults_true_for_old_config_and_roundtrips() {
+        // 旧配置没有该键：默认开启，且其它字段照常保留。
+        let old: Settings = serde_json::from_str(r#"{"lang":"En","magnifier":false}"#).unwrap();
+        assert!(old.auto_download_update);
+        assert_eq!(old.lang, Lang::En);
+        assert!(!old.magnifier);
+
+        // 显式关闭必须能读回来，序列化后也不丢。
+        let off: Settings = serde_json::from_str(r#"{"auto_download_update":false}"#).unwrap();
+        assert!(!off.auto_download_update);
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(!back.auto_download_update);
+        assert!(Settings::default().auto_download_update);
     }
 }
 

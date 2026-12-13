@@ -81,8 +81,12 @@ pub fn pump() {
         while let Ok(cmd) = handle.rx.try_recv() {
             match cmd {
                 TrayCommand::SetVisible { visible, labels } => {
-                    handle.apply(mtm, visible, labels);
+                    handle.apply(mtm, visible, *labels);
                 }
+                // macOS 的托盘气泡要接 UserNotifications（需要用户授权），
+                // 暂不实现；更新就绪仍有 Toast + 关于页徽标兜底。
+                TrayCommand::Notify { .. } => {}
+                TrayCommand::SetTip { tip } => handle.set_tip(mtm, &tip),
             }
         }
     });
@@ -119,6 +123,12 @@ impl Handle {
         }
         self.visible = true;
         self.icon_ready.store(true, Ordering::Release);
+    }
+
+    fn set_tip(&mut self, mtm: MainThreadMarker, tip: &str) {
+        if let Some(button) = self.item.as_ref().and_then(|item| item.button(mtm)) {
+            button.setToolTip(Some(&NSString::from_str(tip)));
+        }
     }
 
     fn ensure_item(&mut self, mtm: MainThreadMarker) {

@@ -123,6 +123,26 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         }
 
         widgets::sep(ui);
+        if widgets::row_toggle(
+            ui,
+            tr(
+                lang,
+                "自动下载更新",
+                "Download updates automatically",
+            ),
+            Some(tr(
+                lang,
+                "发现新版本后后台下载，下载完成可立即重启或下次退出时自动安装",
+                "Downloads in the background; install now or on next quit",
+            )),
+            &mut view.settings.auto_download_update,
+        ) {
+            actions.push(SettingsAction::SetAutoDownload(
+                view.settings.auto_download_update,
+            ));
+        }
+
+        widgets::sep(ui);
         let src = view.settings.update_source;
         if let Some(next) = widgets::row_widget_h(
             ui,
