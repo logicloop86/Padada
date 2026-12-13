@@ -699,10 +699,53 @@ impl App {
                 .then(Bench::default),
             perm: padada_platform::PermissionWatch::spawn(),
         };
+        app.apply_debug_hooks();
         app.sync_tray();
         // 图片水印只在启动时读一次；之后路径变化由设置动作触发重读。
         app.reload_watermark_image();
         app
+    }
+
+    /// 开发期截图钩子：只有显式设置环境变量才生效，正常启动不进入任何分支。
+    ///
+    /// - `PADADA_DEBUG_TOAST=<文本>`：启动即弹一条长驻提示，便于拍 1/2/3 行截图；
+    /// - `PADADA_DEBUG_UPDATE=available|progress`：打开「关于」页时注入假的更新信息。
+    fn apply_debug_hooks(&mut self) {
+        if let Ok(text) = std::env::var("PADADA_DEBUG_TOAST") {
+            if !text.is_empty() {
+                self.toast(text.clone());
+                let until = Instant::now() + std::time::Duration::from_secs(120);
+                self.toast_view_until = Some(until);
+                self.toast = Some((text, until));
+            }
+        }
+        if let Ok(which) = std::env::var("PADADA_DEBUG_TRANSLATE_EXPAND") {
+            for p in padada_core::translate::providers() {
+                let form = self
+                    .settings
+                    .translate
+                    .forms
+                    .entry(p.id.to_owned())
+                    .or_default();
+                form.expanded = p.id == which.as_str();
+            }
+        }
+        if let Ok(mode) = std::env::var("PADADA_DEBUG_UPDATE") {
+            let notes = std::env::var("PADADA_DEBUG_UPDATE_NOTES").unwrap_or_else(|_| {
+                "• 修复 Toast 多行高度与截断\n• 翻译页卡片间距与输入框居中\n• 更新弹窗遮罩与行高"
+                    .to_owned()
+            });
+            self.update_info = Some(padada_core::update::UpdateInfo {
+                version: "9.9.9".to_owned(),
+                notes,
+                asset: padada_core::update::UpdateAsset {
+                    urls: Vec::new(),
+                    sha256: String::new(),
+                    size: 1000,
+                },
+            });
+            self.update_progress = (mode == "progress").then_some((410, 1000));
+        }
     }
 }
 

@@ -15,11 +15,12 @@ use super::{SettingsAction, SettingsView};
 /// | 词典模式 | 94..177（84 高） | 标题 + 两行说明 + 开关（整卡居中） |
 /// | Apple Translation | 189..252（64） | 标题 + 一行说明 + ∧∨ + 开关 |
 /// | OpenAI / DeepL / DeepLX / 自定义 / Claude | 60 高 | 标题 + ∧∨ + 开关，标题竖直居中 |
-/// | DeepSeek | 339..521（181） | 标题 + ∧∨ + 开关 + 3 字段 + 清空/保存 |
+/// | DeepSeek（展开） | 216 高 | 标题 + ∧∨ + 开关 + 3 字段 + 清空/保存 |
 ///
-/// 旧卡右边界 706；Step 1 后外沿统一 724，页内字段几何待 Step 4 重算。字段框高 23、间距 5，
-/// 标签右端止于框左 −10，眼睛中心 x≈682。
+/// 字段几何统一走 `layout::control`：标题区 48、输入框 32、字段间距 12、
+/// 按钮行 32；标签右端止于框左 −10。
 pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    use crate::layout::control as C;
     use crate::widgets::{TOGGLE_H, TOGGLE_W};
     use padada_core::translate as T;
 
@@ -96,6 +97,10 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             view.settings.translate.target_lang = next;
             actions.push(SettingsAction::TranslateChanged);
         }
+        // `scope_builder` 里的 `popup_choice` 会 allocate（父光标被拽到下拉框底边），
+        // 不推回卡片底边的话，「目标语言」与「词典模式」两卡之间只剩 4px、再被
+        // 描边吃掉就看起来只有 1–2px。用卡片矩形把光标推回下沿。
+        ui.advance_cursor_after_rect(rect);
         ui.add_space(GAP);
     }
 
@@ -151,10 +156,10 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             .unwrap_or_else(|| saved.clone());
         let mut dirty = form != saved;
         let has_fields = !prov.fields.is_empty();
-        // 展开高度只由字段数决定：48（标题区）+ 28n（框 23 + 间距 5）+ 21 + 20（按钮）+ 12
-        // = 28n + 96。n=3 → 180，与真机 DeepSeek 卡 339..519 一致；n=2 → 152。
+        // 展开高度只由字段数决定（layout::control 唯一公式）：
+        // 标题区 48 + n×32 + (n-1)×12 间距 + 按钮行 + 12 底部留白。
         let h = if has_fields && form.expanded {
-            28.0 * prov.fields.len() as f32 + 96.0
+            C::form_card_height(prov.fields.len())
         } else if prov.desc(lang).is_some() && !has_fields {
             64.0 // 带一行说明的折叠卡
         } else {
@@ -176,8 +181,15 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             pos2(rect.max.x - 14.0 - 22.0, ch_y),
             vec2(TOGGLE_W, TOGGLE_H),
         );
+        // 展开卡的分隔线画在标题区底边：必须与第一行字段**齐平**，不能停在 56
+        // ——那会横穿 API Key 标签的上半部（审计 P0-3）。
+        let header_h = if has_fields && form.expanded {
+            C::FORM_HEADER_H
+        } else {
+            56.0
+        };
         let geom = widgets::FoldGeometry {
-            header: Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + 56.0)),
+            header: Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + header_h)),
             title: Rect::from_min_max(
                 pos2(rect.min.x + PAD_X, title_cy - 10.0),
                 pos2(cx - 12.0, title_cy + 10.0),
@@ -190,7 +202,7 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             }),
             chevron: pos2(cx, ch_y),
             toggle: trect,
-            head: Rect::from_min_max(rect.min, pos2(cx - 12.0, rect.min.y + 56.0)),
+            head: Rect::from_min_max(rect.min, pos2(cx - 12.0, rect.min.y + header_h)),
         };
         let head = widgets::FoldHeader {
             title: prov.title(lang),
@@ -241,12 +253,13 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
 
         // 展开：字段 + 「清空 / 保存」
         if has_fields && form.expanded {
-            let mut cursor_y = rect.min.y + 48.0;
+            // 第一行字段从标题区底边（48）开始；32pt 框 + 12 间距，与图床页同源。
+            let mut cursor_y = rect.min.y + C::FORM_HEADER_H;
             for f in prov.fields.iter() {
                 let mut val = form.value(f.key).to_owned();
                 let box_rect = Rect::from_min_max(
                     pos2(rect.min.x + 134.0, cursor_y),
-                    pos2(rect.max.x - 14.0, cursor_y + 23.0),
+                    pos2(rect.max.x - 14.0, cursor_y + C::FIELD_H),
                 );
                 // 标签右对齐止于框左 −10
                 widgets::text_ink_right(
@@ -279,18 +292,19 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                     form.values.insert(f.key.to_owned(), val);
                     dirty = true;
                 }
-                cursor_y += 23.0 + 5.0;
+                cursor_y += C::FIELD_H + C::FIELD_GAP;
             }
-            // 按钮行：末框底 + 20
-            let by = cursor_y - 5.0 + 20.0;
-            let bh = 20.0;
+            // 按钮行：末框底 + 20（`cursor_y` 已越过最后一行的间距）
+            let fields_end = cursor_y - C::FIELD_GAP;
+            let by = fields_end + C::FORM_ACTION_GAP;
+            let bh = C::FORM_BUTTON_H;
             let save_w = 40.0;
-            let save_rect = Rect::from_min_size(
-                pos2(rect.max.x - 14.0 - save_w, by - bh / 2.0),
+            let save_rect = Rect::from_center_size(
+                pos2(rect.max.x - 14.0 - save_w / 2.0, by),
                 vec2(save_w, bh),
             );
-            let clear_rect = Rect::from_min_size(
-                pos2(save_rect.min.x - 10.0 - 41.0, by - bh / 2.0),
+            let clear_rect = Rect::from_center_size(
+                pos2(save_rect.min.x - 10.0 - 41.0 / 2.0, by),
                 vec2(41.0, bh),
             );
             if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {

@@ -24,11 +24,15 @@ pub const TOP: f32 = 40.0;
 pub const BOTTOM: f32 = 12.0;
 /// 面板宽度（x 14→229）
 pub const W: f32 = 204.0;
-/// 条目高
-pub const ITEM_H: f32 = 36.0;
-/// 组内条目间隙（46+6=52 的行节奏）
+/// 条目高（人体工程学建议 34–36；34 让 11 项 + 分组呼吸位在 640 高内免滚）
+pub const ITEM_H: f32 = 34.0;
+/// 组内条目间隙
 pub const ITEM_GAP: f32 = 2.0;
-/// 组间间隙（实测组节奏 67 = 46+21；23 会顶掉第 7 行锚点，别乱调）
+/// 组标题上方留白：拉大「组与组」的距离，强化格式塔分组。
+pub const GROUP_GAP_BEFORE: f32 = 12.0;
+/// 组标题下方留白：与上方 12pt 形成「近本组、远上组」的层级。
+pub const GROUP_GAP_AFTER: f32 = 4.0;
+/// 旧名保留（不再参与分组间距计算）。
 pub const GROUP_GAP: f32 = 6.0;
 /// 列表左右内缩
 pub const LIST_INSET: f32 = 8.0;
@@ -79,8 +83,39 @@ pub const NAV_SEP_DY: f32 = -2.0;
 /// 搜索框高度与上下间距（规范 §3.3 侧栏顶部快捷搜索）。
 pub const SEARCH_H: f32 = 26.0;
 pub const SEARCH_GAP: f32 = 8.0;
-/// 分组小标题行高。
-/// 分组小标题行高。17pt 保证 macOS 12 项在 640 高下列表仍有余量（496 → 492）。
-pub const GROUP_LABEL_H: f32 = 17.0;
+/// 分组小标题行高。13pt 让「组前 12 + 组后 4」的呼吸位在 640 高内放得下
+/// （Windows 11 项一遍扫完不滚；文字墨迹约 8px，仍居中不压行）。
+pub const GROUP_LABEL_H: f32 = 13.0;
 /// 「退出应用」行高（沿用导航项）。
 pub const QUIT_H: f32 = 34.0;
+
+/// 侧栏列表内容总高：`n` 个导航项 + `groups` 个分组标题 + 组内外间隙。
+///
+/// 输入是「每组条目数」，用来在单测里守住「640 高默认窗口下 11 项免滚」。
+pub fn nav_content_height(group_sizes: &[usize]) -> f32 {
+    let items: usize = group_sizes.iter().sum();
+    let within: usize = group_sizes.iter().map(|n| n.saturating_sub(1)).sum();
+    items as f32 * ITEM_H
+        + within as f32 * ITEM_GAP
+        + group_sizes.len() as f32 * GROUP_LABEL_H
+        + group_sizes.len().saturating_sub(1) as f32 * GROUP_GAP_BEFORE
+        + group_sizes.len() as f32 * GROUP_GAP_AFTER
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_eleven_items_fit_without_scrolling() {
+        // Windows 隐藏「权限」：3 / 2 / 3 / 3。
+        let h = nav_content_height(&[3, 2, 3, 3]);
+        assert!(h <= 496.0, "侧栏内容 {h} 超过 640 窗口的列表高度 496");
+    }
+
+    #[test]
+    fn group_spacing_favors_next_group() {
+        // 组前 12 > 组后 4：视觉上靠向本组首项。
+        assert!(GROUP_GAP_BEFORE > GROUP_GAP_AFTER);
+    }
+}
