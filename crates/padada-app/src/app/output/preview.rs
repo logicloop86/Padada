@@ -88,7 +88,10 @@ impl App {
         let base_only = vector_shape_preview(doc);
         // 正在拖动的那一组标注由 UI 矢量叠加绘制，烘进纹理只会留下旧位置的残影。
         let live = &self.live_annotations;
-        let shared = shared.filter(|_| base_only);
+        // 预览必须与复制/保存看到同一张图：水印参数（含凭证时间戳）只取一份。
+        let watermark = self.watermark_export_parts();
+        // 水印开启时不复用冻结纹理，否则预览会绕过水印。
+        let shared = shared.filter(|_| base_only && !watermark.0.enabled);
         self.preview_tex = shared.or_else(|| {
             let img = if base_only {
                 Cow::Borrowed(doc.image.as_ref())
@@ -97,6 +100,7 @@ impl App {
             } else {
                 Cow::Owned(export::render_excluding(doc, live))
             };
+            let img = super::super::watermark::apply(img.into_owned(), &watermark);
             // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
             // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
             let fitted: std::borrow::Cow<'_, image::RgbaImage> = match bake_target {
@@ -120,10 +124,10 @@ impl App {
                     let close_to_native =
                         w.abs_diff(img.width()) <= 8 && h.abs_diff(img.height()) <= 8;
                     if (w == img.width() && h == img.height()) || close_to_native {
-                        img
+                        std::borrow::Cow::Owned(img)
                     } else {
                         std::borrow::Cow::Owned(image::imageops::resize(
-                            img.as_ref(),
+                            &img,
                             w,
                             h,
                             image::imageops::FilterType::Triangle,
