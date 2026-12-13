@@ -106,13 +106,11 @@ impl App {
                         if abs.w >= 2.0 && abs.h >= 2.0 {
                             if let Some(new_doc) = crop_to_doc(&frozen, Pt::new(0.0, 0.0), abs) {
                                 if let Some(doc) = self.doc.as_mut() {
-                                    doc.replace_image((*new_doc.image).clone());
-                                    for a in &mut doc.annotations {
-                                        a.translate(
-                                            old_sel.x - abs.x,
-                                            old_sel.y - abs.y,
-                                        );
-                                    }
+                                    doc.resize_image(
+                                        (*new_doc.image).clone(),
+                                        old_sel.x - abs.x,
+                                        old_sel.y - abs.y,
+                                    );
                                 }
                                 self.selection = Some(abs);
                             }
