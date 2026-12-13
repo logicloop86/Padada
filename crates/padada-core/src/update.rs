@@ -361,6 +361,24 @@ mod tests {
     }
 
     #[test]
+    fn asset_key_candidates_are_exact_and_ordered() {
+        // 锁死唯一的选择表：精确架构优先，universal 兜底，未支持平台为空。
+        assert_eq!(
+            asset_keys("windows", "x86_64").to_vec(),
+            vec![WINDOWS_ASSET]
+        );
+        assert_eq!(
+            asset_keys("macos", "x86_64").to_vec(),
+            vec![MACOS_X86_64_ASSET, MACOS_UNIVERSAL_ASSET]
+        );
+        assert_eq!(
+            asset_keys("macos", "aarch64").to_vec(),
+            vec![MACOS_ARM64_ASSET, MACOS_UNIVERSAL_ASSET]
+        );
+        assert!(asset_keys("linux", "x86_64").is_empty());
+    }
+
+    #[test]
     fn missing_macos_asset_is_an_explicit_error() {
         // 只有 Windows 包的清单，在 macOS 上必须拒绝，而不是静默无更新。
         let m = parse_manifest(manifest()).unwrap();
