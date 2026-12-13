@@ -1,0 +1,168 @@
+# 拍嗒 padada
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+<p align="center">
+  <img src="docs/readme/app-icon.png" width="112" alt="拍嗒图标">
+</p>
+
+<p align="center">
+  <b>Windows 上的快速截图、标注与贴图工具，本地优先。</b><br>
+  Rust + egui · 单进程常驻托盘 · 不用 Electron，不背浏览器运行时。
+</p>
+
+<p align="center">
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F26A21?style=flat-square">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/Rust-1.95%2B-2F3238?style=flat-square">
+  <img alt="MIT" src="https://img.shields.io/badge/License-MIT-2E9B78?style=flat-square">
+  <img alt="v0.1.0" src="https://img.shields.io/badge/Version-0.1.0-FF9F43?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="https://gitee.com/myspace1111/Padada/releases"><b>国内下载（Gitee）</b></a> ·
+  <a href="https://github.com/logicloop86/Padada/releases">GitHub Releases</a> ·
+  <a href="docs/SHORTCUTS.md">快捷键</a> ·
+  <a href="docs/RELEASE_NOTES.md">发布说明</a> ·
+  <a href="https://gitee.com/myspace1111/Padada/issues">反馈</a>
+</p>
+
+![编辑器](docs/readme/editor.png)
+
+## 为什么用拍嗒
+
+双击 <kbd>Ctrl</kbd>，框选，标注，复制。拍嗒会在框选前冻结屏幕，所以大屏和多屏
+下选区始终清晰、稳定。所有处理都在本机完成；云端 OCR、翻译、图床只在你主动
+使用时才联网。
+
+| 设置 | 关于 |
+|---|---|
+| ![设置](docs/readme/settings.png) | ![关于](docs/readme/about.png) |
+
+## 功能
+
+- **捕捉** — 全屏、窗口悬停、局部框选、8 向手柄（可向外扩/向内缩且保持 1:1）、
+  宽高比锁定、放大镜、取色、滚动截图。
+- **标注** — 矩形、椭圆、直线、箭头、画笔、高亮、马赛克、模糊、聚光灯
+  （多灯合成）、序号、文字、图片、橡皮；撤销重做、旋转、裁剪、多选、美化
+  （背景/留白/圆角/投影/预设）。
+- **输出** — 复制、保存、钉图、历史记录、图片合并、文本二维码、图床上传。
+- **录屏** — 区域 MP4；区域 GIF（5/10/15 fps，自动保存或录制后询问位置）。
+- **文字** — 本机 OCR、多云厂商 OCR、截图翻译（8 种目标语言）。
+- **设置** — 12 页、深浅双主题、中英双语、可配置全局快捷键与工具栏。
+
+## 下载与运行
+
+**Windows 10/11 x64 · 绿色 ZIP · 无需安装**
+
+1. 国内用户从 [Gitee Releases](https://gitee.com/myspace1111/Padada/releases)
+   下载 `padada-0.1.0-win64.zip`；海外用户可用
+   [GitHub Releases](https://github.com/logicloop86/Padada/releases)。
+2. 解压到任意目录，双击 `padada.exe`。程序常驻托盘。
+3. 双击 <kbd>Ctrl</kbd> 开始截图。
+
+- 无需安装 Rust，也无需额外 VC++ 运行库（MSVC CRT 已静态链接）。
+- 数据目录：`%LOCALAPPDATA%\padada`；绿色包不写注册表（手动开启“开机启动”除外）。
+- 当前构建**未签名**，首次运行 Windows SmartScreen 可能提示“Windows 已保护你的
+  电脑”，点“更多信息 → 仍要运行”。请核对发布页的 SHA256。
+
+### 更新
+
+自动更新**尚未实现**（计划下一版接入）。规划中的方案：`updates/latest.json`
+以 Gitee raw 为主源、GitHub raw 回退，下载 ZIP 后校验 SHA256 并原地替换绿色包。
+在此之前请下载新 ZIP 覆盖 `padada.exe`；设置与历史不受影响。
+
+## 开发进度
+
+Windows 0.1.0 是当前公开基线。macOS 原生能力在 `feat/mac-*` 分支上实现，
+**尚未合入 `master`**，也不随本包发布。
+
+| 模块 | Windows | macOS |
+|---|---|---|
+| 捕捉 / 窗口 / 多屏 | ✅ | 🟡 核心已有，原生路径未合并 |
+| 标注 / 撤销 / 旋转 / 裁剪 | ✅ | ✅ 共用核心 |
+| 美化 / 预设 | ✅ | ✅ 共用核心 |
+| 钉图 / 历史 | ✅ | 🟡 跨桌面贴图、拖出在 `feat/mac-*` |
+| MP4 录屏 | ✅ | 🟡 ScreenCaptureKit 分支，未合并 |
+| GIF 录屏 | ✅ | ⬜ |
+| 本机 OCR | ✅ WinRT | 🟡 Vision 分支，未合并 |
+| 云端 OCR / 翻译 / 图床 | ✅ | ✅ 共用 |
+| 全局快捷键 | ✅ | 🟡 分支，未合并 |
+| 托盘 / 菜单栏 | ✅ | 🟡 菜单栏分支，未合并 |
+| 自动更新 | ⬜ 计划中 | ⬜ 计划中 |
+| 主窗口真圆角 / 阴影 | ⬜ | ⬜ |
+| 设置窗圆角与阴影 | ⬜ | ⬜ |
+| 半粗标题字体 | ⬜ | ⬜ |
+| 代码签名（SmartScreen） | ⬜ | ⬜ |
+| 性能 P1/P2 验收 | 🟡 | 🟡 |
+| 第三方录屏可捕获实测 | ⬜ | ⬜ |
+| 遥测 | ⬜ | ⬜ |
+
+## 快捷键
+
+| 动作 | 默认键 |
+|---|---|
+| 截图（框选） | 双击 <kbd>Ctrl</kbd> |
+| 截全屏 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> |
+| 快捷钉图 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> |
+| 录制 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd> |
+| 历史面板 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>6</kbd> |
+| 复制 / 确认 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Enter</kbd> / 双击选区 |
+| 保存 | <kbd>Ctrl</kbd>+<kbd>S</kbd> |
+| 取消 | <kbd>Esc</kbd> |
+
+双击 <kbd>Ctrl</kbd> 默认只负责截图，复制不再占用它。完整编辑器与工具键位见
+[docs/SHORTCUTS.md](docs/SHORTCUTS.md)。
+
+## 技术架构
+
+六个 Rust crate，一个可执行文件：
+
+```
+padada-core      几何/标注/文档撤销/导出光栅/设置/快捷键
+padada-platform  抓屏、窗口、剪贴板、热键、托盘、录屏、存储
+padada-render    CPU 光栅后端（三角形、纹理、脏矩形）
+padada-shell     winit 事件循环 + egui-winit + softbuffer 呈现
+padada-ui        主题、布局、控件、编辑器与设置视图
+padada-app       状态机与用例（capture/output/pin/record/edit/settings/tray）
+```
+
+依赖单向：`core ← platform ← app`、`core ← ui ← app`、`render ← shell ← app`。
+
+## 从源码构建
+
+要求：Windows 10/11 x64、MSVC 工具链、Rust stable **≥ 1.95**。
+
+```bash
+cargo check --workspace --all-targets --locked
+cargo test --workspace --locked
+cargo build --release -p padada-app --locked
+# 调试运行（不请求管理员权限）
+target/release/padada.exe --no-elevate
+```
+
+绿色包：`tools/package.ps1` 生成 `padada-<version>-win64.zip` 与 SHA256。
+发布说明见 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)。
+
+## 隐私
+
+截图与标注全部在本机处理。云端 OCR、翻译与图床上传只在你主动使用对应功能时
+发生；凭据只保存在本机 `%LOCALAPPDATA%\padada`，不会写入日志。
+
+## 贡献与反馈
+
+- GitHub Issues / PR：[logicloop86/Padada](https://github.com/logicloop86/Padada)
+- Gitee Issues（国内）：[myspace1111/Padada](https://gitee.com/myspace1111/Padada/issues)
+
+反馈请附 Windows 版本、复现步骤与截图。错误日志在「设置 → 关于 → 错误日志」。
+
+## 许可
+
+MIT © 2026 padada contributors，见 [LICENSE](LICENSE)。
+
+## 致谢
+
+灵感来自 [CapCap](https://github.com/realskyrin/capcap) 与原版
+[padada](https://github.com/realskyrin/padada)。使用
+[egui](https://github.com/emilk/egui)、[winit](https://github.com/rust-windowing/winit)、
+[image](https://github.com/image-rs/image) 与
+[tiny-skia](https://github.com/RazrFalcon/tiny-skia) 构建。
