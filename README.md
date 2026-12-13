@@ -179,7 +179,10 @@ MIT © 2026 padada contributors. See [LICENSE](LICENSE).
 
 ## Acknowledgments
 
-Inspired by [CapCap](https://github.com/realskyrin/capcap) and the original
-[padada](https://github.com/realskyrin/padada). Built with
+Special thanks to [CapCap](https://github.com/realskyrin/capcap) for the inspiration
+and UX reference; padada is an independent Windows implementation and is not
+affiliated with it.
+
+Also inspired by the original [padada](https://github.com/realskyrin/padada). Built with
 [egui](https://github.com/emilk/egui), [winit](https://github.com/rust-windowing/winit),
 [image](https://github.com/image-rs/image) and [tiny-skia](https://github.com/RazrFalcon/tiny-skia).
