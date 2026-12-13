@@ -142,22 +142,50 @@ pub fn render(
     settings: &BeautifySettings,
     wallpaper: Option<&RgbaImage>,
 ) -> RgbaImage {
+    render_at(src, settings, wallpaper, 1.0)
+}
+
+/// 按 scale 同比缩放 padding/圆角/投影/标题栏，用于面板缩略预览。
+pub fn render_at(
+    src: &RgbaImage,
+    settings: &BeautifySettings,
+    wallpaper: Option<&RgbaImage>,
+    scale: f32,
+) -> RgbaImage {
     let s = settings.clone().clamped();
-    let shadow_pad = s.shadow;
+    let scale = scale.max(0.05);
+    let padding = (s.padding as f32 * scale).round().max(0.0) as u32;
+    let shadow_pad = (s.shadow as f32 * scale).round().max(1.0) as u32;
+    let radius = s.radius as f32 * scale;
+    let offset = s.shadow_offset as f32 * scale;
+    let chrome = if s.title_bar {
+        (28.0 * scale).round().max(1.0) as u32
+    } else {
+        0
+    };
+    let (sw, sh) = src.dimensions();
+    let mut windowed = RgbaImage::new(sw, sh + chrome);
+    for y in 0..sh {
+        for x in 0..sw {
+            windowed.put_pixel(x, y + chrome, *src.get_pixel(x, y));
+        }
+    }
+    if chrome > 0 {
+        paint_title_bar(&mut windowed, &s, chrome, scale);
+    }
     let framed = window_with_effect(
-        src,
+        &windowed,
         shadow_pad,
-        s.radius as f32,
-        s.shadow_offset as f32,
+        radius,
+        offset,
         s.shadow_strength,
     );
-    let chrome = if s.title_bar || s.dots { 28 } else { 0 };
-    let out_w = framed.width() + s.padding * 2;
-    let out_h = framed.height() + s.padding * 2 + chrome;
+    let out_w = framed.width() + padding * 2;
+    let out_h = framed.height() + padding * 2;
     let mut out = RgbaImage::new(out_w, out_h);
     paint_background(&mut out, &s, wallpaper);
-    let ox = s.padding as i64;
-    let oy = (s.padding + chrome) as i64;
+    let ox = padding as i64;
+    let oy = padding as i64;
     for y in 0..framed.height() {
         for x in 0..framed.width() {
             let p = framed.get_pixel(x, y);
@@ -171,9 +199,6 @@ pub fn render(
             out.put_pixel(dx, dy, Rgba([r, g, b, a]));
         }
     }
-    if s.title_bar || s.dots {
-        paint_chrome(&mut out, &s, chrome, framed.width());
-    }
     out
 }
 
@@ -181,11 +206,11 @@ fn paint_background(out: &mut RgbaImage, s: &BeautifySettings, wallpaper: Option
     let (w, h) = out.dimensions();
     match s.background {
         BeautifyBackground::Wallpaper => {
+            // contain 时先把背景铺满，避免壁纸外出现透明黑边。
+            paint_solid_like(out, s);
             if let Some(wall) = wallpaper {
                 paint_wallpaper(out, wall, s.wallpaper_fit);
-                return;
             }
-            paint_solid_like(out, s);
         }
         BeautifyBackground::Solid => {
             let c = s.top_color;
@@ -236,7 +261,12 @@ fn paint_wallpaper(out: &mut RgbaImage, wall: &RgbaImage, fit: WallpaperFit) {
                     let dx = ox + x;
                     let dy = oy + y;
                     if dx < w && dy < h {
-                        out.put_pixel(dx, dy, *p);
+                        let bg = out.get_pixel(dx, dy);
+                        let (r, g, b, a) = over(
+                            [p[0], p[1], p[2], p[3]],
+                            [bg[0], bg[1], bg[2], bg[3]],
+                        );
+                        out.put_pixel(dx, dy, Rgba([r, g, b, a]));
                     }
                 }
             }
@@ -251,36 +281,64 @@ fn paint_wallpaper(out: &mut RgbaImage, wall: &RgbaImage, fit: WallpaperFit) {
             for y in 0..h {
                 for x in 0..w {
                     let p = scaled.get_pixel((ox + x).min(dw - 1), (oy + y).min(dh - 1));
-                    out.put_pixel(x, y, *p);
+                    let bg = out.get_pixel(x, y);
+                    let (r, g, b, a) = over(
+                        [p[0], p[1], p[2], p[3]],
+                        [bg[0], bg[1], bg[2], bg[3]],
+                    );
+                    out.put_pixel(x, y, Rgba([r, g, b, a]));
                 }
             }
         }
     }
 }
 
-fn paint_chrome(out: &mut RgbaImage, s: &BeautifySettings, chrome: u32, framed_w: u32) {
-    let y0 = s.padding + chrome / 2;
-    let x0 = s.padding + 16;
+fn paint_title_bar(out: &mut RgbaImage, s: &BeautifySettings, chrome: u32, scale: f32) {
+    let (w, _h) = out.dimensions();
+    let base = bar_color(s);
+    for y in 0..chrome {
+        for x in 0..w {
+            out.put_pixel(x, y, Rgba([base[0], base[1], base[2], 255]));
+        }
+    }
+    // 1px 底边线
+    let line = if dark_background(s) { [255, 255, 255, 40] } else { [0, 0, 0, 28] };
+    for x in 0..w {
+        let p = out.get_pixel(x, chrome.saturating_sub(1));
+        let (r, g, b, a) = over([line[0], line[1], line[2], line[3]], [p[0], p[1], p[2], p[3]]);
+        out.put_pixel(x, chrome.saturating_sub(1), Rgba([r, g, b, a]));
+    }
     if s.dots {
+        let r = (5.0 * scale).round().max(1.0) as i32;
+        let cy = (chrome / 2) as i32;
+        let x0 = (12.0 * scale).round().max(6.0) as i32;
         for (i, color) in [[0xFF, 0x5F, 0x57], [0xFF, 0xBD, 0x2E], [0x28, 0xC8, 0x40]]
             .into_iter()
             .enumerate()
         {
-            draw_dot(out, x0 + i as u32 * 14, y0, 5, color);
+            draw_dot(out, x0 + i as i32 * (r * 2 + 4), cy, r, color);
         }
     }
-    if s.title_bar {
-        let bar_w = framed_w.min(out.width().saturating_sub(s.padding * 2));
-        let alpha = if dark_background(s) { 60 } else { 28 };
-        for yy in s.padding..s.padding + chrome.saturating_sub(6) {
-            for xx in s.padding..s.padding + bar_w {
-                if xx < out.width() && yy < out.height() {
-                    let p = out.get_pixel(xx, yy);
-                    let (r, g, b, a) = over([255, 255, 255, alpha], [p[0], p[1], p[2], p[3]]);
-                    out.put_pixel(xx, yy, Rgba([r, g, b, a]));
-                }
-            }
-        }
+}
+
+fn bar_color(s: &BeautifySettings) -> [u8; 3] {
+    let base = if s.background == BeautifyBackground::Wallpaper {
+        s.top_color
+    } else {
+        s.top_color
+    };
+    if dark_background(s) {
+        [
+            base[0].saturating_add(18),
+            base[1].saturating_add(18),
+            base[2].saturating_add(18),
+        ]
+    } else {
+        [
+            base[0].saturating_sub(6),
+            base[1].saturating_sub(6),
+            base[2].saturating_sub(6),
+        ]
     }
 }
 
@@ -289,17 +347,26 @@ fn dark_background(s: &BeautifySettings) -> bool {
     l < 3 * 128
 }
 
-fn draw_dot(out: &mut RgbaImage, cx: u32, cy: u32, r: u32, c: [u8; 3]) {
+/// 抗锯齿圆点：边缘按覆盖率混合。
+fn draw_dot(out: &mut RgbaImage, cx: i32, cy: i32, r: i32, c: [u8; 3]) {
     let (w, h) = out.dimensions();
-    for y in cy.saturating_sub(r)..=(cy + r).min(h.saturating_sub(1)) {
-        for x in cx.saturating_sub(r)..=(cx + r).min(w.saturating_sub(1)) {
-            let dx = x as i64 - cx as i64;
-            let dy = y as i64 - cy as i64;
-            if dx * dx + dy * dy <= (r * r) as i64 {
-                let p = out.get_pixel(x, y);
-                let (rr, gg, bb, aa) = over([c[0], c[1], c[2], 255], [p[0], p[1], p[2], p[3]]);
-                out.put_pixel(x, y, Rgba([rr, gg, bb, aa]));
+    for y in (cy - r - 1)..=(cy + r + 1) {
+        for x in (cx - r - 1)..=(cx + r + 1) {
+            if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+                continue;
             }
+            let dx = x as f32 - cx as f32;
+            let dy = y as f32 - cy as f32;
+            let cover = (r as f32 + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            if cover <= 0.0 {
+                continue;
+            }
+            let p = out.get_pixel(x as u32, y as u32);
+            let (rr, gg, bb, aa) = over(
+                [c[0], c[1], c[2], (cover * 255.0) as u8],
+                [p[0], p[1], p[2], p[3]],
+            );
+            out.put_pixel(x as u32, y as u32, Rgba([rr, gg, bb, aa]));
         }
     }
 }
@@ -384,6 +451,64 @@ mod tests {
         let out = render(&src, &s, Some(&wall));
         let p = out.get_pixel(0, 0);
         assert_eq!([p[0], p[1], p[2]], [200, 30, 10]);
+    }
+
+    #[test]
+    fn wallpaper_contain_keeps_opaque_base_at_corners() {
+        let src = solid(50, 30, [1, 2, 3, 255]);
+        let wall = solid(20, 40, [200, 30, 10, 255]);
+        let s = BeautifySettings {
+            enabled: true,
+            background: BeautifyBackground::Wallpaper,
+            wallpaper_fit: WallpaperFit::Contain,
+            top_color: [9, 19, 29],
+            padding: 8,
+            shadow: 2,
+            ..BeautifySettings::default()
+        };
+        let out = render(&src, &s, Some(&wall));
+        for (x, y) in [(0, 0), (out.width() - 1, 0), (0, out.height() - 1)] {
+            assert_eq!(out.get_pixel(x, y)[3], 255, "corner alpha at {x},{y}");
+        }
+        let p = out.get_pixel(0, 0);
+        assert_eq!([p[0], p[1], p[2]], [9, 19, 29]);
+    }
+
+    #[test]
+    fn transparent_wallpaper_still_has_opaque_background() {
+        let src = solid(30, 20, [1, 2, 3, 255]);
+        let wall = RgbaImage::from_pixel(10, 10, Rgba([0, 0, 0, 0]));
+        let s = BeautifySettings {
+            enabled: true,
+            background: BeautifyBackground::Wallpaper,
+            wallpaper_fit: WallpaperFit::Cover,
+            padding: 6,
+            shadow: 2,
+            ..BeautifySettings::default()
+        };
+        let out = render(&src, &s, Some(&wall));
+        assert_eq!(out.get_pixel(0, 0)[3], 255);
+    }
+
+    #[test]
+    fn title_bar_uses_screenshot_width_before_shadow() {
+        let src = solid(120, 80, [12, 34, 56, 255]);
+        let s = BeautifySettings {
+            enabled: true,
+            title_bar: true,
+            dots: true,
+            padding: 10,
+            shadow: 6,
+            top_color: [30, 30, 30],
+            ..BeautifySettings::default()
+        };
+        let out = render(&src, &s, None);
+        // 标题栏与截图同宽后统一加 shadow：输出宽 = 源宽 + 2*shadow + 2*padding。
+        assert_eq!(out.width(), 120 + 6 * 2 + 10 * 2);
+        // 标题栏区域应被深色底覆盖，而不是透明。
+        let p = out.get_pixel(10 + 6 + 2, 10 + 6 + 2);
+        assert_eq!(p[3], 255);
+        assert!(p[0] < 80);
     }
 
     #[test]

@@ -234,6 +234,8 @@ pub struct App {
     pub(crate) beautify_preview: Option<egui::TextureHandle>,
     pub(crate) beautify_dirty: bool,
     pub(crate) beautify_wallpaper: Option<std::sync::Arc<image::RgbaImage>>,
+    pub(crate) beautify_wallpaper_rx:
+        Option<Receiver<Option<(String, std::sync::Arc<image::RgbaImage>)>>>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
     pub(crate) translate_rx: Option<Receiver<Result<(String, String, bool), String>>>,
     pub(crate) translate_panel: Option<crate::app::edit::translate_panel::TranslatePanel>,
@@ -521,6 +523,7 @@ impl App {
             beautify_preview: None,
             beautify_dirty: true,
             beautify_wallpaper,
+            beautify_wallpaper_rx: None,
             translate_rx: None,
             translate_panel: None,
             translate_panel_rect: None,

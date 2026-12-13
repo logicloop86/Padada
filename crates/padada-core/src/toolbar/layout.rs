@@ -155,8 +155,30 @@ impl ToolbarLayout {
         use ToolbarItem::*;
         self.hidden.retain(|i| *i != Beautify);
         if !self.primary.contains(&Beautify) && !self.side.contains(&Beautify) {
-            self.side.push(Beautify);
+            let at = self
+                .side
+                .iter()
+                .position(|i| *i == ScreenshotTranslate)
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            self.side.insert(at, Beautify);
         }
+    }
+
+    /// 美化应在截图翻译下方、上传上方；把已在侧栏但位置不对的入口挪回去。
+    pub fn reposition_beautify(&mut self) {
+        use ToolbarItem::*;
+        if !self.side.contains(&Beautify) {
+            return;
+        }
+        self.side.retain(|i| *i != Beautify);
+        let at = self
+            .side
+            .iter()
+            .position(|i| *i == ScreenshotTranslate)
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        self.side.insert(at, Beautify);
     }
 
     fn legacy_pre_step6() -> Self {
