@@ -23,7 +23,7 @@ def main() -> None:
     key_path = Path(sys.argv[2])
     if not key_path.is_file():
         raise SystemExit(f"找不到私钥：{key_path}（必须离线保存，不能提交仓库）")
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     payload = {
         "version": data["version"],
         "pub_date": data.get("pub_date", ""),
