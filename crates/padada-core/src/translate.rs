@@ -275,14 +275,14 @@ impl TargetLang {
     pub fn label(self, ui_lang: Lang) -> &'static str {
         match self {
             Self::Auto => tr(ui_lang, "自动", "Auto"),
-            Self::Zh => "中文",
-            Self::En => "English",
-            Self::Ja => "日本語",
-            Self::Ko => "한국어",
-            Self::Fr => "Français",
-            Self::De => "Deutsch",
-            Self::Es => "Español",
-            Self::Ru => "Русский",
+            Self::Zh => tr(ui_lang, "中文", "Chinese"),
+            Self::En => tr(ui_lang, "英语", "English"),
+            Self::Ja => tr(ui_lang, "日语", "Japanese"),
+            Self::Ko => tr(ui_lang, "韩语", "Korean"),
+            Self::Fr => tr(ui_lang, "法语", "French"),
+            Self::De => tr(ui_lang, "德语", "German"),
+            Self::Es => tr(ui_lang, "西班牙语", "Spanish"),
+            Self::Ru => tr(ui_lang, "俄语", "Russian"),
         }
     }
 }
@@ -412,5 +412,22 @@ mod target_lang_tests {
         let t: TranslateSettings =
             serde_json::from_str(r#"{"target_lang":"En"}"#).unwrap();
         assert_eq!(t.target_lang, TargetLang::En);
+    }
+}
+#[cfg(test)]
+mod label_tests {
+    use super::TargetLang;
+
+    #[test]
+    fn target_language_labels_use_ui_font_safe_scripts() {
+        assert_eq!(TargetLang::Ko.label(crate::Lang::Zh), "韩语");
+        assert_eq!(TargetLang::Ru.label(crate::Lang::Zh), "俄语");
+        assert_eq!(TargetLang::Ja.label(crate::Lang::En), "Japanese");
+        for t in TargetLang::ALL {
+            let zh = t.label(crate::Lang::Zh);
+            let en = t.label(crate::Lang::En);
+            assert!(zh.chars().all(|c| c.is_ascii() || ('一'..='鿿').contains(&c)));
+            assert!(en.is_ascii());
+        }
     }
 }
