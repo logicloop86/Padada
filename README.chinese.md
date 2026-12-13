@@ -67,7 +67,7 @@
 
 **Windows 10/11 x64 · 绿色 ZIP · 无需安装**
 
-1. 下载 `padada-0.2.1-win64.zip`（7.2 MB / 7,098,159 字节）。国内用户从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
+1. 下载 `padada-0.2.1-win64.zip`（7.2 MB / 7,200,310 字节）。国内用户从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
    下载 `padada-0.2.1-win64.zip`；海外用户可用
    [GitHub Releases](https://github.com/logicloop86/Padada/releases)。
 2. 解压到任意目录，双击 `padada.exe`。程序常驻托盘。

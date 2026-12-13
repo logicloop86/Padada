@@ -69,7 +69,7 @@ you explicitly use them.
 
 **Windows 10/11 x64 · portable ZIP · no installer**
 
-1. Download `padada-0.2.1-win64.zip` (7.2 MB / 7,182,563 bytes) from
+1. Download `padada-0.2.1-win64.zip` (7.2 MB / 7,200,310 bytes) from
    [GitHub Releases](https://github.com/logicloop86/Padada/releases).
 2. Extract it anywhere and run `padada.exe`. padada stays in the tray.
 3. Double-tap <kbd>Ctrl</kbd> to capture.
