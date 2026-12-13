@@ -156,8 +156,12 @@ impl Hardware {
         }
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                required_limits: wgpu::Limits::downlevel_defaults()
-                    .using_resolution(adapter.limits()),
+                required_limits: wgpu::Limits {
+                    // DX12 sizes the shader-visible heap from this limit. egui needs
+                    // one texture binding per live image plus a shared uniform.
+                    max_non_sampler_bindings: 4096,
+                    ..wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+                },
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             })
