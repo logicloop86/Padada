@@ -283,6 +283,8 @@ pub struct App {
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
+    /// 刚隐藏根窗口后，忽略由我们自己恢复可见触发的 activate，避免闪设置窗。
+    pub(crate) suppress_activate_until: Option<Instant>,
     pub(crate) record_output: Option<PathBuf>,
     /// 录制格式为「手动选择」：先录到临时 MP4，停止后再弹保存/格式选择。
     pub(crate) record_manual: bool,
@@ -577,6 +579,7 @@ impl App {
             record_started: None,
             pending_record: None,
             record_rx: None,
+            suppress_activate_until: None,
             record_output: None,
             record_manual: false,
             record_default_name: None,
@@ -709,6 +712,9 @@ impl padada_shell::App for App {
             && self.record_started.is_none()
             && self.gif.is_none()
             && self.record_rx.is_none()
+            && self
+                .suppress_activate_until
+                .is_none_or(|t| Instant::now() >= t)
         {
             self.show_settings_window(ctx);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));

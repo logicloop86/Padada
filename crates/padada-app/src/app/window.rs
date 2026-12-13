@@ -105,10 +105,11 @@ impl super::App {
         self.fill_screen(ctx, self.screen_bounds);
     }
 
-    /// 回到隐藏态：挪到屏幕外并清空所有临时状态。
+    /// 回到隐藏态：真正 `Visible(false)` 并挪到屏幕外，再清空所有临时状态。
     ///
-    /// 注意不能用 `Visible(false)`：Windows 下窗口不可见后，这扇窗的重绘回调会停。
-    /// 热键和剪贴板改由自己的消息循环叫醒事件循环，但窗口本身仍要留着。
+    /// 隐藏后 Windows 不再给这扇窗派发 `RedrawRequested`；shell 的
+    /// `show_root_for_redraw` 会在下一次热键/定时唤醒、请求重绘之前先把根窗恢复
+    /// 可见（此时仍在屏幕外），所以双击 Ctrl 与剪贴板唤醒仍能进入下一帧。
     /// 从编辑器打开设置后关闭设置：恢复全屏编辑器与草稿。
     pub(crate) fn resume_edit_after_settings(&mut self, ctx: &Context) -> bool {
         if !self.resume_edit_after_settings {
@@ -143,6 +144,9 @@ impl super::App {
         // 组合下会被合成器继续拉伸显示，桌面看起来像蒙了一层模糊的旧截图。
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         self.debug_log("root hide: offscreen + Visible(false)");
+        // shell 会在下一次重绘前把仍在屏幕外的根窗恢复可见；这次 activate
+        // 不是用户打开设置，1 秒内不要弹设置窗，否则截图结束会闪一下。
+        self.suppress_activate_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
         self.mode = Mode::Hidden;
         // Q6/D20：首次隐藏到托盘时提示一次入口（持久化 tray_guide_shown）。
         if self.tray.icon_ready() && !self.settings.tray_guide_shown {
