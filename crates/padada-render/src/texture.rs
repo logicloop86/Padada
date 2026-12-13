@@ -13,6 +13,7 @@ pub struct Texture {
     pub width: usize,
     pub height: usize,
     image: Arc<ColorImage>,
+    options: egui::TextureOptions,
 }
 
 impl Texture {
@@ -21,6 +22,7 @@ impl Texture {
             width: image.size[0],
             height: image.size[1],
             image,
+            options: egui::TextureOptions::LINEAR,
         }
     }
 
@@ -66,7 +68,9 @@ impl TextureStore {
                 match d.pos {
                     None => {
                         // 整图：和 egui 共用同一份像素，零拷贝。
-                        self.map.insert(*id, Texture::from_image(img.clone()));
+                        let mut tex = Texture::from_image(img.clone());
+                        tex.options = d.options;
+                        self.map.insert(*id, tex);
                     }
                     Some([px, py]) => {
                         let need_w = px + img.size[0];
@@ -86,6 +90,7 @@ impl TextureStore {
                             }
                             *tex = Texture::from_image(Arc::new(image));
                         }
+                        tex.options = d.options;
                         let width = tex.width;
                         let data = tex.pixels_mut();
                         for y in 0..img.size[1] {
@@ -104,6 +109,13 @@ impl TextureStore {
 
     pub fn get(&self, id: TextureId) -> Option<&Texture> {
         self.map.get(&id)
+    }
+
+    /// Share the live images when a new presentation backend takes over.
+    pub fn snapshot(&self) -> impl Iterator<Item = (TextureId, egui::epaint::ImageDelta)> + '_ {
+        self.map.iter().map(|(&id, tex)| {
+            (id, egui::epaint::ImageDelta::full(tex.image.clone(), tex.options))
+        })
     }
 
     pub fn len(&self) -> usize {

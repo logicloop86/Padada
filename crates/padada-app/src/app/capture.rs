@@ -144,7 +144,8 @@ impl App {
         };
         // 点选窗口：圆角 + 投影是保存结果的一部分（不是编辑器里的装饰），
         // 所以必须在进入编辑态之前烘焙进底图，复制/保存/钉图才会一致。
-        if self.selection_is_window && self.settings.window_shadow {
+        let framed_window = self.selection_is_window && self.settings.window_shadow;
+        if framed_window {
             let pad = self.settings.shadow_size.clamp(1, 70) as f32;
             let framed = padada_core::window_effect::window_with_shadow(
                 &doc.image,
@@ -178,7 +179,11 @@ impl App {
         self.outline = style.outline;
         self.sketch = style.sketch;
         self.mode = Mode::Edit;
-        self.rebuild_preview(ctx);
+        if framed_window {
+            self.rebuild_preview(ctx);
+        } else {
+            self.preview_from_capture(ctx);
+        }
         // 这次截图的像素已经在 doc 里了：抓屏会话（复制表面 + 缓存帧 + D3D 设备）
         // 在编辑态用不到，立刻放掉——4K 下这一笔就是 ~47MB，正是编辑态最挤的时候。
         // 下一次唤起会重建会话（~10ms），比一直背着它划算。
@@ -547,31 +552,33 @@ impl App {
         }
         self.drag = Drag::None;
         if self.selection != Some(original) {
-            self.recrop_doc(Pt::new(original.x, original.y));
-            self.rebuild_preview(ctx);
+            if self.recrop_doc(Pt::new(original.x, original.y)) {
+                self.preview_from_capture(ctx);
+            }
         }
         None
     }
 
     /// 选区变化后重新裁底图，并把已有标注平移到新坐标原点。
-    fn recrop_doc(&mut self, old_min: Pt) {
+    fn recrop_doc(&mut self, old_min: Pt) -> bool {
         let (Some(frozen), Some(sel), Some(doc)) =
             (self.frozen.as_ref(), self.selection, self.doc.as_mut())
         else {
-            return;
+            return false;
         };
         let Some(new_doc) = crop_to_doc(frozen.as_ref(), Pt::new(0.0, 0.0), sel) else {
-            return;
+            return false;
         };
         let dx = old_min.x - sel.x;
         let dy = old_min.y - sel.y;
-        doc.replace_image((*new_doc.image).clone());
+        doc.replace_image(std::sync::Arc::unwrap_or_clone(new_doc.image));
         for a in &mut doc.annotations {
             a.translate(dx, dy);
         }
         self.selected = None;
         self.active_id = None;
         self.preview_dirty = true;
+        true
     }
 
     /// 冻结帧的像素宽高：优先用留存的尺寸，CPU 像素放掉之后仍要能算。

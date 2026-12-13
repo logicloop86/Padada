@@ -109,7 +109,7 @@ pub struct App {
     // 编辑态
     pub(crate) doc: Option<Doc>,
     pub(crate) preview_base: std::sync::Weak<image::RgbaImage>,
-    pub(crate) preview_tex: Option<TextureHandle>,
+    pub(crate) preview_tex: Option<(TextureHandle, egui::Rect)>,
     pub(crate) preview_dirty: bool,
     /// 正在拖动/变换、由矢量叠加实时绘制的标注 id。
     ///
@@ -677,6 +677,10 @@ impl App {
 
 impl padada_shell::App for App {
     /// 清屏色与窗口底一致。窗口不透明，四角不再靠透明挖空。
+    fn accelerate_canvas(&self) -> bool {
+        matches!(self.mode, Mode::Capture | Mode::Edit)
+    }
+
     fn clear_color(&self) -> egui::Color32 {
         theme::window_bg()
     }

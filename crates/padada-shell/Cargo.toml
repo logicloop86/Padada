@@ -13,6 +13,11 @@ winit = "0.30"
 softbuffer = "0.4"
 padada-render = { path = "../padada-render" }
 
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = '30', default-features = false, features = ['dx12', 'metal', 'vulkan'] }
+egui-wgpu = { version = '=0.37.0', default-features = false }
+pollster = '0.3'
+
 [dev-dependencies]
 image = { workspace = true }
 padada-ui = { path = "../padada-ui" }

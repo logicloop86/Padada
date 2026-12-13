@@ -94,6 +94,24 @@
     }
 
     #[test]
+    fn preview_caps_combined_pen_work_and_bakes_effects() {
+        use crate::app::output::vector_shape_preview;
+        let (mut doc, ids) = doc_with_three_rects();
+        for id in &ids[..2] {
+            let a = doc.get_mut(*id).unwrap();
+            a.kind = padada_core::AnnotationKind::Pen;
+            a.sketch = false;
+            a.points.resize(128, padada_core::Pt::new(1., 2.));
+        }
+        assert!(vector_shape_preview(&doc));
+        doc.get_mut(ids[1]).unwrap().points.push(padada_core::Pt::new(3., 4.));
+        assert!(!vector_shape_preview(&doc));
+        doc.get_mut(ids[1]).unwrap().points.pop();
+        doc.get_mut(ids[0]).unwrap().sketch = true;
+        assert!(!vector_shape_preview(&doc));
+    }
+
+    #[test]
     fn live_annotations_are_drawn_as_overlay_even_when_baked() {
         let (doc, ids) = doc_with_three_rects();
         // 三条都已烘进纹理，但第二条正在拖动 → 叠加层只画它（否则旧位置有残影）。

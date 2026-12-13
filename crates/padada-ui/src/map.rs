@@ -90,9 +90,25 @@ pub fn screen_rect_in_image(
     (cx, cy, cw, ch)
 }
 
+/// Map a physical capture region to the source texture, including drag previews.
+pub fn selection_uv(region: Rect, pixels: (u32, u32)) -> egui::Rect {
+    let (w, h) = (pixels.0.max(1) as f32, pixels.1.max(1) as f32);
+    egui::Rect::from_min_max(
+        pos2(region.x / w, region.y / h),
+        pos2(region.right() / w, region.bottom() / h),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_uv_preserves_offset_and_non_square_pixels() {
+        let uv = selection_uv(Rect::new(100., 50., 200., 150.), (400, 200));
+        assert_eq!(uv.min, pos2(0.25, 0.25));
+        assert_eq!(uv.max, pos2(0.75, 1.0));
+    }
 
     #[test]
     fn round_trip_is_stable() {
