@@ -1,0 +1,53 @@
+# 自动更新
+
+## 清单
+
+发布时在仓库根 `updates/latest.json` 生成（随代码同步到 Gitee，Gitee raw 可直接读取）：
+
+```json
+{
+  "version": "0.1.1",
+  "pub_date": "2026-12-13T10:00:00Z",
+  "notes": "更新说明",
+  "assets": {
+    "windows-x64": {
+      "urls": [
+        "https://gitee.com/<owner>/<repo>/releases/download/v0.1.1/padada-0.1.1-win64.zip",
+        "https://github.com/<owner>/<repo>/releases/download/v0.1.1/padada-0.1.1-win64.zip"
+      ],
+      "sha256": "<64 hex>",
+      "size": 4945453
+    }
+  }
+}
+```
+
+- 版本比较按数字段，忽略 `v` 前缀；只接受 HTTPS 下载地址，资产 ≤100MB。
+- `urls` 按顺序尝试；客户端还会按「更新源」设置重排 feed：Auto 中文环境优先
+  Gitee，其余优先 GitHub，失败逐个回退。
+
+## 发布流程
+
+1. `cargo build --release -p padada-app --locked`
+2. `tools/release.ps1 -Version 0.1.1 -GiteeAssetUrl ... -GitHubAssetUrl ... -Notes "..."`
+   —— 内部调用 `tools/package.ps1 -NoOpen`，生成 zip/SHA256 并写 `updates/latest.json`。
+3. 把 zip 上传到 GitHub Release 和 Gitee Release（Actions 的 gitee-sync 会同步 Releases）。
+4. 提交 `updates/latest.json` 并推送 GitHub；Gitee 镜像同步后，国内用户即可收到更新。
+
+## 客户端行为
+
+- 启动 5 秒后静默检查；24 小时内最多一次；设置可关。
+- 关于页「检查更新」随时手动检查，显示已是最新/发现新版本/失败原因。
+- 发现新版本弹窗显示版本/说明/大小；「立即更新」后台下载并显示进度，可取消。
+- 下载后校验 SHA256；解压只允许 `padada.exe`、`README.txt`、`LICENSE.txt`、
+  `SHA256.txt`，拒绝路径穿越/ADS/额外可执行文件。
+- 安装脚本放 `%TEMP%`：等待当前进程退出 → 备份安装目录 → 覆盖 → 启动新版；
+  失败恢复备份并启动旧版。安装目录不可写时提示手动下载。
+- 更新不触碰 `%LOCALAPPDATA%\padada` 的设置/历史。
+
+## 故障排查
+
+- 检查失败：确认网络、feed 地址与 `更新源` 设置；Gitee 未同步时可手动切 GitHub。
+- SHA256 不匹配：清单与发布包不一致，重新生成 `latest.json`，不要强行安装。
+- 安装回滚：更新后启动失败时脚本会恢复备份；也可手动重新解压官方 ZIP。
+- 本机无法实跑 Actions；首次发布需在 GitHub 手动触发 `gitee-sync` 验证 secret 与权限。

@@ -22,6 +22,7 @@ mod perf_probe;
 mod pin;
 mod recording;
 mod recording_clock;
+mod update;
 mod recording_exit;
 mod settings_mode;
 pub(crate) mod timing;
@@ -285,6 +286,13 @@ pub struct App {
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
+    pub(crate) update_info: Option<padada_core::update::UpdateInfo>,
+    pub(crate) update_status: String,
+    pub(crate) update_progress: Option<(u64, u64)>,
+    pub(crate) update_check_rx: Option<Receiver<Result<Option<padada_core::update::UpdateInfo>, String>>>,
+    pub(crate) update_download_rx: Option<Receiver<update::DownloadEvent>>,
+    pub(crate) update_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub(crate) update_startup_at: Option<Instant>,
     /// 刚隐藏根窗口后，忽略由我们自己恢复可见触发的 activate，避免闪设置窗。
     pub(crate) suppress_activate_until: Option<Instant>,
     pub(crate) record_output: Option<PathBuf>,
@@ -582,6 +590,13 @@ impl App {
             record_started: None,
             pending_record: None,
             record_rx: None,
+            update_info: None,
+            update_status: String::new(),
+            update_progress: None,
+            update_check_rx: None,
+            update_download_rx: None,
+            update_cancel: None,
+            update_startup_at: Some(Instant::now() + std::time::Duration::from_secs(5)),
             suppress_activate_until: None,
             record_output: None,
             record_manual: false,
@@ -745,6 +760,7 @@ impl padada_shell::App for App {
         timing::on_frame_start();
         // 开发期探针（--perf-probe）：按真实时序自己触发截图，见 perf_probe.rs。
         self.run_perf_probe(&ctx);
+        self.poll_update(&ctx);
         self.poll_pending_fullscreen(&ctx);
         // 调试入口：首帧消费一次，之后完全走正常流程。
         if let Some(initial) = self.pending_initial.take() {
