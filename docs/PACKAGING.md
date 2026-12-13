@@ -148,3 +148,22 @@ macOS 编译/测试问题（Windows 本机无法验证）。
 
 本阶段只产出可运行 `.app`/dmg/zip；macOS 自动更新（下载-验签-替换-重启）是阶段2，
 当前 updater 仍只适用于 Windows，不要用它测试 Mac 包。
+
+## 0.2.0 双平台更新清单
+
+Windows 本机先生成/打包 `padada-<version>-win64.zip`，再把 macOS CI 产物
+`.dmg` 下载到本地，用一次调用生成同时含 `windows-x64` 与 `macos-x86_64`
+的签名清单：
+
+```powershell
+powershell -File tools/release.ps1 -Version 0.2.0 `
+  -GiteeAssetUrl  https://gitee.com/myspace1111/padada/releases/download/v0.2.0/padada-0.2.0-win64.zip `
+  -GitHubAssetUrl https://github.com/logicloop86/Padada/releases/download/v0.2.0/padada-0.2.0-win64.zip `
+  -MacGiteeAssetUrl  https://gitee.com/myspace1111/padada/releases/download/v0.2.0/padada-0.2.0-macos-x86_64.dmg `
+  -MacGitHubAssetUrl https://github.com/logicloop86/Padada/releases/download/v0.2.0/padada-0.2.0-macos-x86_64.dmg `
+  -MacAssetPath .\dist\padada-0.2.0-macos-x86_64.dmg `
+  -SigningKey <offline-key.pem> -NoOpen
+```
+
+清单写入 `updates/latest.json`，macOS 客户端优先取 dmg；未提供 Mac 参数时保持
+0.1.x 的 Windows-only 行为。
