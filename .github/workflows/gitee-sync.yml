@@ -10,6 +10,10 @@ on:
     types: [published]
   workflow_dispatch:
 
+concurrency:
+  group: gitee-sync
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -17,7 +21,7 @@ jobs:
   mirror-code:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
       - name: Mirror branches and tags to Gitee
@@ -41,7 +45,7 @@ jobs:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Download GitHub release assets
         env:
           GH_TOKEN: ${{ github.token }}
