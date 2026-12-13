@@ -25,7 +25,7 @@ pub(super) fn recording_tab(
     let lang = view.settings.lang;
     let fmt_label = |f: &RecordFormat| -> String {
         match f {
-            RecordFormat::Manual => tr(lang, "录制后选择保存位置", "Choose location when saving").to_owned(),
+            RecordFormat::Manual => tr(lang, "录制后选择保存位置（MP4）", "Choose location (MP4)").to_owned(),
             RecordFormat::Mp4 => tr(lang, "自动保存为 MP4", "Save as MP4 automatically").to_owned(),
             RecordFormat::Gif => tr(lang, "自动保存为 GIF", "Save as GIF automatically").to_owned(),
             RecordFormat::GifManual => {
@@ -34,13 +34,9 @@ pub(super) fn recording_tab(
         }
     };
 
-    let audio_row = |ui: &mut Ui, available: bool, title, detail, height, setting: &mut bool| {
+    let audio_row = |ui: &mut Ui, available: bool, title, detail, unavailable: &str, height, setting: &mut bool| {
         let mut checked = available && *setting;
-        let subtitle = if available {
-            detail
-        } else {
-            tr(lang, "当前系统暂不可用", "Unavailable on this system")
-        };
+        let subtitle = if available { detail } else { unavailable };
         if ui
             .add_enabled_ui(available, |ui| {
                 widgets::row_toggle_sub(
@@ -92,8 +88,12 @@ pub(super) fn recording_tab(
             actions.push(SettingsAction::RecordFormat(next));
         }
         widgets::sep_at(ui, -1.0);
+        let gif = matches!(
+            view.settings.record_format,
+            RecordFormat::Gif | RecordFormat::GifManual
+        );
 
-        if view.settings.record_format == RecordFormat::Gif {
+        if gif {
             let fps = view.settings.record_gif_fps;
             if let Some(next) = widgets::row_widget_h(
                 ui,
@@ -125,13 +125,22 @@ pub(super) fn recording_tab(
         // ---- 行2：录制系统音频 ----
         if audio_row(
             ui,
-            view.record_system_audio_available,
+            view.record_system_audio_available && !gif,
             tr(lang, "录制系统音频", "Record system audio"),
-            tr(
-                lang,
-                "录屏时捕获应用和系统声音，下次录制生效",
-                "Capture app and system sound; applies to the next recording",
-            ),
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(
+                    lang,
+                    "录屏时捕获应用和系统声音，下次录制生效",
+                    "Capture app and system sound; applies to the next recording",
+                )
+            },
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(lang, "当前系统暂不可用", "Unavailable on this system")
+            },
             rl::ROW_H2,
             &mut view.settings.record_system_audio,
         ) {
@@ -144,13 +153,22 @@ pub(super) fn recording_tab(
         // ---- 行3：录制麦克风 ----
         if audio_row(
             ui,
-            view.record_microphone_available,
+            view.record_microphone_available && !gif,
             tr(lang, "录制麦克风", "Record microphone"),
-            tr(
-                lang,
-                "录屏时捕获你的声音，下次录制生效",
-                "Capture your voice; applies to the next recording",
-            ),
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(
+                    lang,
+                    "录屏时捕获你的声音，下次录制生效",
+                    "Capture your voice; applies to the next recording",
+                )
+            },
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(lang, "当前系统暂不可用", "Unavailable on this system")
+            },
             rl::ROW_H3,
             &mut view.settings.record_mic,
         ) {
@@ -159,7 +177,7 @@ pub(super) fn recording_tab(
         widgets::sep(ui);
 
         // ---- 行4：麦克风输入设备（麦克风关着时整行禁用）----
-        let mic_on = view.record_microphone_available && view.settings.record_mic;
+        let mic_on = !gif && view.record_microphone_available && view.settings.record_mic;
         let cur = view.settings.mic_device.clone();
         let cur_label = match &cur {
             None => tr(lang, "系统默认", "System default").to_owned(),
