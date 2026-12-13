@@ -11,15 +11,15 @@ pub const ROW_H: f32 = 56.0;
 /// 行与行之间的空隙
 pub const ROW_GAP: f32 = 12.0;
 /// 第一行（Markdown）卡高度
-pub const MARKDOWN_H: f32 = 84.0;
+pub const MARKDOWN_H: f32 = 96.0;
 /// 卡片右沿相对内容区右沿的内缩（旧真机 706；Step 1 后外沿统一 724，内页待 Step 4 重算）
 /// 卡内左右内边距（标题 x = 卡左 + 14）
-pub const PAD_X: f32 = 14.0;
+pub const PAD_X: f32 = 16.0;
 
 /// 第一行标题墨迹中心相对卡顶（真机 ink 108..120，卡顶 94）
 pub const MD_TITLE_DY: f32 = 21.0;
 /// 第一行三行说明的墨迹中心（126..137 / 140..151 / 154..165）
-pub const MD_SUB_DY: [f32; 3] = [38.5, 52.5, 66.5];
+pub const MD_SUB_DY: [f32; 2] = [42.0, 60.0];
 /// 单行卡标题墨迹中心相对卡顶（真机 ink 207..219，卡顶 191）
 pub const ROW_TITLE_DY: f32 = 26.0;
 /// 单行卡里开关的中心相对卡顶（真机滑块 205..220、卡顶 191 → 中心 21.5，
@@ -31,9 +31,9 @@ pub const CHEVRON_GAP: f32 = 6.0;
 /// 展开卡：字段区顶部相对卡顶（真机 COS 首框 233、卡顶 191 → 42）
 pub const FIELDS_TOP: f32 = 43.0;
 /// 输入框高度
-pub const FIELD_H: f32 = 23.0;
+pub const FIELD_H: f32 = 32.0;
 /// 输入框之间的竖向间距
-pub const FIELD_GAP: f32 = 10.0;
+pub const FIELD_GAP: f32 = 12.0;
 /// 输入框右沿相对卡右的内缩（旧真机框右 695、卡右 706；Step 4 重算）
 // 旧真机量：框底色 441..691（宽 250、右缩 15 到卡右 706）。Step 4 随卡片变宽复测。
 pub const FIELD_RIGHT: f32 = 15.0;

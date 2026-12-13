@@ -84,24 +84,16 @@ pub(super) fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<Sett
         }
     }
     if !conflict_lines.is_empty() {
-        widgets::card(ui, |ui| {
-            ui.colored_label(
-                theme::warning_fg(),
-                format!(
-                    "⚠ {} ({})",
-                    tr(
-                        lang,
-                        "发现快捷键冲突，请调整绑定；冲突键仍可保存，触发时动作键优先",
-                        "Shortcut conflicts found; you can still save, the action key wins when triggered",
-                    ),
-                    conflict_lines.len()
-                ),
-            );
-            for line in &conflict_lines {
-                ui.colored_label(theme::warning_fg(), format!("· {line}"));
-            }
-        });
-        ui.add_space(12.0);
+        let title = format!(
+            "⚠ {} ({})",
+            tr(
+                lang,
+                "发现快捷键冲突，请调整绑定；冲突键仍可保存，触发时动作键优先",
+                "Shortcut conflicts found; you can still save, the action key wins when triggered",
+            ),
+            conflict_lines.len()
+        );
+        widgets::alert_banner(ui, &title, &conflict_lines);
     }
 
     let global: Vec<Action> = Action::ALL.iter().copied().filter(|a| a.is_global()).collect();

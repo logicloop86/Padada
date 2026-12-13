@@ -87,9 +87,40 @@ impl App {
             .find(|m| m.primary)
             .map(|m| m.bounds)
             .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
-        let chars = text.chars().count();
-        let w = (chars as f32 * 8.0 + 56.0).clamp(160.0, 360.0);
-        let h = if chars > 22 { 64.0 } else { 42.0 };
+        // 按真实字形宽度测量（CJK 每字约 13px，不能用 chars*8 估）。
+        let font = egui::FontId::proportional(13.0);
+        let text_w = ctx.fonts_mut(|f| {
+            f.layout(text.clone(), font.clone(), egui::Color32::WHITE, f32::INFINITY)
+                .size()
+                .x
+        });
+        let w = (text_w + 60.0).clamp(200.0, 420.0);
+        let max_text_w = w - 60.0;
+        let job = |body: &str| {
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = max_text_w;
+            job.append(
+                body,
+                0.0,
+                egui::TextFormat {
+                    font_id: font.clone(),
+                    color: egui::Color32::WHITE,
+                    line_height: Some(20.0),
+                    ..Default::default()
+                },
+            );
+            job
+        };
+        let mut body = text.clone();
+        let mut galley = ctx.fonts_mut(|f| f.layout_job(job(&body)));
+        if galley.rows.len() > 3 {
+            let keep = (body.chars().count() * 3 / galley.rows.len()).saturating_sub(1);
+            body = body.chars().take(keep).collect::<String>() + "…";
+            galley = ctx.fonts_mut(|f| f.layout_job(job(&body)));
+        }
+        let lines = galley.rows.len().clamp(1, 3);
+        let h = 24.0 + 20.0 * lines as f32;
+        let job_for_paint = job(&body);
         let level = self.toast_view_level;
         // 主屏 bounds 含任务栏；再抬 96pt，避免提示压在任务栏上。
         let pos = egui::pos2(bounds.x + bounds.w - w - 24.0, bounds.y + bounds.h - h - 96.0);
@@ -117,8 +148,8 @@ impl App {
                     );
                     // 14pt 语义图标：成功绿勾 / 信息蓝 i / 警告琥珀 ! / 错误红 ×。
                     let ic = egui::Rect::from_center_size(
-                        egui::pos2(rect.min.x + 22.0, rect.center().y),
-                        egui::vec2(14.0, 14.0),
+                        egui::pos2(rect.min.x + 24.0, rect.center().y),
+                        egui::vec2(16.0, 16.0),
                     );
                     let color = match level {
                         1 => egui::Color32::from_rgb(34, 197, 94),
@@ -151,14 +182,9 @@ impl App {
                             painter.circle_filled(egui::pos2(ic.center().x, ic.bottom() - 2.0), 1.0, color);
                         }
                     }
-                    let galley = painter.layout(
-                        text.clone(),
-                        egui::FontId::proportional(12.0),
-                        egui::Color32::WHITE,
-                        rect.width() - 56.0,
-                    );
+                    let galley = painter.layout_job(job_for_paint.clone());
                     painter.galley(
-                        egui::pos2(rect.min.x + 42.0, rect.center().y - galley.size().y / 2.0),
+                        egui::pos2(rect.min.x + 44.0, rect.center().y - galley.size().y / 2.0),
                         galley,
                         egui::Color32::WHITE,
                     );

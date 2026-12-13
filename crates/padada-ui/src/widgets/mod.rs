@@ -44,3 +44,31 @@ pub use stroke::*;
 pub use surface::*;
 pub use text::*;
 pub use toggle::*;
+
+/// 标准告警条：warning 语义底色/描边、16×12 内边距、标题 13、明细 12/18。
+pub fn alert_banner(ui: &mut egui::Ui, title: &str, items: &[String]) {
+    let w = crate::layout::grid::card_width(ui.available_width());
+    egui::Frame::new()
+        .fill(crate::theme::warning_bg())
+        .stroke(egui::Stroke::new(1.0, crate::theme::warning_fg()))
+        .corner_radius(crate::theme::cr(8))
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width((w - 32.0).max(1.0));
+            ui.label(
+                egui::RichText::new(title)
+                    .font(crate::theme::text_body_medium())
+                    .color(crate::theme::warning_fg()),
+            );
+            ui.add_space(8.0);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for item in items {
+                ui.label(
+                    egui::RichText::new(item)
+                        .font(crate::theme::text_sub())
+                        .color(crate::theme::warning_fg()),
+                );
+            }
+        });
+    ui.add_space(16.0);
+}

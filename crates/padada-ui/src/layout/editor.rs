@@ -7,7 +7,7 @@ pub const ACTION_W: f32 = 40.0;
 /// 竖栏圆角
 pub const ACTION_RADIUS: u8 = 9;
 /// 单个动作的纵向槽高（图标中心间距 76px @2x）
-pub const ACTION_SLOT: f32 = 38.0;
+pub const ACTION_SLOT: f32 = 40.0;
 /// 竖栏上下内边距（首个图标中心 = 栏顶 + PAD + SLOT/2）
 pub const ACTION_PAD: f32 = 10.0;
 /// 图标绘制边长（各图标墨迹 22..37px @2x）
@@ -25,13 +25,13 @@ pub const ACTION_H: f32 = ACTION_PAD * 2.0 + ACTION_COUNT * ACTION_SLOT;
 /// 主工具栏一格的点击边长。
 ///
 /// 2+1 收敛后定为 34pt，图标 19pt；默认 18 个工具 + 4 组分隔一行 ≤720pt。
-pub const TOOL_TILE: f32 = 34.0;
+pub const TOOL_TILE: f32 = 32.0;
 /// 相邻两格的间隙。比格子放大得少，避免一排按钮糊成一块。
-pub const TOOL_GAP: f32 = 2.0;
+pub const TOOL_GAP: f32 = 4.0;
 /// 工具栏内边距。
 pub const TOOL_PAD: f32 = 6.0;
 /// 格内图标边长。跟格子同比放大，形状不改。
-pub const TOOL_ICON: f32 = 19.0;
+pub const TOOL_ICON: f32 = 18.0;
 /// 工具栏与选区边缘的间距。
 pub const TOOL_BAR_GAP: f32 = 7.0;
 /// 换行后两行之间的间隙。

@@ -71,14 +71,12 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     // （真机是 SwiftUI 自动换行，宽度一变换行点就变；这里窗口宽度固定 760）。
     let subs = match lang {
         padada_core::i18n::Lang::Zh => [
-            "开启后上传完成自动复制 Markdown 图片格式 ![链接](图片地址)，关闭则复制",
-            "普通 URL。历史面板中，点击云图片按此设置复制，也可用悬浮按钮选",
-            "择 MD 或普通链接",
+            "开启后上传完成自动复制 Markdown ![链接](图片地址)，关闭复制普通 URL。",
+            "历史面板点击云图片也按此设置，悬浮按钮可临时切换。",
         ],
         padada_core::i18n::Lang::En => [
-            "When on, an upload copies a Markdown image ![alt](url); when off it",
-            "copies the plain URL. In the history panel, clicking a cloud image",
-            "uses this setting; the floating button also lets you pick MD or URL.",
+            "On: copy Markdown ![alt](url); off: copy the plain URL.",
+            "History clicks follow this setting; the floating button can override.",
         ],
     };
     for (i, line) in subs.iter().enumerate() {
@@ -89,7 +87,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 pos2(rect.max.x - L::PAD_X, rect.min.y + L::MD_SUB_DY[i] + 8.0),
             ),
             line,
-            theme::text_caption(),
+            theme::text_sub(),
             theme::text_desc(),
             f32::INFINITY,
         );

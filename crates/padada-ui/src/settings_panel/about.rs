@@ -227,29 +227,50 @@ v{}",
     }
 
     if let Some(info) = view.update_info {
+        let scrim = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("update-scrim"));
+        ui.ctx().layer_painter(scrim).rect_filled(
+            ui.max_rect(),
+            0,
+            crate::theme::bg_scrim(),
+        );
+        let frame = egui::Frame::new()
+            .fill(crate::theme::bg_popover())
+            .stroke(egui::Stroke::new(1.0, crate::theme::border_popover()))
+            .corner_radius(crate::theme::cr(12))
+            .inner_margin(24);
         egui::Window::new(tr(lang, "发现新版本", "Update available"))
+            .fixed_size([400.0, 0.0])
             .collapsible(false)
             .resizable(false)
+            .frame(frame)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ui.ctx(), |ui| {
-                ui.label(format!("v{}", info.version));
+                let title = format!("v{}", info.version);
+                widgets::text_ink_left(ui.painter(), egui::Rect::from_min_size(ui.cursor().min, egui::vec2(400.0, 20.0)), &title, theme::text_section(), theme::text(), f32::INFINITY);
+                ui.add_space(24.0);
                 if !info.notes.is_empty() {
-                    ui.add_space(6.0);
-                    ui.label(&info.notes);
+                    ui.label(egui::RichText::new(&info.notes).size(13.0));
+                    ui.add_space(20.0);
                 }
-                ui.add_space(10.0);
                 if let Some((got, total)) = view.update_progress {
                     let pct = if total > 0 { got as f32 / total as f32 } else { 0.0 };
-                    ui.add(egui::ProgressBar::new(pct).show_percentage());
-                    if ui.button(tr(lang, "取消", "Cancel")).clicked() {
-                        actions.push(SettingsAction::CancelUpdate);
-                    }
-                } else {
                     ui.horizontal(|ui| {
-                        if ui.button(tr(lang, "立即更新", "Update now")).clicked() {
+                        ui.label(format!("{}%", (pct * 100.0).round() as i32));
+                    });
+                    ui.add(egui::ProgressBar::new(pct).desired_height(8.0));
+                    ui.add_space(16.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::button(ui, tr(lang, "取消", "Cancel"), widgets::ButtonVariant::Secondary, widgets::ButtonSize::Md).clicked() {
+                            actions.push(SettingsAction::CancelUpdate);
+                        }
+                    });
+                } else {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::button(ui, tr(lang, "立即更新", "Update now"), widgets::ButtonVariant::Primary, widgets::ButtonSize::Md).clicked() {
                             actions.push(SettingsAction::InstallUpdate);
                         }
-                        if ui.button(tr(lang, "稍后", "Later")).clicked() {
+                        ui.add_space(8.0);
+                        if widgets::button(ui, tr(lang, "稍后", "Later"), widgets::ButtonVariant::Secondary, widgets::ButtonSize::Md).clicked() {
                             actions.push(SettingsAction::LaterUpdate);
                         }
                     });
