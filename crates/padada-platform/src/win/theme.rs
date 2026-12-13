@@ -31,3 +31,26 @@ pub fn system_dark() -> Option<bool> {
     };
     (rc == 0).then_some(value == 0)
 }
+/// 任务栏/托盘所在系统主题是否浅色（`SystemUsesLightTheme`）。
+/// 读不到时返回 None，调用方按浅色任务栏处理。
+pub(crate) fn taskbar_uses_light_theme() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+    };
+    let sub = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let name = wide("SystemUsesLightTheme");
+    let mut value: u32 = 1;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            sub.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut value as *mut u32 as *mut std::ffi::c_void,
+            &mut size,
+        )
+    };
+    (rc == 0).then_some(value != 0)
+}
