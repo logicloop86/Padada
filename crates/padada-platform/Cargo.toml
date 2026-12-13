@@ -56,6 +56,7 @@ windows = { workspace = true, features = [
     "Win32_System_Performance",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_System_Variant",
+    "Win32_UI_Accessibility",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
 ] }
@@ -63,3 +64,6 @@ windows-sys = { workspace = true }
 windows052 = { package = "windows", version = "0.52", features = ["Win32_Foundation"] }
 winvd = "0.0.46"
 pollster = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_UI_Controls"] }

@@ -66,8 +66,22 @@ impl App {
         // 窗口枚举和抓屏互不依赖。枚举放后台，抓屏在主线程，两边重叠。
         // 抓屏通常更慢，等它返回时窗口列表多半已经在通道里。
         let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        #[cfg(windows)]
+        let (screen_tx, screen_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(platform_windows::list_top_windows());
+            // Publish ordinary windows first, even if Explorer is slow.
+            if tx.send(platform_windows::list_top_windows()).is_err() {
+                return;
+            }
+            wake.request_repaint();
+            #[cfg(windows)]
+            if let Ok((screen, scale)) = screen_rx.recv() {
+                let icons = platform_windows::desktop_icons(screen, scale);
+                if tx.send(icons).is_ok() {
+                    wake.request_repaint();
+                }
+            }
         });
         self.window_list.clear();
         self.window_list_rx = Some(rx);
@@ -87,6 +101,8 @@ impl App {
             Some(snapshot.path.as_str()),
             snapshot.fallback.map(|f| f.as_str()),
         );
+        #[cfg(windows)]
+        let _ = screen_tx.send((snapshot.bounds, snapshot.image_scale));
         let view_img = snapshot.image;
         self.capture_pixels = Some((view_img.width(), view_img.height()));
 
@@ -601,13 +617,15 @@ impl App {
         let Some(rx) = self.window_list_rx.as_ref() else {
             return;
         };
-        match rx.try_recv() {
-            Ok(list) => {
-                self.window_list.extend(list);
-                self.window_list_rx = None;
+        loop {
+            match rx.try_recv() {
+                Ok(list) => self.window_list.extend(list),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.window_list_rx = None;
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.window_list_rx = None,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 

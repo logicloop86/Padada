@@ -59,6 +59,8 @@ pub use assembly::{
 pub mod windows {
     pub use crate::api::{window_at, WindowInfo};
     pub use crate::assembly::list_top_windows;
+    #[cfg(windows)]
+    pub use crate::win::desktop_icons::desktop_icons;
 }
 
 /// 系统授权状态（设置界面「权限」页）。
