@@ -9,7 +9,7 @@
 <p align="center">
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F97316?style=flat-square&labelColor=F3F4F6">
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&labelColor=F3F4F6">
-  <img alt="v0.1.0" src="https://img.shields.io/badge/Release-v0.1.0-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="v0.2.0" src="https://img.shields.io/badge/Release-v0.2.0-374151?style=flat-square&labelColor=F3F4F6">
   <img alt="MIT" src="https://img.shields.io/badge/License-MIT-374151?style=flat-square&labelColor=F3F4F6">
 </p>
 
@@ -54,7 +54,7 @@ you explicitly use them.
 | **Capture & selection** | Region, window snap, full screen, scrolling capture, magnifier, live color picker |
 | **Annotate & beautify** | Rectangle, arrow, numbered badge, mosaic, spotlight, text, one-click beautify & presets |
 | **Output & speed** | Pins, local history, region MP4 & GIF, local/cloud OCR, screenshot translation |
-| **Light & private** | Rust + egui, 7.1 MB portable build, no Electron, no telemetry, credentials stay local |
+| **Light & private** | Rust + egui, 7.2 MB portable build, no Electron, no telemetry, credentials stay local |
 
 <details>
 <summary>About page & automatic updates</summary>
@@ -69,7 +69,7 @@ you explicitly use them.
 
 **Windows 10/11 x64 · portable ZIP · no installer**
 
-1. Download `padada-0.1.0-win64.zip` (7.1 MB / 7,098,159 bytes) from
+1. Download `padada-0.2.0-win64.zip` (7.2 MB / 7,182,563 bytes) from
    [GitHub Releases](https://github.com/logicloop86/Padada/releases).
 2. Extract it anywhere and run `padada.exe`. padada stays in the tray.
 3. Double-tap <kbd>Ctrl</kbd> to capture.
@@ -79,8 +79,8 @@ you explicitly use them.
 - No Rust toolchain or VC++ runtime is required — the MSVC CRT is linked statically.
 - Data lives in `%LOCALAPPDATA%\padada`; the portable package writes no registry
   entries unless you enable “start at login”.
-- macOS native features are merged and smoke-tested on macOS hardware, but no
-  macOS package is published yet. macOS builds require Xcode Command Line Tools.
+- macOS Intel packages are published for 0.2.0; Apple Silicon runs the x86_64 build via Rosetta.
+  macOS builds require Xcode Command Line Tools.
 - The build is **not code-signed**. On first run Windows SmartScreen may show
   “Windows protected your PC”; choose **More info → Run anyway**. Verify the
   SHA256 published with each release.
@@ -97,13 +97,13 @@ Settings and history in `%LOCALAPPDATA%\padada` are never touched.
 
 ## Development progress
 
-Windows 0.1.0 is the current public baseline. macOS native capabilities are
+Windows and macOS 0.2.0 are the current public baseline. macOS native capabilities are
 merged into `master` and smoke-tested on macOS hardware; a macOS package is
 **not published yet**.
 
 | Area | Windows | macOS |
 |---|---|---|
-| Capture / window / multi-monitor | ✅ | ✅ merged, Mac smoke passed (no package yet) |
+| Capture / window / multi-monitor | ✅ | ✅ packaged (Intel) |
 | Annotation / undo / rotate / crop | ✅ | ✅ shared core |
 | Beautify / presets | ✅ | ✅ shared core |
 | Pin to screen / history | ✅ | ✅ merged, cross-space + drag-out smoke passed (no package yet) |
@@ -113,7 +113,7 @@ merged into `master` and smoke-tested on macOS hardware; a macOS package is
 | Cloud OCR / translation / upload | ✅ | ✅ shared |
 | Global shortcuts | ✅ | ✅ CGEventTap merged, Mac smoke passed (no package yet) |
 | Tray / menu bar | ✅ | ✅ NSStatusItem merged, Mac smoke passed (no package yet) |
-| Auto update | ✅ signed manifest, startup + manual | ⬜ not packaged yet |
+| Auto update | ✅ signed manifest, startup + manual | ✅ signed manifest, zip/dmg replace + rollback |
 | Main-window rounded corners & shadow | ⬜ | ⬜ |
 | Settings-window rounded corners & shadow | ⬜ | ⬜ |
 | Semi-bold title font | ⬜ | ⬜ |

@@ -16,6 +16,23 @@ import tempfile
 from pathlib import Path
 
 
+def canonical_bytes(data: dict) -> bytes:
+    """与 Rust ManifestPayload/BTreeMap 一致的规范字节。
+
+    顶层字段顺序固定；assets 必须按 key 排序（Rust 是 BTreeMap），
+    不能依赖 JSON 文件里的书写顺序，否则双平台清单验签会失败。
+    """
+    payload = {
+        "version": data["version"],
+        "pub_date": data.get("pub_date", ""),
+        "notes": data.get("notes", ""),
+        "assets": {k: data["assets"][k] for k in sorted(data["assets"])},
+    }
+    return json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
@@ -24,15 +41,7 @@ def main() -> None:
     if not key_path.is_file():
         raise SystemExit(f"找不到私钥：{key_path}（必须离线保存，不能提交仓库）")
     data = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    payload = {
-        "version": data["version"],
-        "pub_date": data.get("pub_date", ""),
-        "notes": data.get("notes", ""),
-        "assets": data["assets"],
-    }
-    canonical = json.dumps(
-        payload, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
+    canonical = canonical_bytes(data)
     with tempfile.NamedTemporaryFile(delete=False) as f:
         f.write(canonical)
         tmp = f.name

@@ -114,6 +114,7 @@ print(f"asset {key}: {sha} ({size} bytes)")
 PY
 
 python3 "$ROOT/tools/sign_update.py" "$FEED" "$SIGNING_KEY"
+cargo run -q -p padada-core --example verify_update -- "$FEED" >/dev/null
 
 echo "artifact: $ARTIFACT"
 echo "sha256:   $HASH ($SIZE bytes)"

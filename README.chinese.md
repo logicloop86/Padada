@@ -9,7 +9,7 @@
 <p align="center">
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F97316?style=flat-square&labelColor=F3F4F6">
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&labelColor=F3F4F6">
-  <img alt="v0.1.0" src="https://img.shields.io/badge/Release-v0.1.0-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="v0.2.0" src="https://img.shields.io/badge/Release-v0.2.0-374151?style=flat-square&labelColor=F3F4F6">
   <img alt="MIT" src="https://img.shields.io/badge/License-MIT-374151?style=flat-square&labelColor=F3F4F6">
 </p>
 
@@ -52,7 +52,7 @@
 | **捕捉与选区** | 区域 / 窗口吸附 / 全屏 / 滚动截图 / 像素放大镜 / 实时取色 |
 | **标注与美化** | 矩形 / 箭头 / 序号 / 马赛克 / 聚光灯 / 文字 / 一键美化与预设 |
 | **输出与效率** | 悬浮贴图 / 本地历史 / 区域 MP4 & GIF / 本机与云端 OCR / 截图翻译 |
-| **轻量与隐私** | Rust + egui，7.1 MB 绿色包，零 Electron，无遥测，凭据仅存本机 |
+| **轻量与隐私** | Rust + egui，7.2 MB 绿色包，零 Electron，无遥测，凭据仅存本机 |
 
 <details>
 <summary>关于页与自动更新</summary>
@@ -67,8 +67,8 @@
 
 **Windows 10/11 x64 · 绿色 ZIP · 无需安装**
 
-1. 下载 `padada-0.1.0-win64.zip`（7.1 MB / 7,098,159 字节）。国内用户从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
-   下载 `padada-0.1.0-win64.zip`；海外用户可用
+1. 下载 `padada-0.2.0-win64.zip`（7.2 MB / 7,098,159 字节）。国内用户从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
+   下载 `padada-0.2.0-win64.zip`；海外用户可用
    [GitHub Releases](https://github.com/logicloop86/Padada/releases)。
 2. 解压到任意目录，双击 `padada.exe`。程序常驻托盘。
 3. 双击 <kbd>Ctrl</kbd> 开始截图。
@@ -89,7 +89,7 @@ Gitee raw 主源、GitHub raw 回退），24 小时内最多一次；也可在
 
 ## 开发进度
 
-Windows 0.1.0 是当前公开基线。macOS 原生能力已并入 `master`，并已在 macOS
+Windows 与 macOS 0.2.0 是当前公开基线。macOS 原生能力已并入 `master`，并已在 macOS
 真机冒烟通过；但**尚未发布 macOS 安装包**。
 
 | 模块 | Windows | macOS |

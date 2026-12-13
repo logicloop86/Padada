@@ -24,4 +24,5 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 DMG="$DIST/padada-$VERSION-macos-$ARCH.dmg"
 hdiutil create -volname "Padada $VERSION" -srcfolder "$APP" -ov -format UDZO "$DMG" >/dev/null
 shasum -a 256 "$ZIP" "$DMG" > "$DIST/SHA256.txt"
+cat "$DIST/SHA256.txt"
 ls -lh "$ZIP" "$DMG"
