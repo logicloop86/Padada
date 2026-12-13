@@ -141,3 +141,5 @@ CI：`.github/workflows/macos-build.yml` 在 `macos-15-intel` 上执行
   产物出来后只需用 `tools/release-macos.sh --arch arm64|universal --no-build` 追加条目。
 - 自动更新只支持 `.app` 发行版；从 DMG 直接运行时需用户先拖入「应用程序」。
 - 私有签名私钥仍必须离线保存，不进入仓库/CI。
+
+> 注意：替换期间若断电或进程被强杀，下一次启动不会自动回滚；旧版备份在系统临时目录的 `padada-updates` 下，需要手动把备份的 `.app` 拷回原位置。
