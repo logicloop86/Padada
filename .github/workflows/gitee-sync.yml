@@ -88,9 +88,16 @@ jobs:
               -X PATCH "${API}/releases/${id}?access_token=${GITEE_TOKEN}" \
               -H "Content-Type: application/json" --data "$payload" >/dev/null
           fi
+          existing=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+            "${API}/releases/${id}?access_token=${GITEE_TOKEN}" | jq -r '.assets[]?.name // empty')
           for f in assets/*; do
             [ -f "$f" ] || continue
-            echo "uploading $(basename "$f")"
+            name=$(basename "$f")
+            if grep -Fxq "$name" <<<"$existing"; then
+              echo "skip existing asset $name"
+              continue
+            fi
+            echo "uploading $name"
             curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
               -X POST "${API}/releases/${id}/attach_files?access_token=${GITEE_TOKEN}" \
               -F "file=@${f}" >/dev/null
