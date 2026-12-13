@@ -293,6 +293,8 @@ pub struct App {
     pub(crate) editor_drafts: std::collections::BTreeMap<String, EditorDraft>,
     /// 从编辑器打开设置，关闭设置后回到编辑。
     pub(crate) resume_edit_after_settings: bool,
+    /// 钉图「另存为」的后台结果。
+    pub(crate) pin_save_rx: Option<Receiver<Result<std::path::PathBuf, String>>>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -550,6 +552,7 @@ impl App {
             current_history: None,
             editor_drafts: std::collections::BTreeMap::new(),
             resume_edit_after_settings: false,
+            pin_save_rx: None,
             pins: Vec::new(),
             pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,

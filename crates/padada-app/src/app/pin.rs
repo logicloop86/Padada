@@ -273,6 +273,23 @@ impl App {
 
     /// 消化贴图窗口发回主线程的动作。
     pub(crate) fn poll_pin_commands(&mut self, ctx: &Context) {
+        if let Some(rx) = self.pin_save_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(Ok(path)) => {
+                    self.pin_save_rx = None;
+                    self.toast(format!("已保存：{}", path.display()));
+                }
+                Ok(Err(e)) => {
+                    self.pin_save_rx = None;
+                    self.toast(format!("保存失败：{e}"));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.pin_save_rx = None;
+                    self.toast("保存线程异常退出");
+                }
+            }
+        }
         let commands = {
             let mut q = self.pin_commands.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *q)
@@ -285,23 +302,37 @@ impl App {
                     self.start_ocr(ctx);
                 }
                 PinCommand::SaveAs(image) => {
-                    let path = rfd::FileDialog::new()
-                        .set_file_name("padada-pin.png")
-                        .add_filter("PNG", &["png"])
-                        .save_file();
-                    if let Some(path) = path {
-                        let path = if path
-                            .extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-                        {
-                            path
-                        } else {
-                            path.with_extension("png")
-                        };
-                        match image::DynamicImage::ImageRgba8(image.clone()).save(&path) {
-                            Ok(()) => self.toast(format!("已保存：{}", path.display())),
-                            Err(e) => self.toast(format!("保存失败：{e}")),
-                        }
+                    if self.pin_save_rx.is_some() {
+                        self.toast("正在保存钉图…");
+                    } else {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let wake = self.hotkey_wake.clone();
+                        std::thread::spawn(move || {
+                            let path = rfd::FileDialog::new()
+                                .set_file_name("padada-pin.png")
+                                .add_filter("PNG", &["png"])
+                                .save_file();
+                            let out = match path {
+                                Some(path) => {
+                                    let path = if path
+                                        .extension()
+                                        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+                                    {
+                                        path
+                                    } else {
+                                        path.with_extension("png")
+                                    };
+                                    image::DynamicImage::ImageRgba8(image)
+                                        .save(&path)
+                                        .map(|()| path)
+                                        .map_err(|e| e.to_string())
+                                }
+                                None => Err("已取消".to_owned()),
+                            };
+                            let _ = tx.send(out);
+                            wake();
+                        });
+                        self.pin_save_rx = Some(rx);
                     }
                 }
                 PinCommand::CloseAll => {
@@ -405,85 +436,6 @@ impl App {
                                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                                 Color32::WHITE,
                             );
-
-                            // 右键菜单：复制 / 关闭（后续可加保存）。
-                            let canvas = ui.interact(
-                                rect,
-                                Id::unique(("pin-canvas", seq)),
-                                Sense::click(),
-                            );
-                            canvas.context_menu(|ui| {
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "复制图片", "Copy image"))
-                                    .clicked()
-                                {
-                                    let msg = match padada_platform::clipboard::copy_image(&image) {
-                                        Ok(()) => padada_core::i18n::tr(lang, "已复制", "Copied").to_owned(),
-                                        Err(e) => format!("复制失败：{e}"),
-                                    };
-                                    *status.lock().unwrap_or_else(|e| e.into_inner()) =
-                                        Some((msg, Instant::now()));
-
-                                }
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "编辑", "Edit"))
-                                    .clicked()
-                                {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::Edit((*image).clone()));
-                                }
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "OCR 这张钉图", "OCR this pin"))
-                                    .clicked()
-                                {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::Ocr((*image).clone()));
-                                }
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "另存为…", "Save as…"))
-                                    .clicked()
-                                {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::SaveAs((*image).clone()));
-                                }
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "关闭全部钉图", "Close all pins"))
-                                    .clicked()
-                                {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::CloseAll);
-                                }
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "重置 1:1", "Reset 1:1"))
-                                    .clicked()
-                                {
-                                    let s = pin_fit_size(
-                                        image.width(),
-                                        image.height(),
-                                        ui.ctx().pixels_per_point().max(0.1),
-                                        PIN_MAX_POINTS,
-                                    );
-                                    size = s;
-                                    *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = s;
-                                    ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(s));
-                                }
-                                if ui
-                                    .button(padada_core::i18n::tr(lang, "关闭贴图", "Close pin"))
-                                    .clicked()
-                                {
-                                    alive.store(false, Ordering::Relaxed);
-                                    ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
-                                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                                }
-                            });
 
                             // 指针在悬浮工具条上时，画布不再抢点击/拖动：
                             // 否则 click_and_drag 会先占住指针，条上的按钮永远点不到。
@@ -687,22 +639,30 @@ impl App {
                                     x += btn + gap;
                                 }
                                 if let Some(st) = status_text {
+                                    let font = egui::FontId::proportional(11.0);
+                                    let galley = painter.layout_no_wrap(
+                                        st.clone(),
+                                        font.clone(),
+                                        Color32::WHITE,
+                                    );
+                                    let max_w = (rect.width() - inset * 2.0).max(44.0);
+                                    let w = (galley.size().x + 16.0).clamp(44.0, max_w);
                                     let chip = egui::Rect::from_min_size(
                                         pos2(bar.min.x, bar.max.y + 5.0),
-                                        vec2(200.0, 22.0),
+                                        vec2(w, 22.0),
                                     );
                                     painter.rect_filled(
                                         chip,
-                                        egui::CornerRadius::from(5),
+                                        egui::CornerRadius::from(6),
                                         Color32::from_black_alpha(175),
                                     );
                                     padada_ui::widgets::text_ink_centered(
                                         &painter,
                                         chip,
                                         &st,
-                                        egui::FontId::proportional(11.0),
+                                        font,
                                         Color32::WHITE,
-                                        196.0,
+                                        w - 4.0,
                                     );
                                 }
                             }
@@ -754,6 +714,91 @@ impl App {
                                     Sense::click_and_drag(),
                                 ))
                             };
+                            if resp.is_some() {
+                                let menu_resp = ui.interact(
+                                    rect,
+                                    Id::unique(("pin-menu", seq)),
+                                    Sense::click(),
+                                );
+                                menu_resp.context_menu(|ui| {
+                                // 钉图窗较矮，收紧菜单行高，避免 7 项被子视口裁掉。
+                                ui.spacing_mut().button_padding = vec2(8.0, 2.0);
+                                ui.spacing_mut().interact_size.y = 16.0;
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "复制图片", "Copy image"))
+                                    .clicked()
+                                {
+                                    let msg = match padada_platform::clipboard::copy_image(&image) {
+                                        Ok(()) => padada_core::i18n::tr(lang, "已复制", "Copied").to_owned(),
+                                        Err(e) => format!("复制失败：{e}"),
+                                    };
+                                    *status.lock().unwrap_or_else(|e| e.into_inner()) =
+                                        Some((msg, Instant::now()));
+
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "编辑", "Edit"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::Edit((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "OCR 这张钉图", "OCR this pin"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::Ocr((*image).clone()));
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "另存为…", "Save as…"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::SaveAs((*image).clone()));
+                                }
+                                ui.separator();
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "重置 1:1", "Reset 1:1"))
+                                    .clicked()
+                                {
+                                    let s = pin_fit_size(
+                                        image.width(),
+                                        image.height(),
+                                        ui.ctx().pixels_per_point().max(0.1),
+                                        PIN_MAX_POINTS,
+                                    );
+                                    size = s;
+                                    *size_handle.lock().unwrap_or_else(|e| e.into_inner()) = s;
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(s));
+                                }
+                                ui.separator();
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "关闭贴图", "Close pin"))
+                                    .clicked()
+                                {
+                                    alive.store(false, Ordering::Relaxed);
+                                    ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
+                                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                }
+                                if ui
+                                    .button(padada_core::i18n::tr(lang, "关闭全部钉图", "Close all pins"))
+                                    .clicked()
+                                {
+                                    commands
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(PinCommand::CloseAll);
+                                }
+                            });
+                            }
 
                             // 右下角缩放手柄：保持原图宽高比。
                             let grip = egui::Rect::from_min_size(
