@@ -3,6 +3,10 @@
 //! 除根窗口外，还支持 egui 的 deferred viewport（贴图小窗）：每个 viewport 一个原生窗口、
 //! 一个 softbuffer surface；纹理表全进程共享一份（字体图集只上传一次）。
 
+#[cfg(windows)]
+mod gpu;
+#[cfg(not(windows))]
+#[path = "gpu_stub.rs"]
 mod gpu;
 
 use std::collections::{BTreeMap, HashMap};
@@ -342,6 +346,28 @@ struct Shell<A> {
 /// 脏矩形重画可以直接在它上面做。
 ///
 /// Age::Fresh（首帧 / 刚 resize）时缓冲内容不可信，强制整帧重画。
+/// GPU 退出（Ready → Idle/Cpu）时，CPU egui Renderer 里的旧纹理可能从未收到
+/// GPU 期间的增量；把 store 里所有存活纹理整份标脏一次。
+fn full_textures_delta(textures: &TextureStore) -> egui::TexturesDelta {
+    let mut delta = egui::TexturesDelta::default();
+    for (id, image) in textures.snapshot() {
+        delta.set.insert(id, vec![image].into());
+    }
+    delta
+}
+
+fn needs_full_texture_sync(was_active: bool, now_active: bool) -> bool {
+    was_active && !now_active
+}
+
+fn redraw_interval(gpu_active: bool) -> Duration {
+    if gpu_active {
+        Duration::from_micros(16_667)
+    } else {
+        Duration::from_millis(8)
+    }
+}
+
 fn render_and_present(
     surface: &mut Surface,
     textures: &TextureStore,
@@ -354,14 +380,23 @@ fn render_and_present(
         return FrameStats::default();
     };
     let target = (w.get(), h.get());
-    let screen = egui_wgpu::ScreenDescriptor {
-        size_in_pixels: [target.0, target.1],
-        pixels_per_point,
-    };
-    if surface.gpu.present(screen, primitives, clear) {
-        surface.surface = None;
-        surface.presented_size = None;
-        return FrameStats::default();
+    #[cfg(windows)]
+    {
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [target.0, target.1],
+            pixels_per_point,
+        };
+        let was_gpu = surface.gpu.active();
+        if surface.gpu.present(screen, primitives, clear) {
+            surface.surface = None;
+            surface.presented_size = None;
+            return FrameStats::default();
+        }
+        if needs_full_texture_sync(was_gpu, surface.gpu.active()) {
+            let full = full_textures_delta(textures);
+            eprintln!("[gpu] present failed -> Cpu; mark {} textures dirty", full.set.len());
+            surface.renderer.mark_textures_dirty(&full);
+        }
     }
     if surface.surface.is_none() {
         surface.surface = softbuffer::Surface::new(&surface._context, surface.window.clone()).ok();
@@ -579,11 +614,10 @@ impl<A: App> Shell<A> {
 
     fn request_redraw(&mut self, window: &Arc<Window>) {
         let now = Instant::now();
-        let interval = if self.app.accelerate_canvas() && !self.root.as_ref().is_some_and(|r| r.surface.gpu.active()) {
-            Duration::from_micros(16_667)
-        } else {
-            Duration::from_millis(8)
-        };
+        // CPU 路径保持 master 的 8ms；只有 GPU 真正接管时降为 60fps。
+        let interval = redraw_interval(
+            self.root.as_ref().is_some_and(|r| r.surface.gpu.active()),
+        );
         if now.saturating_duration_since(self.last_redraw) >= interval {
             self.last_redraw = now;
             self.show_root_for_redraw();
@@ -970,9 +1004,15 @@ impl<A: App> Shell<A> {
 
         let mut delta = std::mem::take(&mut full.textures_delta);
         let gpu = &mut root.surface.gpu;
+        let was_gpu = gpu.active();
         gpu.prepare(self.app.accelerate_canvas(), &root.surface.window, &self.textures);
         gpu.update(&delta);
-        if !gpu.active() {
+        let now_gpu = gpu.active();
+        if needs_full_texture_sync(was_gpu, now_gpu) {
+            let full = full_textures_delta(&self.textures);
+            eprintln!("[gpu] Ready -> Cpu; mark {} textures dirty", full.set.len());
+            root.surface.renderer.mark_textures_dirty(&full);
+        } else if !now_gpu {
             root.surface.renderer.mark_textures_dirty(&delta);
         }
         self.textures.apply(&delta);
@@ -1271,5 +1311,24 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             None => event_loop.set_control_flow(ControlFlow::Wait),
         }
+    }
+}
+
+#[cfg(test)]
+mod redraw_tests {
+    use super::{needs_full_texture_sync, redraw_interval};
+
+    #[test]
+    fn full_texture_sync_only_on_gpu_to_cpu_transition() {
+        assert!(needs_full_texture_sync(true, false));
+        assert!(!needs_full_texture_sync(true, true));
+        assert!(!needs_full_texture_sync(false, false));
+        assert!(!needs_full_texture_sync(false, true));
+    }
+
+    #[test]
+    fn cpu_path_keeps_8ms_and_gpu_uses_60fps() {
+        assert_eq!(redraw_interval(false), std::time::Duration::from_millis(8));
+        assert_eq!(redraw_interval(true), std::time::Duration::from_micros(16_667));
     }
 }

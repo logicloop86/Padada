@@ -16,11 +16,7 @@ pub(super) enum Backend {
 
 impl Backend {
     pub fn new() -> Self {
-        if std::env::var("PADADA_RENDERER").is_ok_and(|s| s.eq_ignore_ascii_case("cpu")) {
-            Self::Cpu
-        } else {
-            Self::Idle
-        }
+        backend_for(std::env::var("PADADA_RENDERER").ok().as_deref())
     }
 
     pub fn active(&self) -> bool {
@@ -298,9 +294,25 @@ impl Canvas {
     }
 }
 
+fn backend_for(renderer: Option<&str>) -> Backend {
+    if renderer.is_some_and(|s| s.eq_ignore_ascii_case("cpu")) {
+        Backend::Cpu
+    } else {
+        Backend::Idle
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cpu_env_starts_in_cpu_backend() {
+        assert!(matches!(backend_for(Some("cpu")), Backend::Cpu));
+        assert!(matches!(backend_for(Some("CPU")), Backend::Cpu));
+        assert!(matches!(backend_for(None), Backend::Idle));
+        assert!(matches!(backend_for(Some("auto")), Backend::Idle));
+    }
+
     #[test]
     fn integrated_and_discrete_but_never_software() {
         use wgpu::DeviceType::*;
