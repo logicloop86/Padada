@@ -182,6 +182,8 @@ impl App {
             .unwrap_or(0);
         self.history_offset_secs = local_offset_secs;
 
+        let update_source = self.settings.update_source;
+        let update_check = self.settings.update_check;
         let actions = {
             let mut view = SettingsView {
                 settings: &mut self.settings,
@@ -213,6 +215,11 @@ impl App {
                 mic_devices,
                 record_system_audio_available,
                 record_microphone_available,
+                update_status: &self.update_status,
+                update_info: self.update_info.as_ref(),
+                update_progress: self.update_progress,
+                update_source,
+                update_check,
                 clock: &clock,
                 window_controls_left: padada_platform::window_controls_on_left(),
                 local_offset_secs,
@@ -589,6 +596,25 @@ impl App {
                     self.settings.pin_all_spaces = on;
                     self.apply_pin_all_spaces(on);
                     self.persist_settings();
+                }
+                SettingsAction::CheckUpdate => {
+                    self.check_updates(&ctx, true);
+                }
+                SettingsAction::InstallUpdate => {
+                    self.start_update_download(&ctx);
+                }
+                SettingsAction::LaterUpdate => {
+                    self.update_info = None;
+                    self.update_status = "已稍后提醒".to_owned();
+                }
+                SettingsAction::CancelUpdate => {
+                    self.cancel_update_download();
+                }
+                SettingsAction::SetUpdateSource(source) => {
+                    self.set_update_source(&ctx, source);
+                }
+                SettingsAction::SetUpdateCheck(on) => {
+                    self.set_update_check(on);
                 }
                 SettingsAction::AutoStart(enabled) => {
                     self.settings.auto_start = enabled;

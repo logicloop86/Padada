@@ -5,6 +5,7 @@
 
 pub mod annotation;
 pub mod beautify;
+pub mod update;
 pub mod gif_encode;
 pub mod brand;
 pub mod aspect;

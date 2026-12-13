@@ -124,5 +124,42 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         ) {
             actions.push(SettingsAction::CopyToast(view.settings.copy_toast));
         }
+
+        widgets::sep(ui);
+        if widgets::row_toggle(
+            ui,
+            tr(lang, "启动时检查更新", "Check for updates at startup"),
+            Some(tr(lang, "24 小时内最多检查一次", "At most once every 24 hours")),
+            &mut view.settings.update_check,
+        ) {
+            actions.push(SettingsAction::SetUpdateCheck(view.settings.update_check));
+        }
+
+        widgets::sep(ui);
+        let src = view.settings.update_source;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "更新源", "Update source"),
+            220.0,
+            widgets::ROW_H,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "update-source",
+                    220.0,
+                    &src,
+                    &padada_core::update::UpdateSource::ALL,
+                    |s| s.label(lang).to_owned(),
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        ) {
+            view.settings.update_source = next;
+            actions.push(SettingsAction::SetUpdateSource(next));
+        }
     });
 }

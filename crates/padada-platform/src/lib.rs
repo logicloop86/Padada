@@ -24,6 +24,7 @@
 
 mod api;
 mod assembly;
+pub mod update;
 mod permission_watch;
 mod portable;
 pub mod single_instance;

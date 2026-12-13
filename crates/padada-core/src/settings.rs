@@ -141,6 +141,7 @@ fn block_default() -> f32 { 10.0 }
 fn zoom_default() -> f32 { 2.0 }
 fn jpeg_quality_default() -> u8 { 82 }
 fn gif_fps_default() -> u32 { 10 }
+fn update_check_default() -> bool { true }
 fn record_save_unset() -> RecordSave { RecordSave::Auto }
 fn png_compression_default() -> u8 { 6 }
 
@@ -257,6 +258,15 @@ pub struct Settings {
     /// 快捷键默认值迁移代次。0 = 旧配置，需要把 copy 的旧默认 double:meta 清掉。
     #[serde(default)]
     pub shortcuts_rev: u32,
+    /// 启动后静默检查更新（默认开）。
+    #[serde(default = "update_check_default")]
+    pub update_check: bool,
+    /// 更新源：自动 / Gitee / GitHub。
+    #[serde(default)]
+    pub update_source: crate::update::UpdateSource,
+    /// 上次检查更新的 Unix 时间（用于 24h 限频）。
+    #[serde(default)]
+    pub update_last_check: u64,
     /// 编辑器工具快捷键覆盖：工具 id → 绑定文本（"" = 显式无绑定，缺项 = 用默认）
     #[serde(default)]
     pub tool_shortcuts: std::collections::BTreeMap<String, String>,
@@ -349,6 +359,9 @@ impl Default for Settings {
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
             toolbar_rev: 6,
             shortcuts_rev: 1,
+            update_check: true,
+            update_source: crate::update::UpdateSource::Auto,
+            update_last_check: 0,
             tool_shortcuts: std::collections::BTreeMap::new(),
             countdown_secs: 3,
             window_shadow: true,

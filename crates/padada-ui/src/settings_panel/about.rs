@@ -24,7 +24,7 @@ pub(super) fn about(
     const LIST_TOP: f32 = 100.0;
     // Step 1 起全站卡片统一 grid::card_width（上限 620）；旧真机本页 706/434 已废止。
     let w = crate::layout::grid::card_width(ui.available_width());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 272.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 380.0), Sense::hover());
     let p = ui.painter().clone();
     let (x0, y0) = (rect.min.x, rect.min.y);
 
@@ -76,9 +76,17 @@ pub(super) fn about(
     );
 
     // ---- 信息列表卡：只列本项目自己的信息，不指向外部仓库
-    let rows: [(&str, String); 2] = [
+    let update_value = if let Some((got, total)) = view.update_progress {
+        if total > 0 { format!("下载中 {:.0}%", got as f32 * 100.0 / total as f32) } else { "下载中…".into() }
+    } else if view.update_status.is_empty() {
+        tr(lang, "检查更新", "Check for updates").to_owned()
+    } else {
+        view.update_status.to_owned()
+    };
+    let rows: [(&str, String); 3] = [
         (tr(lang, "版本", "Version"), format!("v{}", view.version)),
         (tr(lang, "数据目录", "Data folder"), view.data_dir.to_owned()),
+        (tr(lang, "检查更新", "Check for updates"), update_value),
     ];
     let rows_h = 49.0 + ROW_H * (rows.len() as f32 - 1.0);
     let c2 = Rect::from_min_size(pos2(x0, y0 + LIST_TOP), vec2(w, rows_h + 2.0));
@@ -152,8 +160,10 @@ v{}",
                     brand::display(lang),
                     view.version
                 )));
-            } else {
+            } else if i == 1 {
                 actions.push(SettingsAction::OpenDataDir);
+            } else {
+                actions.push(SettingsAction::CheckUpdate);
             }
         }
     }
@@ -214,5 +224,36 @@ v{}",
     }
     if log_resp.clicked() {
         actions.push(SettingsAction::OpenLogDir);
+    }
+
+    if let Some(info) = view.update_info {
+        egui::Window::new(tr(lang, "发现新版本", "Update available"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ui.ctx(), |ui| {
+                ui.label(format!("v{}", info.version));
+                if !info.notes.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(&info.notes);
+                }
+                ui.add_space(10.0);
+                if let Some((got, total)) = view.update_progress {
+                    let pct = if total > 0 { got as f32 / total as f32 } else { 0.0 };
+                    ui.add(egui::ProgressBar::new(pct).show_percentage());
+                    if ui.button(tr(lang, "取消", "Cancel")).clicked() {
+                        actions.push(SettingsAction::CancelUpdate);
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(lang, "立即更新", "Update now")).clicked() {
+                            actions.push(SettingsAction::InstallUpdate);
+                        }
+                        if ui.button(tr(lang, "稍后", "Later")).clicked() {
+                            actions.push(SettingsAction::LaterUpdate);
+                        }
+                    });
+                }
+            });
     }
 }

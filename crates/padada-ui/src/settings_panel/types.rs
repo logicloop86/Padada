@@ -254,6 +254,12 @@ pub enum SettingsAction {
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(padada_core::settings::RecordFormat),
     RecordSave(padada_core::settings::RecordSave),
+    CheckUpdate,
+    InstallUpdate,
+    LaterUpdate,
+    CancelUpdate,
+    SetUpdateSource(padada_core::update::UpdateSource),
+    SetUpdateCheck(bool),
     RecordGifFps(u32),
     RecordSystemAudio(bool),
     RecordMic(bool),
@@ -325,6 +331,11 @@ pub struct SettingsView<'a> {
     pub mic_devices: &'a [String],
     pub record_system_audio_available: bool,
     pub record_microphone_available: bool,
+    pub update_status: &'a str,
+    pub update_info: Option<&'a padada_core::update::UpdateInfo>,
+    pub update_progress: Option<(u64, u64)>,
+    pub update_source: padada_core::update::UpdateSource,
+    pub update_check: bool,
     /// 当前墙上时钟 `HH:MM:SS`，由 app 层查平台注入（UI 不碰系统时间，铁律三）。
     pub clock: &'a str,
     /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。
