@@ -31,22 +31,16 @@ pub fn render_excluding(doc: &Doc, skip: &[u64]) -> RgbaImage {
         None => return (*doc.image).clone(),
     };
 
-    let mut spotlights_done = false;
+    // 聚光灯统一在最底层：先一次性压暗所有洞，再画其它标注。
+    let spots: Vec<&crate::annotation::Annotation> = doc
+        .annotations
+        .iter()
+        .filter(|s| !skip.contains(&s.id))
+        .filter(|s| matches!(s.kind, AnnotationKind::Spotlight))
+        .collect();
+    draw_spotlights(&mut pixmap, &spots);
     for a in &doc.annotations {
-        if skip.contains(&a.id) {
-            continue;
-        }
-        if matches!(a.kind, AnnotationKind::Spotlight) {
-            if !spotlights_done {
-                let spots: Vec<&crate::annotation::Annotation> = doc
-                    .annotations
-                    .iter()
-                    .filter(|s| !skip.contains(&s.id))
-                    .filter(|s| matches!(s.kind, AnnotationKind::Spotlight))
-                    .collect();
-                draw_spotlights(&mut pixmap, &spots);
-                spotlights_done = true;
-            }
+        if skip.contains(&a.id) || matches!(a.kind, AnnotationKind::Spotlight) {
             continue;
         }
         draw_annotation(&mut pixmap, a);

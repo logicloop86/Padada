@@ -286,3 +286,36 @@ fn multiple_spotlights_dim_once_and_keep_each_hole_lit() {
         "outside should be dimmed once ({once}), got {corner:?}"
     );
 }
+#[test]
+fn spotlight_edges_are_antialiased_and_annotations_stay_on_top() {
+    let bg = image::RgbaImage::from_pixel(80, 80, image::Rgba([255, 255, 255, 255]));
+    let mut doc = Doc::new(bg);
+    doc.annotations.push(Annotation::new(
+        1,
+        AnnotationKind::Spotlight,
+        vec![Pt::new(8.0, 8.0), Pt::new(48.0, 40.0)],
+    ));
+    let mut rect = Annotation::new(
+        2,
+        AnnotationKind::Rect,
+        vec![Pt::new(55.0, 55.0), Pt::new(72.0, 72.0)],
+    );
+    rect.filled = true;
+    rect.color = [255, 0, 0, 255];
+    doc.annotations.push(rect);
+    let out = crate::export::render(&doc);
+    // 圆角边缘有 0..1 覆盖率，出现过介于原白与全暗之间的像素。
+    let mut aa = false;
+    for y in 6..14 {
+        for x in 6..14 {
+            let v = out.get_pixel(x, y).0[0];
+            if (70..245).contains(&v) {
+                aa = true;
+            }
+        }
+    }
+    assert!(aa, "圆角边缘应有抗锯齿中间值");
+    // 聚光灯统一在底层：后加的红色矩形不应被压暗。
+    let on_top = out.get_pixel(60, 60).0;
+    assert!(on_top[0] > 240 && on_top[1] < 20, "annotation on top={on_top:?}");
+}

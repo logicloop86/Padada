@@ -123,48 +123,52 @@ pub(crate) fn draw_spotlights(
     pixmap: &mut Pixmap,
     anns: &[&crate::annotation::Annotation],
 ) {
-    if anns.is_empty() {
-        return;
-    }
     let (w, h) = (pixmap.width(), pixmap.height());
-    let keep = 255u32 - SPOTLIGHT_DIM_ALPHA as u32;
-    let shapes: Vec<_> = anns
-        .iter()
-        .filter_map(|a| {
-            if a.points.len() < 2 {
-                return None;
-            }
-            let r = crate::geometry::Rect::from_points(a.points[0], a.points[1]);
-            let radius = spotlight_radius(r).min(r.w * 0.5).min(r.h * 0.5);
-            Some((r, radius, a.rotation_center(), a.rotation))
-        })
-        .collect();
-    if shapes.is_empty() {
+    let Some(mut mask) = Pixmap::new(w, h) else { return };
+    let white = paint_of([255, 255, 255, 255]);
+    let mut any = false;
+    for a in anns {
+        if a.points.len() < 2 {
+            continue;
+        }
+        let r = crate::geometry::Rect::from_points(a.points[0], a.points[1]);
+        if r.w <= 0.0 || r.h <= 0.0 {
+            continue;
+        }
+        let radius = spotlight_radius(r).min(r.w * 0.5).min(r.h * 0.5);
+        let mut pb = PathBuilder::new();
+        push_round_rect(&mut pb, r.x, r.y, r.w, r.h, radius);
+        let Some(path) = pb.finish() else { continue };
+        let transform = if a.rotation.abs() > 0.001 {
+            let c = a.rotation_center();
+            Transform::from_rotate_at(a.rotation.to_degrees(), c.x, c.y)
+        } else {
+            Transform::identity()
+        };
+        // 每个洞单独盖到遮罩上；重叠只取最大覆盖率，不会重复变暗。
+        mask.fill_path(&path, &white, FillRule::EvenOdd, transform, None);
+        any = true;
+    }
+    if !any {
         return;
     }
+    let keep = (255u32 - SPOTLIGHT_DIM_ALPHA as u32) as f32 / 255.0;
+    let dim_a = SPOTLIGHT_DIM_ALPHA as f32;
+    let coverage = mask.data().to_vec();
     let data = pixmap.data_mut();
-    for y in 0..h {
-        for x in 0..w {
-            let p = crate::geometry::Pt::new(x as f32 + 0.5, y as f32 + 0.5);
-            let lit = shapes.iter().any(|(r, radius, center, angle)| {
-                let q = if angle.abs() > 0.001 {
-                    crate::annotation::rotate_around(p, *center, -*angle)
-                } else {
-                    p
-                };
-                in_round_rect(q, *r, *radius)
-            });
-            if lit {
-                continue;
-            }
-            let i = (y as usize * w as usize + x as usize) * 4;
-            for c in 0..3 {
-                data[i + c] = (data[i + c] as u32 * keep / 255) as u8;
-            }
-            data[i + 3] = ((SPOTLIGHT_DIM_ALPHA as u32)
-                + data[i + 3] as u32 * keep / 255)
-                .min(255) as u8;
+    for i in (0..data.len()).step_by(4) {
+        let cov = coverage[i + 3] as f32 / 255.0;
+        if cov >= 0.999 {
+            continue;
         }
+        let factor = keep + cov * (1.0 - keep);
+        let a = data[i + 3] as f32;
+        for c in 0..3 {
+            data[i + c] = (data[i + c] as f32 * factor).round() as u8;
+        }
+        data[i + 3] = ((dim_a + a * keep) * (1.0 - cov) + a * cov)
+            .round()
+            .clamp(0.0, 255.0) as u8;
     }
 }
 
