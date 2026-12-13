@@ -29,10 +29,13 @@ pub enum Action {
     Record,
     MergeImages,
     PinClipboardText,
+    Undo,
+    Redo,
+    DeleteSelected,
 }
 
 impl Action {
-    pub const ALL: [Action; 20] = [
+    pub const ALL: [Action; 23] = [
         Action::Capture,
         Action::CopyToClipboard,
         Action::SaveToFile,
@@ -53,6 +56,9 @@ impl Action {
         Action::Record,
         Action::MergeImages,
         Action::PinClipboardText,
+        Action::Undo,
+        Action::Redo,
+        Action::DeleteSelected,
     ];
 
     /// 是否值得注册成**系统级**热键。
@@ -69,6 +75,9 @@ impl Action {
                 | Action::NextCapture
                 | Action::Eyedropper
                 | Action::PinSelectedImage
+                | Action::Undo
+                | Action::Redo
+                | Action::DeleteSelected
         )
     }
 
@@ -95,6 +104,9 @@ impl Action {
             Action::Record => "record",
             Action::MergeImages => "merge_images",
             Action::PinClipboardText => "pin_clipboard_text",
+            Action::Undo => "undo",
+            Action::Redo => "redo",
+            Action::DeleteSelected => "delete_selected",
         }
     }
 
@@ -122,6 +134,9 @@ impl Action {
             Action::Record => tr(lang, "录制", "Record"),
             Action::MergeImages => tr(lang, "合并图片", "Merge images"),
             Action::PinClipboardText => tr(lang, "钉起剪贴板文本", "Pin clipboard text"),
+            Action::Undo => tr(lang, "撤销", "Undo"),
+            Action::Redo => tr(lang, "重做", "Redo"),
+            Action::DeleteSelected => tr(lang, "删除选中标注", "Delete selected"),
         }
     }
 }
@@ -160,6 +175,12 @@ pub fn default_bindings() -> BTreeMap<String, String> {
     // ---- 仅编辑器 ----
     m.insert(Action::PinSelectedImage.id().to_string(), key(MOD_META, 'p'));
     m.insert(Action::Eyedropper.id().to_string(), key(cmd_shift, 'i'));
+    m.insert(Action::Undo.id().to_string(), key(MOD_META, 'z'));
+    m.insert(Action::Redo.id().to_string(), key(MOD_META | MOD_SHIFT, 'z'));
+    m.insert(
+        Action::DeleteSelected.id().to_string(),
+        Trigger::Key { mods: 0, key: Key::Delete }.to_id(),
+    );
 
     m
 }

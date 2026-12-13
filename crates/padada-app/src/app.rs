@@ -53,6 +53,17 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 剪贴板后台线程送给主线程的事件。差分在平台层，这里只收结果。
 pub(crate) use padada_platform::clipboard::ClipboardWatchEvent as ClipboardEvent;
 
+/// 编辑中被切走时暂存的完整编辑态（Doc 含撤销栈）。
+pub(crate) struct EditorDraft {
+    doc: Doc,
+    active_id: Option<u64>,
+    selected: Option<u64>,
+    multi: std::collections::BTreeSet<u64>,
+    canvas_offset: egui::Vec2,
+    canvas_zoom: f32,
+    touched: u64,
+}
+
 pub struct App {
     /// 全局快捷键服务。**必须等事件循环建好之后再启动**，见 `start_hotkeys`。
     pub(crate) hotkeys: Option<padada_platform::hotkey::HotkeyService>,
@@ -279,6 +290,13 @@ pub struct App {
     pub(crate) clipboard_rx: Receiver<ClipboardEvent>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
     pub(crate) current_history: Option<String>,
+    /// 历史图按 id 暂存的编辑草稿；切回同一张时恢复。
+    pub(crate) editor_drafts: std::collections::BTreeMap<String, EditorDraft>,
+    pub(crate) editor_draft_clock: u64,
+    /// 从编辑器打开设置，关闭设置后回到编辑。
+    pub(crate) resume_edit_after_settings: bool,
+    /// 钉图「另存为」的后台结果。
+    pub(crate) pin_save_rx: Option<Receiver<Result<std::path::PathBuf, String>>>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -534,6 +552,10 @@ impl App {
             record_paused_total: Duration::ZERO,
             clipboard_rx,
             current_history: None,
+            editor_drafts: std::collections::BTreeMap::new(),
+            editor_draft_clock: 0,
+            resume_edit_after_settings: false,
+            pin_save_rx: None,
             pins: Vec::new(),
             pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,
@@ -612,6 +634,9 @@ impl padada_shell::App for App {
     /// Explorer 未就绪等情况会让窗口再也没有入口。此时保持窗口打开并提示，
     /// 等托盘线程的重试把图标挂上（根窗口已 skip_taskbar，最小化也没有任务栏按钮）。
     fn on_close(&mut self, ctx: &egui::Context) -> bool {
+        if self.resume_edit_after_settings(ctx) {
+            return false;
+        }
         if self.tray.icon_ready() {
             self.go_hidden(ctx);
         } else {

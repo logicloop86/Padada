@@ -91,6 +91,7 @@ impl App {
             }
             Record => self.toggle_recording_from_global(ctx),
             MergeImages => self.merge_images(ctx),
+            Undo | Redo | DeleteSelected => {}
             PinClipboardText => {
                 match padada_platform::clipboard::read_clipboard_text() {
                     Ok(Some(text)) if !text.trim().is_empty() => {

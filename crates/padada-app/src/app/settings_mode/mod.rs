@@ -327,7 +327,9 @@ impl App {
                 }
                 SettingsAction::Close => {
                     self.persist_settings();
-                    padada_shell::App::on_close(self, &ctx);
+                    if !self.resume_edit_after_settings(&ctx) {
+                        padada_shell::App::on_close(self, &ctx);
+                    }
                 }
                 SettingsAction::QuitApp => {
                     // 侧栏「退出应用」：走和托盘菜单相同的退出路径（落盘 / 录制收尾都在里面）。
@@ -338,6 +340,7 @@ impl App {
                     self.history.clear();
                     self.thumbs.clear();
                     self.history_selected.clear();
+                    self.editor_drafts.clear();
                 }
                 SettingsAction::CopyHistory(id) => self.copy_history(&id),
                 SettingsAction::HistoryCursor(id) => self.history_cursor = Some(id),
@@ -425,6 +428,9 @@ impl App {
                         }
                     }
                     // 只移除被删除项的选择；隐藏项的选中保留。
+                    for id in &ids {
+                        self.forget_editor_draft(id);
+                    }
                     self.history_selected.retain(|id| !ids.contains(id));
                 }
                 SettingsAction::ToggleHistoryStar(id) => {
@@ -440,6 +446,7 @@ impl App {
                         self.history.retain(|e| e.id != id);
                         self.thumbs.remove(&id);
                         self.history_selected.remove(&id);
+                        self.forget_editor_draft(&id);
                     }
                 }
                 SettingsAction::ChooseSaveDir => {

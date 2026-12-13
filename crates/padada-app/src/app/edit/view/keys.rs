@@ -1,6 +1,6 @@
 //! 键盘与工具快捷键：Esc/Enter/Delete、工具栏绑定、复制粘贴、层级与微调。
 
-use padada_core::shortcut::Action;
+use padada_core::shortcut::{Action, Trigger};
 use padada_core::toolbar::{effective_shortcut, ToolbarItem};
 use padada_ui::editor::{self, EditorAction};
 use padada_ui::keymap;
@@ -22,7 +22,7 @@ impl App {
 
         // Esc 只在 OCR 面板开着时消费；画布文字编辑器的取消仍要看到 key_pressed。
         let ocr_open = self.ocr_panel.is_some() || self.translate_panel.is_some();
-        let (esc, enter, del) = ctx.input_mut(|i| {
+        let (esc, enter) = ctx.input_mut(|i| {
             (
                 if ocr_open {
                     i.consume_key(egui::Modifiers::NONE, Key::Escape)
@@ -30,7 +30,6 @@ impl App {
                     i.key_pressed(Key::Escape)
                 },
                 i.key_pressed(Key::Enter),
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
             )
         });
 
@@ -78,9 +77,6 @@ impl App {
             if enter {
                 actions.push(EditorAction::Copy);
             }
-            if del {
-                actions.push(EditorAction::DeleteSelected);
-            }
             // 选中放大镜后 +/- 调倍率（CapCap 同款：选中即调，步长 0.5，范围 1.5–4.0）。
             // 倍率是标注自己的属性，改完立刻重烘预览，镜片里的大小当场可见。
             if let Some(id) = self.selected {
@@ -117,10 +113,21 @@ impl App {
 
             // 工具栏工具快捷键：与设置页「工具栏」格子上的角标是同一份绑定
             // （effective_shortcut：覆盖表优先、缺项回落默认、空串表示显式清除）。
+            // 动作快捷键优先：同一组合同时绑到动作和工具时，工具让路。
+            let action_keys: std::collections::BTreeSet<String> = Action::ALL
+                .iter()
+                .filter(|a| !a.is_global())
+                .filter_map(|a| self.settings.shortcuts.get(a.id()))
+                .filter_map(|s| Trigger::parse(s))
+                .map(|t| t.to_id())
+                .collect();
             for item in ToolbarItem::ALL {
                 let Some(t) = effective_shortcut(item, &self.settings.tool_shortcuts) else {
                     continue;
                 };
+                if action_keys.contains(&t.to_id()) {
+                    continue;
+                }
                 if keymap::pressed(&ctx, t) {
                     if let Some(a) = editor::toolbar_action(item) {
                         actions.push(a);
@@ -149,6 +156,18 @@ impl App {
             }
             if self.binding_pressed(&ctx, Action::Eyedropper) {
                 actions.push(EditorAction::ToggleEyedropper);
+            }
+            if self.binding_pressed(&ctx, Action::Undo) {
+                actions.push(EditorAction::Undo);
+            }
+            if self.binding_pressed(&ctx, Action::Redo) {
+                actions.push(EditorAction::Redo);
+            }
+            if (self.binding_pressed(&ctx, Action::DeleteSelected)
+                || ctx.input(|i| i.key_pressed(Key::Backspace)))
+                && !actions.contains(&EditorAction::DeleteSelected)
+            {
+                actions.push(EditorAction::DeleteSelected);
             }
 
             // 标注复制/粘贴：Ctrl/Cmd+C、Ctrl/Cmd+V。

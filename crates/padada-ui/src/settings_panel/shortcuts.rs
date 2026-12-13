@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use padada_core::i18n::tr;
 use padada_core::shortcut::{Action, Trigger};
+use padada_core::toolbar::{effective_shortcut, ToolbarItem};
 use egui::{Stroke, Ui};
 
 use crate::theme;
@@ -40,22 +41,36 @@ pub(super) fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<Sett
 
     // 冲突检测：同一 Trigger 绑定到多个同作用域动作时，所有相关项都标警示。
     let users = conflicts(view.settings);
+    let tool_keys: BTreeMap<String, String> = ToolbarItem::ALL
+        .iter()
+        .filter_map(|item| {
+            effective_shortcut(*item, &view.settings.tool_shortcuts)
+                .map(|t| (t.to_id(), item.title(lang).to_owned()))
+        })
+        .collect();
     let conflict_of = |action: &Action| -> Option<Vec<String>> {
         let t = view
             .settings
             .shortcuts
             .get(action.id())
             .and_then(|s| Trigger::parse(s))?;
-        let list = users.get(&(t.to_id(), action.is_global()))?;
-        if list.len() < 2 {
-            return None;
+        let mut others = users
+            .get(&(t.to_id(), action.is_global()))
+            .map(|list| {
+                list.iter()
+                    .filter(|a| *a != action)
+                    .map(|a| a.name(lang).to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if let Some(tool) = tool_keys.get(&t.to_id()) {
+            others.push(format!("工具：{tool}"));
         }
-        Some(
-            list.iter()
-                .filter(|a| *a != action)
-                .map(|a| a.name(lang).to_owned())
-                .collect(),
-        )
+        if others.is_empty() {
+            None
+        } else {
+            Some(others)
+        }
     };
 
     let global: Vec<Action> = Action::ALL.iter().copied().filter(|a| a.is_global()).collect();
@@ -158,7 +173,7 @@ fn shortcuts_card(
                     let cap = if let Some(others) = conflicts {
                         cap.on_hover_text(format!(
                             "{} {}",
-                            tr(lang, "与以下动作冲突：", "Conflicts with:"),
+                            tr(lang, "与以下项冲突（动作键优先）：", "Conflicts with (action key wins):"),
                             others.join(" / ")
                         ))
                     } else {

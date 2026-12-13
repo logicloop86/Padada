@@ -200,14 +200,119 @@ impl App {
         self.frozen = None;
     }
 
+    /// 把当前编辑完整暂存（Doc 自带撤销栈）；只在有 doc 时做。
+    pub(crate) fn stash_editor_draft(&mut self) {
+        let Some(doc) = self.doc.take() else {
+            return;
+        };
+        let key = self
+            .current_history
+            .clone()
+            .unwrap_or_else(|| "__draft__".to_owned());
+        self.editor_draft_clock += 1;
+        self.editor_drafts.insert(
+            key.clone(),
+            crate::app::EditorDraft {
+                doc,
+                active_id: self.active_id,
+                selected: self.selected,
+                multi: self.multi.clone(),
+                canvas_offset: self.canvas_offset,
+                canvas_zoom: self.canvas_zoom,
+                touched: self.editor_draft_clock,
+            },
+        );
+        // 最近最少用淘汰；最多 6 份草稿。
+        while self.editor_drafts.len() > 6 {
+            let oldest = self
+                .editor_drafts
+                .iter()
+                .min_by_key(|(_, d)| d.touched)
+                .map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) if k != key => {
+                    self.editor_drafts.remove(&k);
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// 清掉某条历史对应的草稿（删除/清空历史时用）。
+    pub(crate) fn forget_editor_draft(&mut self, id: &str) {
+        self.editor_drafts.remove(id);
+    }
+
+    /// 历史上限淘汰/删除后，只保留仍在历史里的草稿和当前新图槽位。
+    pub(crate) fn prune_editor_drafts(&mut self) {
+        let ids: std::collections::BTreeSet<String> =
+            self.history.iter().map(|e| e.id.clone()).collect();
+        self.editor_drafts
+            .retain(|k, _| k == "__draft__" || ids.contains(k));
+    }
+
+    /// 恢复一张按 id 暂存的草稿；返回是否命中。
+    pub(crate) fn restore_editor_draft(
+        &mut self,
+        ctx: &Context,
+        key: &str,
+        draft: crate::app::EditorDraft,
+    ) -> bool {
+        let bounds = padada_platform::monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.bounds)
+            .unwrap_or(Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        self.screen_bounds = bounds;
+        self.screen_scale = padada_platform::monitors()
+            .iter()
+            .find(|m| m.primary)
+            .map(|m| m.scale)
+            .unwrap_or(1.0)
+            .max(1.0);
+        self.frozen = None;
+        self.frozen_tex = None;
+        self.capture_pixels = Some((draft.doc.image.width(), draft.doc.image.height()));
+        self.doc = Some(draft.doc);
+        self.mode = Mode::Edit;
+        self.selection = None;
+        self.selection_is_window = false;
+        self.active_id = draft.active_id;
+        self.selected = draft.selected;
+        self.multi = draft.multi;
+        self.enter_editor_canvas();
+        self.canvas_offset = draft.canvas_offset;
+        self.canvas_zoom = draft.canvas_zoom;
+        self.current_history = if key == "__draft__" {
+            None
+        } else {
+            Some(key.to_owned())
+        };
+        self.resume_edit_after_settings = false;
+        self.fill_screen(ctx, bounds);
+        self.preview_dirty = true;
+        self.rebuild_preview(ctx);
+        true
+    }
+
     /// 从历史记录再进编辑器（复用原图，不重新抓屏）。
     pub(crate) fn open_history_doc(&mut self, ctx: &Context, id: &str) {
+        if self.mode == Mode::Edit && self.current_history.as_deref() == Some(id) {
+            return;
+        }
+        if let Some(draft) = self.editor_drafts.remove(id) {
+            self.stash_editor_draft();
+            self.restore_editor_draft(ctx, id, draft);
+            return;
+        }
         let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() else {
             return;
         };
         let Some(img) = padada_platform::storage::load_history_image(&entry) else {
             return;
         };
+        self.editor_drafts.remove("__draft__");
+        self.stash_editor_draft();
         let bounds = padada_platform::monitors()
             .iter()
             .find(|m| m.primary)
@@ -232,6 +337,7 @@ impl App {
         self.selection = None;
         self.selection_is_window = false;
         self.current_history = Some(id.to_string());
+        self.resume_edit_after_settings = false;
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
     }
@@ -583,5 +689,48 @@ impl App {
         // 鼠标移动、按下、松开都会让 egui 自己再画一帧。
         // 以前这里无条件 16ms 重绘，全屏冻结帧在鼠标不动时也按 60fps 刷，
         // 窗口会一直占着合成器。放大镜跟着指针走，不需要空转。
+    }
+}
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+    use padada_core::document::Doc;
+
+    #[test]
+    fn editor_draft_roundtrip_keeps_doc_and_canvas() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_cloud = padada_core::ocr::OcrCloudSettings::default();
+        app.doc = Some(Doc::new(image::RgbaImage::new(32, 24)));
+        app.current_history = Some("h1".to_owned());
+        app.canvas_zoom = 2.0;
+        app.canvas_offset = egui::vec2(12.0, 7.0);
+        app.mode = Mode::Edit;
+        app.stash_editor_draft();
+        assert!(app.doc.is_none());
+        let draft = app.editor_drafts.remove("h1").unwrap();
+        assert!(app.restore_editor_draft(&ctx, "h1", draft));
+        assert_eq!(app.doc.as_ref().unwrap().image.dimensions(), (32, 24));
+        assert_eq!(app.canvas_zoom, 2.0);
+        assert_eq!(app.canvas_offset, egui::vec2(12.0, 7.0));
+        assert_eq!(app.current_history.as_deref(), Some("h1"));
+    }
+
+    #[test]
+    fn editor_drafts_are_lru_limited_and_can_be_forgotten() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.settings.ocr_cloud = padada_core::ocr::OcrCloudSettings::default();
+        app.mode = Mode::Edit;
+        for i in 0..10 {
+            app.current_history = Some(format!("h{i}"));
+            app.doc = Some(Doc::new(image::RgbaImage::new(8, 8)));
+            app.stash_editor_draft();
+        }
+        assert!(app.editor_drafts.len() <= 6);
+        assert!(!app.editor_drafts.contains_key("h0"));
+        let key = app.editor_drafts.keys().next().unwrap().clone();
+        app.forget_editor_draft(&key);
+        assert!(!app.editor_drafts.contains_key(&key));
     }
 }

@@ -447,8 +447,18 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
 
     let list = Rect::from_min_max(
         pos2(full.left() + h::PAD, full.top() + h::NOTCH_HEADER_H),
-        pos2(full.right() - h::PAD, full.bottom() - 8.0),
+        pos2(full.right() - h::PAD, full.bottom() - 14.0),
     );
+    // 裸滚轮在停靠条上横向滚动。
+    if ui.rect_contains_pointer(list) {
+        ui.input_mut(|i| {
+            let dy = i.smooth_scroll_delta.y;
+            if dy.abs() > 0.01 && !i.modifiers.shift {
+                i.smooth_scroll_delta.x += dy;
+                i.smooth_scroll_delta.y = 0.0;
+            }
+        });
+    }
     let cursor_id = ui.scope_id().with("hn-cursor");
     let last_cursor = ui.data_mut(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(view.cursor);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
@@ -549,6 +559,8 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                         actions.push(HistoryPanelAction::Copy(entry.id.clone()));
                     }
                 }
+                // 最右卡片留一点呼吸空间，时间/悬停高亮不被裁。
+                ui.add_space(h::PAD);
             });
         });
     if nfiltered.is_empty() {
