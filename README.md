@@ -1,4 +1,4 @@
-# padada（啪嗒）
+# padada（拍嗒）
 
 用 **Rust + egui** 从零实现的 Windows 截图与标注工具，交互和界面对齐 macOS 版
 [padada](https://github.com/realskyrin/padada)。
