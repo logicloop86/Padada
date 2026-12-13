@@ -61,6 +61,7 @@ impl super::App {
     pub(crate) fn fill_screen(&self, ctx: &Context, bounds: Rect) {
         self.debug_log(&format!("fill_screen {:?}", bounds));
         let (x, y, w, h) = viewport_points(bounds, self.screen_scale, ctx.pixels_per_point());
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
@@ -138,6 +139,10 @@ impl super::App {
         }
         self.reset_recording_window(ctx);
         self.move_window_offscreen(ctx);
+        // 真正隐藏，而不是只挪到屏幕外：残留的全屏 overlay 在某些 DWM/DPI
+        // 组合下会被合成器继续拉伸显示，桌面看起来像蒙了一层模糊的旧截图。
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        self.debug_log("root hide: offscreen + Visible(false)");
         self.mode = Mode::Hidden;
         // Q6/D20：首次隐藏到托盘时提示一次入口（持久化 tray_guide_shown）。
         if self.tray.icon_ready() && !self.settings.tray_guide_shown {
@@ -190,6 +195,7 @@ impl super::App {
     /// 以常规窗口打开设置界面（居中、可缩放、带边框）。
     pub(crate) fn show_settings_window(&mut self, ctx: &Context) {
         self.debug_log("show_settings_window");
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         if self.mode == Mode::Edit && self.doc.is_some() {
             self.resume_edit_after_settings = true;
         }

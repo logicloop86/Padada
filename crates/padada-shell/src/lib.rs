@@ -543,10 +543,23 @@ impl<A: App> Shell<A> {
 
     /// 事件驱动的重绘请求限流：两个重绘请求至少间隔 8ms（约 120fps 上限），
     /// 避免拖动窗口时 1000+ fps 把单核跑满；攒下的请求交给 about_to_wait。
+    /// 隐藏态（`Visible(false)`）的窗口收不到 RedrawRequested。任何一次唤醒/
+    /// 定时重绘在发出 redraw 前先把根窗口恢复可见——它此刻仍在屏幕外，用户
+    /// 看不到；随后 app 若进入框选会把它铺到正确位置。没有这一步，隐藏后
+    /// 热键虽然能叫醒事件循环，却永远等不到下一帧。
+    fn show_root_for_redraw(&self) {
+        if let Some(root) = &self.root {
+            if root.surface.window.is_visible() != Some(true) {
+                root.surface.window.set_visible(true);
+            }
+        }
+    }
+
     fn request_redraw(&mut self, window: &Arc<Window>) {
         let now = Instant::now();
         if now.saturating_duration_since(self.last_redraw) >= Duration::from_millis(8) {
             self.last_redraw = now;
+            self.show_root_for_redraw();
             window.request_redraw();
         } else {
             let at = now + Duration::from_millis(8);
@@ -823,6 +836,12 @@ impl<A: App> Shell<A> {
                         return;
                     }
                 }
+                ViewportCommand::Visible(on) => {
+                    if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+                        eprintln!("[shell] Visible({on})");
+                    }
+                    window.set_visible(*on);
+                }
                 ViewportCommand::Title(t) => window.set_title(t),
                 ViewportCommand::InnerSize(v) => {
                     let _ = window.request_inner_size(winit::dpi::LogicalSize::new(v.x, v.y));
@@ -1054,6 +1073,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         match event {
             UserEvent::Repaint { delay } => {
                 if delay.is_zero() {
+                    self.show_root_for_redraw();
                     if let Some(root) = &self.root {
                         root.surface.window.request_redraw();
                     }
@@ -1203,6 +1223,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         match self.next_repaint {
             Some(at) if at <= Instant::now() => {
                 self.next_repaint = None;
+                self.show_root_for_redraw();
                 if let Some(root) = &self.root {
                     root.surface.window.request_redraw();
                 }
