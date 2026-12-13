@@ -1021,7 +1021,7 @@ fn text_pin_ui(
                 .inner
         });
         let resp = frame_resp.inner;
-        frame_resp.response.context_menu(|ui| {
+        resp.context_menu(|ui| {
             if ui
                 .button(padada_core::i18n::tr(lang, "复制全部", "Copy all"))
                 .clicked()
