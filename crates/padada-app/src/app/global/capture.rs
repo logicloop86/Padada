@@ -104,18 +104,26 @@ impl App {
         };
         // 先把根窗挪出屏幕，等外壳确认到位后再抓：否则从设置窗触发时会把
         // 自己截进去，且首帧窗口尺寸还是旧的，预览纹理可能按旧尺寸烘焙。
-        self.pending_fullscreen = Some(target.bounds);
+        self.pending_fullscreen = Some((target.bounds, Instant::now()));
         self.move_window_offscreen(ctx);
         ctx.request_repaint_after(Duration::from_millis(16));
     }
 
     pub(crate) fn poll_pending_fullscreen(&mut self, ctx: &egui::Context) {
-        let Some(bounds) = self.pending_fullscreen else {
+        let Some((bounds, started)) = self.pending_fullscreen else {
             return;
         };
         if !padada_shell::root_is_offscreen() {
-            ctx.request_repaint_after(Duration::from_millis(16));
-            return;
+            // 兜底：窗口管理/DPI 异常时不能永远停在 pending。700ms 后照抓，
+            // 日志留痕；抓屏自身失败会 toast + go_hidden。
+            if started.elapsed() < Duration::from_millis(700) {
+                ctx.request_repaint_after(Duration::from_millis(16));
+                return;
+            }
+            self.debug_log(&format!(
+                "fullscreen offscreen timeout after {}ms, capturing anyway",
+                started.elapsed().as_millis()
+            ));
         }
         self.pending_fullscreen = None;
         self.capture_fullscreen_now(ctx, bounds);
@@ -158,7 +166,6 @@ impl App {
         self.active_id = None;
         self.selected = None;
         self.current_history = None;
-        self.selection = Some(Rect::new(0.0, 0.0, px_w as f32, px_h as f32));
         self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
         padada_platform::drop_capture_session();

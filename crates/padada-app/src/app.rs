@@ -218,7 +218,7 @@ pub struct App {
     /// 倒计时归零后待抓屏的目标屏；等窗口移出屏幕后再抓，避免拍到自身。
     pub(crate) countdown_pending_capture: Option<Rect>,
     /// 全屏截图等待根窗移出屏幕后再抓，避免第一帧窗口还没让开/尺寸未就绪。
-    pub(crate) pending_fullscreen: Option<Rect>,
+    pub(crate) pending_fullscreen: Option<(Rect, Instant)>, // (目标屏, 开始等待时刻)
     /// 后台 OCR 的结果通道（None = 没在识别）。
     pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
     /// 最近一次发起的 OCR provider id，用于结果面板来源标识。
