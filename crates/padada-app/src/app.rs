@@ -41,7 +41,7 @@ use pin::{PinCommand, PinWindow};
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use padada_platform::tray::TrayControl;
@@ -57,6 +57,12 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 剪贴板后台线程送给主线程的事件。差分在平台层，这里只收结果。
 pub(crate) use padada_platform::clipboard::ClipboardWatchEvent as ClipboardEvent;
+
+/// 批量上传后台线程 -> 主线程：第 index 项的结果。
+pub(crate) struct BatchUploadEvent {
+    pub index: usize,
+    pub result: Result<String, String>,
+}
 
 /// 编辑中被切走时暂存的完整编辑态（Doc 含撤销栈）。
 pub(crate) struct EditorDraft {
@@ -282,6 +288,17 @@ pub struct App {
     pub(crate) upload_provider: Option<String>,
     /// 当前上传是否是设置页的「测试上传」（成功不复制链接）。
     pub(crate) upload_is_test: bool,
+    /// 历史页批量上传队列（None = 没有队列）。
+    pub(crate) upload_queue: Option<padada_core::upload_queue::UploadQueue>,
+    /// 当前是否有批量上传任务在后台跑。
+    pub(crate) upload_queue_busy: bool,
+    /// 队列结束的汇总 Toast 是否已弹过（重试后重置）。
+    pub(crate) upload_queue_notified: bool,
+    /// 批量队列使用的图床 id（写日志与 UI 显示）。
+    pub(crate) upload_queue_provider: Option<String>,
+    /// 批量上传单项完成事件的通道。
+    pub(crate) upload_batch_tx: Sender<BatchUploadEvent>,
+    pub(crate) upload_batch_rx: Receiver<BatchUploadEvent>,
     /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
     /// 后台复制（压缩 + 剪贴板 + 历史）的完成信号。
@@ -466,6 +483,7 @@ impl App {
         padada_platform::single_instance::spawn_show_wake(wake.clone());
         let (tray, tray_events) = padada_platform::tray::spawn_tray(wake.clone());
         let (history_done_tx, history_done_rx) = std::sync::mpsc::channel();
+        let (upload_batch_tx, upload_batch_rx) = std::sync::mpsc::channel();
         // 每种工具的样式从设置恢复；没记过的工具先种成默认样式（红 + 默认线宽）。
         // 这样切到椭圆调绿/调粗之后，从没调过的箭头仍是默认红，不会继承椭圆的样式。
         let default_style = padada_core::settings::ToolStyle::fallback(&settings);
@@ -634,6 +652,12 @@ impl App {
             upload_rx: None,
             upload_provider: None,
             upload_is_test: false,
+            upload_queue: None,
+            upload_queue_busy: false,
+            upload_queue_notified: false,
+            upload_queue_provider: None,
+            upload_batch_tx,
+            upload_batch_rx,
             save_rx: None,
             copy_rx: None,
             text_export_rx: None,
@@ -724,6 +748,34 @@ impl App {
                 self.toast_view_until = Some(until);
                 self.toast = Some((text, until));
             }
+        }
+        if std::env::var_os("PADADA_DEBUG_UPLOAD_QUEUE").is_some() {
+            // 截图/布局核对用：注入一份已结束的队列（成功/失败/跳过各一项）。
+            self.upload_queue = Some(padada_core::upload_queue::UploadQueue::new(vec![
+                padada_core::upload_queue::QueueItem {
+                    id: "debug-ok".to_owned(),
+                    label: "2026-12-14 10:00".to_owned(),
+                    state: padada_core::upload_queue::ItemState::Done(
+                        "https://img.example/a.png".to_owned(),
+                    ),
+                },
+                padada_core::upload_queue::QueueItem {
+                    id: "debug-fail".to_owned(),
+                    label: "2026-12-14 10:01".to_owned(),
+                    state: padada_core::upload_queue::ItemState::Failed(
+                        "请求限流（HTTP 429）".to_owned(),
+                    ),
+                },
+                padada_core::upload_queue::QueueItem {
+                    id: "debug-skip".to_owned(),
+                    label: "note.txt".to_owned(),
+                    state: padada_core::upload_queue::ItemState::Skipped(
+                        "仅图片历史可上传".to_owned(),
+                    ),
+                },
+            ]));
+            self.upload_queue_provider = Some("custom-http".to_owned());
+            self.upload_queue_notified = true;
         }
         if let Ok(which) = std::env::var("PADADA_DEBUG_TRANSLATE_EXPAND") {
             for p in padada_core::translate::providers() {
@@ -965,6 +1017,8 @@ impl padada_shell::App for App {
         self.poll_beautify_wallpaper();
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
+        self.poll_upload_queue(&ctx);
+        self.pump_upload_queue(&ctx);
         self.poll_save(&ctx);
         self.poll_copy(&ctx);
         self.poll_text_export(&ctx);

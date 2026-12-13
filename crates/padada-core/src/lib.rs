@@ -28,6 +28,7 @@ pub mod sensitive;
 pub mod shortcut;
 pub mod stitch;
 pub mod toolbar;
+pub mod upload_queue;
 pub mod watermark;
 pub mod window_effect;
 

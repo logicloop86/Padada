@@ -207,6 +207,7 @@ pub fn push_history_kind_text(
         kind,
         path: None,
         text: text.map(str::to_owned),
+        link: None,
     };
 
     let mut list = list_history();
@@ -256,6 +257,7 @@ pub fn push_file_history(path: &std::path::Path, limit: usize) -> Result<History
         kind: HistoryKind::File,
         path: Some(path_str),
         text: None,
+        link: None,
     };
     list.insert(0, entry.clone());
     while list.len() > limit.clamp(1, 800) {
@@ -303,6 +305,19 @@ pub fn toggle_history_star(id: &str) -> Option<bool> {
     let value = entry.starred;
     let _ = write_index(&list);
     Some(value)
+}
+
+/// 写入/清除某条历史的上传链接，返回更新后的条目（不改变排序）。
+///
+/// 只动 `index.json` 里的 `link` 字段：图片、缩略图、其它历史字段都不碰。
+/// 因此「删除链接记录」不会丢本地历史，上传失败也不会影响任何本地文件。
+pub fn set_history_link(id: &str, link: Option<String>) -> Option<HistoryEntry> {
+    let mut list = list_history();
+    let entry = list.iter_mut().find(|e| e.id == id)?;
+    entry.link = link;
+    let updated = entry.clone();
+    write_index(&list).ok()?;
+    Some(updated)
 }
 
 /// 删除单条历史（图片 + 缩略图 + 索引）。

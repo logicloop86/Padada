@@ -24,4 +24,12 @@ impl ShellBackend for MacShell {
             .map(|_| ())
             .map_err(|e| PlatformError::Failed(anyhow::Error::new(e).context("定位文件失败")))
     }
+
+    fn open_url(&self, url: &str) -> Result<(), PlatformError> {
+        Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| PlatformError::Failed(anyhow::Error::new(e).context("打开链接失败")))
+    }
 }

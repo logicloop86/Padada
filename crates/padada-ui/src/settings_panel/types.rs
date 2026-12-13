@@ -261,6 +261,18 @@ pub enum SettingsAction {
     HistoryExportSettings,
     /// 导出当前筛选结果里选中的历史（另存）。
     ExportSelectedHistory,
+    /// 把当前筛选结果里选中的历史批量上传到图床。
+    StartBatchUpload,
+    /// 批量上传失败项单独重试。
+    RetryUploadItem(usize),
+    /// 关闭批量上传队列（正在上传时由 app 忽略）。
+    ClearUploadQueue,
+    /// 复制某条历史的上传链接：`markdown` 决定 Markdown 还是纯 URL。
+    CopyHistoryLink { id: String, markdown: bool },
+    /// 用系统默认浏览器打开某条历史的上传链接。
+    OpenHistoryLink(String),
+    /// 删除某条历史的链接记录（本地历史与图片保留）。
+    RemoveHistoryLink(String),
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(padada_core::settings::RecordFormat),
     RecordSave(padada_core::settings::RecordSave),
@@ -307,6 +319,12 @@ pub struct SettingsView<'a> {
     pub history_query: &'a mut String,
     /// 历史键盘光标。
     pub history_cursor: Option<&'a str>,
+    /// 批量上传队列；None = 没有进行中的队列。
+    pub upload_queue: Option<&'a padada_core::upload_queue::UploadQueue>,
+    /// 当前是否有上传任务在后台跑。
+    pub upload_busy: bool,
+    /// 队列当前使用的图床 id（显示在进度行）。
+    pub upload_provider: Option<&'a str>,
     /// 历史来源筛选；None = 全部。
     pub history_kind: Option<padada_core::history::HistoryKind>,
     pub tab: &'a mut SettingsTab,

@@ -49,7 +49,7 @@ pub use assembly::{
     auto_start_supported, capability_available, capture_desktop_frame, capture_screen, capture_virtual_screen, cjk_bold_font,
     drop_capture_session,
     cjk_font, data_dir, emoji_font, hotkey_supported, input_devices, list_top_windows, local_now,
-    monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager, prewarm_capture,
+    monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager, open_url, prewarm_capture,
     reveal_in_file_manager, save_dir, set_auto_start, spawn_hotkeys, symbol_font,
     virtual_bounds, window_at_point, window_controls_on_left, scroll_input_supported, scroll_wheel_at, restore_pointer,
     system_theme_dark,
@@ -148,7 +148,7 @@ pub mod translate {
 
 /// 文件管理器：打开目录 / 定位文件。
 pub mod shell {
-    pub use crate::assembly::{open_in_file_manager, reveal_in_file_manager};
+    pub use crate::assembly::{open_in_file_manager, open_url, reveal_in_file_manager};
 }
 
 /// 菜单栏 / 托盘。

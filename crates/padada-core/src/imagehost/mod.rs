@@ -9,6 +9,7 @@
 
 mod fields;
 mod form;
+mod link;
 mod log;
 mod provider;
 mod settings;
@@ -18,6 +19,7 @@ mod tests;
 
 pub use fields::Field;
 pub use form::ProviderForm;
+pub use link::{format_link, markdown_link};
 pub use log::{log_stamp, log_stamp_of, missing_line};
 pub use provider::Provider;
 pub use settings::{ImageHostSettings, LOG_MAX_LINES};
