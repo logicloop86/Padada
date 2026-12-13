@@ -62,6 +62,11 @@ impl Renderer {
         }
     }
 
+    /// The previous CPU frame cannot be reused after GPU presentation.
+    pub fn invalidate_frame(&mut self) {
+        self.force_full = true;
+    }
+
     pub fn pixels(&self) -> &[u32] {
         &self.pixels
     }
@@ -309,6 +314,23 @@ mod tests {
         let mut b = Renderer::new();
         b.render(&TextureStore::new(), &changed, size, 1.0, Color32::BLACK);
         assert_eq!(a.pixels(), b.pixels(), "脏矩形结果必须与整帧一致");
+    }
+
+    #[test]
+    fn returning_from_gpu_repaints_identical_scene_once() {
+        let mut renderer = Renderer::new();
+        let textures = TextureStore::new();
+        let settings = scene(Color32::BLUE);
+        let draw = |r: &mut Renderer| {
+            r.render(&textures, &settings, [200, 100], 1.0, Color32::BLACK)
+        };
+        draw(&mut renderer);
+        let expected = renderer.pixels().to_vec();
+        renderer.pixels.fill(0);
+        renderer.invalidate_frame();
+        assert!(draw(&mut renderer).full);
+        assert_eq!(renderer.pixels(), expected);
+        assert_eq!(draw(&mut renderer).pixels, 0);
     }
 
     #[test]

@@ -47,6 +47,12 @@ impl App {
         // 最小尺寸兜底：有的窗口管理器允许程序绕过 WM_GETMINMAXINFO 改尺寸，
         // 这里发现小于 780×560 就再喂一次下限，保证布局不被压坏。
         let vp = ctx.viewport_rect().size();
+        // The first frame can still report the hidden 2x2 viewport. Keep the
+        // pending settings resize instead of overriding it with the minimum.
+        if vp.x <= 4.0 && vp.y <= 4.0 {
+            ctx.request_repaint();
+            return;
+        }
         if vp.x < padada_ui::layout::WINDOW_MIN_W - 0.5
             || vp.y < padada_ui::layout::WINDOW_MIN_H - 0.5
         {
