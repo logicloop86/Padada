@@ -166,6 +166,9 @@ impl super::App {
         // A late copy completion must not hide a subsequent screenshot.
         // The worker owns its export and history data independently.
         self.copy_rx = None;
+        self.recording = None;
+        self.recording_tool = None;
+        self.pending_mod_tap = None;
         self.reset_canvas_pan();
         self.selection = None;
         self.selection_is_window = false;

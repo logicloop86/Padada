@@ -603,7 +603,7 @@ impl App {
         };
         match rx.try_recv() {
             Ok(list) => {
-                self.window_list = list;
+                self.window_list.extend(list);
                 self.window_list_rx = None;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.window_list_rx = None,

@@ -115,6 +115,21 @@ impl App {
             self.toast("抓屏失败");
             return;
         };
+        // Freeze the visible settings window before reusing its HWND for the
+        // overlay. The background window enumerator excludes our own process.
+        if self.mode == Mode::Settings && !self.history_popup {
+            if let Some(rect) = settings_target(ctx, target.bounds, target.scale) {
+                self.capture_now(ctx, target.bounds, fullscreen);
+                if self.mode == Mode::Capture {
+                    self.window_list.insert(0, padada_platform::WindowInfo {
+                        rect,
+                        title: padada_core::brand::NAME.to_owned(),
+                        app: padada_core::brand::NAME.to_owned(),
+                    });
+                }
+                return;
+            }
+        }
         if self.mode == Mode::Hidden && !self.history_popup && padada_shell::root_is_offscreen() {
             self.capture_now(ctx, target.bounds, fullscreen);
             return;
@@ -267,4 +282,48 @@ impl App {
         self.start_image_pick(ctx, ImagePick::Merge);
     }
 
+}
+
+fn settings_target(ctx: &egui::Context, screen: Rect, scale: f32) -> Option<Rect> {
+    let ratio = ctx.pixels_per_point() / scale;
+    ctx.input(|i| {
+        let vp = i.viewport();
+        if vp.minimized == Some(true) || !(i.focused || i.pointer.hover_pos().is_some()) {
+            return None;
+        }
+        let r = vp.outer_rect.or(vp.inner_rect)?;
+        let visible = Rect::new(
+            r.min.x * ratio, r.min.y * ratio, r.width() * ratio, r.height() * ratio,
+        ).intersect(screen);
+        (visible.w > 4.0 && visible.h > 4.0).then_some(visible)
+    })
+}
+
+#[cfg(test)]
+mod settings_capture_tests {
+    use super::*;
+
+    #[test]
+    fn visible_settings_are_capturable_on_hover_or_focus() {
+        for (focus, hover, minimized, expected) in [
+            (true, false, false, true), (false, true, false, true),
+            (false, false, false, false), (true, true, true, false),
+        ] {
+            let ctx = egui::Context::default();
+            let mut input = egui::RawInput { focused: focus, ..Default::default() };
+            let vp = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+            vp.outer_rect = Some(egui::Rect::from_min_size(
+                egui::pos2(80., 40.), egui::vec2(880., 640.),
+            ));
+            vp.minimized = Some(minimized);
+            if hover {
+                input.events.push(egui::Event::PointerMoved(egui::pos2(12., 14.)));
+            }
+            ctx.begin_pass(input);
+            let hit = settings_target(&ctx, Rect::new(0., 0., 1536., 960.), 1.);
+            assert_eq!(hit.is_some(), expected);
+            let mut out = ctx.end_pass();
+            out.textures_delta.clear();
+        }
+    }
 }
