@@ -77,11 +77,13 @@ upload only touch the network when you explicitly use them.
 
 ### Updates
 
-Automatic update is **not implemented yet** (planned for the next release).
-The planned design uses `updates/latest.json` with a Gitee raw primary feed and a
-GitHub raw fallback, SHA256-verified ZIP download, and in-place replacement of the
-portable install. Until then, download the new ZIP and replace `padada.exe`;
-settings and history stay untouched.
+Automatic update is built in. padada checks a signed `updates/latest.json`
+(ed25519 signature, Gitee raw primary with GitHub raw fallback) shortly after
+startup, at most once every 24 hours, and from **Settings → About → Check for
+updates** at any time. A new version shows its notes and size; download progress
+can be cancelled. The ZIP is SHA256-verified, entries are whitelisted, and the
+portable install is replaced in place with automatic rollback on failure.
+Settings and history in `%LOCALAPPDATA%\padada` are never touched.
 
 ## Development progress
 
@@ -100,7 +102,7 @@ Windows 0.1.0 is the current public baseline. macOS native work exists on
 | Cloud OCR / translation / upload | ✅ | ✅ shared |
 | Global shortcuts | ✅ | 🟡 branch, not merged |
 | Tray / menu bar | ✅ | 🟡 menu-bar branch, not merged |
-| Auto update | ⬜ planned | ⬜ planned |
+| Auto update | ✅ signed manifest, startup + manual | ⬜ interface only, not shipped |
 | Main-window rounded corners & shadow | ⬜ | ⬜ |
 | Settings-window rounded corners & shadow | ⬜ | ⬜ |
 | Semi-bold title font | ⬜ | ⬜ |
