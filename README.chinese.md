@@ -75,7 +75,7 @@
 
 - 无需安装 Rust，也无需额外 VC++ 运行库（MSVC CRT 已静态链接）。
 - 数据目录：`%LOCALAPPDATA%\padada`；绿色包不写注册表（手动开启“开机启动”除外）。
-- macOS 原生能力已合入源码并通过 Mac 冒烟，但尚未发布 macOS 安装包；Mac 构建需 Xcode Command Line Tools。
+- macOS 原生能力已并入源码并在 macOS 真机冒烟通过，但尚未发布安装包；Mac 构建需 Xcode Command Line Tools。
 - 当前构建**未签名**，首次运行 Windows SmartScreen 可能提示“Windows 已保护你的
   电脑”，点“更多信息 → 仍要运行”。请核对发布页的 SHA256。
 
@@ -89,8 +89,8 @@ Gitee raw 主源、GitHub raw 回退），24 小时内最多一次；也可在
 
 ## 开发进度
 
-Windows 0.1.0 是当前公开基线。macOS 原生能力已合入 `master` 并通过 David 的
-Mac 冒烟，但**尚未发布 macOS 安装包**。
+Windows 0.1.0 是当前公开基线。macOS 原生能力已并入 `master`，并已在 macOS
+真机冒烟通过；但**尚未发布 macOS 安装包**。
 
 | 模块 | Windows | macOS |
 |---|---|---|

@@ -79,7 +79,7 @@ you explicitly use them.
 - No Rust toolchain or VC++ runtime is required — the MSVC CRT is linked statically.
 - Data lives in `%LOCALAPPDATA%\padada`; the portable package writes no registry
   entries unless you enable “start at login”.
-- macOS native features are in the source tree and passed Mac smoke testing, but no
+- macOS native features are merged and smoke-tested on macOS hardware, but no
   macOS package is published yet. macOS builds require Xcode Command Line Tools.
 - The build is **not code-signed**. On first run Windows SmartScreen may show
   “Windows protected your PC”; choose **More info → Run anyway**. Verify the
@@ -98,7 +98,7 @@ Settings and history in `%LOCALAPPDATA%\padada` are never touched.
 ## Development progress
 
 Windows 0.1.0 is the current public baseline. macOS native capabilities are
-merged into `master` and passed David’s Mac smoke test, but a macOS package is
+merged into `master` and smoke-tested on macOS hardware; a macOS package is
 **not published yet**.
 
 | Area | Windows | macOS |
