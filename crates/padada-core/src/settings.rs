@@ -270,6 +270,9 @@ pub struct Settings {
     pub ocr_provider: crate::ocr::OcrProvider,
     #[serde(default)]
     pub ocr_cloud: crate::ocr::OcrCloudSettings,
+    /// 美化参数（启用、背景、内边距、圆角、投影、预设等）。
+    #[serde(default)]
+    pub beautify: crate::beautify::BeautifySettings,
 
     // ---- 翻译页 ----
     /// 翻译提供商与词典模式
@@ -317,7 +320,7 @@ impl Default for Settings {
             tool_styles: std::collections::HashMap::new(),
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
-            toolbar_rev: 4,
+            toolbar_rev: 5,
             tool_shortcuts: std::collections::BTreeMap::new(),
             countdown_secs: 3,
             window_shadow: true,
@@ -332,6 +335,7 @@ impl Default for Settings {
             translate: crate::translate::TranslateSettings::default(),
             ocr_provider: crate::ocr::OcrProvider::default(),
             ocr_cloud: crate::ocr::OcrCloudSettings::default(),
+            beautify: crate::beautify::BeautifySettings::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }
@@ -395,6 +399,10 @@ impl Settings {
         if self.toolbar_rev < 4 {
             self.toolbar.ensure_translate_visible();
             self.toolbar_rev = 4;
+        }
+        if self.toolbar_rev < 5 {
+            self.toolbar.ensure_beautify_visible();
+            self.toolbar_rev = 5;
         }
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
@@ -537,7 +545,7 @@ mod tests {
         saved.clamp();
         assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         assert_eq!(saved.toolbar, ToolbarLayout::default_layout());
-        assert_eq!(saved.toolbar_rev, 4);
+        assert_eq!(saved.toolbar_rev, 5);
 
         saved.toolbar.remove(ToolbarItem::MoveSelection);
         saved.toolbar.primary.push(ToolbarItem::MoveSelection);
@@ -556,7 +564,7 @@ mod tests {
             .insert("moveSelection".to_owned(), "v".to_owned());
         s.clamp();
         assert!(!s.tool_shortcuts.contains_key("moveSelection"));
-        assert_eq!(s.toolbar_rev, 4);
+        assert_eq!(s.toolbar_rev, 5);
 
         let mut s = Settings {
             toolbar_rev: 1,

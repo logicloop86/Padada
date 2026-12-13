@@ -3,6 +3,7 @@
 //! 拆分只移动代码，不改任何业务逻辑与可见性（模块内 `pub(crate)` 保持）。
 
 mod actions;
+mod beautify_panel;
 mod input;
 pub(crate) mod ocr_panel;
 pub(crate) mod translate_panel;

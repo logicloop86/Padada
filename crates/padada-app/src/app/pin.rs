@@ -152,6 +152,7 @@ impl App {
         let Some(img) = self.doc.as_ref().map(export::render) else {
             return;
         };
+        let img = self.beautify_image(img);
         self.pin_image(ctx, &img);
         // 钉图后收起编辑器，让贴图窗口真正可操作（尤其是 Ctrl+拖动拖出）。
         // 录制中保留编辑器，避免打断录制控制。

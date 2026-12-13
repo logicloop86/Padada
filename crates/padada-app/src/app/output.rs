@@ -116,6 +116,7 @@ impl App {
         };
         let quality = self.settings.quality_clipboard;
         let jpeg_quality = self.settings.jpeg_quality;
+        let (beautify, wallpaper) = self.beautify_parts();
         let want_history = self.settings.history_enabled && !self.settings.history_locked;
         let limit = self.settings.history_limit;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -125,6 +126,11 @@ impl App {
             .name("padada-copy".into())
             .spawn(move || {
                 let img = export::render(&doc);
+                let img = if beautify.enabled {
+                    padada_core::beautify::render(&img, &beautify, wallpaper.as_deref())
+                } else {
+                    img
+                };
                 // 「压缩」档必须真的改变字节：先编码再解码，剪贴板里就是压缩后的像素。
                 let img = match quality {
                     OutputQuality::Original => img,
@@ -216,6 +222,7 @@ impl App {
         let limit = self.settings.history_limit;
         let jpeg_quality = self.settings.jpeg_quality;
         let png_compression = self.settings.png_compression;
+        let (beautify, wallpaper) = self.beautify_parts();
         let dir2 = dir.clone();
         let name2 = default_name.clone();
         let filter = if compressed { "JPEG" } else { "PNG" };
@@ -230,6 +237,11 @@ impl App {
             .name("padada-save".into())
             .spawn(move || {
                 let img2 = export::render(&doc);
+                let img2 = if beautify.enabled {
+                    padada_core::beautify::render(&img2, &beautify, wallpaper.as_deref())
+                } else {
+                    img2
+                };
                 let path = if ask {
                     rfd::FileDialog::new()
                         .set_directory(&dir2)

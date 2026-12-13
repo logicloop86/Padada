@@ -1007,6 +1007,7 @@ fn item_supported(item: ToolbarItem) -> bool {
             | Emoji
             | Ocr
             | ScreenshotTranslate
+            | Beautify
             | Upload
             | Record
             | ColorPicker

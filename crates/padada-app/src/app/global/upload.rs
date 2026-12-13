@@ -11,6 +11,7 @@ impl App {
         let Some(img) = self.doc.as_ref().map(padada_core::export::render) else {
             return;
         };
+        let img = self.beautify_image(img);
         let Some((provider, values)) = self.active_upload_provider() else {
             self.toast("请先在设置 → 图床中启用并填好一家图床");
             return;

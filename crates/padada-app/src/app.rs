@@ -229,6 +229,11 @@ pub struct App {
     pub(crate) ocr_panel_rect: Option<egui::Rect>,
     /// OCR 面板位置（自定义无标题栏窗口的拖动状态）。
     pub(crate) ocr_panel_pos: Option<egui::Pos2>,
+    /// 美化面板与预览纹理、壁纸缓存。
+    pub(crate) beautify_panel: bool,
+    pub(crate) beautify_preview: Option<egui::TextureHandle>,
+    pub(crate) beautify_dirty: bool,
+    pub(crate) beautify_wallpaper: Option<std::sync::Arc<image::RgbaImage>>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
     pub(crate) translate_rx: Option<Receiver<Result<(String, String, bool), String>>>,
     pub(crate) translate_panel: Option<crate::app::edit::translate_panel::TranslatePanel>,
@@ -412,6 +417,7 @@ impl App {
             .copied()
             .unwrap_or(default_style);
         let color = theme::to_color(rect_style.color);
+        let beautify_wallpaper = load_beautify_wallpaper(&settings);
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -511,6 +517,10 @@ impl App {
             ocr_panel: None,
             ocr_panel_rect: None,
             ocr_panel_pos: None,
+            beautify_panel: false,
+            beautify_preview: None,
+            beautify_dirty: true,
+            beautify_wallpaper,
             translate_rx: None,
             translate_panel: None,
             translate_panel_rect: None,
@@ -573,6 +583,29 @@ impl App {
 }
 
 impl App {
+    /// 导出前应用美化；禁用时原样返回。
+    pub(crate) fn beautify_image(&self, img: image::RgbaImage) -> image::RgbaImage {
+        if self.settings.beautify.enabled {
+            padada_core::beautify::render(
+                &img,
+                &self.settings.beautify,
+                self.beautify_wallpaper.as_deref(),
+            )
+        } else {
+            img
+        }
+    }
+
+    /// 后台导出线程用：拿走设置与壁纸，不碰 UI。
+    pub(crate) fn beautify_parts(
+        &self,
+    ) -> (
+        padada_core::beautify::BeautifySettings,
+        Option<std::sync::Arc<image::RgbaImage>>,
+    ) {
+        (self.settings.beautify.clone(), self.beautify_wallpaper.clone())
+    }
+
     /// 轻量排障日志：只在“显示/热键”这类关键路径写一行，超过 256KB 自截断。
     pub(crate) fn debug_log(&self, msg: &str) {
         use std::io::Write;
@@ -836,6 +869,7 @@ impl padada_shell::App for App {
         if self.mode == Mode::Edit {
             self.show_ocr_panel(&ctx);
             self.show_translate_panel(&ctx);
+            self.show_beautify_panel(&ctx);
         }
         self.update_pins(&ctx);
         self.show_history_popup(&ctx);
@@ -935,4 +969,16 @@ fn show_request_mtime() -> Option<std::time::SystemTime> {
     )
     .ok()
     .and_then(|m| m.modified().ok())
+}
+
+fn load_beautify_wallpaper(
+    settings: &padada_core::Settings,
+) -> Option<std::sync::Arc<image::RgbaImage>> {
+    let path = settings.beautify.wallpaper_path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    image::open(path)
+        .ok()
+        .map(|i| std::sync::Arc::new(i.to_rgba8()))
 }
