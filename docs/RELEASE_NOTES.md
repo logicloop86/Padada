@@ -58,3 +58,16 @@
 - macOS 当前只有 x86_64 产物；arm64/Universal 为后续工作。
 - 自动更新替换期间若断电/被强杀，不会自动恢复；需从临时目录的备份手动恢复旧 .app。
 - 托盘图标可能被 Windows 收进「^」溢出区，可拖出固定。
+
+## 校验
+
+- Windows `padada-0.2.0-win64.zip`：
+  `E479BD530D25206FE88D8CE6C9384ECD3AA93C4322153ECBE764A2DA66C9757B`
+  （7,182,563 bytes）
+- macOS `padada-0.2.0-macos-x86_64.dmg`：
+  `CB9F6A345B79A9F5D5C22A68C9DEBA4F651A6DB684FD0EF955BF136DA60E2941`
+  （6,977,117 bytes）
+- macOS `padada-0.2.0-macos-x86_64.zip`：
+  `0F4C99A5C4F4920C5E8C955E4C04E64C369DC63BAC232A3B985B59B686048BD2`
+  （6,343,793 bytes）
+- 更新清单 `updates/latest.json` 为 ed25519 签名；客户端拒绝未签名/校验失败。

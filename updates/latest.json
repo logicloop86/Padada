@@ -1,16 +1,24 @@
 {
-  "version": "0.1.0",
-  "pub_date": "2026-12-13T09:05:09Z",
-  "notes": "首个公开版：截图/标注/贴图/长截图/录屏(GIF/MP4)/OCR/翻译/图床上传；新增自动更新（签名清单，Gitee/GitHub 双源）、GPU 加速与滚动条修复。",
+  "version": "0.2.0",
+  "pub_date": "2026-12-13T18:28:46Z",
+  "notes": "0.2.0：跨境/电商工作流、UI 人体工学、macOS Intel 版与自动更新。",
   "assets": {
     "windows-x64": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.1.0/padada-0.1.0-win64.zip",
-        "https://github.com/logicloop86/Padada/releases/download/v0.1.0/padada-0.1.0-win64.zip"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.0/padada-0.2.0-win64.zip",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.0/padada-0.2.0-win64.zip"
       ],
-      "sha256": "d911c69a1867058e22e27d82875eee3390f8a2dac15ea54ab6597abc6dd8e7f7",
-      "size": 7098159
+      "sha256": "e479bd530d25206fe88d8ce6c9384ecd3aa93c4322153ecbe764a2da66c9757b",
+      "size": 7182563
+    },
+    "macos-x86_64": {
+      "urls": [
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.0/padada-0.2.0-macos-x86_64.dmg",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.0/padada-0.2.0-macos-x86_64.dmg"
+      ],
+      "sha256": "cb9f6a345b79a9f5d5c22a68c9deba4f651a6db684fd0ef955bf136da60e2941",
+      "size": 6977117
     }
   },
-  "signature": "sVynW2rauIsr3AUdGjIjjEmcMCr70dHOxDq1eX4g5pFxenIgVe3Xk35mMuC0ebdPqIkX42EEFTJTmV10ZXc6Dg=="
+  "signature": "1VlOVJ5sWA+IL+zVjx+c1xWQR436oWOPAm/hkAFNuc1+JUkhwUJyUhrD90HtCAZ0De9KND/qNGt8TRAnj16PCA=="
 }
