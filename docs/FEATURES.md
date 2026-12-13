@@ -376,7 +376,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 2026-12-05（快捷键页）：新增 `core::shortcut`（20 个动作、平台无关 Key/Mods、文本序列化与默认绑定）与 `ui::keymap`（egui 事件 → Trigger 的唯一翻译层）；快捷键页支持逐条录制（录制中显示「按下快捷键…」、Esc 放弃、退格清空）、右键清空、重置为默认；平台层补符号字体后端（⌘⇧⌥⌃ 不再显示为方块）。像素校验：行文字基线 111/170/229/288/347 与 padada 完全一致。`cargo test --workspace` 26 个单测通过（core 14 + ui 12）。
 - 2026-12-07（关于页改用本项目信息）：关于页不再照搬 padada 的品牌与链接 —— 应用名改走 `padada_core::brand::display`，图标字标取产品名首字符（拍 / P），副标题改为「截图与标注工具」，移除「源代码 / Star / 提需求 / 提 Bug / 检查更新」五个外链行，列表改为「版本 + 数据目录」并随行数收缩卡片高度；删除不再使用的 `widgets::paint_star`，`paint_app_icon` 不再内置 `⌘` 字面。`cargo check --workspace` 0 warning，86 个单测全过。
 - 2026-12-07（设置窗首次出现）：`--settings` 启动时视口在创建那一刻就按 760×560 逻辑点居中（不再先以 220×120 藏在屏幕外、首帧再挪过去），消除 Windows 把屏外窗口夹回默认位置造成的跳动；设置窗尺寸常量统一引用 `layout::WINDOW_W/H`，不再在窗口层重复写 760/560。
-- 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「啪嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
+- 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「拍嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
 - 2026-12-07（品牌图位图 / 开关与滑杆配色 / 标题栏平台差异）：
   ① 关于页图标不再矢量近似，改用品牌图位图：`tools/gen_app_icon.py` 以泛洪填充取图标轮廓、按 alpha 预乘缩放生成 `crates/padada-ui/assets/brand/app-icon.png`（256×256，四角透明），`paint_app_icon` 首帧解码上传纹理并缓存；`Palette::app_icon_*` 随之删除。
   ② 开关「开」态恢复强调蓝 `#397BF5`（真机实测 57,123,245）：原 dark `switch_on` 误写成石墨灰 `#4C4E53`，参考图里的灰色是 AppKit 窗口失焦压低饱和度的样子，导致开关开着也像没开；小号圆把手/大号胶囊把手统一走这个颜色，滑块统一 `#E3E3E4`。

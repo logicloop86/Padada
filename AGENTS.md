@@ -1087,7 +1087,7 @@ egui 自带滚动条又被 `AlwaysHidden` 关掉 —— 结果整条滚动条是
 
 反面示例（本轮真实踩过）：改名时改了标题和关于页，却把 `ccwin.lock`、
 `show-settings.req`、日志前缀 `[ccwin]`、数据目录 `Application Support/ccWin`
-留在原地 —— 结果关于页写着「啪嗒」、下面一行数据目录还是 `ccWin`，
+留在原地 —— 结果关于页写着「拍嗒」、下面一行数据目录还是 `ccWin`，
 单实例锁文件名也和产品名不匹配。
 
 配套要求：

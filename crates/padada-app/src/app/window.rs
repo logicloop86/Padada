@@ -142,7 +142,7 @@ impl super::App {
             self.persist_settings();
             self.toast(padada_core::i18n::tr(
                 self.settings.lang,
-                "啪嗒已在后台运行：双击 Ctrl 截图；托盘图标若在右下角「^」内，可拖出固定",
+                "拍嗒已在后台运行：双击 Ctrl 截图；托盘图标若在右下角「^」内，可拖出固定",
                 "Padada is running in the background: double-tap Ctrl to capture. If the tray icon is under \"^\", drag it out to pin it",
             ));
         }
