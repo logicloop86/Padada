@@ -9,6 +9,10 @@ use crate::app::image_picker::ImagePick;
 use crate::app::window::viewport_points;
 use crate::app::{App, Mode};
 
+fn should_cancel_pending(elapsed: Duration, offscreen: bool) -> bool {
+    elapsed >= Duration::from_millis(700) && !offscreen
+}
+
 impl App {
     pub(super) fn begin_countdown(&mut self, ctx: &egui::Context) {
         let Some(target) = padada_platform::monitor_under_pointer() else {
@@ -151,8 +155,14 @@ impl App {
         }
         let elapsed = pending.started.elapsed();
         if elapsed < Duration::from_millis(16) || !padada_shell::root_is_offscreen() {
-            if elapsed >= Duration::from_millis(700) {
+            if should_cancel_pending(elapsed, false) {
                 self.debug_log("desktop capture cancelled: window still onscreen");
+                self.toast(padada_core::i18n::tr(
+                    self.settings.lang,
+                    "抓屏超时，请重试",
+                    "Screen capture timed out, try again",
+                ));
+                ctx.request_repaint();
                 return;
             }
             self.pending_capture = Some(pending);
@@ -325,5 +335,18 @@ mod settings_capture_tests {
             let mut out = ctx.end_pass();
             out.textures_delta.clear();
         }
+    }
+}
+#[cfg(test)]
+mod pending_capture_tests {
+    use super::should_cancel_pending;
+    use std::time::Duration;
+
+    #[test]
+    fn timeout_cancels_only_when_window_still_onscreen() {
+        assert!(should_cancel_pending(Duration::from_millis(700), false));
+        assert!(should_cancel_pending(Duration::from_millis(900), false));
+        assert!(!should_cancel_pending(Duration::from_millis(699), false));
+        assert!(!should_cancel_pending(Duration::from_millis(900), true));
     }
 }

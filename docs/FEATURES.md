@@ -580,8 +580,9 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 桌面图标通过真实 `SysListView32`（Progman/WorkerW → SHELLDLL_DefView）用
   UI Automation / MSAA 读取；失败时静默返回空列表，仍可手动框选，不崩溃。
 - 截图入口统一先隐藏/移走主窗，等 `root_is_offscreen` 后再抓；等待 700ms
-  仍不就绪则**取消本次截图**并写 `desktop capture cancelled: window still
-  onscreen`，不再「照抓」一张可能包含自身窗口的帧（有意行为变化）。
+  仍不就绪则**取消本次截图**、Toast「抓屏超时，请重试」并写
+  `desktop capture cancelled: window still onscreen`，不再「照抓」一张可能
+  包含自身窗口的帧（有意行为变化）。
 - 已知限制：多显示器不同 DPI 时，副屏桌面图标按目标屏 `scale` 折算，位置可能
   有偏差；主屏与同 DPI 多屏正常。桌面图标读取依赖 Explorer 的辅助功能接口，
   被系统策略拒绝时回退手动框选。
