@@ -102,17 +102,53 @@ impl App {
             self.toast("抓屏失败");
             return;
         };
-        let Ok(snapshot) = padada_platform::capture_screen(target.bounds) else {
-            self.toast("抓屏失败");
+        // 先把根窗挪出屏幕，等外壳确认到位后再抓：否则从设置窗触发时会把
+        // 自己截进去，且首帧窗口尺寸还是旧的，预览纹理可能按旧尺寸烘焙。
+        self.pending_fullscreen = Some((target.bounds, Instant::now()));
+        self.move_window_offscreen(ctx);
+        ctx.request_repaint_after(Duration::from_millis(16));
+    }
+
+    pub(crate) fn poll_pending_fullscreen(&mut self, ctx: &egui::Context) {
+        let Some((bounds, started)) = self.pending_fullscreen else {
             return;
         };
+        if !padada_shell::root_is_offscreen() {
+            // 兜底：窗口管理/DPI 异常时不能永远停在 pending。700ms 后照抓，
+            // 日志留痕；抓屏自身失败会 toast + go_hidden。
+            if started.elapsed() < Duration::from_millis(700) {
+                ctx.request_repaint_after(Duration::from_millis(16));
+                return;
+            }
+            self.debug_log(&format!(
+                "fullscreen offscreen timeout after {}ms, capturing anyway",
+                started.elapsed().as_millis()
+            ));
+        }
+        self.pending_fullscreen = None;
+        self.capture_fullscreen_now(ctx, bounds);
+    }
+
+    fn capture_fullscreen_now(&mut self, ctx: &egui::Context, bounds: Rect) {
+        let Ok(snapshot) = padada_platform::capture_screen(bounds) else {
+            self.toast("抓屏失败");
+            self.go_hidden(ctx);
+            return;
+        };
+        self.debug_log(&format!(
+            "fullscreen capture {}x{} bounds={:?} path={:?} scale={}",
+            snapshot.image.width(),
+            snapshot.image.height(),
+            snapshot.bounds,
+            snapshot.path.as_str(),
+            snapshot.image_scale
+        ));
         let img = snapshot.image;
         let (px_w, px_h) = (img.width(), img.height());
         let (w, h) = (px_w as f32, px_h as f32);
         self.capture_pixels = Some((px_w, px_h));
-        // 整屏截图是"直进编辑器"：选区盖满屏幕，背景层整帧跳过，
-        // 冻结帧纹理和 CPU 副本都用不上。以前这里 upload 一份、clone 一份、
-        // doc 再拿走一份 = 同一张图存三份（4K 下 71MB）；现在只留 doc 那份。
+        // 直进编辑器：只保留 doc 那一份图；首帧按整屏物理尺寸建纹理，
+        // 避免沿用上一次窗口/预览尺寸导致第一次全屏看起来发糊。
         self.frozen = None;
         self.frozen_tex = None;
         self.screen_bounds = snapshot.bounds;
@@ -124,15 +160,14 @@ impl App {
         self.selection = Some(Rect::new(0.0, 0.0, w, h));
         self.selection_is_window = false;
         self.enter_editor_canvas();
-        // Arc 共享：doc 直接持有这张图，不再复制。
         self.doc = Some(Doc::from_arc(std::sync::Arc::new(img)));
+        self.last_image_px = Some((px_w, px_h));
         self.mode = Mode::Edit;
         self.active_id = None;
         self.selected = None;
         self.current_history = None;
-        self.fill_screen(ctx, target.bounds);
+        self.fill_screen(ctx, bounds);
         self.rebuild_preview(ctx);
-        // 编辑态用不到抓屏会话（4K 下 ~33MB），立刻放掉；下次唤起重建约 10ms。
         padada_platform::drop_capture_session();
     }
 
