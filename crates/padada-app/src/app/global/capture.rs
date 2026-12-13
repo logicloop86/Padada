@@ -97,39 +97,62 @@ impl App {
         self.go_hidden(ctx);
     }
 
-    pub(crate) fn begin_fullscreen_capture(&mut self, ctx: &egui::Context) {
-        if self.history_popup {
-            self.close_history_popup(ctx);
+    pub(crate) fn request_capture(&mut self, ctx: &egui::Context, fullscreen: bool) {
+        if self.pending_capture.is_some() || self.recorder.is_some()
+            || matches!(self.mode, Mode::Countdown | Mode::Scroll)
+        {
+            return;
+        }
+        if self.mode == Mode::Edit && (self.text_editor.is_some()
+            || self.doc.as_ref().is_some_and(|doc| !doc.annotations.is_empty()))
+        {
+            self.toast(padada_core::i18n::tr(self.settings.lang,
+                "请先保存当前标注或按 Esc 退出", "Save your edits or press Esc before recapturing"));
+            return;
         }
         let Some(target) = padada_platform::monitor_under_pointer() else {
+            crate::app::timing::on_capture_failed("monitor");
             self.toast("抓屏失败");
             return;
         };
-        // 先把根窗挪出屏幕，等外壳确认到位后再抓：否则从设置窗触发时会把
-        // 自己截进去，且首帧窗口尺寸还是旧的，预览纹理可能按旧尺寸烘焙。
-        self.pending_fullscreen = Some((target.bounds, Instant::now()));
-        self.move_window_offscreen(ctx);
+        if self.mode == Mode::Hidden && !self.history_popup && padada_shell::root_is_offscreen() {
+            self.capture_now(ctx, target.bounds, fullscreen);
+            return;
+        }
+        // Let the compositor remove both the old canvas and its toolbars first.
+        self.go_hidden(ctx);
+        self.pending_capture = Some(crate::app::PendingCapture {
+            bounds: target.bounds,
+            started: Instant::now(),
+            fullscreen,
+        });
         ctx.request_repaint_after(Duration::from_millis(16));
     }
 
-    pub(crate) fn poll_pending_fullscreen(&mut self, ctx: &egui::Context) {
-        let Some((bounds, started)) = self.pending_fullscreen else {
+    pub(crate) fn poll_pending_capture(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending_capture.take() else { return };
+        if self.mode != Mode::Hidden || ctx.input(|i| i.key_pressed(Key::Escape)) {
             return;
-        };
-        if !padada_shell::root_is_offscreen() {
-            // 兜底：窗口管理/DPI 异常时不能永远停在 pending。700ms 后照抓，
-            // 日志留痕；抓屏自身失败会 toast + go_hidden。
-            if started.elapsed() < Duration::from_millis(700) {
-                ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        let elapsed = pending.started.elapsed();
+        if elapsed < Duration::from_millis(16) || !padada_shell::root_is_offscreen() {
+            if elapsed >= Duration::from_millis(700) {
+                self.debug_log("desktop capture cancelled: window still onscreen");
                 return;
             }
-            self.debug_log(&format!(
-                "fullscreen offscreen timeout after {}ms, capturing anyway",
-                started.elapsed().as_millis()
-            ));
+            self.pending_capture = Some(pending);
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
         }
-        self.pending_fullscreen = None;
-        self.capture_fullscreen_now(ctx, bounds);
+        self.capture_now(ctx, pending.bounds, pending.fullscreen);
+    }
+
+    fn capture_now(&mut self, ctx: &egui::Context, bounds: Rect, fullscreen: bool) {
+        if fullscreen {
+            self.capture_fullscreen_now(ctx, bounds);
+        } else {
+            self.begin_capture_on(ctx, bounds);
+        }
     }
 
     fn capture_fullscreen_now(&mut self, ctx: &egui::Context, bounds: Rect) {

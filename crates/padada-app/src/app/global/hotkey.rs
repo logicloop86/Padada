@@ -15,20 +15,13 @@ impl App {
         }
         use Action::*;
         match ev.action {
-            Capture => {
+            Capture if ev.countdown => {
                 if matches!(self.mode, Mode::Hidden | Mode::Settings) {
-                    if ev.countdown {
-                        self.begin_countdown(ctx);
-                    } else {
-                        self.begin_capture(ctx);
-                    }
+                    self.begin_countdown(ctx);
                 }
             }
-            CaptureFullScreen => {
-                if !matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
-                    self.begin_fullscreen_capture(ctx);
-                }
-            }
+            Capture => self.begin_capture(ctx),
+            CaptureFullScreen => self.request_capture(ctx, true),
             CopyToClipboard => {
                 if self.mode == Mode::Edit {
                     self.copy_current(ctx);

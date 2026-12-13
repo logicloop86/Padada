@@ -48,13 +48,7 @@ impl App {
     ///
     /// `screen_scale` = 冻结帧像素 / 逻辑点，是前两者之间**唯一**的桥。
     pub(crate) fn begin_capture(&mut self, ctx: &Context) {
-        // 这一次要铺在哪块屏。读不到指针就回退主屏（平台层已兜底）。
-        let Some(target) = padada_platform::monitor_under_pointer() else {
-            crate::app::timing::on_capture_failed("monitor");
-            self.toast("抓屏失败");
-            return;
-        };
-        self.begin_capture_on(ctx, target.bounds);
+        self.request_capture(ctx, false);
     }
 
     /// 抓指定的一块屏并进入框选态（倒计时结束后走这条，避免指针移动换了屏）。
