@@ -253,6 +253,7 @@ pub enum SettingsAction {
     HistorySettingsChanged,
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(padada_core::settings::RecordFormat),
+    RecordSave(padada_core::settings::RecordSave),
     RecordGifFps(u32),
     RecordSystemAudio(bool),
     RecordMic(bool),

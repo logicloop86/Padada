@@ -25,11 +25,18 @@ pub(super) fn recording_tab(
     let lang = view.settings.lang;
     let fmt_label = |f: &RecordFormat| -> String {
         match f {
-            RecordFormat::Manual => tr(lang, "录制后选择保存位置（MP4）", "Choose location (MP4)").to_owned(),
-            RecordFormat::Mp4 => tr(lang, "自动保存为 MP4", "Save as MP4 automatically").to_owned(),
-            RecordFormat::Gif => tr(lang, "自动保存为 GIF", "Save as GIF automatically").to_owned(),
-            RecordFormat::GifManual => {
-                tr(lang, "录制后选择保存位置（GIF）", "Choose location (GIF)").to_owned()
+            RecordFormat::Mp4 => "MP4".to_owned(),
+            RecordFormat::Gif => "GIF".to_owned(),
+            _ => "MP4".to_owned(),
+        }
+    };
+    let save_label = |s: &padada_core::settings::RecordSave| -> String {
+        match s {
+            padada_core::settings::RecordSave::Auto => {
+                tr(lang, "自动保存", "Save automatically").to_owned()
+            }
+            padada_core::settings::RecordSave::Ask => {
+                tr(lang, "录制后询问", "Ask after recording").to_owned()
             }
         }
     };
@@ -88,10 +95,33 @@ pub(super) fn recording_tab(
             actions.push(SettingsAction::RecordFormat(next));
         }
         widgets::sep_at(ui, -1.0);
-        let gif = matches!(
-            view.settings.record_format,
-            RecordFormat::Gif | RecordFormat::GifManual
-        );
+        let sv = view.settings.record_save;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "保存方式", "Save method"),
+            rl::SELECT_W,
+            rl::ROW_H1,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "rec-save",
+                    rl::SELECT_W,
+                    &sv,
+                    &padada_core::settings::RecordSave::ALL,
+                    save_label,
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        ) {
+            view.settings.record_save = next;
+            actions.push(SettingsAction::RecordSave(next));
+        }
+        widgets::sep_at(ui, -1.0);
+        let gif = view.settings.record_format == RecordFormat::Gif;
 
         if gif {
             let fps = view.settings.record_gif_fps;

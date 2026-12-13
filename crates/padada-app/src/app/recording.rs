@@ -60,11 +60,7 @@ impl App {
             self.toast("正在保存上一段录制…");
             return;
         }
-        if matches!(
-            self.settings.record_format,
-            padada_core::settings::RecordFormat::Gif
-                | padada_core::settings::RecordFormat::GifManual
-        ) {
+        if self.settings.record_format == padada_core::settings::RecordFormat::Gif {
             self.start_gif_recording(ctx);
             return;
         }
@@ -76,7 +72,7 @@ impl App {
             ));
             return;
         }
-        let manual = self.settings.record_format == padada_core::settings::RecordFormat::GifManual;
+        let manual = self.settings.record_save == padada_core::settings::RecordSave::Ask;
         let system_audio = self.settings.record_system_audio
             && padada_platform::record::record_system_audio_supported();
         let mic =
@@ -152,7 +148,7 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let size = self.doc.as_ref().map(|d| d.size()).unwrap_or((1920, 1080));
         let stem = self.expanded_record_name(&dir, size);
-        let manual = self.settings.record_format == padada_core::settings::RecordFormat::GifManual;
+        let manual = self.settings.record_save == padada_core::settings::RecordSave::Ask;
         let path = if manual {
             super::output::unique_path(&dir.join(format!("{stem}-recording.gif")))
         } else {
@@ -196,13 +192,17 @@ impl App {
                     if let Ok(img) = padada_platform::capture_screen(bounds) {
                         let frame = padada_core::gif_encode::fit_max_side(&img.image, 800);
                         let bytes = frame.width() as usize * frame.height() as usize * 4;
-                        if memory + bytes > 256 * 1024 * 1024 || out.len() >= 600 {
+                        if memory + bytes > 256 * 1024 * 1024 {
                             limit2.store(true, Ordering::Relaxed);
                             break;
                         }
                         memory += bytes;
                         out.push(frame);
                         frames2.store(out.len(), Ordering::Relaxed);
+                        if out.len() >= 600 {
+                            limit2.store(true, Ordering::Relaxed);
+                            break;
+                        }
                     }
                 }
                 next += interval;

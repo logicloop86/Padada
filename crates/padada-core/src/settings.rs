@@ -26,18 +26,32 @@ impl OutputQuality {
 /// MP4 录制的保存方式。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum RecordFormat {
-    /// 录制结束后选择保存位置。
-    Manual,
-    /// 直接保存到录制目录。
     Mp4,
-    /// 自动保存为 GIF。
     Gif,
-    /// 录制后选择保存位置（GIF）。
-    GifManual,
+    /// 旧配置兼容：Manual = MP4 + 询问。
+    #[serde(rename = "Manual")]
+    LegacyManual,
+    /// 旧配置兼容：GifManual = GIF + 询问。
+    #[serde(rename = "GifManual")]
+    LegacyGifManual,
 }
 
 impl RecordFormat {
-    pub const ALL: [Self; 4] = [Self::Manual, Self::Mp4, Self::Gif, Self::GifManual];
+    pub const ALL: [Self; 2] = [Self::Mp4, Self::Gif];
+}
+
+/// 录制结束后的保存方式。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum RecordSave {
+    Auto,
+    Ask,
+}
+
+impl RecordSave {
+    pub const ALL: [Self; 2] = [Self::Auto, Self::Ask];
+}
+
+impl RecordFormat {
 }
 
 /// 文件名预设。真机下拉是这六项，「恢复默认」等价于「简短」。
@@ -128,6 +142,7 @@ fn block_default() -> f32 { 10.0 }
 fn zoom_default() -> f32 { 2.0 }
 fn jpeg_quality_default() -> u8 { 82 }
 fn gif_fps_default() -> u32 { 10 }
+fn record_save_unset() -> RecordSave { RecordSave::Auto }
 fn png_compression_default() -> u8 { 6 }
 
 impl ToolStyle {
@@ -259,6 +274,9 @@ pub struct Settings {
     pub record_dir: Option<String>,
     /// 录制保存方式（手动选择 / 直接保存 MP4）
     pub record_format: RecordFormat,
+    /// 自动保存 / 录制后询问。旧配置缺省为 Auto。
+    #[serde(default = "record_save_unset")]
+    pub record_save: RecordSave,
     /// GIF 录制帧率（5/10/15）。
     #[serde(default = "gif_fps_default")]
     pub record_gif_fps: u32,
@@ -334,7 +352,8 @@ impl Default for Settings {
             shadow_size: 22,
             pin_all_spaces: false,
             record_dir: None,
-            record_format: RecordFormat::Manual,
+            record_format: RecordFormat::Mp4,
+            record_save: RecordSave::Ask,
             record_gif_fps: 10,
             record_system_audio: false,
             record_mic: false,
@@ -377,6 +396,17 @@ impl Settings {
         self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
         self.png_compression = self.png_compression.min(9);
         self.record_gif_fps = self.record_gif_fps.clamp(1, 30);
+        match self.record_format {
+            RecordFormat::LegacyManual => {
+                self.record_format = RecordFormat::Mp4;
+                self.record_save = RecordSave::Ask;
+            }
+            RecordFormat::LegacyGifManual => {
+                self.record_format = RecordFormat::Gif;
+                self.record_save = RecordSave::Ask;
+            }
+            _ => {}
+        }
         self.default_width = self.default_width.clamp(1.0, 16.0);
         for style in self.tool_styles.values_mut() {
             style.width = style.width.clamp(1.0, 16.0);
