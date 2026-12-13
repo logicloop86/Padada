@@ -126,6 +126,11 @@ impl super::App {
     }
 
     pub(crate) fn go_hidden(&mut self, ctx: &Context) {
+        // 历史浮窗是独立 viewport，不随根窗隐藏；主窗关闭/重开前先收起，
+        // 否则它会盖在选区/编辑器上，看起来只剩「最近截图」。
+        if self.history_popup {
+            self.close_history_popup(ctx);
+        }
         self.flush_beautify_persist();
         // 退出编辑会丢掉当前文档，OCR 结果面板不再有效；钉住的文字是独立窗口，保留。
         self.translate_panel = None;
@@ -199,6 +204,9 @@ impl super::App {
     /// 以常规窗口打开设置界面（居中、可缩放、带边框）。
     pub(crate) fn show_settings_window(&mut self, ctx: &Context) {
         self.debug_log("show_settings_window");
+        if self.history_popup {
+            self.close_history_popup(ctx);
+        }
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         if self.mode == Mode::Edit && self.doc.is_some() {
             self.resume_edit_after_settings = true;

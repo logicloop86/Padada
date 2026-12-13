@@ -98,6 +98,9 @@ impl App {
     }
 
     pub(crate) fn begin_fullscreen_capture(&mut self, ctx: &egui::Context) {
+        if self.history_popup {
+            self.close_history_popup(ctx);
+        }
         let Some(target) = padada_platform::monitor_under_pointer() else {
             self.toast("抓屏失败");
             return;
