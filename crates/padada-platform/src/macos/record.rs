@@ -15,13 +15,13 @@ use objc2::{define_class, AnyThread, DefinedClass};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGMainDisplayID;
 use objc2_core_media::CMTime;
-use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol, NSURL};
+use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol, NSString, NSURL};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCRecordingOutput, SCRecordingOutputConfiguration,
     SCRecordingOutputDelegate, SCShareableContent, SCStream, SCStreamConfiguration,
 };
 
-use super::permission::request_screen_capture;
+use super::permission::{request_microphone, request_screen_capture};
 use crate::api::{
     Capability, PlatformError, RecordRegion, RecordRequest, Recorder, RecorderBackend,
 };
@@ -39,9 +39,20 @@ impl RecorderBackend for MacRecorder {
         self.supported()
     }
 
+    /// macOS 15 的 SCRecordingOutput 会把 stream 配置里的麦克风一起写进 MP4。
+    fn microphone_supported(&self) -> bool {
+        self.supported()
+    }
+
     fn start(&self, request: &RecordRequest) -> Result<Box<dyn Recorder>, PlatformError> {
-        if !self.supported() || request.mic.is_some() {
+        if !self.supported() {
             return Err(PlatformError::Unsupported(Capability::Record));
+        }
+        if request.mic.is_some() && !request_microphone() {
+            return Err(PlatformError::PermissionDenied {
+                capability: Capability::Record,
+                hint: "麦克风".into(),
+            });
         }
         if !request_screen_capture() {
             return Err(PlatformError::PermissionDenied {
@@ -309,8 +320,72 @@ fn capture_configuration(
         config.setShowsCursor(true);
         config.setCapturesAudio(request.system_audio);
         config.setExcludesCurrentProcessAudio(true);
+        // 麦克风单独开关；SCK 会把系统声与麦克风混进同一条音轨。
+        config.setCaptureMicrophone(request.mic.is_some());
+        // 设置里存的是设备显示名（CoreAudio 的名称），SCK 只认 AVCaptureDevice
+        // 的 uniqueID，这里做一次映射；`Some("")` 表示系统默认，不设即可。
+        if let Some(name) = request.mic.as_deref().filter(|name| !name.is_empty()) {
+            if let Some(id) = mic_device_id(name) {
+                let id = NSString::from_str(&id);
+                config.setMicrophoneCaptureDeviceID(Some(&id));
+            }
+        }
     }
     Ok((filter, config))
+}
+
+/// 系统里的录音设备：`(uniqueID, 显示名)`。AVFoundation 的类可能不存在（老系统），
+/// 拿不到就返回空表，调用方退回系统默认麦克风。
+fn capture_devices() -> Vec<(String, String)> {
+    let Some(class) = AnyClass::get(c"AVCaptureDevice") else {
+        return Vec::new();
+    };
+    autoreleasepool(|_| {
+        let media = NSString::from_str("soun");
+        let devices: *mut NSArray<NSObject> =
+            unsafe { objc2::msg_send![class, devicesWithMediaType: &*media] };
+        let Some(devices) = (unsafe { devices.as_ref() }) else {
+            return Vec::new();
+        };
+        devices
+            .iter()
+            .filter_map(|device| {
+                let id: *mut NSString = unsafe { objc2::msg_send![&*device, uniqueID] };
+                let name: *mut NSString = unsafe { objc2::msg_send![&*device, localizedName] };
+                let id = unsafe { id.as_ref() }?.to_string();
+                let name = unsafe { name.as_ref() }?.to_string();
+                (!id.is_empty()).then_some((id, name))
+            })
+            .collect()
+    })
+}
+
+/// 把设置里的设备名映射成 uniqueID。先精确匹配，再忽略大小写，最后按包含关系
+/// 兜底 —— CoreAudio 与 AVFoundation 对同一支麦克风的叫法偶尔差一个后缀
+/// （如 "MacBook Pro 麦克风" vs "MacBook Pro Microphone"）。
+fn pick_device<'a>(devices: &'a [(String, String)], wanted: &str) -> Option<&'a str> {
+    let wanted = wanted.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    let exact = devices.iter().find(|(_, name)| name == wanted);
+    let lower = wanted.to_lowercase();
+    let loose = exact.or_else(|| {
+        devices
+            .iter()
+            .find(|(_, name)| name.to_lowercase() == lower)
+            .or_else(|| {
+                devices.iter().find(|(_, name)| {
+                    let name = name.to_lowercase();
+                    name.contains(&lower) || lower.contains(&name)
+                })
+            })
+    });
+    loose.map(|(id, _)| id.as_str())
+}
+
+fn mic_device_id(name: &str) -> Option<String> {
+    pick_device(&capture_devices(), name).map(str::to_owned)
 }
 
 fn configure_region(
@@ -363,6 +438,24 @@ fn error_from_callback(error: *mut NSError) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 设备名映射优先精确再模糊() {
+        let devices = vec![
+            ("A1".to_owned(), "MacBook Pro Microphone".to_owned()),
+            ("B2".to_owned(), "外接 USB 麦克风".to_owned()),
+        ];
+        assert_eq!(pick_device(&devices, "外接 USB 麦克风"), Some("B2"));
+        assert_eq!(
+            pick_device(&devices, "macbook pro microphone"),
+            Some("A1")
+        );
+        // CoreAudio 与 AVFoundation 的叫法可能不同，按包含关系兜底
+        assert_eq!(pick_device(&devices, "USB 麦克风"), Some("B2"));
+        assert_eq!(pick_device(&devices, "不存在的设备"), None);
+        // 空串表示「系统默认」，不能误匹配到某一支具体设备
+        assert_eq!(pick_device(&devices, ""), None);
+    }
 
     #[test]
     fn finalized_recording_cannot_overwrite_an_existing_file() -> Result<()> {
