@@ -163,8 +163,10 @@ MIT © 2026 padada contributors，见 [LICENSE](LICENSE)。
 
 ## 致谢
 
-灵感来自 [CapCap](https://github.com/realskyrin/capcap) 与原版
-[padada](https://github.com/realskyrin/padada)。使用
+特别感谢 [CapCap](https://github.com/realskyrin/capcap) 的灵感与交互参考；拍嗒是
+独立的 Windows 实现，与 CapCap 无隶属关系。
+
+同时感谢原版 [padada](https://github.com/realskyrin/padada)。使用
 [egui](https://github.com/emilk/egui)、[winit](https://github.com/rust-windowing/winit)、
 [image](https://github.com/image-rs/image) 与
 [tiny-skia](https://github.com/RazrFalcon/tiny-skia) 构建。
