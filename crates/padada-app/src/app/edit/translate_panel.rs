@@ -11,6 +11,8 @@ pub(crate) struct TranslatePanel {
     pub(crate) source: String,
     pub(crate) result: String,
     pub(crate) dictionary: bool,
+    /// 是否展开原文全文（对照显示）。
+    pub(crate) compare: bool,
 }
 
 impl App {
@@ -25,6 +27,14 @@ impl App {
             )
         };
         let mut pos = self.translate_panel_pos.unwrap_or_else(|| {
+            if self.translate_panel_anchor_right {
+                if let Some(r) = self.last_image_rect {
+                    let full = ctx.content_rect();
+                    let x = (r.right() + 8.0)
+                        .clamp(full.left() + 8.0, (full.right() - 470.0).max(full.left() + 8.0));
+                    return egui::pos2(x, r.top().max(full.top() + 24.0));
+                }
+            }
             if self.ocr_panel.is_some() {
                 self.ocr_panel_pos
                     .map(|p| egui::pos2(p.x, p.y + 336.0))
@@ -37,8 +47,19 @@ impl App {
         let mut close_clicked = false;
         let mut copy = false;
         let mut pin = false;
+        let mut paste = false;
+        let mut toggle_compare = false;
         let mut rect = None;
         if let Some(panel) = self.translate_panel.as_mut() {
+            // 键盘优先：Enter 复制译文，P 钉图对照（输入框有焦点时不抢键）。
+            if ctx.memory(|m| m.focused().is_none()) {
+                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+                    copy = true;
+                }
+                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::P)) {
+                    pin = true;
+                }
+            }
             let title = if panel.dictionary {
                 padada_core::i18n::tr(lang, "词典", "Dictionary")
             } else {
@@ -98,6 +119,25 @@ impl App {
                         pos += header.inner.drag_delta();
                     }
                     ui.add_space(6.0);
+                    // 对照：展开原文全文（只读），放在译文输入框上方。
+                    if panel.compare {
+                        let src_frame = egui::Frame::NONE
+                            .fill(theme::bg_input())
+                            .corner_radius(theme::cr(6))
+                            .inner_margin(6.0);
+                        src_frame.show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(90.0)
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(panel.source.trim())
+                                            .size(12.0)
+                                            .color(theme::text_secondary()),
+                                    );
+                                });
+                        });
+                        ui.add_space(6.0);
+                    }
                     // 源文只读摘要，避免长选区把面板撑爆。
                     let mut lines: Vec<String> = panel
                         .source
@@ -169,6 +209,32 @@ impl App {
                         }
                         if widgets::button_enabled(
                             ui,
+                            if panel.compare {
+                                padada_core::i18n::tr(lang, "收起原文", "Hide source")
+                            } else {
+                                padada_core::i18n::tr(lang, "对照", "Compare")
+                            },
+                            widgets::ButtonVariant::Secondary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            toggle_compare = true;
+                        }
+                        if widgets::button_enabled(
+                            ui,
+                            padada_core::i18n::tr(lang, "贴回图上", "Paste onto image"),
+                            widgets::ButtonVariant::Secondary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            paste = true;
+                        }
+                        if widgets::button_enabled(
+                            ui,
                             padada_core::i18n::tr(lang, "钉住", "Pin"),
                             widgets::ButtonVariant::Secondary,
                             widgets::ButtonSize::Sm,
@@ -201,8 +267,15 @@ impl App {
             }
         }
         self.translate_panel_rect = rect;
+        if let Some(panel) = self.translate_panel.as_mut() {
+            if toggle_compare {
+                panel.compare = !panel.compare;
+                ctx.request_repaint();
+            }
+        }
         if self.translate_panel.is_some() {
             self.translate_panel_pos = Some(pos);
+            self.translate_panel_anchor_right = false;
         }
         if close_clicked {
             open = false;
@@ -228,11 +301,53 @@ impl App {
                 }
             }
         }
+        if paste {
+            if let Some(panel) = self.translate_panel.take() {
+                self.translate_panel_rect = None;
+                self.translate_panel_pos = None;
+                self.paste_translation_text(ctx, &panel.result);
+            }
+        }
         if pin {
             if let Some(panel) = self.translate_panel.take() {
                 self.translate_panel_rect = None;
                 self.pin_text(ctx, &panel.result);
             }
+        }
+    }
+
+    /// 把译文贴回画布：生成一条普通文字标注（可选中、可撤销、可再编辑）。
+    fn paste_translation_text(&mut self, ctx: &egui::Context, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            self.toast("没有可贴回的译文");
+            return;
+        }
+        let color = theme::to_rgba(self.color);
+        let width = self.width;
+        let font_size = self.font_size.max(16.0);
+        let Some(doc) = self.doc.as_mut() else {
+            return;
+        };
+        let (w, h) = doc.size();
+        let origin = padada_core::Pt::new(
+            (w as f32 * 0.08).max(12.0),
+            (h as f32 * 0.10).max(12.0),
+        );
+        doc.snapshot();
+        if let Some(id) = doc.create(padada_core::Tool::Text, vec![origin], color, width, font_size)
+        {
+            if let Some(a) = doc.get_mut(id) {
+                if let padada_core::AnnotationKind::Text(t) = &mut a.kind {
+                    *t = text.to_owned();
+                }
+                // 译文压在截图上，加描边保证任何底色都读得清。
+                a.outline = true;
+            }
+            self.selected = Some(id);
+            self.preview_dirty = true;
+            self.toast("已贴回图上");
+            ctx.request_repaint();
         }
     }
 }

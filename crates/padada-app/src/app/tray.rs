@@ -41,6 +41,16 @@ impl App {
                 history: with_cut(tr(lang, "历史面板", "History panel"), Action::HistoryPanel),
                 settings: tr(lang, "设置", "Settings").to_owned(),
                 quit: tr(lang, "退出应用", "Quit").to_owned(),
+                crossborder: tr(lang, "跨境运营", "Cross-border").to_owned(),
+                translate: with_cut(tr(lang, "截图即译", "Translate screenshot"), Action::TranslateCapture),
+                compare: with_cut(tr(lang, "竞品并排对比", "Compare side by side"), Action::MergeImages),
+                scroll: tr(lang, "网页长截图", "Scrolling capture").to_owned(),
+                ocr: with_cut(tr(lang, "提取外文文案 OCR", "Extract text (OCR)"), Action::Ocr),
+                ecommerce: tr(lang, "电商客服", "E-commerce support").to_owned(),
+                credential: tr(lang, "凭证截图（隐私打码）", "Receipt (privacy mask)").to_owned(),
+                steps: tr(lang, "步骤图说明（①②③）", "Step annotations (①②③)").to_owned(),
+                chat_stitch: tr(lang, "聊天 / 订单竖拼", "Stitch chat / orders").to_owned(),
+                upload_after: with_cut(tr(lang, "截后直传图床", "Capture & upload"), Action::UploadFile),
             },
         );
     }
@@ -96,6 +106,24 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 TrayAction::Quit => self.quit_app(&ctx),
+                TrayAction::TranslateShot => {
+                    self.start_workflow(&ctx, super::WorkflowPreset::Translate)
+                }
+                TrayAction::CompareSideBySide => {
+                    self.start_workflow(&ctx, super::WorkflowPreset::Compare)
+                }
+                TrayAction::ScrollCapture => {
+                    self.start_workflow(&ctx, super::WorkflowPreset::Scroll)
+                }
+                TrayAction::OcrExtract => self.start_workflow(&ctx, super::WorkflowPreset::Ocr),
+                TrayAction::CredentialShot => {
+                    self.start_workflow(&ctx, super::WorkflowPreset::Credential)
+                }
+                TrayAction::StepShot => self.start_workflow(&ctx, super::WorkflowPreset::Steps),
+                TrayAction::ChatStitch => self.open_stitch_drawer(&ctx),
+                TrayAction::UploadAfterShot => {
+                    self.start_workflow(&ctx, super::WorkflowPreset::UploadAfter)
+                }
             }
         }
     }

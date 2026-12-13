@@ -16,6 +16,7 @@ mod edit;
 mod global;
 mod history_popup;
 mod image_picker;
+mod merge_panel;
 mod mode;
 mod output;
 mod perf_probe;
@@ -25,12 +26,15 @@ mod recording_clock;
 mod update;
 mod recording_exit;
 mod settings_mode;
+mod stitch_drawer;
 pub(crate) mod timing;
 mod toast;
 mod tray;
+mod watermark;
 mod window;
+mod workflow;
 
-pub use mode::{Drag, Mode};
+pub use mode::{Drag, Mode, WorkflowPreset};
 use output::SaveDone;
 use perf_probe::PerfProbe;
 use pin::{PinCommand, PinWindow};
@@ -178,6 +182,28 @@ pub struct App {
     pub(crate) history_popup_cursor: usize,
     /// 刘海面板位置缓存：只在打开时取一次主屏，避免每帧枚举显示器。
     pub(crate) history_popup_pos: Option<[f32; 2]>,
+    /// 合并图片布局选择浮窗是否打开（竖向 / 横向 / 2×2）。
+    pub(crate) merge_panel: bool,
+    /// 托盘入口带入的工作流预设：框选确认后一次性消费。
+    pub(crate) pending_workflow: Option<WorkflowPreset>,
+    /// 凭证模式（默认马赛克 + 凭证水印 + 自动打码入口）。
+    pub(crate) credential_mode: bool,
+    /// 凭证水印开关（样式条「凭证水印」胶囊）。
+    pub(crate) credential_watermark: bool,
+    /// 自动打码后台 OCR 的结果通道。
+    pub(crate) auto_mask_rx: Option<Receiver<Result<Vec<Rect>, String>>>,
+    /// 最近一帧画布在屏幕上的矩形（翻译浮窗贴选区右侧用）。
+    pub(crate) last_image_rect: Option<egui::Rect>,
+    /// 翻译浮窗是否要贴到画布右侧（截图即译入口）。
+    pub(crate) translate_panel_anchor_right: bool,
+    /// 历史竖拼抽屉是否打开。
+    pub(crate) stitch_drawer: bool,
+    /// 竖拼抽屉勾选的条目 id。
+    pub(crate) stitch_selected: BTreeSet<String>,
+    /// 竖拼抽屉的缩略图纹理。
+    pub(crate) stitch_tex: HashMap<String, egui::TextureHandle>,
+    /// 首次进入业务工作流时显示的一行轻提示（36pt 胶囊，不阻塞）。
+    pub(crate) workflow_hint: Option<String>,
     /// 标注剪贴板（Ctrl+C / Ctrl+V）。
     pub(crate) annotation_clipboard: Option<Vec<Annotation>>,
     /// 裁剪工具拖拽中的矩形（图片坐标）；None = 没在拖。
@@ -260,6 +286,14 @@ pub struct App {
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
     /// 后台复制（压缩 + 剪贴板 + 历史）的完成信号。
     pub(crate) copy_rx: Option<Receiver<Result<(), String>>>,
+    /// 后台文本导出（OCR 结果 → .txt）的完成信号。
+    pub(crate) text_export_rx: Option<Receiver<output::TextExportDone>>,
+    /// 历史多选批量导出的完成信号。
+    pub(crate) batch_export_rx: Option<Receiver<output::BatchExportDone>>,
+    /// 图片水印预加载（导出线程共享；路径变化时重读）。
+    pub(crate) watermark_image: Option<std::sync::Arc<image::RgbaImage>>,
+    /// 图片水印的预览纹理（只在编辑窗口用）。
+    pub(crate) watermark_tex: Option<egui::TextureHandle>,
     /// 复制提示浮窗：编辑器已经立刻收起，提示改用独立小窗口显示到点为止。
     pub(crate) toast_view_until: Option<std::time::Instant>,
     pub(crate) toast_view_level: u8,
@@ -269,6 +303,8 @@ pub struct App {
     pub(crate) history_done_rx: Receiver<padada_core::history::HistoryEntry>,
     /// 保存对话框期间是否把编辑窗口临时降成了普通层。
     pub(crate) save_lowered: bool,
+    /// 文本导出对话框期间是否把编辑窗口临时降成了普通层。
+    pub(crate) text_export_lowered: bool,
     /// 历史缩略图后台解码的结果通道。
     pub(crate) thumb_rx: Option<Receiver<(String, image::RgbaImage)>>,
     image_picker: image_picker::ImagePicker,
@@ -460,7 +496,7 @@ impl App {
                 Some(beautify_wallpaper_rx)
             }
         };
-        let app = Self {
+        let mut app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
             hotkey_wake,
@@ -519,6 +555,30 @@ impl App {
             history_popup: std::env::var_os("PADADA_DEBUG_HISTORY").is_some(),
             history_popup_cursor: 0,
             history_popup_pos: None,
+            merge_panel: false,
+            // 验收/调试：PADADA_WORKFLOW=credential|translate|steps|ocr|scroll|compare
+            // 让 --capture-rect 启动时直接带上工作流预设。
+            pending_workflow: std::env::var("PADADA_WORKFLOW").ok().and_then(|v| {
+                match v.as_str() {
+                    "translate" => Some(WorkflowPreset::Translate),
+                    "compare" => Some(WorkflowPreset::Compare),
+                    "scroll" => Some(WorkflowPreset::Scroll),
+                    "ocr" => Some(WorkflowPreset::Ocr),
+                    "credential" => Some(WorkflowPreset::Credential),
+                    "steps" => Some(WorkflowPreset::Steps),
+                    "upload" => Some(WorkflowPreset::UploadAfter),
+                    _ => None,
+                }
+            }),
+            credential_mode: false,
+            credential_watermark: false,
+            auto_mask_rx: None,
+            last_image_rect: None,
+            translate_panel_anchor_right: false,
+            stitch_drawer: false,
+            stitch_selected: BTreeSet::new(),
+            stitch_tex: HashMap::new(),
+            workflow_hint: None,
             annotation_clipboard: None,
             crop_draft: None,
             crop_anchor: None,
@@ -576,12 +636,17 @@ impl App {
             upload_is_test: false,
             save_rx: None,
             copy_rx: None,
+            text_export_rx: None,
+            batch_export_rx: None,
+            watermark_image: None,
+            watermark_tex: None,
             toast_view_until: None,
             toast_view_level: 0,
             toast_view_text: None,
             history_done_tx,
             history_done_rx,
             save_lowered: false,
+            text_export_lowered: false,
             thumb_rx: None,
             image_picker: image_picker::ImagePicker::new(),
             scroll: None,
@@ -635,6 +700,8 @@ impl App {
             perm: padada_platform::PermissionWatch::spawn(),
         };
         app.sync_tray();
+        // 图片水印只在启动时读一次；之后路径变化由设置动作触发重读。
+        app.reload_watermark_image();
         app
     }
 }
@@ -850,7 +917,12 @@ impl padada_shell::App for App {
         self.poll_upload(&ctx);
         self.poll_save(&ctx);
         self.poll_copy(&ctx);
+        self.poll_text_export(&ctx);
+        self.poll_batch_export(&ctx);
+        self.poll_auto_mask(&ctx);
         self.show_toast_viewport(&ctx);
+        self.show_merge_panel(&ctx);
+        self.show_stitch_drawer(&ctx);
         self.poll_thumbs(&ctx);
         self.poll_record(&ctx);
         if !self.image_picker.is_pending() {

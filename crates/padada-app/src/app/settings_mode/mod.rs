@@ -302,11 +302,45 @@ impl App {
                 | SettingsAction::ShowInFinder(_)
                 | SettingsAction::ImageHostSaved
                 | SettingsAction::AskSavePath(_)
-                | SettingsAction::HistoryLimit => {
+                | SettingsAction::HistoryLimit
+                | SettingsAction::WatermarkChanged => {
                     self.persist_settings();
+                }
+                SettingsAction::PickWatermarkImage => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
+                        .pick_file()
+                    {
+                        self.settings.watermark.image_path = path.display().to_string();
+                        self.reload_watermark_image();
+                        self.persist_settings();
+                        if self.watermark_image.is_none() {
+                            self.toast("无法读取水印图片");
+                        }
+                    }
                 }
                 SettingsAction::HistorySettingsChanged => {
                     self.persist_settings();
+                }
+                SettingsAction::PickHistoryExportDir => {
+                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                        self.settings.history_export_dir = Some(dir.display().to_string());
+                        self.persist_settings();
+                    }
+                }
+                SettingsAction::HistoryExportSettings => {
+                    self.persist_settings();
+                }
+                SettingsAction::ExportSelectedHistory => {
+                    let visible: std::collections::BTreeSet<String> =
+                        self.filtered_history_ids().into_iter().collect();
+                    let ids: Vec<String> = self
+                        .history_selected
+                        .iter()
+                        .filter(|id| visible.contains(*id))
+                        .cloned()
+                        .collect();
+                    self.export_history_batch(&ctx, ids);
                 }
                 SettingsAction::ImageHostTest(provider) => {
                     self.start_test_upload(&ctx, provider);

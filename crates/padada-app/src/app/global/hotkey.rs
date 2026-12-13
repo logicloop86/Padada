@@ -83,7 +83,14 @@ impl App {
                 }
             }
             Record => self.toggle_recording_from_global(ctx),
-            MergeImages => self.merge_images(ctx),
+            MergeImages => {
+                // 编辑态：Ctrl+Shift+8 = 与上一张并排 A|B；隐藏态：多选文件合并。
+                if self.mode == Mode::Edit && self.doc.is_some() {
+                    self.compare_with_previous(ctx);
+                } else {
+                    self.merge_images(ctx);
+                }
+            }
             Undo | Redo | DeleteSelected => {}
             PinClipboardText => {
                 match padada_platform::clipboard::read_clipboard_text() {

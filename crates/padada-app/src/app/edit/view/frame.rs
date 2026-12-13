@@ -14,6 +14,12 @@ use crate::app::{App, Drag};
 impl App {
     pub(super) fn view_edit_frame(&mut self, ui: &mut Ui) -> Option<ShownEdit> {
         let ctx = ui.ctx().clone();
+        // 水印预览纹理：启用且已有图片时按需上传一次（路径变化会清空重传）。
+        if self.settings.watermark.enabled && self.watermark_tex.is_none() {
+            if let Some(img) = self.watermark_image.as_ref() {
+                self.watermark_tex = Some(padada_ui::tex::upload(&ctx, "watermark", img));
+            }
+        }
         // 拖动结束（松手 / Esc / 切窗口）后，下一帧第一件事就是把标注烘回纹理。
         self.sync_live_annotations();
         // 撤销/重做改了标注数量时，叠加层记录的那组 id 已不可信：先收尾重烘。
@@ -311,7 +317,7 @@ impl App {
                 }
             })
         } else {
-            None
+            self.workflow_hint.clone()
         };
         // 叠加层 = 尚未烘进纹理的后缀标注 + 正在拖动、被烘焙排除的标注。
         let pending: Vec<&Annotation> = self
@@ -319,6 +325,32 @@ impl App {
             .as_ref()
             .map(|d| overlay_annotations(d, self.baked, &self.live_annotations))
             .unwrap_or_default();
+        let wm_effective = self.effective_watermark();
+        let watermark = if wm_effective.enabled {
+            let wm = &wm_effective;
+            let image = self.watermark_tex.as_ref().map(|tex| {
+                (
+                    tex.id(),
+                    self.watermark_image
+                        .as_ref()
+                        .map(|img| img.dimensions())
+                        .unwrap_or((1, 1)),
+                )
+            });
+            let text_size =
+                padada_core::export::overlay_text_extent(&wm.text, wm.font_size, true);
+            (!wm.text.trim().is_empty() || image.is_some()).then(|| editor::WatermarkPreview {
+                text: &wm.text,
+                image,
+                position: wm.position,
+                opacity: wm.opacity,
+                margin: wm.margin,
+                font_size: wm.font_size,
+                text_size,
+            })
+        } else {
+            None
+        };
         let view = EditorView {
             texture: editor::CanvasTexture { id: tex_handle.id(), uv },
             // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
@@ -371,8 +403,12 @@ impl App {
             // 全局 Toast 视口负责所有模式，画布内不再重复绘制。
             toast: None,
             scale_hint: zoom_hint,
+            watermark,
+            credential_mode: self.credential_mode,
+            credential_watermark: self.credential_watermark,
         };
         let frame = editor::show(ui, &view);
+        self.last_image_rect = Some(frame.image_rect);
 
         Some(ShownEdit {
             frame,
