@@ -373,6 +373,9 @@ mod tests {
         assert!(s.contains(UPDATE_ERR_LAUNCH));
         assert!(s.contains("codesign --verify --deep --strict"));
         assert!(s.contains("xattr -dr com.apple.quarantine"));
+        // 暂存目录与版本目录在成功/失败后都要清理，避免临时文件堆积。
+        assert!(s.contains(r#"STAGE_ROOT="$(dirname "$STAGE_DIR")""#), "{s}");
+        assert!(s.contains(r#"rm -rf "$STAGE_DIR" "$STAGE_ROOT""#), "{s}");
     }
 
     #[test]
