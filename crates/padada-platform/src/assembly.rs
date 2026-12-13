@@ -467,6 +467,11 @@ pub fn spawn_tray(
     tray_backend().spawn(wake)
 }
 
+/// 主线程每帧泵一次托盘（macOS 状态栏项懒建/显隐）。
+pub fn pump_tray() {
+    tray_backend().pump();
+}
+
 /// 剪贴板变化通知。Windows 用系统监听；其它平台低频轮询。
 /// 内容变化时调用 `wake`，主线程再来收事件。
 pub fn spawn_clipboard_watch(

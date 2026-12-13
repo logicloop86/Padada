@@ -115,6 +115,9 @@ pub trait TrayBackend: Send + Sync {
     ///
     /// `wake` 在用户点了菜单之后调用，让主线程去收 `TrayAction`。
     fn spawn(&self, wake: Arc<dyn Fn() + Send + Sync>) -> (TrayControl, Receiver<TrayAction>);
+
+    /// 主线程每帧调用一次（macOS 用懒建 NSStatusItem）；Windows/Linux 默认空实现。
+    fn pump(&self) {}
 }
 
 /// macOS 占位与 Linux 预留共用这一份：没有第二套「空通道」写法。
