@@ -35,6 +35,8 @@ jobs:
           fi
           git config user.name "padada-gitee-sync"
           git config user.email "actions@users.noreply.github.com"
+          # Detach first: fetching into refs/heads/master fails while it is checked out.
+          git checkout --detach
           # Fetch every branch/tag locally so --mirror can push the complete graph.
           git fetch --prune origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
           # Token stays in this ephemeral remote; never run with set -x.
