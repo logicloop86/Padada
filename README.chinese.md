@@ -2,14 +2,7 @@
 
 [English](README.md) | [简体中文](README.chinese.md)
 
-<p align="center">
-  <img src="docs/readme/app-icon.png" width="112" alt="拍嗒图标">
-</p>
-
-<p align="center">
-  <b>Windows 上的快速截图、标注与贴图工具，本地优先。</b><br>
-  Rust + egui · 单进程常驻托盘 · 不用 Electron，不背浏览器运行时。
-</p>
+![拍嗒 — Windows 上的截图、标注与贴图，本地优先](docs/readme/banner.png)
 
 <p align="center">
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F26A21?style=flat-square">
@@ -26,17 +19,20 @@
   <a href="https://gitee.com/myspace1111/padada/issues">反馈</a>
 </p>
 
-![编辑器](docs/readme/editor.png)
+## 不打扰你的截图工具
 
-## 为什么用拍嗒
+双击 <kbd>Ctrl</kbd>，框选，标注，复制。拍嗒会在框选前冻结屏幕，大屏和多屏下选区
+始终清晰、稳定。所有处理都在本机完成；云端 OCR、翻译、图床只在你主动使用时才联网。
 
-双击 <kbd>Ctrl</kbd>，框选，标注，复制。拍嗒会在框选前冻结屏幕，所以大屏和多屏
-下选区始终清晰、稳定。所有处理都在本机完成；云端 OCR、翻译、图床只在你主动
-使用时才联网。
+![带标注与 2+1 工具条的编辑器](docs/readme/card-editor.png)
 
-| 设置 | 关于 |
+## 界面画廊
+
+| 设置 · 浅色 | 设置 · 深色 |
 |---|---|
-| ![设置](docs/readme/settings.png) | ![关于](docs/readme/about.png) |
+| ![浅色设置页，含更新开关与更新源](docs/readme/card-settings-light.png) | ![深色设置页，含更新开关与更新源](docs/readme/card-settings-dark.png) |
+| **标注工具** | **关于与更新** |
+| ![标注工具与选中的矩形](docs/readme/card-annotations.png) | ![关于页的版本与检查更新](docs/readme/card-about.png) |
 
 ## 功能
 

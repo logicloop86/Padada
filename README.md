@@ -2,14 +2,7 @@
 
 [English](README.md) | [简体中文](README.chinese.md)
 
-<p align="center">
-  <img src="docs/readme/app-icon.png" width="112" alt="padada icon">
-</p>
-
-<p align="center">
-  <b>A fast, local-first screenshot, annotation and pin-to-screen tool for Windows.</b><br>
-  Rust + egui · single process · lives in the tray · no Electron, no browser runtime.
-</p>
+![padada — screenshot, annotate and pin, local-first on Windows](docs/readme/banner.png)
 
 <p align="center">
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F26A21?style=flat-square">
@@ -26,18 +19,22 @@
   <a href="https://github.com/logicloop86/Padada/issues">Feedback</a>
 </p>
 
-![Editor](docs/readme/editor.png)
-
-## Why padada
+## A screenshot tool that stays out of your way
 
 Double-tap <kbd>Ctrl</kbd>, drag a region, annotate, copy. padada freezes the screen
 before you choose, so the selection stays sharp and stable even on large or
 multi-monitor desktops. Everything runs locally; cloud OCR, translation and image
 upload only touch the network when you explicitly use them.
 
-| Settings | About |
+![Editor with annotations and the 2+1 toolbars](docs/readme/card-editor.png)
+
+## Gallery
+
+| Settings · light | Settings · dark |
 |---|---|
-| ![Settings](docs/readme/settings.png) | ![About](docs/readme/about.png) |
+| ![Light settings with update controls](docs/readme/card-settings-light.png) | ![Dark settings with update controls](docs/readme/card-settings-dark.png) |
+| **Annotations** | **About & updates** |
+| ![Annotation tools and a selected rectangle](docs/readme/card-annotations.png) | ![About page with version and update check](docs/readme/card-about.png) |
 
 ## Features
 
