@@ -1,0 +1,61 @@
+name: macos-ui-screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Padada.app
+        env:
+          PADADA_ARCH: x86_64
+        run: bash tools/package-macos.sh
+      - name: Capture settings pages
+        run: |
+          set -u
+          APP="$PWD/dist/Padada.app"
+          BIN="$APP/Contents/MacOS/padada"
+          OUT="$PWD/shots"
+          mkdir -p "$OUT"
+          echo "display:"; system_profiler SPDisplaysDataType 2>/dev/null | head -30 || true
+          # 判断 screencapture 是否真的能拿到非黑屏（无 GUI session 时会失败/黑图）。
+          if ! screencapture -x "$OUT/display-probe.png"; then
+            echo "screencapture failed: no GUI session available"
+            exit 1
+          fi
+          for tab in general shortcuts toolbar capture recording history files imagehost ocr translate about; do
+            echo "=== $tab ==="
+            pkill -f "$BIN" 2>/dev/null || true
+            sleep 1
+            # open 会激活 App（直接执行不保证前台）；失败则直接启动。
+            open -a "$APP" --args --no-elevate --settings --tab="$tab" --skin=dark >/tmp/padada-open.log 2>&1 || \
+              "$BIN" --no-elevate --settings --tab="$tab" --skin=dark >/tmp/padada-run.log 2>&1 &
+            sleep 4
+            osascript -e 'tell application "System Events" to set frontmost of process "padada" to true' >/dev/null 2>&1 || true
+            sleep 1
+            screencapture -x "$OUT/settings-$tab.png" || echo "capture failed: $tab"
+            sips -g pixelWidth -g pixelHeight "$OUT/settings-$tab.png" 2>/dev/null | tail -2 || true
+            pkill -f "$BIN" 2>/dev/null || true
+            sleep 1
+          done
+          # 托盘/菜单栏可见态
+          pkill -f "$BIN" 2>/dev/null || true
+          sleep 1
+          open -a "$APP" --args --no-elevate --tray >/tmp/padada-tray.log 2>&1 || true
+          sleep 4
+          screencapture -x "$OUT/menubar-tray.png" || true
+          pkill -f "$BIN" 2>/dev/null || true
+          ls -lh "$OUT"
+      - name: Upload screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: padada-macos-ui-shots
+          path: shots/*.png
+          if-no-files-found: error
