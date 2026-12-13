@@ -289,7 +289,8 @@ impl App {
     }
 
     pub(crate) fn merge_images(&mut self, ctx: &egui::Context) {
-        self.start_image_pick(ctx, ImagePick::Merge);
+        // 先选排布（竖向 / 横向 / 2×2），再选文件；Esc 可随时退出。
+        self.open_merge_panel(ctx);
     }
 
 }

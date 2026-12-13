@@ -169,6 +169,11 @@ impl App {
                     self.remember_style_toggle(tool, |st| st.sketch = s);
                     self.restyle_selected(|a| a.sketch = s);
                 }
+                EditorAction::AutoMask => self.start_auto_mask(ctx),
+                EditorAction::ToggleCredentialWatermark => {
+                    self.credential_watermark = !self.credential_watermark;
+                    ctx.request_repaint();
+                }
                 EditorAction::Ocr => self.start_ocr(ctx),
                 EditorAction::ScreenshotTranslate => self.start_screenshot_translate(ctx),
                 EditorAction::Upload => self.start_upload(ctx),

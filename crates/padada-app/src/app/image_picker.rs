@@ -15,7 +15,8 @@ use super::{App, Mode};
 pub(super) enum ImagePick {
     Open,
     Insert,
-    Merge,
+    /// 合并：携带用户在入口处选择的布局。
+    Merge(padada_core::merge::MergeMode),
 }
 
 type PickResult = Result<Option<RgbaImage>, String>;
@@ -138,7 +139,7 @@ impl App {
                 self.insert_image_annotation(img);
                 self.rebuild_preview(ctx);
             }
-            (ImagePick::Open | ImagePick::Merge, Ok(Some(img))) => self.open_image_doc(ctx, img),
+            (ImagePick::Open | ImagePick::Merge(_), Ok(Some(img))) => self.open_image_doc(ctx, img),
             (_, Err(error)) => self.toast(error),
             _ => {}
         }
@@ -146,13 +147,17 @@ impl App {
 }
 
 async fn pick_image(dialog: AsyncFileDialog, purpose: ImagePick, lang: Lang) -> PickResult {
-    if !matches!(purpose, ImagePick::Merge) {
+    if !matches!(purpose, ImagePick::Merge(_)) {
         return dialog
             .pick_file()
             .await
             .map(|file| decode_image(&file, lang))
             .transpose();
     }
+    let mode = match purpose {
+        ImagePick::Merge(mode) => mode,
+        _ => return Ok(None),
+    };
     let Some(files) = dialog.pick_files().await else {
         return Ok(None);
     };
@@ -163,7 +168,7 @@ async fn pick_image(dialog: AsyncFileDialog, purpose: ImagePick, lang: Lang) -> 
     match images.len() {
         0 => Ok(None),
         1 => Ok(images.pop()),
-        _ => padada_core::merge::stack_vertical(&images, 12, [255; 4])
+        _ => padada_core::merge::merge(&images, mode, 12, [255; 4])
             .map(Some)
             .ok_or_else(|| {
                 tr(

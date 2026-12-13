@@ -18,6 +18,21 @@ pub(crate) struct SaveDone {
     pub history: Option<padada_core::history::HistoryEntry>,
 }
 
+/// OCR 结果导出 .txt 的完成信号。
+pub(crate) struct TextExportDone {
+    /// None = 用户在对话框里取消了。
+    pub path: Option<PathBuf>,
+    pub result: Result<(), String>,
+}
+
+/// 历史多选批量导出的完成信号。
+pub(crate) struct BatchExportDone {
+    /// None = 用户取消选择目录。
+    pub dir: Option<PathBuf>,
+    pub exported: usize,
+    pub failed: usize,
+}
+
 mod preview;
 pub(super) use preview::vector_shape_preview;
 
@@ -39,6 +54,7 @@ impl App {
         let quality = self.settings.quality_clipboard;
         let jpeg_quality = self.settings.jpeg_quality;
         let (beautify, wallpaper) = self.beautify_parts();
+        let wm = self.watermark_export_parts();
         let want_history = self.settings.history_enabled && !self.settings.history_locked;
         let limit = self.settings.history_limit;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -53,6 +69,7 @@ impl App {
                 } else {
                     img
                 };
+                let img = super::watermark::apply(img, &wm);
                 // 「压缩」档必须真的改变字节：先编码再解码，剪贴板里就是压缩后的像素。
                 let img = match quality {
                     OutputQuality::Original => img,
@@ -145,6 +162,7 @@ impl App {
         let jpeg_quality = self.settings.jpeg_quality;
         let png_compression = self.settings.png_compression;
         let (beautify, wallpaper) = self.beautify_parts();
+        let wm = self.watermark_export_parts();
         let dir2 = dir.clone();
         let name2 = default_name.clone();
         let filter = if compressed { "JPEG" } else { "PNG" };
@@ -164,6 +182,7 @@ impl App {
                 } else {
                     img2
                 };
+                let img2 = super::watermark::apply(img2, &wm);
                 let path = if ask {
                     rfd::FileDialog::new()
                         .set_directory(&dir2)
@@ -254,6 +273,233 @@ impl App {
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.save_rx = None;
+            }
+        }
+    }
+
+    /// 导出纯文本（OCR 结果面板的「导出 TXT」）。
+    ///
+    /// 与保存图片共用同一套默认目录/命名规则；对话框和写盘都在后台线程，
+    /// 编辑窗口在对话框期间临时降到普通层，避免被全屏置顶窗口压住。
+    pub(crate) fn export_text_file(&mut self, ctx: &Context, text: String, stem: &str) {
+        if self.text_export_rx.is_some() {
+            self.toast("正在导出…");
+            return;
+        }
+        let dir = self
+            .settings
+            .save_dir
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(storage::default_save_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let now = padada_platform::local_now();
+        let name = sanitize_filename(&format!(
+            "{}-{}-{}",
+            stem,
+            now.date_stamp(),
+            now.time_stamp()
+        ));
+        let default_name = format!("{name}.txt");
+        let lower = self.mode == crate::app::Mode::Edit;
+        if lower {
+            self.text_export_lowered = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::viewport::WindowLevel::Normal,
+            ));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("padada-text-export".into())
+            .spawn(move || {
+                let path = rfd::FileDialog::new()
+                    .set_directory(&dir)
+                    .set_file_name(&default_name)
+                    .add_filter("Text", &["txt"])
+                    .save_file();
+                let result = match &path {
+                    Some(p) => std::fs::write(p, text.as_bytes()).map_err(|e| e.to_string()),
+                    None => Ok(()),
+                };
+                let _ = tx.send(TextExportDone { path, result });
+            });
+        if spawned.is_err() {
+            if self.text_export_lowered {
+                self.text_export_lowered = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                    egui::viewport::WindowLevel::AlwaysOnTop,
+                ));
+            }
+            self.toast("无法启动导出线程");
+            return;
+        }
+        self.text_export_rx = Some(rx);
+        self.toast("正在导出 TXT…");
+        ctx.request_repaint_after(std::time::Duration::from_millis(60));
+    }
+
+    pub(crate) fn poll_text_export(&mut self, ctx: &Context) {
+        let Some(rx) = self.text_export_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(done) => {
+                self.text_export_rx = None;
+                if self.text_export_lowered {
+                    self.text_export_lowered = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                        egui::viewport::WindowLevel::AlwaysOnTop,
+                    ));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                match (done.path, done.result) {
+                    (Some(path), Ok(())) => self.toast(format!("已导出：{}", path.display())),
+                    (Some(_), Err(e)) => self.toast(format!("导出失败：{e}")),
+                    (None, _) => {}
+                }
+                ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.text_export_rx = None;
+            }
+        }
+    }
+
+    /// 历史多选批量导出：另存到用户选择的目录，支持文件名后缀与 PNG/JPEG。
+    ///
+    /// 文本历史写成 .txt；图片历史解码后按所选格式编码。同名不覆盖，自动加 -2/-3。
+    pub(crate) fn export_history_batch(&mut self, ctx: &Context, ids: Vec<String>) {
+        if self.batch_export_rx.is_some() {
+            self.toast("正在导出…");
+            return;
+        }
+        let entries: Vec<padada_core::history::HistoryEntry> = ids
+            .iter()
+            .filter_map(|id| self.history.iter().find(|e| &e.id == id).cloned())
+            .collect();
+        if entries.is_empty() {
+            self.toast("没有选中的历史");
+            return;
+        }
+        let start_dir = self
+            .settings
+            .history_export_dir
+            .as_ref()
+            .map(PathBuf::from)
+            .or_else(|| self.settings.save_dir.as_ref().map(PathBuf::from))
+            .unwrap_or_else(storage::default_save_dir);
+        let suffix = sanitize_filename(&self.settings.history_export_suffix);
+        let format = self.settings.history_export_format;
+        let jpeg_quality = self.settings.jpeg_quality;
+        let png_compression = self.settings.png_compression;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("padada-history-export".into())
+            .spawn(move || {
+                let Some(dir) = rfd::FileDialog::new().set_directory(&start_dir).pick_folder()
+                else {
+                    let _ = tx.send(BatchExportDone {
+                        dir: None,
+                        exported: 0,
+                        failed: 0,
+                    });
+                    return;
+                };
+                let _ = std::fs::create_dir_all(&dir);
+                let (mut exported, mut failed) = (0usize, 0usize);
+                for entry in &entries {
+                    let stem = Path::new(&entry.image)
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| entry.id.clone());
+                    let stem = sanitize_filename(&stem);
+                    let ok = if entry.kind == padada_core::history::HistoryKind::Text {
+                        match &entry.text {
+                            Some(text) => {
+                                let path = unique_path(&dir.join(format!("{stem}{suffix}.txt")));
+                                std::fs::write(path, text.as_bytes()).is_ok()
+                            }
+                            None => false,
+                        }
+                    } else {
+                        match storage::load_history_image(entry) {
+                            Some(img) => {
+                                let ext = format.ext();
+                                let bytes = match format {
+                                    padada_core::history::ExportFormat::Png => {
+                                        encode::png_bytes(&img, png_compression)
+                                    }
+                                    padada_core::history::ExportFormat::Jpeg => {
+                                        encode::jpeg_bytes(&img, jpeg_quality)
+                                    }
+                                };
+                                match bytes {
+                                    Ok(bytes) => {
+                                        let path = unique_path(&dir.join(format!(
+                                            "{stem}{suffix}.{ext}"
+                                        )));
+                                        std::fs::write(path, bytes).is_ok()
+                                    }
+                                    Err(_) => false,
+                                }
+                            }
+                            None => false,
+                        }
+                    };
+                    if ok {
+                        exported += 1;
+                    } else {
+                        failed += 1;
+                    }
+                }
+                let _ = tx.send(BatchExportDone {
+                    dir: Some(dir),
+                    exported,
+                    failed,
+                });
+            });
+        if spawned.is_err() {
+            self.toast("无法启动导出线程");
+            return;
+        }
+        self.batch_export_rx = Some(rx);
+        self.toast("正在导出所选历史…");
+        ctx.request_repaint_after(std::time::Duration::from_millis(60));
+    }
+
+    pub(crate) fn poll_batch_export(&mut self, ctx: &Context) {
+        let Some(rx) = self.batch_export_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(done) => {
+                self.batch_export_rx = None;
+                if let Some(dir) = done.dir {
+                    self.settings.history_export_dir = Some(dir.display().to_string());
+                    self.persist_settings();
+                    let msg = if done.failed == 0 {
+                        format!("已导出 {} 张到 {}", done.exported, dir.display())
+                    } else {
+                        format!(
+                            "已导出 {} 张，失败 {} 张：{}",
+                            done.exported,
+                            done.failed,
+                            dir.display()
+                        )
+                    };
+                    self.toast(msg);
+                }
+                ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.batch_export_rx = None;
             }
         }
     }

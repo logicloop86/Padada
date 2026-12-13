@@ -234,6 +234,11 @@ pub fn recognize_text(img: &image::RgbaImage) -> Result<String, PlatformError> {
     backend().ocr.recognize(img)
 }
 
+/// 识别并返回逐行包围盒（自动打码用）。同样必须放后台线程。
+pub fn recognize_lines(img: &image::RgbaImage) -> Result<Vec<crate::api::OcrLine>, PlatformError> {
+    backend().ocr.recognize_lines(img)
+}
+
 /// 在线翻译。同步阻塞，调用方必须放到后台线程。
 pub fn translate_text(req: &TranslateRequest) -> Result<String, PlatformError> {
     backend().translate.translate(req)

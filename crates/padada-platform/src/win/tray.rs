@@ -22,8 +22,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetCursorPos, GetMessageW, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HMENU, MF_SEPARATOR,
-    MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_COMMAND, WM_LBUTTONUP,
+    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HMENU, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_COMMAND, WM_LBUTTONUP,
     WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
 
@@ -33,14 +33,21 @@ use crate::api::tray::{
 
 const ID_SHOT: usize = 1;
 const ID_FULL: usize = 2;
-const ID_MERGE: usize = 3;
 const ID_QR: usize = 4;
-const ID_UPLOAD: usize = 5;
 const ID_RECORD: usize = 6;
 const ID_CLIP: usize = 7;
 const ID_HISTORY: usize = 8;
 const ID_SETTINGS: usize = 9;
 const ID_QUIT: usize = 10;
+// 子菜单项（父菜单只挂两个 MF_POPUP，不再把业务入口平铺）。
+const ID_TRANSLATE: usize = 11;
+const ID_COMPARE: usize = 12;
+const ID_SCROLL: usize = 13;
+const ID_OCR: usize = 14;
+const ID_CREDENTIAL: usize = 15;
+const ID_STEPS: usize = 16;
+const ID_CHAT_STITCH: usize = 17;
+const ID_UPLOAD_AFTER: usize = 18;
 /// 托盘图标的 uID。promote() 也要用同一个值。
 const ICON_ID: u32 = 1;
 const CALLBACK_MSG: u32 = 0x8000;
@@ -233,17 +240,27 @@ fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
             DestroyMenu(old);
         }
         let menu = CreatePopupMenu();
-        // 4 组：截图 / 工具 / 录制与历史 / 应用。
+        // 一级只保留高频 9 项；两条业务线收进原生级联子菜单。
         append(menu, ID_SHOT, &labels.screenshot);
         append(menu, ID_FULL, &labels.fullscreen);
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        append(menu, ID_MERGE, &labels.merge);
-        append(menu, ID_QR, &labels.qrcode);
-        append(menu, ID_UPLOAD, &labels.upload);
-        append(menu, ID_CLIP, &labels.clipboard_image);
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_RECORD, &labels.record);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        let crossborder = CreatePopupMenu();
+        append(crossborder, ID_TRANSLATE, &labels.translate);
+        append(crossborder, ID_COMPARE, &labels.compare);
+        append(crossborder, ID_SCROLL, &labels.scroll);
+        append(crossborder, ID_OCR, &labels.ocr);
+        append_submenu(menu, crossborder, &labels.crossborder);
+        let ecom = CreatePopupMenu();
+        append(ecom, ID_CREDENTIAL, &labels.credential);
+        append(ecom, ID_STEPS, &labels.steps);
+        append(ecom, ID_CHAT_STITCH, &labels.chat_stitch);
+        append(ecom, ID_UPLOAD_AFTER, &labels.upload_after);
+        append_submenu(menu, ecom, &labels.ecommerce);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        append(menu, ID_CLIP, &labels.clipboard_image);
         append(menu, ID_HISTORY, &labels.history);
+        append(menu, ID_QR, &labels.qrcode);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_SETTINGS, &labels.settings);
         append(menu, ID_QUIT, &labels.quit);
@@ -255,6 +272,14 @@ fn append(menu: HMENU, id: usize, text: &str) {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         AppendMenuW(menu, MF_STRING, id, wide.as_ptr());
+    }
+}
+
+/// 原生级联子菜单：MF_POPUP 的 id 参数就是子菜单句柄。
+fn append_submenu(menu: HMENU, submenu: HMENU, text: &str) {
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        AppendMenuW(menu, MF_POPUP, submenu as usize, wide.as_ptr());
     }
 }
 
@@ -378,14 +403,20 @@ unsafe extern "system" fn wnd_proc(
         let action = match id {
             ID_SHOT => Some(TrayAction::Screenshot),
             ID_FULL => Some(TrayAction::CaptureFullScreen),
-            ID_MERGE => Some(TrayAction::MergeImages),
             ID_QR => Some(TrayAction::QrCode),
-            ID_UPLOAD => Some(TrayAction::Upload),
             ID_RECORD => Some(TrayAction::Record),
             ID_CLIP => Some(TrayAction::ClipboardImage),
             ID_HISTORY => Some(TrayAction::History),
             ID_SETTINGS => Some(TrayAction::Settings),
             ID_QUIT => Some(TrayAction::Quit),
+            ID_TRANSLATE => Some(TrayAction::TranslateShot),
+            ID_COMPARE => Some(TrayAction::CompareSideBySide),
+            ID_SCROLL => Some(TrayAction::ScrollCapture),
+            ID_OCR => Some(TrayAction::OcrExtract),
+            ID_CREDENTIAL => Some(TrayAction::CredentialShot),
+            ID_STEPS => Some(TrayAction::StepShot),
+            ID_CHAT_STITCH => Some(TrayAction::ChatStitch),
+            ID_UPLOAD_AFTER => Some(TrayAction::UploadAfterShot),
             _ => None,
         };
         if let Some(action) = action {

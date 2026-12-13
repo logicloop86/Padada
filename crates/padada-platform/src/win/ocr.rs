@@ -11,7 +11,7 @@ use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use pollster::block_on;
 
-use crate::api::{OcrBackend, PlatformError};
+use crate::api::{OcrBackend, OcrLine, PlatformError};
 
 pub struct WinOcr;
 
@@ -21,13 +21,22 @@ impl OcrBackend for WinOcr {
     }
 
     fn recognize(&self, img: &RgbaImage) -> Result<String, PlatformError> {
+        Ok(self
+            .recognize_lines(img)?
+            .into_iter()
+            .map(|l| l.text)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    fn recognize_lines(&self, img: &RgbaImage) -> Result<Vec<OcrLine>, PlatformError> {
         unsafe {
             // 后台线程通常没有初始化 COM；RPC_E_CHANGED_MODE 说明已经初始化过，忽略即可。
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let (w, h) = img.dimensions();
         if w == 0 || h == 0 {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
         // WinRT OCR 要 BGRA8；截图 alpha 恒为 255，直接换通道顺序即可。
         let mut bgra = Vec::with_capacity((w * h * 4) as usize);
@@ -87,16 +96,42 @@ impl OcrBackend for WinOcr {
             .map_err(|e| failed("启动识别失败", e))?;
         let result = block_on(async { op.await }).map_err(|e| failed("识别失败", e))?;
 
-        let mut out = String::new();
+        let mut out = Vec::new();
         let lines = result.Lines().map_err(|e| failed("读取识别结果失败", e))?;
         let n = lines.Size().map_err(|e| failed("读取识别行数失败", e))?;
         for i in 0..n {
             let line = lines.GetAt(i).map_err(|e| failed("读取识别行失败", e))?;
             let text = line.Text().map_err(|e| failed("读取识别文字失败", e))?;
-            out.push_str(&text.to_string());
-            out.push('\n');
+            // 行框 = 该行所有词框的并集（Windows OCR 词框是图片像素）。
+            let mut bbox: Option<padada_core::Rect> = None;
+            if let Ok(words) = line.Words() {
+                let wn = words.Size().unwrap_or(0);
+                for wi in 0..wn {
+                    let Ok(word) = words.GetAt(wi) else { continue };
+                    let Ok(r) = word.BoundingRect() else { continue };
+                    let rect = padada_core::Rect::new(
+                        r.X as f32,
+                        r.Y as f32,
+                        r.Width as f32,
+                        r.Height as f32,
+                    );
+                    bbox = Some(match bbox {
+                        Some(b) => padada_core::Rect::new(
+                            b.x.min(rect.x),
+                            b.y.min(rect.y),
+                            b.right().max(rect.right()) - b.x.min(rect.x),
+                            b.bottom().max(rect.bottom()) - b.y.min(rect.y),
+                        ),
+                        None => rect,
+                    });
+                }
+            }
+            out.push(OcrLine {
+                text: text.to_string(),
+                bbox,
+            });
         }
-        Ok(out.trim_end().to_string())
+        Ok(out)
     }
 }
 

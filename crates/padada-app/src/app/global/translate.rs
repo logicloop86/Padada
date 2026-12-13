@@ -172,6 +172,7 @@ impl App {
                             source,
                             result,
                             dictionary,
+                            compare: false,
                         },
                     );
                 }

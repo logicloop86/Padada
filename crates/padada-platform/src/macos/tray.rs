@@ -152,19 +152,7 @@ impl Handle {
         };
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
-        let titles = [
-            labels.screenshot.as_str(),
-            labels.fullscreen.as_str(),
-            labels.merge.as_str(),
-            labels.qrcode.as_str(),
-            labels.upload.as_str(),
-            labels.record.as_str(),
-            labels.clipboard_image.as_str(),
-            labels.history.as_str(),
-            labels.settings.as_str(),
-            labels.quit.as_str(),
-        ];
-        for (index, title) in titles.iter().enumerate() {
+        let action_item = |title: &str, tag: isize| {
             let menu_item = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
@@ -173,10 +161,49 @@ impl Handle {
                     &NSString::from_str(""),
                 )
             };
-            menu_item.setTag(index as isize);
-            unsafe { menu_item.setTarget(Some(&target)) };
-            menu.addItem(&menu_item);
-        }
+            menu_item.setTag(tag);
+            unsafe { menu_item.setTarget(Some(target)) };
+            menu_item
+        };
+        let submenu = |title: &str, items: &[(&str, isize)]| {
+            let sub = NSMenu::new(mtm);
+            sub.setAutoenablesItems(false);
+            for (t, tag) in items {
+                sub.addItem(&action_item(t, *tag));
+            }
+            let parent = action_item(title, -1);
+            parent.setSubmenu(Some(&sub));
+            parent
+        };
+        menu.addItem(&action_item(&labels.screenshot, 0));
+        menu.addItem(&action_item(&labels.fullscreen, 1));
+        menu.addItem(&action_item(&labels.record, 5));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&submenu(
+            &labels.crossborder,
+            &[
+                (&labels.translate, 10),
+                (&labels.compare, 11),
+                (&labels.scroll, 12),
+                (&labels.ocr, 13),
+            ],
+        ));
+        menu.addItem(&submenu(
+            &labels.ecommerce,
+            &[
+                (&labels.credential, 14),
+                (&labels.steps, 15),
+                (&labels.chat_stitch, 16),
+                (&labels.upload_after, 17),
+            ],
+        ));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&action_item(&labels.clipboard_image, 6));
+        menu.addItem(&action_item(&labels.history, 7));
+        menu.addItem(&action_item(&labels.qrcode, 3));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&action_item(&labels.settings, 8));
+        menu.addItem(&action_item(&labels.quit, 9));
         item.setMenu(Some(&menu));
     }
 }
@@ -235,6 +262,14 @@ fn action_for_tag(tag: isize) -> Option<TrayAction> {
         7 => TrayAction::History,
         8 => TrayAction::Settings,
         9 => TrayAction::Quit,
+        10 => TrayAction::TranslateShot,
+        11 => TrayAction::CompareSideBySide,
+        12 => TrayAction::ScrollCapture,
+        13 => TrayAction::OcrExtract,
+        14 => TrayAction::CredentialShot,
+        15 => TrayAction::StepShot,
+        16 => TrayAction::ChatStitch,
+        17 => TrayAction::UploadAfterShot,
         _ => return None,
     })
 }

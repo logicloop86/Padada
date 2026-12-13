@@ -63,6 +63,11 @@ impl App {
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;
+        // 凭证模式是一次性的：普通截图进入时全部复位，等预设重新打开。
+        self.credential_mode = false;
+        self.credential_watermark = false;
+        self.translate_panel_anchor_right = false;
+        self.workflow_hint = None;
         // 窗口枚举和抓屏互不依赖。枚举放后台，抓屏在主线程，两边重叠。
         // 抓屏通常更慢，等它返回时窗口列表多半已经在通道里。
         let (tx, rx) = std::sync::mpsc::channel();
@@ -214,6 +219,8 @@ impl App {
         }
         // 编辑态选区手柄仍可能向外扩大截取范围，需要整屏原像素重裁；
         // 保留这份 Arc（整屏时 doc 与之共享，不额外复制），go_hidden 统一释放。
+        // 托盘/热键带入的工作流预设在这时一次性消费（松手即翻译 / 凭证模式 / 直传…）。
+        self.apply_workflow_preset(ctx);
     }
 
     /// 把当前编辑完整暂存（Doc 自带撤销栈）；只在有 doc 时做。

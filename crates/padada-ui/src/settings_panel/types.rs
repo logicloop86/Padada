@@ -247,10 +247,20 @@ pub enum SettingsAction {
     PngCompression(u8),
     /// 文件名规则：预设 / 模板 / 变量变更（app 层直接读 settings 落盘）
     FileNaming,
+    /// 水印参数变更（文字 / 位置 / 不透明度 / 边距 / 图片路径）需要落盘。
+    WatermarkChanged,
+    /// 选择水印图片（rfd 文件选择）。
+    PickWatermarkImage,
     /// 历史记录页：图片 / 文本条数滑杆改动，需要立刻落盘
     HistoryLimit,
     /// 历史记录页：两个开关改动，需要立刻落盘。
     HistorySettingsChanged,
+    /// 历史批量导出：选择导出目录。
+    PickHistoryExportDir,
+    /// 历史批量导出的后缀 / 格式有改动，需要落盘。
+    HistoryExportSettings,
+    /// 导出当前筛选结果里选中的历史（另存）。
+    ExportSelectedHistory,
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(padada_core::settings::RecordFormat),
     RecordSave(padada_core::settings::RecordSave),

@@ -167,6 +167,35 @@ fn draw_text_once(
     }
 }
 
+/// 一段文字按导出字体排出来的近似外接尺寸（图片像素）。
+///
+/// 只用于水印这类「先量再摆」的场景；与 `draw_text` 共用同一套
+/// advance/line-height 规则，宽度按字形前进量累加。
+pub(crate) fn text_extent(text: &str, font_size: f32, bold: bool) -> (f32, f32) {
+    let Some(default_font) = font() else {
+        return (text.chars().count() as f32 * font_size * 0.6, font_size * 1.3);
+    };
+    let line_h = font_size * 1.3;
+    let mut max_w = 0.0f32;
+    let mut lines = 0u32;
+    for line in text.split('\n') {
+        lines += 1;
+        let mut w = 0.0f32;
+        for ch in line.chars() {
+            let bold_for_ch = if bold {
+                bold_font().filter(|f| f.lookup_glyph_index(ch) != 0)
+            } else {
+                None
+            };
+            let font = bold_for_ch.or_else(|| font_for(ch)).unwrap_or(default_font);
+            w += font.metrics(ch, font_size).advance_width;
+        }
+        max_w = max_w.max(w);
+    }
+    let h = (lines.max(1) as f32 - 1.0) * line_h + font_size;
+    (max_w, h)
+}
+
 pub(super) fn draw_badge(pixmap: &mut Pixmap, anchor: crate::geometry::Pt, n: u32, a: &Annotation) {
     let r = a.badge_radius();
     if let Some(path) = ellipse_path(anchor.x, anchor.y, r, r) {

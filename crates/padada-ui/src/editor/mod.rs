@@ -68,6 +68,10 @@ pub enum EditorAction {
     ScrollCapture,
     /// 开始/停止屏幕录制。
     Record,
+    /// 一键敏感打码（本机 OCR + 正则 → 可撤销马赛克块）。
+    AutoMask,
+    /// 凭证水印开关（右下角时间戳角标）。
+    ToggleCredentialWatermark,
     DeleteSelected,
     ToggleEyedropper,
     OpenSettings,
@@ -139,12 +143,29 @@ pub struct EditorView<'a> {
     pub color_panel: bool,
     pub toast: Option<&'a str>,
     pub scale_hint: Option<String>,
+    pub watermark: Option<WatermarkPreview<'a>>,
+    /// 凭证模式：样式条显示「自动打码敏感项」「凭证水印」两枚胶囊。
+    pub credential_mode: bool,
+    pub credential_watermark: bool,
 }
 
 pub struct CaptureDragPreview<'a> {
     pub frozen: &'a egui::TextureHandle,
     pub uv: ERect,
     pub original_preview_rect: Option<ERect>,
+}
+
+/// 编辑器里的水印预览（与导出共用 `core::watermark::overlay_origin`）。
+pub struct WatermarkPreview<'a> {
+    pub text: &'a str,
+    /// 图片水印：（纹理 id，原图尺寸）。文字为空时使用。
+    pub image: Option<(egui::TextureId, (u32, u32))>,
+    pub position: padada_core::watermark::WatermarkPosition,
+    pub opacity: u8,
+    pub margin: u32,
+    pub font_size: f32,
+    /// `core::export::overlay_text_extent` 的结果（图片像素）。
+    pub text_size: (f32, f32),
 }
 
 pub struct EditorFrame {

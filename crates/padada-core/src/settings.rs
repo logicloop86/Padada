@@ -320,6 +320,39 @@ pub struct Settings {
     /// 图床配置（Markdown 复制开关 + 各图床的字段）
     #[serde(default)]
     pub imagehost: crate::imagehost::ImageHostSettings,
+
+    // ---- 合并图片 ----
+    /// 最近一次使用的合并布局（竖向 / 横向 / 2×2）。
+    #[serde(default)]
+    pub merge_mode: crate::merge::MergeMode,
+
+    // ---- 店铺水印 ----
+    /// 水印参数（编辑器预览与导出共用）。
+    #[serde(default)]
+    pub watermark: crate::watermark::WatermarkSettings,
+
+    // ---- 历史批量导出 ----
+    /// 批量导出目录（None = 截图保存目录）。
+    #[serde(default)]
+    pub history_export_dir: Option<String>,
+    /// 批量导出文件名后缀（不含扩展名）。
+    #[serde(default = "history_export_suffix_default")]
+    pub history_export_suffix: String,
+    /// 批量导出格式（PNG / JPEG）。
+    #[serde(default)]
+    pub history_export_format: crate::history::ExportFormat,
+
+    // ---- 业务工作流首次引导 ----
+    /// 跨境运营首次轻提示是否已展示（完成后永久静默）。
+    #[serde(default)]
+    pub hint_seen_crossborder: bool,
+    /// 电商客服首次轻提示是否已展示。
+    #[serde(default)]
+    pub hint_seen_cs: bool,
+}
+
+fn history_export_suffix_default() -> String {
+    "-export".to_owned()
 }
 
 impl Default for Settings {
@@ -380,6 +413,13 @@ impl Default for Settings {
             ocr_cloud: crate::ocr::OcrCloudSettings::default(),
             beautify: crate::beautify::BeautifySettings::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
+            merge_mode: crate::merge::MergeMode::default(),
+            watermark: crate::watermark::WatermarkSettings::default(),
+            history_export_dir: None,
+            history_export_suffix: history_export_suffix_default(),
+            history_export_format: crate::history::ExportFormat::default(),
+            hint_seen_crossborder: false,
+            hint_seen_cs: false,
         }
     }
 }
@@ -908,6 +948,13 @@ mod tests {
                 .unwrap();
         assert!(t.translate.forms["deepseek"].expanded);
         assert!(t.translate.dictionary_mode);
+
+        // 新增的合并/水印/批量导出字段同样要能缺席。
+        let u: Settings = serde_json::from_str(r#"{"lang":"Zh"}"#).unwrap();
+        assert_eq!(u.merge_mode, crate::merge::MergeMode::Vertical);
+        assert!(!u.watermark.enabled);
+        assert_eq!(u.history_export_suffix, "-export");
+        assert_eq!(u.history_export_format, crate::history::ExportFormat::Png);
     }
 }
 

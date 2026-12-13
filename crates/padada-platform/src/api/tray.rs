@@ -33,10 +33,28 @@ pub enum TrayAction {
     Settings,
     /// 退出进程
     Quit,
+    // ---- 跨境运营子菜单 ----
+    /// 截图即译（框选后自动识别并翻译）
+    TranslateShot,
+    /// 竞品并排对比（与上一张横排 A|B）
+    CompareSideBySide,
+    /// 网页长截图（滚动拼接）
+    ScrollCapture,
+    /// 提取外文文案 OCR
+    OcrExtract,
+    // ---- 电商客服子菜单 ----
+    /// 凭证截图（默认马赛克 + 凭证水印）
+    CredentialShot,
+    /// 步骤图说明（默认序号工具）
+    StepShot,
+    /// 聊天 / 订单竖拼（历史最近直拼）
+    ChatStitch,
+    /// 截后直传图床
+    UploadAfterShot,
 }
 
 /// 菜单上的三句文案。由 app 按当前语言填好再交下来，平台层不自己翻译。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayLabels {
     pub screenshot: String,
     pub fullscreen: String,
@@ -48,6 +66,17 @@ pub struct TrayLabels {
     pub history: String,
     pub settings: String,
     pub quit: String,
+    // ---- 两个业务子菜单 ----
+    pub crossborder: String,
+    pub translate: String,
+    pub compare: String,
+    pub scroll: String,
+    pub ocr: String,
+    pub ecommerce: String,
+    pub credential: String,
+    pub steps: String,
+    pub chat_stitch: String,
+    pub upload_after: String,
 }
 
 /// 发给托盘线程的指令。

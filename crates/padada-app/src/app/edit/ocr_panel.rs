@@ -42,6 +42,7 @@ impl App {
         let mut open = true;
         let mut close_clicked = false;
         let mut copy = false;
+        let mut export = false;
         let mut translate_clicked = false;
         let mut pin = false;
         let mut panel_rect = None;
@@ -164,6 +165,17 @@ impl App {
                         }
                         if widgets::button_enabled(
                             ui,
+                            padada_core::i18n::tr(lang, "导出 TXT", "Export TXT"),
+                            widgets::ButtonVariant::Secondary,
+                            widgets::ButtonSize::Sm,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            export = true;
+                        }
+                        if widgets::button_enabled(
+                            ui,
                             padada_core::i18n::tr(lang, "翻译", "Translate"),
                             widgets::ButtonVariant::Secondary,
                             widgets::ButtonSize::Sm,
@@ -236,6 +248,12 @@ impl App {
                         padada_core::i18n::tr(lang, "复制失败", "Copy failed")
                     )),
                 }
+            }
+        }
+        if export {
+            if let Some(panel) = self.ocr_panel.as_ref() {
+                let text = panel.text.clone();
+                self.export_text_file(ctx, text, "padada-ocr");
             }
         }
         if translate_clicked {

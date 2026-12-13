@@ -14,6 +14,25 @@ pub use render::{render, render_excluding};
 pub use shapes::stroke_outline;
 pub use tiny_skia::{LineJoin, PathSegment};
 
+/// 水印等叠加层用的文字光栅化入口（不旋转、不带序号角标）。
+///
+/// 与标注文字共用同一份 `text::draw_text`，保证「预览/导出」字形一致。
+pub fn draw_overlay_text(
+    pixmap: &mut tiny_skia::Pixmap,
+    text: &str,
+    anchor: crate::geometry::Pt,
+    font_size: f32,
+    color: [u8; 4],
+    bold: bool,
+) {
+    text::draw_text(pixmap, text, anchor, font_size, color, bold, false, 0.0, crate::geometry::Pt::ZERO);
+}
+
+/// 与 [`draw_overlay_text`] 同源的文字尺寸（图片像素），用于先量后摆。
+pub fn overlay_text_extent(text: &str, font_size: f32, bold: bool) -> (f32, f32) {
+    text::text_extent(text, font_size, bold)
+}
+
 /// 把一段文本渲染成白底卡片（用于钉起剪贴板文本）。
 ///
 /// 纯像素输出，字体由 init_fonts 注入；字体缺失时仍返回一张白卡，

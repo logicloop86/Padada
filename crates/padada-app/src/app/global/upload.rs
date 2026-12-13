@@ -35,6 +35,7 @@ impl App {
         let history_limit = self.settings.history_limit;
         let history_tx = self.history_done_tx.clone();
         let (beautify, wallpaper) = self.beautify_parts();
+        let wm = self.watermark_export_parts();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let img = if beautify.enabled {
@@ -42,6 +43,7 @@ impl App {
             } else {
                 img
             };
+            let img = crate::app::watermark::apply(img, &wm);
             let (bytes, content_type) = if compressed {
                 match padada_core::encode::jpeg_bytes(&img, jpeg_quality) {
                     Ok(bytes) => (bytes, "image/jpeg"),
@@ -209,7 +211,15 @@ impl App {
                     self.log_upload(&provider, format!("测试上传失败: {e}"));
                     self.toast(upload_error_summary(&e, self.settings.lang));
                 } else {
-                    self.toast(upload_error_summary(&e, self.settings.lang));
+                    self.toast(format!(
+                        "{} · {}",
+                        upload_error_summary(&e, self.settings.lang),
+                        padada_core::i18n::tr(
+                            self.settings.lang,
+                            "截图仍在，按 Enter 复制原图兜底",
+                            "capture kept; press Enter to copy it instead"
+                        )
+                    ));
                     self.log_upload(&provider, format!("上传失败: {e}"));
                 }
             }

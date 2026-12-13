@@ -2,6 +2,25 @@
 
 use padada_core::{Pt, Rect};
 
+/// 托盘/热键进入编辑器时预设的工作流。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkflowPreset {
+    /// 截图即译：框选松手后自动 OCR + 翻译，浮窗贴选区右侧。
+    Translate,
+    /// 竞品并排：与上一张历史截图横排 A|B。
+    Compare,
+    /// 网页长截图：框选后进入滚动拼接。
+    Scroll,
+    /// 提取外文文案：框选松手后直接 OCR。
+    Ocr,
+    /// 凭证截图：默认马赛克 + 凭证水印。
+    Credential,
+    /// 步骤图说明：默认序号工具。
+    Steps,
+    /// 截后直传图床。
+    UploadAfter,
+}
+
 /// 任何时刻只有一个模式，所有「窗口多大、按 Esc 意味着什么」的问题都由它决定。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {

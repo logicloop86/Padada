@@ -640,6 +640,126 @@ pub(super) fn history_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             );
         }
     }
+
+    // ================= 卡 4：批量导出 =================
+    // 复用上面的多选：导出「当前筛选结果里选中的」条目，另存到自选目录，
+    // 支持文件名后缀与 PNG / JPEG 两种格式。
+    ui.add_space(12.0);
+    let card4 = Rect::from_min_size(ui.cursor().min, vec2(card_w, 104.0));
+    ui.allocate_rect(card4, Sense::hover());
+    widgets::paint_card(ui.painter(), card4, crate::layout::tool_grid::CARD_RADIUS);
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(card4.left() + crate::layout::row::PAD, card4.top() + 10.0),
+            pos2(card4.right() - 10.0, card4.top() + 30.0),
+        ),
+        tr(lang, "批量导出", "Batch export"),
+        theme::text_body_medium(),
+        theme::text(),
+        f32::INFINITY,
+    );
+    widgets::text_ink_left(
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(card4.left() + crate::layout::row::PAD, card4.top() + 30.0),
+            pos2(card4.right() - 10.0, card4.top() + 46.0),
+        ),
+        tr(
+            lang,
+            "导出选中的历史，支持目录、后缀与格式",
+            "Export selected history with folder, suffix and format",
+        ),
+        theme::font(theme::size::SUB),
+        theme::text_dim(),
+        f32::INFINITY,
+    );
+    let selected_n = filtered
+        .iter()
+        .filter(|e| view.history_selected.contains(&e.id))
+        .count();
+    let row_y = card4.top() + 54.0;
+    let dir_label = view
+        .settings
+        .history_export_dir
+        .as_deref()
+        .and_then(|d| std::path::Path::new(d).file_name())
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| tr(lang, "选择目录…", "Choose folder…").to_owned());
+    let dir_rect = Rect::from_min_size(
+        pos2(card4.left() + crate::layout::row::PAD, row_y),
+        vec2(170.0, 24.0),
+    );
+    let dir_resp = ui.interact(dir_rect, ui.scope_id().with("hist-export-dir"), Sense::click());
+    widgets::paint_chip(ui.painter(), dir_rect, &dir_label, dir_resp.hovered());
+    if dir_resp.clicked() {
+        actions.push(SettingsAction::PickHistoryExportDir);
+    }
+    let suffix_rect = Rect::from_min_size(pos2(dir_rect.right() + 8.0, row_y), vec2(96.0, 24.0));
+    let suffix_resp = ui.put(
+        suffix_rect,
+        egui::TextEdit::singleline(&mut view.settings.history_export_suffix)
+            .font(theme::font(11.0))
+            .hint_text(tr(lang, "后缀", "Suffix")),
+    );
+    if suffix_resp.changed() {
+        actions.push(SettingsAction::HistoryExportSettings);
+    }
+    let fmt_rect = Rect::from_min_size(pos2(suffix_rect.right() + 8.0, row_y), vec2(84.0, 24.0));
+    let format = view.settings.history_export_format;
+    let mut picked_format = None;
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(fmt_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Min)),
+        |ui| {
+            picked_format = widgets::popup_choice(
+                ui,
+                "hist-export-format",
+                84.0,
+                &format,
+                &padada_core::history::ExportFormat::ALL,
+                |f| f.label().to_owned(),
+                None,
+            );
+        },
+    );
+    // scope_builder 会把父光标拽到子矩形底边，推回卡片底边。
+    ui.advance_cursor_after_rect(card4);
+    if let Some(next) = picked_format.and_then(|pick| match pick {
+        widgets::Pick::Item(v) => Some(v),
+        widgets::Pick::Footer => None,
+    }) {
+        view.settings.history_export_format = next;
+        actions.push(SettingsAction::HistoryExportSettings);
+    }
+    let export_rect = Rect::from_min_size(
+        pos2(card4.right() - crate::layout::row::PAD - 104.0, row_y),
+        vec2(104.0, 24.0),
+    );
+    let export_resp = ui.interact(
+        export_rect,
+        ui.scope_id().with("hist-export-run"),
+        Sense::click(),
+    );
+    if selected_n > 0 {
+        widgets::paint_chip(
+            ui.painter(),
+            export_rect,
+            &format!("{} {selected_n}", tr(lang, "导出所选", "Export")),
+            export_resp.hovered(),
+        );
+    } else {
+        widgets::paint_chip(
+            ui.painter(),
+            export_rect,
+            tr(lang, "先选中条目", "Select first"),
+            false,
+        );
+    }
+    if selected_n > 0 && export_resp.clicked() {
+        actions.push(SettingsAction::ExportSelectedHistory);
+    }
 }
 #[derive(Clone, Copy)]
 enum HistAction {
