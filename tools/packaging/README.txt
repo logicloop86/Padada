@@ -3,7 +3,7 @@
 
 快速开始
 --------
-1. 解压到任意目录（例如 D:\Apps\padada），双击 padada.exe 或 padada.cmd。
+1. 解压到任意目录（例如 D:\Apps\padada），双击 padada.exe。
    程序没有主窗口，会常驻托盘（右下角，可能收在「^」溢出区）。
 2. 双击 Ctrl 开始截图：拖拽框选，松开即进入编辑；Enter / 双击复制，Esc 取消。
 3. 托盘图标右键：设置、历史记录、退出；也可以运行 padada.exe --settings。

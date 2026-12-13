@@ -6,7 +6,7 @@
 ## 下载
 
 - `padada-0.1.0-win64.zip`（4.9 MB）
-- 解压到任意目录，双击 `padada.exe`（或 `padada.cmd`）。程序常驻托盘，不显示主窗口。
+- 解压到任意目录，双击 `padada.exe`。程序常驻托盘，不显示主窗口。
 
 ## 本版功能
 
@@ -36,7 +36,7 @@
 ## 校验
 
 - 外层 ZIP SHA256：
-  `F271BADA390176CBC758681BE428049543F6DAD2F7BE5603539ABE20BEC1214F`
+  `E13ADAD45DFD881DD6F1FAF21F671C7849DC98F65A2A726F6D40D683D2DACC43`
 - 包内 `SHA256.txt` 为 `padada.exe` 的 SHA256。
 
 ## 反馈

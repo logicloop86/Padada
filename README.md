@@ -30,7 +30,7 @@ Windows 10/11 是主战场；macOS 为一等支持（部分原生能力在独立
 ## 下载与运行（Windows 绿色版）
 
 从 Releases 下载 `padada-0.1.0-win64.zip`，解压到任意目录，双击 `padada.exe`
-（或 `padada.cmd`）。程序常驻托盘，双击 Ctrl 截图；数据在
+。程序常驻托盘，双击 Ctrl 截图；数据在
 `%LOCALAPPDATA%\padada`，不写注册表（手动开启开机启动除外）。
 
 - 系统要求：Windows 10/11 x64，无需安装 Rust 或额外运行库。
