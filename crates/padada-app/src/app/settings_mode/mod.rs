@@ -326,6 +326,7 @@ impl App {
                     }
                 }
                 SettingsAction::Close => {
+                    self.flush_beautify_persist();
                     self.persist_settings();
                     if !self.resume_edit_after_settings(&ctx) {
                         padada_shell::App::on_close(self, &ctx);

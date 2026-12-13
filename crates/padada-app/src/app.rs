@@ -229,6 +229,15 @@ pub struct App {
     pub(crate) ocr_panel_rect: Option<egui::Rect>,
     /// OCR 面板位置（自定义无标题栏窗口的拖动状态）。
     pub(crate) ocr_panel_pos: Option<egui::Pos2>,
+    /// 美化面板与预览纹理、壁纸缓存。
+    pub(crate) beautify_panel: bool,
+    pub(crate) beautify_preview: Option<egui::TextureHandle>,
+    pub(crate) beautify_dirty: bool,
+    pub(crate) beautify_dirty_at: Option<std::time::Instant>,
+    pub(crate) beautify_persist_at: Option<std::time::Instant>,
+    pub(crate) beautify_wallpaper: Option<std::sync::Arc<image::RgbaImage>>,
+    pub(crate) beautify_wallpaper_rx:
+        Option<Receiver<Option<(String, std::sync::Arc<image::RgbaImage>)>>>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
     pub(crate) translate_rx: Option<Receiver<Result<(String, String, bool), String>>>,
     pub(crate) translate_panel: Option<crate::app::edit::translate_panel::TranslatePanel>,
@@ -297,6 +306,7 @@ pub struct App {
     pub(crate) resume_edit_after_settings: bool,
     /// 钉图「另存为」的后台结果。
     pub(crate) pin_save_rx: Option<Receiver<Result<std::path::PathBuf, String>>>,
+    pub(crate) pin_render_rx: Option<Receiver<image::RgbaImage>>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -412,6 +422,23 @@ impl App {
             .copied()
             .unwrap_or(default_style);
         let color = theme::to_color(rect_style.color);
+        let (beautify_wallpaper_tx, beautify_wallpaper_rx) = std::sync::mpsc::channel();
+        let beautify_wallpaper_rx = {
+            let path = settings.beautify.wallpaper_path.trim().to_owned();
+            if path.is_empty() {
+                None
+            } else {
+                let wake = wake.clone();
+                std::thread::spawn(move || {
+                    let out = image::open(&path).ok().map(|img| {
+                        (path, std::sync::Arc::new(img.to_rgba8()))
+                    });
+                    let _ = beautify_wallpaper_tx.send(out);
+                    wake();
+                });
+                Some(beautify_wallpaper_rx)
+            }
+        };
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -511,6 +538,13 @@ impl App {
             ocr_panel: None,
             ocr_panel_rect: None,
             ocr_panel_pos: None,
+            beautify_panel: false,
+            beautify_preview: None,
+            beautify_dirty: true,
+            beautify_dirty_at: None,
+            beautify_persist_at: None,
+            beautify_wallpaper: None,
+            beautify_wallpaper_rx,
             translate_rx: None,
             translate_panel: None,
             translate_panel_rect: None,
@@ -556,6 +590,7 @@ impl App {
             editor_draft_clock: 0,
             resume_edit_after_settings: false,
             pin_save_rx: None,
+            pin_render_rx: None,
             pins: Vec::new(),
             pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,
@@ -573,6 +608,16 @@ impl App {
 }
 
 impl App {
+    /// 后台导出线程用：拿走设置与壁纸，不碰 UI。
+    pub(crate) fn beautify_parts(
+        &self,
+    ) -> (
+        padada_core::beautify::BeautifySettings,
+        Option<std::sync::Arc<image::RgbaImage>>,
+    ) {
+        (self.settings.beautify.clone(), self.beautify_wallpaper.clone())
+    }
+
     /// 轻量排障日志：只在“显示/热键”这类关键路径写一行，超过 256KB 自截断。
     pub(crate) fn debug_log(&self, msg: &str) {
         use std::io::Write;
@@ -751,6 +796,8 @@ impl padada_shell::App for App {
             }
         }
         self.poll_ocr(&ctx);
+        self.poll_pin_render(&ctx);
+        self.poll_beautify_wallpaper();
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_save(&ctx);
@@ -836,6 +883,7 @@ impl padada_shell::App for App {
         if self.mode == Mode::Edit {
             self.show_ocr_panel(&ctx);
             self.show_translate_panel(&ctx);
+            self.show_beautify_panel(&ctx);
         }
         self.update_pins(&ctx);
         self.show_history_popup(&ctx);

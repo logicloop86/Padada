@@ -13,20 +13,40 @@ use image::{Rgba, RgbaImage};
 ///
 /// shadow_size 与设置页的「投影大小」同值（1..70）：越大扩散越远、越柔和。
 pub fn window_with_shadow(src: &RgbaImage, shadow_size: u32) -> RgbaImage {
+    let (sw, sh) = src.dimensions();
+    let radius = ((sw.min(sh) as f32) * 0.02).clamp(8.0, 24.0);
+    let pad = shadow_size.clamp(1, 70);
+    window_with_effect(
+        src,
+        shadow_size,
+        radius,
+        (pad as f32 * 0.22).max(1.0),
+        0.34,
+    )
+}
+
+/// 可配置圆角/投影偏移/投影强度；投影模糊范围由 shadow_size 决定。
+pub fn window_with_effect(
+    src: &RgbaImage,
+    shadow_size: u32,
+    radius: f32,
+    shadow_offset: f32,
+    shadow_strength: f32,
+) -> RgbaImage {
     let pad = shadow_size.clamp(1, 70);
     let (sw, sh) = src.dimensions();
     let w = sw + pad * 2;
     let h = sh + pad * 2;
     let mut out = RgbaImage::new(w, h);
-
-    let radius = ((sw.min(sh) as f32) * 0.02).clamp(8.0, 24.0);
+    let radius = radius.clamp(0.0, sw.min(sh).min(pad * 2) as f32 / 2.0);
     let win = RectF {
         x: pad as f32,
         y: pad as f32,
         w: sw as f32,
         h: sh as f32,
     };
-    let offset = (pad as f32 * 0.22).max(1.0);
+    let offset = shadow_offset.clamp(0.0, pad as f32);
+    let strength = shadow_strength.clamp(0.0, 1.0);
 
     for y in 0..h {
         for x in 0..w {
@@ -46,7 +66,7 @@ pub fn window_with_shadow(src: &RgbaImage, shadow_size: u32) -> RgbaImage {
             } else {
                 0.0
             };
-            let shadow_a = (shadow_a.powf(1.7) * 0.34 * 255.0) as u8;
+            let shadow_a = (shadow_a.powf(1.7) * strength * 255.0) as u8;
 
             // 窗口内容：圆角外透明，边缘 1px 做抗锯齿。
             let inner = -rounded_rect_sdf(px, py, win, radius);

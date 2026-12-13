@@ -29,14 +29,23 @@ impl ToolbarLayout {
                 Spotlight, Mosaic, Eraser, Numbered, Text, Crop, Magnifier, Undo, Redo,
             ],
             // 右侧 7 个动作：OCR 已接通，入口恢复可见。
-            side: vec![Ocr, ScreenshotTranslate, Upload, Save, Pin, Record, Close, Confirm],
+            side: vec![
+                Ocr,
+                ScreenshotTranslate,
+                Beautify,
+                Upload,
+                Save,
+                Pin,
+                Record,
+                Close,
+                Confirm,
+            ],
             // 主条放不下的已实现工具 + 未实现入口统一收起，避免右侧长条。
             hidden: vec![
                 InsertImage,
                 Rotate,
                 Emoji,
                 ColorPicker,
-                Beautify,
                 ScrollCapture,
             ],
         }
@@ -139,6 +148,37 @@ impl ToolbarLayout {
                 .unwrap_or(0);
             self.side.insert(at, ScreenshotTranslate);
         }
+    }
+
+    /// 美化已实现：旧配置 hidden 里的入口挪回侧栏。
+    pub fn ensure_beautify_visible(&mut self) {
+        use ToolbarItem::*;
+        self.hidden.retain(|i| *i != Beautify);
+        if !self.primary.contains(&Beautify) && !self.side.contains(&Beautify) {
+            let at = self
+                .side
+                .iter()
+                .position(|i| *i == ScreenshotTranslate)
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            self.side.insert(at, Beautify);
+        }
+    }
+
+    /// 美化应在截图翻译下方、上传上方；把已在侧栏但位置不对的入口挪回去。
+    pub fn reposition_beautify(&mut self) {
+        use ToolbarItem::*;
+        if !self.side.contains(&Beautify) {
+            return;
+        }
+        self.side.retain(|i| *i != Beautify);
+        let at = self
+            .side
+            .iter()
+            .position(|i| *i == ScreenshotTranslate)
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        self.side.insert(at, Beautify);
     }
 
     fn legacy_pre_step6() -> Self {

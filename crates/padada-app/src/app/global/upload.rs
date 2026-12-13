@@ -23,23 +23,7 @@ impl App {
         );
         let jpeg_quality = self.settings.jpeg_quality;
         let png_compression = self.settings.png_compression;
-        let (bytes, content_type, ext) = if compressed {
-            match padada_core::encode::jpeg_bytes(&img, jpeg_quality) {
-                Ok(bytes) => (bytes, "image/jpeg", "jpg"),
-                Err(e) => {
-                    self.toast(format!("编码 JPEG 失败：{e}"));
-                    return;
-                }
-            }
-        } else {
-            match padada_core::encode::png_bytes(&img, png_compression) {
-                Ok(bytes) => (bytes, "image/png", "png"),
-                Err(e) => {
-                    self.toast(format!("编码 PNG 失败：{e}"));
-                    return;
-                }
-            }
-        };
+        let ext = if compressed { "jpg" } else { "png" };
         let dir = self
             .settings
             .save_dir
@@ -50,8 +34,31 @@ impl App {
         let want_history = self.settings.history_enabled && !self.settings.history_locked;
         let history_limit = self.settings.history_limit;
         let history_tx = self.history_done_tx.clone();
+        let (beautify, wallpaper) = self.beautify_parts();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let img = if beautify.enabled {
+                padada_core::beautify::render(&img, &beautify, wallpaper.as_deref())
+            } else {
+                img
+            };
+            let (bytes, content_type) = if compressed {
+                match padada_core::encode::jpeg_bytes(&img, jpeg_quality) {
+                    Ok(bytes) => (bytes, "image/jpeg"),
+                    Err(e) => {
+                        let _ = tx.send(Err(e.to_string()));
+                        return;
+                    }
+                }
+            } else {
+                match padada_core::encode::png_bytes(&img, png_compression) {
+                    Ok(bytes) => (bytes, "image/png"),
+                    Err(e) => {
+                        let _ = tx.send(Err(e.to_string()));
+                        return;
+                    }
+                }
+            };
             let req = padada_platform::upload::UploadRequest {
                 provider: provider_id,
                 file_name,
