@@ -113,8 +113,12 @@ impl App {
                                     &mut s.enabled,
                                 );
                                 widgets::sep(ui);
-                                ui.label(padada_core::i18n::tr(lang, "预设", "Preset"));
+                                ui.horizontal(|ui| {
+                                    ui.add_space(widgets::ROW_PAD);
+                                    ui.label(padada_core::i18n::tr(lang, "预设", "Preset"));
+                                });
                                 ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(widgets::ROW_PAD);
                                     for p in BeautifyPreset::ALL {
                                         let selected = s.preset == p;
                                         if widgets::button_enabled(
@@ -167,6 +171,7 @@ impl App {
                                 }
                                 if s.background != BeautifyBackground::Wallpaper {
                                     ui.horizontal(|ui| {
+                                        ui.add_space(widgets::ROW_PAD);
                                         ui.label(if s.background == BeautifyBackground::Solid {
                                             padada_core::i18n::tr(lang, "背景色", "Background")
                                         } else {
@@ -186,6 +191,7 @@ impl App {
                                 }
                                 if s.background == BeautifyBackground::Wallpaper {
                                     ui.horizontal(|ui| {
+                                        ui.add_space(widgets::ROW_PAD);
                                         if widgets::button_enabled(
                                             ui,
                                             padada_core::i18n::tr(
@@ -201,34 +207,45 @@ impl App {
                                         {
                                             pick_wallpaper = true;
                                         }
-                                        let fit = if s.wallpaper_fit == WallpaperFit::Cover {
-                                            padada_core::i18n::tr(lang, "填充", "Cover")
-                                        } else {
-                                            padada_core::i18n::tr(lang, "适应", "Contain")
-                                        };
-                                        egui::ComboBox::from_id_salt("beautify-fit")
-                                            .selected_text(fit)
-                                            .show_ui(ui, |ui| {
-                                                changed |= ui
-                                                    .selectable_value(
-                                                        &mut s.wallpaper_fit,
-                                                        WallpaperFit::Cover,
+                                    });
+                                    let next_fit = widgets::row_widget_h(
+                                        ui,
+                                        padada_core::i18n::tr(lang, "壁纸适应", "Wallpaper fit"),
+                                        140.0,
+                                        widgets::ROW_H,
+                                        |ui| {
+                                            widgets::popup_choice(
+                                                ui,
+                                                "beautify-fit",
+                                                140.0,
+                                                &s.wallpaper_fit,
+                                                &[WallpaperFit::Cover, WallpaperFit::Contain],
+                                                |v| match v {
+                                                    WallpaperFit::Cover => {
                                                         padada_core::i18n::tr(
                                                             lang, "填充", "Cover",
-                                                        ),
-                                                    )
-                                                    .changed();
-                                                changed |= ui
-                                                    .selectable_value(
-                                                        &mut s.wallpaper_fit,
-                                                        WallpaperFit::Contain,
+                                                        )
+                                                        .to_owned()
+                                                    }
+                                                    WallpaperFit::Contain => {
                                                         padada_core::i18n::tr(
                                                             lang, "适应", "Contain",
-                                                        ),
-                                                    )
-                                                    .changed();
-                                            });
-                                    });
+                                                        )
+                                                        .to_owned()
+                                                    }
+                                                },
+                                                None,
+                                            )
+                                            .and_then(|p| match p {
+                                                widgets::Pick::Item(v) => Some(v),
+                                                widgets::Pick::Footer => None,
+                                            })
+                                        },
+                                    );
+                                    if let Some(v) = next_fit {
+                                        s.wallpaper_fit = v;
+                                        changed = true;
+                                    }
                                 }
                                 widgets::sep(ui);
                                 changed |= slider_u32(
@@ -259,11 +276,14 @@ impl App {
                                     (0.0, 70.0),
                                     "bf-offset",
                                 );
-                                changed |= slider_f32(
+                                changed |= slider_percent(
                                     ui,
-                                    padada_core::i18n::tr(lang, "投影强度", "Shadow strength"),
+                                    padada_core::i18n::tr(
+                                        lang,
+                                        "投影强度 (%)",
+                                        "Shadow strength (%)",
+                                    ),
                                     &mut s.shadow_strength,
-                                    (0.0, 1.0),
                                     "bf-strength",
                                 );
                                 widgets::sep(ui);
@@ -375,17 +395,11 @@ fn slider_u32(
     changed
 }
 
-fn slider_f32(
-    ui: &mut egui::Ui,
-    title: &str,
-    value: &mut f32,
-    range: (f32, f32),
-    id: &str,
-) -> bool {
+fn slider_percent(ui: &mut egui::Ui, title: &str, value: &mut f32, id: &str) -> bool {
     let row = widgets::SliderRow {
         title,
-        value: *value,
-        range,
+        value: *value * 100.0,
+        range: (0.0, 100.0),
         filled: true,
         ticks: padada_ui::slider::Ticks::default_metrics(),
         h: 42.0,
@@ -395,7 +409,7 @@ fn slider_f32(
     };
     let (changed, v) = row.show(ui);
     if changed {
-        *value = v;
+        *value = (v / 100.0).clamp(0.0, 1.0);
     }
     changed
 }
