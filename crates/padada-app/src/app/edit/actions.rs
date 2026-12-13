@@ -181,6 +181,7 @@ impl App {
                 EditorAction::Beautify => {
                     self.beautify_panel = true;
                     self.beautify_dirty = true;
+                    self.beautify_dirty_at = None;
                 }
                 EditorAction::Rotate => {
                     // 底图与标注一起顺时针转 90°；浮动画布的屏幕矩形随之宽高互换，

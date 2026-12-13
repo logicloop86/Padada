@@ -7,25 +7,31 @@ use padada_core::beautify::{
 use padada_ui::widgets;
 
 impl App {
+    /// 启动/面板选择后的壁纸后台加载结果；每帧由 App::ui 轮询。
+    pub(crate) fn poll_beautify_wallpaper(&mut self) {
+        let Some(rx) = self.beautify_wallpaper_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Some((path, img))) => {
+                self.settings.beautify.wallpaper_path = path;
+                self.beautify_wallpaper = Some(img);
+                self.beautify_dirty = true;
+                self.beautify_dirty_at = None;
+                self.beautify_wallpaper_rx = None;
+                self.persist_settings();
+            }
+            Ok(None) => self.beautify_wallpaper_rx = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.beautify_wallpaper_rx = None;
+            }
+        }
+    }
+
     pub(crate) fn show_beautify_panel(&mut self, ctx: &egui::Context) {
         if !self.beautify_panel {
             return;
-        }
-        if let Some(rx) = self.beautify_wallpaper_rx.as_ref() {
-            match rx.try_recv() {
-                Ok(Some((path, img))) => {
-                    self.settings.beautify.wallpaper_path = path;
-                    self.beautify_wallpaper = Some(img);
-                    self.beautify_dirty = true;
-                    self.beautify_wallpaper_rx = None;
-                    self.persist_settings();
-                }
-                Ok(None) => self.beautify_wallpaper_rx = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.beautify_wallpaper_rx = None;
-                }
-            }
         }
         let lang = self.settings.lang;
         let mut open = true;
@@ -33,7 +39,11 @@ impl App {
         let mut pick_wallpaper = false;
         let mut reset = false;
 
-        if self.beautify_dirty {
+        let preview_due = self.beautify_dirty
+            && self
+                .beautify_dirty_at
+                .map_or(true, |t| t.elapsed() >= std::time::Duration::from_millis(150));
+        if preview_due {
             if let Some(doc) = self.doc.as_ref() {
                 let full = padada_core::export::render(doc);
                 let (w, h) = full.dimensions();
@@ -51,7 +61,10 @@ impl App {
                 self.beautify_preview =
                     Some(padada_ui::tex::upload(ctx, "beautify-preview", &img));
                 self.beautify_dirty = false;
+                self.beautify_dirty_at = None;
             }
+        } else if self.beautify_dirty {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
 
         egui::Window::new(padada_core::i18n::tr(lang, "美化", "Beautify"))
@@ -308,10 +321,24 @@ impl App {
             self.beautify_wallpaper_rx = Some(rx);
         }
         if changed {
-            self.persist_settings();
             self.beautify_dirty = true;
+            self.beautify_dirty_at = Some(std::time::Instant::now());
+            self.beautify_persist_at =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(200));
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        if self
+            .beautify_persist_at
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(200))
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        } else if self.beautify_persist_at.take().is_some() {
+            self.persist_settings();
         }
         if !open {
+            if self.beautify_persist_at.take().is_some() {
+                self.persist_settings();
+            }
             self.beautify_panel = false;
         }
     }

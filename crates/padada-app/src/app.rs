@@ -233,6 +233,8 @@ pub struct App {
     pub(crate) beautify_panel: bool,
     pub(crate) beautify_preview: Option<egui::TextureHandle>,
     pub(crate) beautify_dirty: bool,
+    pub(crate) beautify_dirty_at: Option<std::time::Instant>,
+    pub(crate) beautify_persist_at: Option<std::time::Instant>,
     pub(crate) beautify_wallpaper: Option<std::sync::Arc<image::RgbaImage>>,
     pub(crate) beautify_wallpaper_rx:
         Option<Receiver<Option<(String, std::sync::Arc<image::RgbaImage>)>>>,
@@ -304,6 +306,7 @@ pub struct App {
     pub(crate) resume_edit_after_settings: bool,
     /// 钉图「另存为」的后台结果。
     pub(crate) pin_save_rx: Option<Receiver<Result<std::path::PathBuf, String>>>,
+    pub(crate) pin_render_rx: Option<Receiver<image::RgbaImage>>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -419,7 +422,23 @@ impl App {
             .copied()
             .unwrap_or(default_style);
         let color = theme::to_color(rect_style.color);
-        let beautify_wallpaper = load_beautify_wallpaper(&settings);
+        let (beautify_wallpaper_tx, beautify_wallpaper_rx) = std::sync::mpsc::channel();
+        let beautify_wallpaper_rx = {
+            let path = settings.beautify.wallpaper_path.trim().to_owned();
+            if path.is_empty() {
+                None
+            } else {
+                let wake = wake.clone();
+                std::thread::spawn(move || {
+                    let out = image::open(&path).ok().map(|img| {
+                        (path, std::sync::Arc::new(img.to_rgba8()))
+                    });
+                    let _ = beautify_wallpaper_tx.send(out);
+                    wake();
+                });
+                Some(beautify_wallpaper_rx)
+            }
+        };
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
@@ -522,8 +541,10 @@ impl App {
             beautify_panel: false,
             beautify_preview: None,
             beautify_dirty: true,
-            beautify_wallpaper,
-            beautify_wallpaper_rx: None,
+            beautify_dirty_at: None,
+            beautify_persist_at: None,
+            beautify_wallpaper: None,
+            beautify_wallpaper_rx,
             translate_rx: None,
             translate_panel: None,
             translate_panel_rect: None,
@@ -569,6 +590,7 @@ impl App {
             editor_draft_clock: 0,
             resume_edit_after_settings: false,
             pin_save_rx: None,
+            pin_render_rx: None,
             pins: Vec::new(),
             pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,
@@ -586,19 +608,6 @@ impl App {
 }
 
 impl App {
-    /// 导出前应用美化；禁用时原样返回。
-    pub(crate) fn beautify_image(&self, img: image::RgbaImage) -> image::RgbaImage {
-        if self.settings.beautify.enabled {
-            padada_core::beautify::render(
-                &img,
-                &self.settings.beautify,
-                self.beautify_wallpaper.as_deref(),
-            )
-        } else {
-            img
-        }
-    }
-
     /// 后台导出线程用：拿走设置与壁纸，不碰 UI。
     pub(crate) fn beautify_parts(
         &self,
@@ -787,6 +796,8 @@ impl padada_shell::App for App {
             }
         }
         self.poll_ocr(&ctx);
+        self.poll_pin_render(&ctx);
+        self.poll_beautify_wallpaper();
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_save(&ctx);
@@ -972,16 +983,4 @@ fn show_request_mtime() -> Option<std::time::SystemTime> {
     )
     .ok()
     .and_then(|m| m.modified().ok())
-}
-
-fn load_beautify_wallpaper(
-    settings: &padada_core::Settings,
-) -> Option<std::sync::Arc<image::RgbaImage>> {
-    let path = settings.beautify.wallpaper_path.trim();
-    if path.is_empty() {
-        return None;
-    }
-    image::open(path)
-        .ok()
-        .map(|i| std::sync::Arc::new(i.to_rgba8()))
 }
