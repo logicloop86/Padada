@@ -18,6 +18,7 @@ impl App {
                     self.beautify_wallpaper = Some(img);
                     self.beautify_dirty = true;
                     self.beautify_wallpaper_rx = None;
+                    self.persist_settings();
                 }
                 Ok(None) => self.beautify_wallpaper_rx = None,
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
