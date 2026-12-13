@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/logicloop86/Padada/releases"><b>Download</b></a> ·
-  <a href="https://gitee.com/myspace1111/Padada/releases">Gitee mirror</a> ·
+  <a href="https://gitee.com/myspace1111/padada/releases">Gitee mirror</a> ·
   <a href="docs/SHORTCUTS.md">Shortcuts</a> ·
   <a href="docs/RELEASE_NOTES.md">Release notes</a> ·
   <a href="https://github.com/logicloop86/Padada/issues">Feedback</a>
@@ -61,23 +61,25 @@ upload only touch the network when you explicitly use them.
 
 **Windows 10/11 x64 · portable ZIP · no installer**
 
-1. Download `padada-0.1.0-win64.zip` from
+1. Download `padada-0.1.0-win64.zip` (7.1 MB / 7,098,159 bytes) from
    [GitHub Releases](https://github.com/logicloop86/Padada/releases).
 2. Extract it anywhere and run `padada.exe`. padada stays in the tray.
 3. Double-tap <kbd>Ctrl</kbd> to capture.
 
-- Users in mainland China can use [Gitee Releases](https://gitee.com/myspace1111/Padada/releases)
+- Users in mainland China can use [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
   as the primary mirror; both channels carry the same build.
 - No Rust toolchain or VC++ runtime is required — the MSVC CRT is linked statically.
 - Data lives in `%LOCALAPPDATA%\padada`; the portable package writes no registry
   entries unless you enable “start at login”.
+- macOS native features are in the source tree and passed Mac smoke testing, but no
+  macOS package is published yet. macOS builds require Xcode Command Line Tools.
 - The build is **not code-signed**. On first run Windows SmartScreen may show
   “Windows protected your PC”; choose **More info → Run anyway**. Verify the
   SHA256 published with each release.
 
 ### Updates
 
-Automatic update is built in. padada checks a signed `updates/latest.json`
+Automatic update is built in on Windows. padada checks a signed `updates/latest.json`
 (ed25519 signature, Gitee raw primary with GitHub raw fallback) shortly after
 startup, at most once every 24 hours, and from **Settings → About → Check for
 updates** at any time. A new version shows its notes and size; download progress
@@ -87,22 +89,23 @@ Settings and history in `%LOCALAPPDATA%\padada` are never touched.
 
 ## Development progress
 
-Windows 0.1.0 is the current public baseline. macOS native work exists on
-`feat/mac-*` branches but is **not merged into `master`** and is not shipped here.
+Windows 0.1.0 is the current public baseline. macOS native capabilities are
+merged into `master` and passed David’s Mac smoke test, but a macOS package is
+**not published yet**.
 
 | Area | Windows | macOS |
 |---|---|---|
-| Capture / window / multi-monitor | ✅ | 🟡 core implemented, native paths not merged |
+| Capture / window / multi-monitor | ✅ | ✅ merged, Mac smoke passed (no package yet) |
 | Annotation / undo / rotate / crop | ✅ | ✅ shared core |
 | Beautify / presets | ✅ | ✅ shared core |
-| Pin to screen / history | ✅ | 🟡 cross-space pin & drag-out on `feat/mac-*` |
-| MP4 recording | ✅ | 🟡 ScreenCaptureKit branch, not merged |
+| Pin to screen / history | ✅ | ✅ merged, cross-space + drag-out smoke passed (no package yet) |
+| MP4 recording | ✅ | ✅ merged, ScreenCaptureKit smoke passed (no package yet) |
 | GIF recording | ✅ | ⬜ |
-| Local OCR | ✅ WinRT | 🟡 Vision branch, not merged |
+| Local OCR | ✅ WinRT | ✅ Vision merged, Mac smoke passed (no package yet) |
 | Cloud OCR / translation / upload | ✅ | ✅ shared |
-| Global shortcuts | ✅ | 🟡 branch, not merged |
-| Tray / menu bar | ✅ | 🟡 menu-bar branch, not merged |
-| Auto update | ✅ signed manifest, startup + manual | ⬜ interface only, not shipped |
+| Global shortcuts | ✅ | ✅ CGEventTap merged, Mac smoke passed (no package yet) |
+| Tray / menu bar | ✅ | ✅ NSStatusItem merged, Mac smoke passed (no package yet) |
+| Auto update | ✅ signed manifest, startup + manual | ⬜ not packaged yet |
 | Main-window rounded corners & shadow | ⬜ | ⬜ |
 | Settings-window rounded corners & shadow | ⬜ | ⬜ |
 | Semi-bold title font | ⬜ | ⬜ |
@@ -129,6 +132,10 @@ occupies it. See [docs/SHORTCUTS.md](docs/SHORTCUTS.md) for the full editor and
 tool key map.
 
 ## Architecture
+
+Windows uses **wgpu** hardware acceleration for the canvas preview and falls back
+to the CPU renderer automatically; non-Windows builds compile a GPU stub and stay
+CPU-only. The screenshot pipeline remains CPU-rasterized for deterministic output.
 
 Six Rust crates, one binary:
 
@@ -168,7 +175,7 @@ locally in `%LOCALAPPDATA%\padada` and are never written to logs.
 ## Contributing
 
 - GitHub Issues / Pull Requests: [logicloop86/Padada](https://github.com/logicloop86/Padada)
-- Gitee Issues (mainland China): [myspace1111/Padada](https://gitee.com/myspace1111/Padada/issues)
+- Gitee Issues (mainland China): [myspace1111/Padada](https://gitee.com/myspace1111/padada/issues)
 
 Please include Windows version, reproduction steps and screenshots. Error logs
 are available in Settings → About → Error log.

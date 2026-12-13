@@ -19,11 +19,11 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/myspace1111/Padada/releases"><b>国内下载（Gitee）</b></a> ·
+  <a href="https://gitee.com/myspace1111/padada/releases"><b>国内下载（Gitee）</b></a> ·
   <a href="https://github.com/logicloop86/Padada/releases">GitHub Releases</a> ·
   <a href="docs/SHORTCUTS.md">快捷键</a> ·
   <a href="docs/RELEASE_NOTES.md">发布说明</a> ·
-  <a href="https://gitee.com/myspace1111/Padada/issues">反馈</a>
+  <a href="https://gitee.com/myspace1111/padada/issues">反馈</a>
 </p>
 
 ![编辑器](docs/readme/editor.png)
@@ -54,7 +54,7 @@
 
 **Windows 10/11 x64 · 绿色 ZIP · 无需安装**
 
-1. 国内用户从 [Gitee Releases](https://gitee.com/myspace1111/Padada/releases)
+1. 下载 `padada-0.1.0-win64.zip`（7.1 MB / 7,098,159 字节）。国内用户从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
    下载 `padada-0.1.0-win64.zip`；海外用户可用
    [GitHub Releases](https://github.com/logicloop86/Padada/releases)。
 2. 解压到任意目录，双击 `padada.exe`。程序常驻托盘。
@@ -62,6 +62,7 @@
 
 - 无需安装 Rust，也无需额外 VC++ 运行库（MSVC CRT 已静态链接）。
 - 数据目录：`%LOCALAPPDATA%\padada`；绿色包不写注册表（手动开启“开机启动”除外）。
+- macOS 原生能力已合入源码并通过 Mac 冒烟，但尚未发布 macOS 安装包；Mac 构建需 Xcode Command Line Tools。
 - 当前构建**未签名**，首次运行 Windows SmartScreen 可能提示“Windows 已保护你的
   电脑”，点“更多信息 → 仍要运行”。请核对发布页的 SHA256。
 
@@ -75,22 +76,22 @@ Gitee raw 主源、GitHub raw 回退），24 小时内最多一次；也可在
 
 ## 开发进度
 
-Windows 0.1.0 是当前公开基线。macOS 原生能力在 `feat/mac-*` 分支上实现，
-**尚未合入 `master`**，也不随本包发布。
+Windows 0.1.0 是当前公开基线。macOS 原生能力已合入 `master` 并通过 David 的
+Mac 冒烟，但**尚未发布 macOS 安装包**。
 
 | 模块 | Windows | macOS |
 |---|---|---|
-| 捕捉 / 窗口 / 多屏 | ✅ | 🟡 核心已有，原生路径未合并 |
+| 捕捉 / 窗口 / 多屏 | ✅ | ✅ 已合入主线，Mac 冒烟通过（未打包） |
 | 标注 / 撤销 / 旋转 / 裁剪 | ✅ | ✅ 共用核心 |
 | 美化 / 预设 | ✅ | ✅ 共用核心 |
-| 钉图 / 历史 | ✅ | 🟡 跨桌面贴图、拖出在 `feat/mac-*` |
-| MP4 录屏 | ✅ | 🟡 ScreenCaptureKit 分支，未合并 |
+| 钉图 / 历史 | ✅ | ✅ 已合入，跨桌面/拖出冒烟通过（未打包） |
+| MP4 录屏 | ✅ | ✅ 已合入，ScreenCaptureKit 冒烟通过（未打包） |
 | GIF 录屏 | ✅ | ⬜ |
-| 本机 OCR | ✅ WinRT | 🟡 Vision 分支，未合并 |
+| 本机 OCR | ✅ WinRT | ✅ Vision 已合入，Mac 冒烟通过（未打包） |
 | 云端 OCR / 翻译 / 图床 | ✅ | ✅ 共用 |
-| 全局快捷键 | ✅ | 🟡 分支，未合并 |
-| 托盘 / 菜单栏 | ✅ | 🟡 菜单栏分支，未合并 |
-| 自动更新 | ✅ 签名清单、启动+手动检查 | ⬜ 仅接口，未随包发布 |
+| 全局快捷键 | ✅ | ✅ CGEventTap 已合入，Mac 冒烟通过（未打包） |
+| 托盘 / 菜单栏 | ✅ | ✅ NSStatusItem 已合入，Mac 冒烟通过（未打包） |
+| 自动更新 | ✅ 签名清单、启动+手动检查 | ⬜ 尚未打包 |
 | 主窗口真圆角 / 阴影 | ⬜ | ⬜ |
 | 设置窗圆角与阴影 | ⬜ | ⬜ |
 | 半粗标题字体 | ⬜ | ⬜ |
@@ -116,6 +117,9 @@ Windows 0.1.0 是当前公开基线。macOS 原生能力在 `feat/mac-*` 分支�
 [docs/SHORTCUTS.md](docs/SHORTCUTS.md)。
 
 ## 技术架构
+
+Windows 画布预览使用 **wgpu** 硬件加速，失败自动回退 CPU；非 Windows 编译
+GPU stub，保持纯 CPU。截图导出仍由 CPU 光栅化，保证结果确定。
 
 六个 Rust crate，一个可执行文件：
 
@@ -153,7 +157,7 @@ target/release/padada.exe --no-elevate
 ## 贡献与反馈
 
 - GitHub Issues / PR：[logicloop86/Padada](https://github.com/logicloop86/Padada)
-- Gitee Issues（国内）：[myspace1111/Padada](https://gitee.com/myspace1111/Padada/issues)
+- Gitee Issues（国内）：[myspace1111/Padada](https://gitee.com/myspace1111/padada/issues)
 
 反馈请附 Windows 版本、复现步骤与截图。错误日志在「设置 → 关于 → 错误日志」。
 
