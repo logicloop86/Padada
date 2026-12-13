@@ -19,6 +19,13 @@ const PAD: f32 = crate::layout::editor::TOOL_PAD;
 const TOOL_ICON: f32 = crate::layout::editor::TOOL_ICON;
 const ROW_GAP: f32 = crate::layout::editor::TOOL_ROW_GAP;
 const GROUP_GAP: f32 = 8.0;
+/// 马赛克一键预设胶囊：三个按钮 + 两个间隙。
+const PRESET_W: f32 = 34.0;
+const PRESET_GAP: f32 = 4.0;
+const MOSAIC_PRESET_BLOCK: f32 = 3.0 * PRESET_W + 2.0 * PRESET_GAP;
+/// 凭证模式两枚 32pt 胶囊的宽度。
+const CRED_MASK_W: f32 = 168.0;
+const CRED_WM_W: f32 = 96.0;
 
 pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let full = ui.max_rect();
@@ -146,6 +153,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         }
     }
 
+    // ---------- 店铺水印预览 ----------
+    if let Some(wm) = view.watermark.as_ref() {
+        paint_watermark(
+            &annotation_painter,
+            wm,
+            image_rect,
+            spx,
+            view.image_size,
+        );
+    }
+
     // ---------- 裁剪框 ----------
     if let Some(r) = view.crop_draft {
         let screen = ERect::from_min_max(
@@ -217,8 +235,17 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let style_w = if emoji_mode {
         EMOJIS.len() as f32 * 28.0 + PAD * 2.0
     } else if effective_tool.is_mosaic_family() {
-        // 只有粒度滑块 + 数值。
-        84.0 + 56.0 + PAD * 2.0
+        // 三个一键预设 + 粒度滑块 + 数值；凭证模式再追加两枚胶囊。
+        MOSAIC_PRESET_BLOCK
+            + 6.0
+            + 84.0
+            + 56.0
+            + PAD * 2.0
+            + if view.credential_mode {
+                CRED_MASK_W + 8.0 + CRED_WM_W + 12.0
+            } else {
+                0.0
+            }
     } else {
         9.0 * 26.0 + 132.0 + PAD * 2.0 + 12.0 + extra as f32 * 30.0
     };
@@ -430,6 +457,121 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             sx += 6.0;
             } // !mosaic_family
 
+            // 马赛克/模糊的一键预设：小 / 中 / 大，点一下立即应用到新标注与当前选中。
+            if mosaic_family {
+                let mut px = sx;
+                for (i, preset) in padada_core::annotation::MOSAIC_BLOCK_PRESETS
+                    .iter()
+                    .copied()
+                    .enumerate()
+                {
+                    let rect = ERect::from_min_size(pos2(px, sy), vec2(PRESET_W, 20.0));
+                    let resp = ui.interact(rect, Id::unique(("mosaic-preset", i)), Sense::click());
+                    let active = (view.block - preset).abs() < 0.5;
+                    if active {
+                        painter.rect_filled(rect, cr(5), theme::select_blue());
+                    } else if resp.hovered() {
+                        painter.rect_filled(rect, cr(5), theme::tile_hover());
+                    }
+                    let label = match i {
+                        0 => tr(view.lang, "小", "S"),
+                        1 => tr(view.lang, "中", "M"),
+                        _ => tr(view.lang, "大", "L"),
+                    };
+                    crate::widgets::text_ink_centered(
+                        &painter,
+                        rect,
+                        label,
+                        FontId::proportional(11.0),
+                        if active { Color32::WHITE } else { theme::text() },
+                        PRESET_W,
+                    );
+                    if resp.clicked() {
+                        actions.push(EditorAction::Block(preset));
+                    }
+                    px += PRESET_W + PRESET_GAP;
+                }
+                sx = px + 6.0;
+            }
+
+            // 凭证模式：两枚 32pt 胶囊（自动打码 / 凭证水印），贴样式条右端。
+            if mosaic_family && view.credential_mode {
+                let h = 32.0;
+                let y = style_bar.center().y - h / 2.0;
+                let wm_rect = ERect::from_min_size(
+                    pos2(style_bar.max.x - PAD - CRED_WM_W, y),
+                    vec2(CRED_WM_W, h),
+                );
+                let mask_rect = ERect::from_min_size(
+                    pos2(wm_rect.min.x - 8.0 - CRED_MASK_W, y),
+                    vec2(CRED_MASK_W, h),
+                );
+                let mask_resp =
+                    ui.interact(mask_rect, Id::unique("auto-mask"), Sense::click());
+                painter.rect_filled(
+                    mask_rect,
+                    cr(8),
+                    if mask_resp.hovered() {
+                        theme::tile_hover()
+                    } else {
+                        theme::control_bg()
+                    },
+                );
+                painter.rect_stroke(
+                    mask_rect,
+                    cr(8),
+                    Stroke::new(1.0, theme::border_card()),
+                    egui::StrokeKind::Inside,
+                );
+                crate::widgets::text_ink_centered(
+                    &painter,
+                    mask_rect,
+                    tr(view.lang, "✦ 自动打码敏感项", "✦ Auto-mask"),
+                    FontId::proportional(11.0),
+                    theme::text(),
+                    CRED_MASK_W - 8.0,
+                );
+                if mask_resp.clicked() {
+                    actions.push(EditorAction::AutoMask);
+                }
+
+                let wm_resp = ui.interact(wm_rect, Id::unique("credential-watermark"), Sense::click());
+                if view.credential_watermark {
+                    painter.rect_filled(wm_rect, cr(8), theme::select_blue());
+                } else {
+                    painter.rect_filled(
+                        wm_rect,
+                        cr(8),
+                        if wm_resp.hovered() {
+                            theme::tile_hover()
+                        } else {
+                            theme::control_bg()
+                        },
+                    );
+                    painter.rect_stroke(
+                        wm_rect,
+                        cr(8),
+                        Stroke::new(1.0, theme::border_card()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                crate::widgets::text_ink_centered(
+                    &painter,
+                    wm_rect,
+                    tr(view.lang, "✓ 凭证水印", "✓ Watermark"),
+                    FontId::proportional(11.0),
+                    if view.credential_watermark {
+                        Color32::WHITE
+                    } else {
+                        theme::text()
+                    },
+                    CRED_WM_W - 6.0,
+                );
+                if wm_resp.clicked() {
+                    actions.push(EditorAction::ToggleCredentialWatermark);
+                }
+            }
+
             // 线宽 / 字号滑块
             let slider_rect = ERect::from_min_size(
                 pos2(sx, style_bar.center().y - 2.0),
@@ -459,7 +601,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                     f32::INFINITY,
                 );
             } else if effective_tool.is_mosaic_family() {
-                let val = slider_value(ui, slider_rect, view.block, 4.0, 32.0, Id::unique("mosaic-block"));
+                let val = slider_value(ui, slider_rect, view.block, padada_core::annotation::MOSAIC_BLOCK_MIN, padada_core::annotation::MOSAIC_BLOCK_MAX, Id::unique("mosaic-block"));
                 if (val - view.block).abs() > 0.01 {
                     actions.push(EditorAction::Block(val));
                 }
@@ -851,6 +993,58 @@ fn tool_group(item: ToolbarItem) -> u8 {
         Rectangle | Ellipse | Line | Arrow => 1,
         Blur | Pen | Marker | Spotlight | Mosaic | Eraser => 2,
         _ => 3,
+    }
+}
+
+/// 水印预览：几何与导出共用 `core::watermark::overlay_origin`，字号/图片缩放也共用
+/// `scaled_overlay_size`。这里只把「图片像素」换成屏幕点。
+fn paint_watermark(
+    painter: &egui::Painter,
+    wm: &super::WatermarkPreview<'_>,
+    image_rect: ERect,
+    spx: f32,
+    image_size: (u32, u32),
+) {
+    let base = (image_size.0, image_size.1);
+    let draw_image = wm.image.map(|(tex, size)| {
+        (
+            tex,
+            padada_core::watermark::scaled_overlay_size(base, size),
+        )
+    });
+    let overlay = match draw_image {
+        Some((_, size)) => size,
+        None if !wm.text.trim().is_empty() => (
+            wm.text_size.0.ceil().max(1.0) as u32,
+            wm.text_size.1.ceil().max(1.0) as u32,
+        ),
+        None => return,
+    };
+    let (ox, oy) = padada_core::watermark::overlay_origin(base, overlay, wm.position, wm.margin);
+    let rect = ERect::from_min_size(
+        pos2(
+            image_rect.min.x + ox as f32 * spx,
+            image_rect.min.y + oy as f32 * spx,
+        ),
+        vec2(overlay.0 as f32 * spx, overlay.1 as f32 * spx),
+    );
+    let alpha = (wm.opacity.min(100) as f32 * 2.55).round() as u8;
+    if let Some((tex, _)) = draw_image {
+        painter.image(
+            tex,
+            rect,
+            ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
+        );
+    } else {
+        crate::widgets::text_ink_left(
+            painter,
+            rect,
+            wm.text,
+            FontId::proportional((wm.font_size * spx).max(4.0)),
+            Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
+            f32::INFINITY,
+        );
     }
 }
 

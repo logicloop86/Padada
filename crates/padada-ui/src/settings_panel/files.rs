@@ -314,4 +314,134 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             actions.push(SettingsAction::FileNaming);
         }
     });
+
+    // 卡4「店铺水印」：开关 + 文字 / 图片 + 位置 + 不透明度 + 边距。
+    // 参数只在导出/复制时叠加，不写进标注模型；编辑器预览走同一套几何。
+    let pos_label = |p: &padada_core::watermark::WatermarkPosition| -> String {
+        p.label(lang).to_owned()
+    };
+    widgets::card_w(ui, card_w, |ui| {
+        widgets::group_label(ui, tr(lang, "店铺水印", "Shop watermark"));
+        widgets::sep(ui);
+        if widgets::row_toggle_h(
+            ui,
+            tr(lang, "启用店铺水印", "Enable watermark"),
+            None,
+            crate::layout::files::TOGGLE_H,
+            &mut view.settings.watermark.enabled,
+        ) {
+            actions.push(SettingsAction::WatermarkChanged);
+        }
+        widgets::sep(ui);
+        let changed = widgets::row_widget_h(
+            ui,
+            tr(lang, "水印文字", "Watermark text"),
+            200.0,
+            crate::layout::files::ROW_H,
+            |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut view.settings.watermark.text)
+                        .desired_width(200.0)
+                        .hint_text(tr(lang, "例如：我的店铺", "e.g. My shop")),
+                )
+                .changed()
+            },
+        );
+        if changed {
+            actions.push(SettingsAction::WatermarkChanged);
+        }
+        widgets::sep(ui);
+        let file_name = std::path::Path::new(&view.settings.watermark.image_path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .filter(|n| !n.is_empty());
+        widgets::row_widget_h(
+            ui,
+            tr(lang, "水印图片", "Watermark image"),
+            200.0,
+            crate::layout::files::ROW_H,
+            |ui| {
+                if widgets::button_enabled(
+                    ui,
+                    tr(lang, "选择图片", "Choose image"),
+                    widgets::ButtonVariant::Secondary,
+                    widgets::ButtonSize::Sm,
+                    true,
+                )
+                .clicked()
+                {
+                    actions.push(SettingsAction::PickWatermarkImage);
+                }
+                ui.label(
+                    egui::RichText::new(
+                        file_name
+                            .clone()
+                            .unwrap_or_else(|| tr(lang, "未选择", "None").to_owned()),
+                    )
+                    .size(12.0)
+                    .color(crate::theme::text_secondary()),
+                );
+            },
+        );
+        widgets::sep(ui);
+        let position = view.settings.watermark.position;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "位置", "Position"),
+            Q_W,
+            crate::layout::files::ROW_H,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "files-watermark-pos",
+                    Q_W,
+                    &position,
+                    &padada_core::watermark::WatermarkPosition::ALL,
+                    pos_label,
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        ) {
+            view.settings.watermark.position = next;
+            actions.push(SettingsAction::WatermarkChanged);
+        }
+        widgets::sep(ui);
+        let row = widgets::SliderRow {
+            title: tr(lang, "不透明度", "Opacity"),
+            value: view.settings.watermark.opacity as f32,
+            range: (0.0, 100.0),
+            filled: true,
+            ticks: crate::slider::Ticks::default_metrics(),
+            h: 58.0,
+            title_dy: 6.0,
+            slider_dy: 30.0,
+            id: "files-watermark-opacity",
+        };
+        let (changed, v) = row.show(ui);
+        if changed {
+            view.settings.watermark.opacity = (v.round() as u8).min(100);
+            actions.push(SettingsAction::WatermarkChanged);
+        }
+        widgets::sep(ui);
+        let row = widgets::SliderRow {
+            title: tr(lang, "边距", "Margin"),
+            value: view.settings.watermark.margin as f32,
+            range: (0.0, 160.0),
+            filled: false,
+            ticks: crate::slider::Ticks::default_metrics(),
+            h: 58.0,
+            title_dy: 6.0,
+            slider_dy: 30.0,
+            id: "files-watermark-margin",
+        };
+        let (changed, v) = row.show(ui);
+        if changed {
+            view.settings.watermark.margin = v.round().clamp(0.0, 160.0) as u32;
+            actions.push(SettingsAction::WatermarkChanged);
+        }
+    });
 }
