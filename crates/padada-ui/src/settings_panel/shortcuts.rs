@@ -73,6 +73,37 @@ pub(super) fn shortcuts(ui: &mut Ui, view: &SettingsView, actions: &mut Vec<Sett
         }
     };
 
+    // 页顶汇总：不依赖 hover/tooltip，录制出新冲突时下一帧即可看到。
+    let mut conflict_lines = Vec::new();
+    for action in Action::ALL {
+        if let Some(others) = conflict_of(&action) {
+            let line = format!("{} ↔ {}", action.name(lang), others.join(" / "));
+            if !conflict_lines.contains(&line) {
+                conflict_lines.push(line);
+            }
+        }
+    }
+    if !conflict_lines.is_empty() {
+        widgets::card(ui, |ui| {
+            ui.colored_label(
+                theme::warning_fg(),
+                format!(
+                    "⚠ {} ({})",
+                    tr(
+                        lang,
+                        "发现快捷键冲突，请调整绑定；冲突键仍可保存，触发时动作键优先",
+                        "Shortcut conflicts found; you can still save, the action key wins when triggered",
+                    ),
+                    conflict_lines.len()
+                ),
+            );
+            for line in &conflict_lines {
+                ui.colored_label(theme::warning_fg(), format!("· {line}"));
+            }
+        });
+        ui.add_space(12.0);
+    }
+
     let global: Vec<Action> = Action::ALL.iter().copied().filter(|a| a.is_global()).collect();
     let editor: Vec<Action> = Action::ALL.iter().copied().filter(|a| !a.is_global()).collect();
 
@@ -225,5 +256,19 @@ mod tests {
         let dbl = Trigger::parse(&s.shortcuts[Action::Capture.id()]).unwrap().to_id();
         let hit = users.get(&(dbl, true)).unwrap();
         assert!(hit.contains(&Action::Capture) && hit.contains(&Action::HistoryPanel));
+    }
+
+    #[test]
+    fn conflicts_are_scoped_and_ignore_empty_bindings() {
+        let mut s = Settings::default();
+        // 同一 double:meta 同时给 Capture（全局）和 CopyToClipboard（编辑器）不算冲突。
+        s.shortcuts.insert(Action::CopyToClipboard.id().to_owned(), "double:meta".to_owned());
+        let users = conflicts(&s);
+        let dbl = Trigger::DoubleMod(padada_core::shortcut::MOD_META).to_id();
+        assert_eq!(users.get(&(dbl.clone(), true)).unwrap(), &vec![Action::Capture]);
+        assert_eq!(users.get(&(dbl, false)).unwrap(), &vec![Action::CopyToClipboard]);
+        // 清空不进入冲突表。
+        s.shortcuts.insert(Action::Capture.id().to_owned(), String::new());
+        assert!(conflicts(&s).values().all(|v| !v.contains(&Action::Capture)));
     }
 }
