@@ -14,7 +14,7 @@ impl super::App {
     pub(crate) fn show_recording_window(&self, ctx: &Context) {
         let [mut w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
         if self.gif.is_some() {
-            w = w.max(520.0);
+            w = w.max(570.0);
         }
         let display = self.screen_bounds;
         let rect = Rect::new(

@@ -39,7 +39,6 @@ pub enum RecordFormat {
 impl RecordFormat {
     pub const ALL: [Self; 2] = [Self::Mp4, Self::Gif];
 }
-
 /// 录制结束后的保存方式。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum RecordSave {
@@ -460,6 +459,21 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_manual_values_migrate_to_format_plus_ask() -> serde_json::Result<()> {
+        let a: Settings = serde_json::from_value(serde_json::json!({"record_format": "Manual"}))?;
+        let mut a = a;
+        a.clamp();
+        assert_eq!(a.record_format, RecordFormat::Mp4);
+        assert_eq!(a.record_save, RecordSave::Ask);
+        let b: Settings = serde_json::from_value(serde_json::json!({"record_format": "GifManual"}))?;
+        let mut b = b;
+        b.clamp();
+        assert_eq!(b.record_format, RecordFormat::Gif);
+        assert_eq!(b.record_save, RecordSave::Ask);
+        Ok(())
+    }
 
     #[test]
     fn legacy_gif_setting_maps_to_gif_format() -> serde_json::Result<()> {

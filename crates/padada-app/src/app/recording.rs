@@ -375,9 +375,10 @@ impl App {
             let n = g.frames.load(Ordering::Relaxed);
             (n, n as u64 * 800 * 800 * 4)
         });
+        let paused = self.record_paused_at.is_some();
         let view = padada_ui::recording::RecordingView {
             elapsed,
-            paused: self.record_paused_at.is_some(),
+            paused,
             pause_supported,
             system_audio: self.gif.is_none() && self.settings.record_system_audio,
             mic: self.gif.is_none() && self.settings.record_mic,
