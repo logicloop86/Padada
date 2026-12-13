@@ -9,4 +9,9 @@ pub trait WindowPinBackend: Send + Sync {
     fn supported(&self) -> bool;
     /// 按窗口标题找到顶层窗口，设置/取消「在所有桌面显示」。
     fn set_pinned(&self, title: &str, pinned: bool) -> Result<(), PlatformError>;
+
+    /// 设置整窗不透明度（WS_EX_LAYERED + LWA_ALPHA）。
+    fn set_alpha(&self, _title: &str, _alpha: f32) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(super::Capability::WindowPin))
+    }
 }

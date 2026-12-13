@@ -1,7 +1,7 @@
 //! 输入与模板控件：跳转行、模板输入框、预览行、变量胶囊。
 
 use egui::{
-    pos2, vec2, Align2, Color32, Rect, Response, Sense, Stroke, Ui,
+    pos2, vec2, Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui,
 };
 
 use crate::theme::{self, cr};
@@ -26,20 +26,28 @@ pub fn row_link(
     bottom_sep: bool,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(
+            rect.shrink2(vec2(1.0, 1.0)),
+            cr(crate::layout::grid::RADIUS_SM),
+            theme::tile_hover(),
+        );
+    }
 
-    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_link_medium(), theme::text());
+    let title_galley = p.layout_no_wrap(title.to_owned(), theme::text_body_medium(), theme::text_primary());
     p.galley(
         pos2(
             rect.min.x + ROW_PAD,
             rect.min.y + crate::layout::row::LINK_TITLE_DY + dy - title_galley.size().y / 2.0,
         ),
         title_galley.clone(),
-        theme::text(),
+        theme::text_primary(),
     );
 
     if let Some((text, fg, bg)) = badge {
-        let g = p.layout_no_wrap(text.to_owned(), theme::text_tiny(), fg);
+        let g = p.layout_no_wrap(text.to_owned(), theme::text_micro(), fg);
         // 左右各 12：真机徽章 360..387（宽 28），文字 ink 365..380。
         let w = g.size().x + 12.0;
         const BADGE_H: f32 = 17.0;
@@ -52,15 +60,19 @@ pub fn row_link(
             vec2(w, BADGE_H),
         );
         p.rect_filled(brect, cr(4), bg);
-        p.text(brect.center(), Align2::CENTER_CENTER, text, theme::text_tiny(), fg);
+        text_ink_centered(p, brect, text, theme::text_micro(), fg, f32::INFINITY);
     }
 
-    p.text(
-        pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY + dy),
-        Align2::LEFT_CENTER,
+    text_ink_left(
+        p,
+        Rect::from_min_size(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + crate::layout::row::LINK_SUB_DY + dy - 8.0),
+            vec2(rect.width() - ROW_PAD, 16.0),
+        ),
         subtitle,
-        theme::text_link_sub(),
-        theme::text_dim(),
+        theme::text_sub(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 
     // 右侧 ">"：两条短线。颜色比正文暗一档，用 mix 从主题派生，换肤自动跟随。
@@ -99,26 +111,141 @@ pub fn text_field(ui: &mut Ui, id: &str, value: &mut String, width: f32) -> bool
     changed
 }
 
+/// 输入框描边：Error 优先于 Focus，均 1.5pt；常态 1px border_input。
+pub fn input_border(focused: bool, error: bool) -> (f32, egui::Color32) {
+    if error {
+        (1.5, theme::danger_fg())
+    } else if focused {
+        (1.5, theme::border_focus())
+    } else {
+        (1.0, theme::border_input())
+    }
+}
+
 /// 单行模板输入框（绝对定位版）：同一份绘制/交互实现，供已知矩形的行使用。
 pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> bool {
+    text_field_at_error(ui, id, value, rect, false)
+}
+
+/// 带 Error 态的输入框（描边切 danger_fg）。
+pub fn text_field_at_error(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut String,
+    rect: Rect,
+    error: bool,
+) -> bool {
     ui.painter()
-        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::field_bg());
+        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
     let inner = rect.shrink2(vec2(crate::layout::files::FIELD_PAD_X, 0.0));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(inner)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    egui::TextEdit::singleline(value)
+    let resp = egui::TextEdit::singleline(value)
         .id(ui.scope_id().with(id))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .font(theme::text_mono(11.0))
-        .text_color(theme::text())
+        .font(theme::text_caption_mono())
+        .text_color(theme::text_primary())
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child)
-        .response
-        .changed()
+        .response;
+    // 规范 3.5：输入框常显 1px border_input，聚焦/Error 切 1.5pt。
+    let (w, color) = input_border(resp.has_focus(), error);
+    ui.painter().rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        Stroke::new(w, color),
+        StrokeKind::Inside,
+    );
+    resp.changed()
+}
+
+/// 搜索框：左侧放大镜、有字时右侧一键清空 ×，聚焦环与普通输入一致。
+/// 搜索框文字内区：默认 +2pt 行盒补偿；侧栏另加 text_dy=3。
+fn search_inner_rect(rect: Rect, clear: bool, text_dy: f32) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.min.x + 26.0, rect.min.y + 3.0 + text_dy),
+        pos2(
+            rect.max.x - if clear { 26.0 } else { 8.0 },
+            rect.max.y + 1.0 + text_dy,
+        ),
+    )
+}
+
+pub fn search_field_at(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut String,
+    rect: Rect,
+    hint: &str,
+    text_dy: f32,
+) -> bool {
+    ui.painter()
+        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
+    let p = ui.painter();
+    // 放大镜（圆 + 斜柄）
+    let c = pos2(rect.min.x + 14.0, rect.center().y);
+    let icon = theme::text_muted();
+    p.circle_stroke(c, 4.0, Stroke::new(1.2, icon));
+    p.line_segment(
+        [pos2(c.x + 2.8, c.y + 2.8), pos2(c.x + 6.0, c.y + 6.0)],
+        Stroke::new(1.2, icon),
+    );
+    let clear = !value.is_empty();
+    let inner = search_inner_rect(rect, clear, text_dy);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let resp = egui::TextEdit::singleline(value)
+        .id(ui.scope_id().with(id))
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .font(theme::text_caption())
+        .text_color(theme::text_primary())
+        .hint_text(
+            egui::RichText::new(hint)
+                .font(theme::text_caption())
+                .color(theme::text_muted()),
+        )
+        .desired_width(f32::INFINITY)
+        .show(&mut child)
+        .response;
+    let mut changed = resp.changed();
+    if clear {
+        let xr = Rect::from_center_size(pos2(rect.max.x - 12.0, rect.center().y), egui::Vec2::splat(18.0));
+        let cr_resp = ui
+            .interact(xr, ui.scope_id().with((id, "clear")), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("清除");
+        // × 图标
+        let cc = xr.center();
+        let s = 3.5;
+        ui.painter().line_segment(
+            [pos2(cc.x - s, cc.y - s), pos2(cc.x + s, cc.y + s)],
+            Stroke::new(1.2, theme::text_muted()),
+        );
+        ui.painter().line_segment(
+            [pos2(cc.x - s, cc.y + s), pos2(cc.x + s, cc.y - s)],
+            Stroke::new(1.2, theme::text_muted()),
+        );
+        if cr_resp.clicked() {
+            value.clear();
+            changed = true;
+        }
+    }
+    let (w, color) = input_border(resp.has_focus(), false);
+    ui.painter().rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        Stroke::new(w, color),
+        StrokeKind::Inside,
+    );
+    changed
 }
 
 /// 模板行：标题 + 输入框 + 下面一行灰字预览（真机行高 63/64）。
@@ -143,7 +270,7 @@ pub fn row_template(
             pos2(rect.min.x + pad + 200.0, rect.min.y + 33.0),
         ),
         title,
-        theme::text_link_regular(),
+        theme::text_body(),
         theme::text(),
         f32::INFINITY,
     );
@@ -195,7 +322,7 @@ pub fn preview_text(ui: &mut Ui, text: &str, dx: f32, h: f32) {
 pub fn chip(ui: &mut Ui, id: &str, label: &str) -> bool {
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), theme::text_link_sub(), theme::text());
+        .layout_no_wrap(label.to_owned(), theme::text_sub(), theme::text());
     let w = galley.size().x + crate::layout::files::CHIP_PAD_X;
     let (rect, resp) = ui.allocate_exact_size(
         vec2(w, crate::layout::files::CHIP_H),
@@ -213,7 +340,7 @@ pub fn chip(ui: &mut Ui, id: &str, label: &str) -> bool {
         ui.painter(),
         rect,
         label,
-        theme::text_link_sub(),
+        theme::text_sub(),
         theme::text(),
         f32::INFINITY,
     );
@@ -237,7 +364,7 @@ pub fn row_chips(
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + pad, rect.min.y), pos2(rect.min.x + pad + 120.0, rect.max.y)),
         title,
-        theme::text_link_regular(),
+        theme::text_body(),
         theme::text(),
         f32::INFINITY,
     );
@@ -249,7 +376,7 @@ pub fn row_chips(
     for (var, label) in items.iter().rev() {
         let galley = ui
             .painter()
-            .layout_no_wrap((*label).to_owned(), theme::text_link_sub(), theme::text());
+            .layout_no_wrap((*label).to_owned(), theme::text_sub(), theme::text());
         let w = galley.size().x + crate::layout::files::CHIP_PAD_X;
         let r = Rect::from_min_size(pos2(right - w, cy - h_chip * 0.5), vec2(w, h_chip));
         let resp = ui.interact(r, row_id.with(*var), Sense::click());
@@ -260,11 +387,39 @@ pub fn row_chips(
         };
         ui.painter()
             .rect_filled(r, cr(crate::layout::control::RADIUS), bg);
-        text_ink_centered(ui.painter(), r, label, theme::text_link_sub(), theme::text(), f32::INFINITY);
+        text_ink_centered(ui.painter(), r, label, theme::text_sub(), theme::text(), f32::INFINITY);
         if resp.clicked() {
             clicked = Some(*var);
         }
         right = r.min.x - gap;
     }
     clicked
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn error_wins_over_focus() {
+        assert_eq!(input_border(false, false).0, 1.0);
+        assert_eq!(input_border(true, false), (1.5, theme::border_focus()));
+        assert_eq!(input_border(false, true), (1.5, theme::danger_fg()));
+        assert_eq!(input_border(true, true), (1.5, theme::danger_fg()));
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_search_bias_moves_text_down_three_points() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(200.0, 26.0));
+        let base = search_inner_rect(rect, false, 0.0);
+        let biased = search_inner_rect(rect, false, 3.0);
+        assert!((biased.center().y - base.center().y - 3.0).abs() < 0.001);
+        assert!((base.center().y - rect.center().y - 2.0).abs() < 0.001);
+        assert_eq!(base.height(), biased.height(), "内区高度保持不变");
+    }
 }

@@ -32,6 +32,8 @@ pub enum Capability {
     WindowPin,
     /// 贴图拖出到其他应用。
     DragOut,
+    /// 以管理员身份运行（Windows UIPI 边界）。
+    Elevation,
 }
 
 impl Capability {
@@ -53,6 +55,7 @@ impl Capability {
             Self::Record => "屏幕录制",
             Self::WindowPin => "跨桌面贴图",
             Self::DragOut => "拖出图片",
+            Self::Elevation => "管理员权限",
         }
     }
 }

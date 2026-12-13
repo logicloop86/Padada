@@ -16,8 +16,45 @@ impl App {
     // 视图
     // ------------------------------------------------------------------
 
+    /// 当前搜索/分类筛选后的历史条目 id（本地时间参与搜索）。
+    fn filtered_history_ids(&self) -> Vec<String> {
+        let q = self.history_query.trim().to_lowercase();
+        self.history
+            .iter()
+            .filter(|e| {
+                let kind_ok = self.history_kind.map_or(true, |k| e.kind == k);
+                let time = padada_core::history::format_time_offset(
+                    e.created_at,
+                    self.history_offset_secs,
+                )
+                .to_lowercase();
+                let size = format!("{}x{}", e.width, e.height);
+                let size2 = format!("{} × {}", e.width, e.height);
+                let path = e.path.as_deref().unwrap_or("").to_lowercase();
+                kind_ok
+                    && (q.is_empty()
+                        || time.contains(&q)
+                        || size.contains(&q)
+                        || size2.contains(&q)
+                        || path.contains(&q))
+            })
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
     pub(crate) fn view_settings(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        // 最小尺寸兜底：有的窗口管理器允许程序绕过 WM_GETMINMAXINFO 改尺寸，
+        // 这里发现小于 780×560 就再喂一次下限，保证布局不被压坏。
+        let vp = ctx.viewport_rect().size();
+        if vp.x < padada_ui::layout::WINDOW_MIN_W - 0.5
+            || vp.y < padada_ui::layout::WINDOW_MIN_H - 0.5
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                vp.x.max(padada_ui::layout::WINDOW_MIN_W),
+                vp.y.max(padada_ui::layout::WINDOW_MIN_H),
+            )));
+        }
 
         // 历史缩略图按页懒加载：只有真的在看历史时才上传纹理。
         // 61 条 × 360×216 RGBA 实测约 33MB（打开设置默认页不该付这笔内存）。
@@ -45,6 +82,18 @@ impl App {
 
         // 这两行文案背后是 create_dir_all + 路径展开（系统调用），只在设置变化后算一次。
         // 以前每帧算两次，等于每帧建两次目录——违反铁律 32「帧内禁止系统调用」。
+        let save_path = self
+            .settings
+            .save_dir
+            .clone()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(storage::default_save_dir);
+        let record_path = self
+            .settings
+            .record_dir
+            .clone()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(default_record_dir);
         let stale = self.dir_labels.is_none()
             || self.dir_labels_src.0 != self.settings.save_dir
             || self.dir_labels_src.1 != self.settings.record_dir;
@@ -53,18 +102,8 @@ impl App {
                 self.settings.save_dir.clone(),
                 self.settings.record_dir.clone(),
             );
-            let save = self
-                .settings
-                .save_dir
-                .clone()
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(storage::default_save_dir);
-            let record = self
-                .settings
-                .record_dir
-                .clone()
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(default_record_dir);
+            let save = save_path.clone();
+            let record = record_path.clone();
             self.dir_labels = Some((user_path_label(&save), user_path_label(&record)));
         }
         let (save_dir_label, record_dir_label) = self.dir_labels.clone().unwrap_or_default();
@@ -73,11 +112,35 @@ impl App {
         // 尺寸取最近一次抓屏（还没抓过就按屏幕分辨率给个合理值）。
         let now = padada_platform::local_now();
         let (pw, ph) = self.last_capture_size.unwrap_or((1920, 1080));
+        // 预览与真实保存共用同一展开逻辑；daily 用目标目录已有同日文件数 +1。
+        let preview_date = now.date_stamp();
+        let seed = (now.second as u64) * 977 + now.minute as u64;
+        // daily 要数目录文件，不能每帧 read_dir：按（保存目录, 录制目录, 日期）缓存。
+        let daily_key = (
+            save_path.display().to_string(),
+            record_path.display().to_string(),
+            preview_date.clone(),
+        );
+        if self.naming_daily_key.as_ref() != Some(&daily_key) {
+            self.naming_daily = (
+                super::output::count_dated_files(&save_path, &preview_date) + 1,
+                super::output::count_dated_files(&record_path, &preview_date) + 1,
+            );
+            self.naming_daily_key = Some(daily_key);
+        }
         let naming = padada_core::naming::ExpandCtx {
-            date: now.date_stamp(),
+            date: preview_date.clone(),
             time: now.time_stamp(),
-            daily: 1,
-            seed: (now.second as u64) * 977 + now.minute as u64,
+            daily: self.naming_daily.0,
+            seed,
+            width: pw,
+            height: ph,
+        };
+        let naming_record = padada_core::naming::ExpandCtx {
+            date: preview_date,
+            time: now.time_stamp(),
+            daily: self.naming_daily.1,
+            seed,
             width: pw,
             height: ph,
         };
@@ -100,8 +163,24 @@ impl App {
         let mic_devices = &self.mic_device_names;
 
         // 图床页日志要的是墙上时钟；查时间属平台层职责，UI 只拿字符串。
-        let clock = padada_platform::local_now();
-        let clock = format!("{:02}:{:02}:{:02}", clock.hour, clock.minute, clock.second);
+        let now_local = padada_platform::local_now();
+        let clock = format!(
+            "{:02}:{:02}:{:02}",
+            now_local.hour, now_local.minute, now_local.second
+        );
+        // 历史条目存的是 Unix 秒；换算本地时间只需当前时区偏移（同一进程运行期间足够）。
+        let local_offset_secs = padada_core::history::unix_from_civil(
+            now_local.year as i64,
+            now_local.month,
+            now_local.day,
+            now_local.hour,
+            now_local.minute,
+            now_local.second,
+        ) - std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.history_offset_secs = local_offset_secs;
 
         let actions = {
             let mut view = SettingsView {
@@ -128,6 +207,7 @@ impl App {
                 save_dir_label: &save_dir_label,
                 record_dir_label: &record_dir_label,
                 naming: &naming,
+                naming_record: &naming_record,
                 naming_target: &mut self.naming_target,
                 // 设备列表由平台层枚举（CoreAudio / waveIn），UI 层只负责显示。
                 mic_devices,
@@ -135,6 +215,7 @@ impl App {
                 record_microphone_available,
                 clock: &clock,
                 window_controls_left: padada_platform::window_controls_on_left(),
+                local_offset_secs,
             };
             settings_panel::show(ui, &mut view)
         };
@@ -178,6 +259,8 @@ impl App {
                     }
                 }
                 SettingsAction::RecordFormat(_)
+                | SettingsAction::RecordSave(_)
+                | SettingsAction::RecordGifFps(_)
                 | SettingsAction::RecordSystemAudio(_)
                 | SettingsAction::MicDevice(_)
                 | SettingsAction::OcrProvider(_)
@@ -186,11 +269,50 @@ impl App {
                 | SettingsAction::QualityUpload(_)
                 | SettingsAction::QualitySave(_)
                 | SettingsAction::QualityClipboard(_)
+                | SettingsAction::JpegQuality(_)
+                | SettingsAction::PngCompression(_)
                 | SettingsAction::ShowInFinder(_)
                 | SettingsAction::ImageHostSaved
                 | SettingsAction::AskSavePath(_)
                 | SettingsAction::HistoryLimit => {
                     self.persist_settings();
+                }
+                SettingsAction::HistorySettingsChanged => {
+                    self.persist_settings();
+                }
+                SettingsAction::ImageHostTest(provider) => {
+                    self.start_test_upload(&ctx, provider);
+                }
+                SettingsAction::CopyText(text) => {
+                    if let Err(e) = padada_platform::clipboard::copy_text(&text) {
+                        self.toast(format!("复制失败：{e}"));
+                    } else {
+                        self.toast("已复制");
+                    }
+                }
+                SettingsAction::OpenDataDir => {
+                    if let Err(e) = padada_platform::shell::open_in_file_manager(&self.data_dir)
+                    {
+                        self.toast(format!("{e}"));
+                    }
+                }
+                SettingsAction::OpenLogDir => {
+                    let _ = std::fs::create_dir_all(&self.data_dir);
+                    let log = self.data_dir.join("debug.log");
+                    let target = if log.exists() { log } else { self.data_dir.clone() };
+                    let result = if target.is_file() {
+                        padada_platform::shell::reveal_in_file_manager(&target)
+                    } else {
+                        padada_platform::shell::open_in_file_manager(&target)
+                    };
+                    if let Err(e) = result {
+                        self.toast(format!("{e}"));
+                    }
+                }
+                SettingsAction::RefreshMicDevices => {
+                    // 下一帧重新枚举（系统调用仍由平台层在页面入口做，不塞在这里）。
+                    self.mic_devices_ready = false;
+                    ctx.request_repaint();
                 }
                 SettingsAction::RecordMic(on) => {
                     // 关麦克风时把已选设备一起清空：真机再打开时回到「系统默认」，
@@ -206,32 +328,41 @@ impl App {
                     }
                 }
                 SettingsAction::Close => {
+                    self.flush_beautify_persist();
                     self.persist_settings();
-                    padada_shell::App::on_close(self, &ctx);
+                    if !self.resume_edit_after_settings(&ctx) {
+                        padada_shell::App::on_close(self, &ctx);
+                    }
+                }
+                SettingsAction::QuitApp => {
+                    // 侧栏「退出应用」：走和托盘菜单相同的退出路径（落盘 / 录制收尾都在里面）。
+                    self.quit_app(&ctx);
                 }
                 SettingsAction::ClearHistory => {
                     storage::clear_history();
                     self.history.clear();
                     self.thumbs.clear();
                     self.history_selected.clear();
+                    self.editor_drafts.clear();
                 }
                 SettingsAction::CopyHistory(id) => self.copy_history(&id),
                 SettingsAction::HistoryCursor(id) => self.history_cursor = Some(id),
                 SettingsAction::HistoryMove(delta) => {
-                    let len = self.history.len();
+                    let ids = self.filtered_history_ids();
+                    let len = ids.len();
                     if len == 0 {
                         self.history_cursor = None;
                     } else {
                         let idx = self
                             .history_cursor
                             .as_ref()
-                            .and_then(|id| self.history.iter().position(|e| &e.id == id));
+                            .and_then(|id| ids.iter().position(|x| x == id));
                         let next = match idx {
                             Some(i) => (i as i32 + delta).clamp(0, len as i32 - 1) as usize,
                             None if delta >= 0 => 0,
                             None => len - 1,
                         };
-                        self.history_cursor = Some(self.history[next].id.clone());
+                        self.history_cursor = Some(ids[next].clone());
                     }
                 }
                 SettingsAction::SetHistoryKind(kind) => {
@@ -273,21 +404,37 @@ impl App {
                     }
                 }
                 SettingsAction::SelectAllHistory => {
-                    self.history_selected = self.history.iter().map(|e| e.id.clone()).collect();
+                    // 增量选中当前筛选结果，保留隐藏项已有的选择。
+                    self.history_selected.extend(self.filtered_history_ids());
                 }
                 SettingsAction::ClearHistorySelection => {
-                    self.history_selected.clear();
+                    // 只取消当前筛选结果里的选择，隐藏项保留。
+                    let visible: std::collections::BTreeSet<String> =
+                        self.filtered_history_ids().into_iter().collect();
+                    self.history_selected.retain(|id| !visible.contains(id));
                 }
                 SettingsAction::DeleteSelectedHistory => {
-                    let ids: Vec<String> = self.history_selected.iter().cloned().collect();
-                    for id in ids {
-                        if let Some(entry) = self.history.iter().find(|e| e.id == id).cloned() {
+                    // 只删除当前筛选结果里选中的项，隐藏项不受影响。
+                    let visible: std::collections::BTreeSet<String> =
+                        self.filtered_history_ids().into_iter().collect();
+                    let ids: Vec<String> = self
+                        .history_selected
+                        .iter()
+                        .filter(|id| visible.contains(*id))
+                        .cloned()
+                        .collect();
+                    for id in &ids {
+                        if let Some(entry) = self.history.iter().find(|e| &e.id == id).cloned() {
                             storage::delete_history(&entry);
-                            self.history.retain(|e| e.id != id);
-                            self.thumbs.remove(&id);
+                            self.history.retain(|e| &e.id != id);
+                            self.thumbs.remove(id);
                         }
                     }
-                    self.history_selected.clear();
+                    // 只移除被删除项的选择；隐藏项的选中保留。
+                    for id in &ids {
+                        self.forget_editor_draft(id);
+                    }
+                    self.history_selected.retain(|id| !ids.contains(id));
                 }
                 SettingsAction::ToggleHistoryStar(id) => {
                     if let Some(starred) = storage::toggle_history_star(&id) {
@@ -302,6 +449,7 @@ impl App {
                         self.history.retain(|e| e.id != id);
                         self.thumbs.remove(&id);
                         self.history_selected.remove(&id);
+                        self.forget_editor_draft(&id);
                     }
                 }
                 SettingsAction::ChooseSaveDir => {
@@ -331,7 +479,29 @@ impl App {
                     self.sync_tray();
                     self.persist_settings();
                 }
+                SettingsAction::Theme(pref) => {
+                    let spec = match pref {
+                        padada_core::ThemePref::Light => "light",
+                        padada_core::ThemePref::Dark => "dark",
+                        padada_core::ThemePref::System => {
+                            if padada_platform::system_theme_dark().unwrap_or(true) {
+                                "dark"
+                            } else {
+                                "light"
+                            }
+                        }
+                    };
+                    if let Err(e) = theme::apply_skin(spec) {
+                        self.toast(format!("{e}"));
+                    } else {
+                        theme::apply_style(&ctx);
+                        self.persist_settings();
+                    }
+                    ctx.request_repaint();
+                }
                 SettingsAction::ShortcutRecord(action) => {
+                    // 开始录制前丢掉旧的钩子双击缓存，避免录到一个陈旧按键。
+                    self.pending_mod_tap = None;
                     if self.recording == Some(action) {
                         self.recording = None;
                     } else {
@@ -341,16 +511,23 @@ impl App {
                     }
                 }
                 SettingsAction::ShortcutClear(action) => {
-                    self.settings.shortcuts.remove(action.id());
+                    self.settings.shortcuts.insert(action.id().to_string(), String::new());
                     if self.recording == Some(action) {
                         self.recording = None;
                     }
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 SettingsAction::ShortcutsReset => {
                     self.settings.shortcuts = padada_core::shortcut::default_bindings();
                     self.settings.tool_shortcuts.clear();
                     self.recording = None;
+                    self.recording_tool = None;
+                    self.persist_settings();
+                    self.sync_tray();
+                }
+                SettingsAction::ToolbarShortcutsReset => {
+                    self.settings.tool_shortcuts.clear();
                     self.recording_tool = None;
                     self.persist_settings();
                 }
@@ -359,9 +536,9 @@ impl App {
                     self.persist_settings();
                 }
                 SettingsAction::ToolbarReset => {
-                    self.settings.toolbar = padada_core::toolbar::ToolbarLayout::default_layout();
-                    self.settings.tool_shortcuts.clear();
-                    self.recording_tool = None;
+                    // 规范：布局重置只恢复排序与显隐，不碰工具快捷键。
+                    self.settings.toolbar =
+                        padada_core::toolbar::ToolbarLayout::default_layout();
                     self.persist_settings();
                 }
                 SettingsAction::ToolbarMenuOpen { item, at } => {
@@ -430,11 +607,13 @@ impl App {
                         .insert(action.id().to_string(), t.to_id());
                     self.recording = None;
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 keymap::Recorded::Clear => {
-                    self.settings.shortcuts.remove(action.id());
+                    self.settings.shortcuts.insert(action.id().to_string(), String::new());
                     self.recording = None;
                     self.persist_settings();
+                    self.sync_tray();
                 }
                 keymap::Recorded::Cancel => {
                     self.recording = None;
@@ -483,8 +662,9 @@ impl App {
             && self.toolbar_menu.is_none()
             && ctx.input(|i| i.key_pressed(Key::Escape))
         {
+            // 和右上关闭钮同一条路径：托盘图标不可用时不隐藏，避免窗口失去入口。
             self.persist_settings();
-            self.go_hidden(&ctx);
+            padada_shell::App::on_close(self, &ctx);
         }
     }
     /// 录制「双击修饰键」：egui 不把单独按修饰键报成 Key 事件，
@@ -502,6 +682,16 @@ impl App {
                             self.toast_copied("已复制文件引用");
                         }
                         Err(e) => self.toast(format!("复制失败：{e}")),
+                    }
+                }
+            } else if e.kind == padada_core::history::HistoryKind::Text {
+                if let Some(text) = &e.text {
+                    match padada_platform::clipboard::copy_text(text) {
+                        Ok(()) => {
+                            copied = true;
+                            self.toast_copied("已复制文本");
+                        }
+                        Err(err) => self.toast(format!("复制失败：{err}")),
                     }
                 }
             } else if let Some(img) = storage::load_history_image(e) {
@@ -527,6 +717,10 @@ impl App {
     }
 
     fn double_mod_record(&mut self, ctx: &egui::Context) -> Option<Trigger> {
+        // 平台钩子能看见 Win 键，优先用它上报的双击修饰位。
+        if let Some(bits) = self.pending_mod_tap.take() {
+            return Some(Trigger::DoubleMod(bits));
+        }
         let m = ctx.input(|i| i.modifiers);
         // Windows 上 Ctrl 会同时置 ctrl 与 command；存 META 才能与出厂默认
         // 的「双击 ⌘」显示一致。macOS 上 ctrl 与 command 是两个键，分开存。
@@ -556,3 +750,21 @@ impl App {
 mod persist;
 
 use persist::{default_record_dir, user_path_label};
+
+#[cfg(test)]
+mod hotkey_record_tests {
+    use super::*;
+    use padada_core::shortcut::{Trigger, MOD_WIN};
+
+    #[test]
+    fn double_win_tap_is_recorded_from_platform_hook() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, None, None, None);
+        app.pending_mod_tap = Some(MOD_WIN);
+        assert_eq!(
+            app.double_mod_record(&ctx),
+            Some(Trigger::DoubleMod(MOD_WIN))
+        );
+        assert!(app.pending_mod_tap.is_none(), "录制后应消费掉 tap");
+    }
+}

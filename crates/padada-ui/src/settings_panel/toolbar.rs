@@ -1,7 +1,7 @@
 //! 工具栏页：布局预览卡、三段网格、拖拽重排、右键菜单请求、footer。
 
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Align, Align2, Layout, Rect, Sense, Ui, UiBuilder};
+use egui::{vec2, Align, Layout, Rect, Sense, Ui, UiBuilder};
 
 use crate::theme;
 use crate::widgets;
@@ -119,9 +119,8 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 
     let lang = view.settings.lang;
     let layout = &view.settings.toolbar;
-    // 这一页的卡片比其它页窄 17px（真机 434 vs 451）：**只有本页**要减，
-    // 其它页统一 451 且不因滚动条收窄。常量见 layout::tool_grid::CARD_RIGHT_INSET。
-    let card_w = (ui.available_width() - g::CARD_RIGHT_INSET).max(240.0);
+    // 全站卡片统一宽度（grid::card_width，上限 620）；旧的本页 434/706 特例已废止。
+    let card_w = crate::layout::grid::card_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ---- 卡片 1：布局预览 ----
@@ -156,9 +155,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     }
     // 脚注两行（真机只有这两行），行距 22 → 块高 36
     content_h += g::HINT_H + 22.0;
-    content_h += 16.0; // 脚注 → 其他编辑操作标题
-    content_h += g::TITLE_H + 11.0; // 其他编辑操作标题 + 间距
-    content_h += 26.0; // 两个大按钮
+    content_h += 8.0; // 卡片底部留白
     content_h -= 2.0; // 与真机卡片底对平（实测补齐）
 
     let card2 = Rect::from_min_size(
@@ -184,7 +181,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     let overrides = &view.settings.tool_shortcuts;
     let shortcut_of = |item: ToolbarItem| -> String {
         match padada_core::toolbar::effective_shortcut(item, overrides) {
-            Some(t) => t.label(lang),
+            Some(t) => t.label_compact(lang, view.window_controls_left),
             None => crate::tool_grid::unbound_label(lang).to_string(),
         }
     };
@@ -212,6 +209,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
             layout.bucket(section),
             &shortcut_of,
             view.recording_tool,
+            lang,
         );
         if debug {
             eprintln!("  {:?} grid bottom {:.1}", section, body.cursor().min.y);
@@ -266,16 +264,30 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     // ---- 拖拽的视觉与提交 ----
     draw_toolbar_drag(ui, &mut *view, &segments, dragging_item, actions);
 
-    // 脚注：两条使用说明（两行之间 22，不是网格那样紧贴）
-    section_hint(
-        &mut body,
-        tr(
-            lang,
-            "工具栏会根据选区位置自动切换为上下或左右布局",
-            "Toolbars switch between horizontal and vertical to fit the selection",
-        ),
-        g::HINT_H,
-    );
+    // 脚注：两条使用说明（两行之间 22，不是网格那样紧贴）。
+    // 录制中把第一条换成实时提示，不再留空桩。
+    if let Some(item) = view.recording_tool {
+        section_hint(
+            &mut body,
+            &format!(
+                "{}「{}」{}",
+                tr(lang, "正在录制", "Recording shortcut for"),
+                item.title(lang),
+                tr(lang, "的快捷键，按 Esc 取消", ", press Esc to cancel")
+            ),
+            g::HINT_H,
+        );
+    } else {
+        section_hint(
+            &mut body,
+            tr(
+                lang,
+                "工具栏会根据选区位置自动切换为上下或左右布局",
+                "Toolbars switch between horizontal and vertical to fit the selection",
+            ),
+            g::HINT_H,
+        );
+    }
     body.add_space(8.0);
     section_hint(
         &mut body,
@@ -286,31 +298,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ),
         g::HINT_H,
     );
-    // 录制态：把第一条脚注换成「正在录制 xxx」—— 原版也只有这两行，不额外增行
-    if let Some(item) = view.recording_tool {
-        let _ = item;
-    }
     body.add_space(16.0);
-
-    section_heading(
-        &mut body,
-        tr(lang, "其他编辑操作", "Other editing actions"),
-        g::TITLE_H,
-    );
-    body.add_space(11.0);
-
-    let btn_w = ((inner_w - 8.0) / 2.0).max(60.0);
-    body.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let v = tr(lang, "选择工具  V", "Select tool  V");
-        if widgets::chip_button(ui, v, btn_w) {
-            // 编辑器层的“选择工具”快捷键录制入口，与工具格同一套录制流程
-        }
-        let f = tr(lang, "切换形状填充  F", "Toggle shape fill  F");
-        if widgets::chip_button(ui, f, btn_w) {
-            // 同上
-        }
-    });
 
     // ---- footer：两个重置按钮右对齐（真机右端与卡片右沿差 6）----
     ui.add_space(g::CARD_GAP);
@@ -331,7 +319,7 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         &mut footer,
         tr(lang, "重置编辑器快捷键", "Reset editor shortcuts"),
     ) {
-        actions.push(SettingsAction::ShortcutsReset);
+        actions.push(SettingsAction::ToolbarShortcutsReset);
     }
     if debug {
         eprintln!("  buttons done {:.1}  body end {:.1}", 0.0, ui.cursor().min.y);
@@ -352,23 +340,25 @@ pub(super) fn toolbar_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 /// 小节标题（13pt，白 92%）。
 fn section_heading(ui: &mut Ui, text: &str, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter().text(
-        pos2(rect.min.x, rect.center().y + theme::TEXT_OPTICAL_DY),
-        Align2::LEFT_CENTER,
+    widgets::text_ink_left(
+        ui.painter(),
+        rect,
         text,
-        theme::text_label(),
-        theme::text(),
+        theme::text_body(),
+        theme::text_primary(),
+        f32::INFINITY,
     );
 }
 
 /// 小节说明（11pt，暗色）。
 fn section_hint(ui: &mut Ui, text: &str, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter().text(
-        pos2(rect.min.x, rect.center().y + theme::TEXT_OPTICAL_DY),
-        Align2::LEFT_CENTER,
+    widgets::text_ink_left(
+        ui.painter(),
+        rect,
         text,
         theme::text_sub(),
-        theme::text_dim(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 }

@@ -1,11 +1,11 @@
 //! 行容器与行控件：分隔线、开关行、带右侧控件的行、滑杆行。
 
-use egui::{pos2, vec2, Align, Align2, Color32, Layout, Painter, Rect, Sense, Stroke, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Color32, Layout, Painter, Rect, Sense, Stroke, Ui, UiBuilder};
 
 use crate::layout::shortcuts::BLOCK_RADIUS;
 use crate::theme;
 
-use super::{paint_surface, paint_toggle, text_ink_left, text_ink_right};
+use super::{paint_surface, paint_toggle_ex, text_ink_left, text_ink_right};
 use super::{CONTROL_H, ROW_H, ROW_H_SUB, ROW_PAD, TOGGLE_H, TOGGLE_W};
 
 /// 独立行块（每行自己一块底，行与行之间留 `gap`，不画内部分隔线）。
@@ -110,7 +110,7 @@ pub fn row_toggle_h(
                 pos2(rect.max.x, rect.max.y),
             ),
             title,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -121,7 +121,7 @@ pub fn row_toggle_h(
         vec2(TOGGLE_W, TOGGLE_H),
     );
     // 全项目统一一种开关（44×20、圆把手）：不按行高/页面切换形状。
-    paint_toggle(p, trect, t);
+    paint_toggle_ex(p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     changed
 }
 
@@ -159,7 +159,7 @@ pub fn row_toggle_h2(
                 pos2(rect.max.x, rect.max.y),
             ),
             title,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -170,7 +170,7 @@ pub fn row_toggle_h2(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y + TOGGLE_DY),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    paint_toggle(p, trect, t);
+    paint_toggle_ex(p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     changed
 }
 
@@ -182,7 +182,7 @@ pub struct SliderRow<'a> {
     pub title: &'a str,
     pub value: f32,
     pub range: (f32, f32),
-    pub style: crate::slider::Style,
+    pub filled: bool,
     pub ticks: crate::slider::Ticks,
     pub h: f32,
     pub title_dy: f32,
@@ -204,7 +204,7 @@ impl SliderRow<'_> {
             p,
             title_rect,
             self.title,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -212,7 +212,7 @@ impl SliderRow<'_> {
             p,
             title_rect,
             &label,
-            theme::text_link_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -222,8 +222,16 @@ impl SliderRow<'_> {
             pos2(rect.max.x - ROW_PAD, rect.min.y + self.slider_dy + crate::slider::metrics::H),
         );
         let mut v = self.value;
-        let (_, changed) = crate::slider::show_in_ticks(
-            ui, self.id, track, &mut v, self.range, self.style, self.ticks,
+        let (_, changed) = crate::slider::show_in_opts(
+            ui,
+            self.id,
+            track,
+            &mut v,
+            self.range,
+            crate::slider::Options {
+                filled: self.filled,
+                ticks: Some(self.ticks),
+            },
         );
         (changed, v)
     }
@@ -251,16 +259,20 @@ pub fn paint_row_two_lines(
             pos2(rect.max.x, rect.min.y + title_dy + 8.0),
         ),
         title,
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
-    p.text(
-        pos2(rect.min.x + ROW_PAD, rect.min.y + text_dy),
-        Align2::LEFT_CENTER,
+    text_ink_left(
+        p,
+        Rect::from_min_size(
+            pos2(rect.min.x + ROW_PAD, rect.min.y + text_dy - 8.0),
+            vec2(rect.width() - ROW_PAD, 16.0),
+        ),
         subtitle,
-        theme::text_link_sub(),
-        theme::text_dim(),
+        theme::text_sub(),
+        theme::text_secondary(),
+        f32::INFINITY,
     );
 }
 
@@ -290,7 +302,7 @@ pub fn row_toggle_sub(
         pos2(rect.max.x - ROW_PAD - TOGGLE_W / 2.0, rect.center().y - 0.5),
         vec2(TOGGLE_W, TOGGLE_H),
     );
-    paint_toggle(p, trect, t);
+    paint_toggle_ex(p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     changed
 }
 
@@ -353,7 +365,7 @@ fn row_widget_tone<R>(
         ui.painter(),
         Rect::from_min_max(pos2(rect.min.x + ROW_PAD, rect.min.y), pos2(rect.max.x, rect.max.y)),
         title,
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         title_color,
         f32::INFINITY,
     );

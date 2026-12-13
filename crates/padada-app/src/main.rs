@@ -9,8 +9,9 @@
 //! - 编辑：同一个全屏窗口，中央叠编辑面板；
 //! - 设置：常规尺寸窗口，带标题栏。
 //!
-//! 之所以不真的 `Visible(false)`：Windows 下隐藏窗口会停止重绘回调，
-//! 双击 Ctrl 的轮询与剪贴板事件就会「睡死」，这在实践中是常见坑。
+//! 会话结束时根窗口会真正 `Visible(false)`（避免 DWM 残留全屏旧帧）；
+//! 隐藏窗口不再收到重绘回调，由 shell 在每次唤醒/定时请求重绘前先恢复可见，
+//! 因此双击 Ctrl 与剪贴板事件仍能驱动下一帧。
 //!
 //! # 调试入口（仅开发期使用，正常启动不带参数）
 //!
@@ -20,6 +21,7 @@
 //! padada --capture             直接进入框选态
 //! padada --tray --perf-probe=100  自动触发 100 次截图（唤起延迟采样，见 app/perf_probe.rs）
 //! padada --perf-report=<file>  离线汇总轨迹（分布 + 最慢 5 次），不建窗口
+//! padada --no-elevate          本次不请求管理员权限（脚本/调试用）
 //! ```
 //!
 //! 存在的理由：macOS 的全局热键需要单独接入，在热键尚未实现、或热键权限未授予时，
@@ -29,6 +31,7 @@
 use padada_core::export;
 
 mod app;
+
 
 /// 单实例锁文件的位置：跟着数据目录走（每台机器一份）。
 fn instance_lock_path() -> std::path::PathBuf {
@@ -43,6 +46,16 @@ fn request_show_settings() {
     let path = padada_platform::data_dir()
         .join(padada_platform::single_instance::show_request_file_name());
     let _ = std::fs::write(&path, b"1");
+    // 文件写不进去（只读/ACL/受限令牌）时，命名事件仍然能把窗口叫出来。
+    padada_platform::single_instance::notify_show();
+}
+
+/// 第二个实例带着图片：请已有实例打开这张图（文件内容前缀 `open:`）。
+fn request_open_image(image: &std::path::Path) {
+    let path = padada_platform::data_dir()
+        .join(padada_platform::single_instance::show_request_file_name());
+    let body = format!("open:{}", image.display());
+    let _ = std::fs::write(&path, body.as_bytes());
     // 文件写不进去（只读/ACL/受限令牌）时，命名事件仍然能把窗口叫出来。
     padada_platform::single_instance::notify_show();
 }
@@ -113,6 +126,59 @@ fn perf_probe_count() -> Option<usize> {
     None
 }
 
+/// 启动时是否自动请求管理员权限。
+///
+/// 默认开启：Windows 上 UIPI 会让非提权进程收不到提权前台窗口的按键
+/// （任务管理器等），自动提权后双击 Ctrl 才能正常工作。UAC 确认框无法绕过，
+/// 用户取消时按普通权限继续启动。
+///
+/// 以下情况不请求：
+/// - `--elevated-restart`：本次就是提权重启出来的，避免循环；
+/// - `--tray`：开机自启，登录时不该弹 UAC；
+/// - `--bench` / `--capture` / `--capture-rect` / `--perf-*`：开发与验收脚本，
+///   UAC 会挡住自动化；
+/// - `--no-elevate` 或环境变量 `PADADA_NO_ELEVATE`：手动关闭。
+fn auto_elevate_allowed(args: &[String], env_off: bool) -> bool {
+    if env_off {
+        return false;
+    }
+    !args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--no-elevate" | "--elevated-restart" | "--tray" | "--bench" | "--capture" | "-c"
+        ) || arg.starts_with("--perf-report")
+            || arg.starts_with("--perf-probe=")
+            || arg.starts_with("--capture-rect=")
+    })
+}
+
+/// 资源管理器「打开方式」/命令行传入的图片：取第一个存在的图片路径，忽略所有 --flag。
+fn initial_image_path() -> Option<std::path::PathBuf> {
+    image_path_from_args(std::env::args().skip(1))
+}
+
+fn image_path_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<std::path::PathBuf> {
+    for arg in args {
+        if arg.starts_with('-') {
+            continue;
+        }
+        let path = std::path::PathBuf::from(&arg);
+        let is_image = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg"
+                )
+            });
+        if is_image && path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -170,23 +236,67 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
-    let _instance = match padada_platform::single_instance::acquire(&instance_lock_path()) {
-        Ok(Some(guard)) => Some(guard),
-        Ok(None) => {
-            // 已经有实例在跑：把它的设置窗叫到前台，然后自己安静退出。
-            request_show_settings();
-            return Ok(());
+    //
+    // 提权重启（`--elevated-restart`）时，旧进程刚被要求退出、锁可能还没放：
+    // 此时不要把自己当成"第二个实例"退掉，短暂重试即可。
+    let relaunched = std::env::args().any(|a| a == padada_platform::elevation::RESTART_FLAG);
+    let mut acquired = None;
+    let mut waited_ms = 0u32;
+    loop {
+        match padada_platform::single_instance::acquire(&instance_lock_path()) {
+            Ok(Some(guard)) => {
+                acquired = Some(guard);
+                break;
+            }
+            Ok(None) => {
+                if relaunched && waited_ms < 3000 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    waited_ms += 100;
+                    continue;
+                }
+                // 已经有实例在跑：带图片就请它打开图片，否则把设置窗叫到前台。
+                if let Some(image) = initial_image_path() {
+                    request_open_image(&image);
+                } else {
+                    request_show_settings();
+                }
+                return Ok(());
+            }
+            Err(e) => {
+                // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
+                // 只是退化成"允许多开"，并把原因写进日志。
+                eprintln!("{}: 单实例锁不可用（{e}），继续启动", padada_core::brand::NAME);
+                break;
+            }
         }
-        Err(e) => {
-            // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
-            // 只是退化成"允许多开"，并把原因写进日志。
-            eprintln!(
-                "{}: 单实例锁不可用（{e}），继续启动",
-                padada_core::brand::NAME
-            );
-            None
+    }
+    let _instance = acquired;
+
+    // ---- 启动时自动提权（Windows）----
+    // UIPI 会挡住非提权进程对提权前台窗口的按键观察，自动提权后双击 Ctrl
+    // 才能在任务管理器等窗口上生效。必须放在单实例锁**之后**：已经有实例
+    // 在跑时应当先把它叫出来，而不是白弹一次 UAC。
+    // 新实例带 `--elevated-restart`，会在本进程释放锁之前重试取锁。
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if padada_platform::elevation::elevation_supported()
+        && auto_elevate_allowed(&args, std::env::var_os("PADADA_NO_ELEVATE").is_some())
+        && !padada_platform::elevation::is_elevated()
+    {
+        match padada_platform::elevation::relaunch_elevated() {
+            Ok(()) => {
+                // 先让出新实例正在抢的单实例锁，再退出。
+                drop(_instance);
+                return Ok(());
+            }
+            Err(e) => {
+                // 用户取消 UAC 不是故障：本次按普通权限继续。
+                eprintln!(
+                    "{}: 未获得管理员权限（{e}），以普通权限启动",
+                    padada_core::brand::NAME
+                );
+            }
         }
-    };
+    }
 
     // 改名前的遗留文件（ccwin.lock / show-settings.req）：留着会让"谁是主实例"
     // 看起来有两份，顺手清掉。只删这两个固定名字，不碰用户数据。
@@ -212,11 +322,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(spec) = skin_spec {
         match padada_ui::theme::apply_skin(&spec) {
             Ok(how) => eprintln!("[{}] 皮肤已应用（{how}）：{spec}", padada_core::brand::NAME),
-            Err(e) => eprintln!(
-                "[{}] 皮肤未应用：{e}（继续用默认深色）",
-                padada_core::brand::NAME
-            ),
+            Err(e) => eprintln!("[{}] 皮肤未应用：{e}（继续用默认深色）", padada_core::brand::NAME),
         }
+    } else {
+        // 没有 --skin / 环境变量 / theme.json 时，按设置里的外观主题启动。
+        let pref = padada_platform::storage::load_settings().theme;
+        let spec = match pref {
+            padada_core::ThemePref::Light => "light",
+            padada_core::ThemePref::Dark => "dark",
+            padada_core::ThemePref::System => {
+                if padada_platform::system_theme_dark().unwrap_or(true) {
+                    "dark"
+                } else {
+                    "light"
+                }
+            }
+        };
+        let _ = padada_ui::theme::apply_skin(spec);
     }
 
     let initial = initial_mode();
@@ -229,6 +351,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut options = padada_shell::WindowOptions {
         title: padada_core::brand::NAME.to_owned(),
         inner_size: (220.0, 120.0),
+        min_inner_size: None,
         position: Some((-4000.0, -4000.0)),
         decorations: false,
         resizable: false,
@@ -244,6 +367,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|m| m.bounds)
             .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
         options.inner_size = (w, h);
+        options.min_inner_size = Some((
+            padada_ui::layout::WINDOW_MIN_W,
+            padada_ui::layout::WINDOW_MIN_H,
+        ));
+        options.resizable = true;
         options.position = Some((
             bounds.x + bounds.w / 2.0 - w / 2.0,
             bounds.y + bounds.h / 2.0 - h / 2.0,
@@ -275,8 +403,75 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
     let mut app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
     app.set_dev_capture_rect(initial_capture_rect());
+    if let Some(path) = initial_image_path() {
+        app.set_initial_image(path);
+    }
     if let Some(count) = probe {
         app.set_perf_probe(count);
     }
     padada_shell::run_with(ctx, app, options)
+}
+#[cfg(test)]
+mod tests {
+    use super::auto_elevate_allowed;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn auto_elevation_is_on_for_interactive_launches() {
+        assert!(auto_elevate_allowed(&args(&[]), false));
+        assert!(auto_elevate_allowed(&args(&["--settings"]), false));
+        assert!(auto_elevate_allowed(&args(&["--skin=light"]), false));
+    }
+
+    #[test]
+    fn auto_elevation_skips_autostart_dev_and_explicit_off() {
+        for list in [
+            &["--tray"][..],
+            &["--elevated-restart"][..],
+            &["--bench"][..],
+            &["--capture"][..],
+            &["-c"][..],
+            &["--capture-rect=1,2,3,4"][..],
+            &["--perf-report"][..],
+            &["--perf-report=x.json"][..],
+            &["--perf-probe=10"][..],
+            &["--no-elevate"][..],
+        ] {
+            assert!(!auto_elevate_allowed(&args(list), false), "{list:?}");
+        }
+        assert!(!auto_elevate_allowed(&args(&[]), true));
+    }
+}
+
+#[cfg(test)]
+mod initial_image_tests {
+    use super::image_path_from_args;
+
+    #[test]
+    fn first_existing_image_wins_and_flags_are_ignored() {
+        let dir = std::env::temp_dir().join(format!(
+            "padada-args-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        let b = dir.join("b.JPG");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        let args = vec![
+            "--settings".to_string(),
+            dir.to_string_lossy().into_owned(),
+            a.to_string_lossy().into_owned(),
+            b.to_string_lossy().into_owned(),
+        ];
+        assert_eq!(image_path_from_args(args), Some(a));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

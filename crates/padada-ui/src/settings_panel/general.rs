@@ -16,6 +16,45 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
     let lang = view.settings.lang;
 
     widgets::card(ui, |ui| {
+        // 外观主题（Q7）：跟随系统 / 浅色 / 深色，实时热切换。
+        let pref = view.settings.theme;
+        let mut picked_pref = None;
+        widgets::row_widget(
+            ui,
+            tr(lang, "外观主题", "Appearance"),
+            228.0,
+            |ui| {
+                let items = [
+                    (padada_core::ThemePref::Dark, tr(lang, "深色", "Dark")),
+                    (padada_core::ThemePref::Light, tr(lang, "浅色", "Light")),
+                    (padada_core::ThemePref::System, tr(lang, "跟随系统", "System")),
+                ];
+                for (theme, label) in items {
+                    let variant = if pref == theme {
+                        widgets::ButtonVariant::Primary
+                    } else {
+                        widgets::ButtonVariant::Ghost
+                    };
+                    if widgets::button_enabled(
+                        ui,
+                        label,
+                        variant,
+                        widgets::ButtonSize::Sm,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        picked_pref = Some(theme);
+                    }
+                }
+            },
+        );
+        if let Some(theme) = picked_pref {
+            view.settings.theme = theme;
+            actions.push(SettingsAction::Theme(theme));
+        }
+
+        widgets::sep(ui);
         // 语言
         let picked = view.settings.lang;
         // 卡片首行：真机首行 48 高，中间行 37（见 layout::row::FIRST_EXTRA）
@@ -39,10 +78,22 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
         }
 
         widgets::sep(ui);
+        let tray_title = if view.window_controls_left {
+            tr(lang, "显示菜单栏图标", "Show menu bar icon")
+        } else {
+            tr(lang, "显示系统托盘图标", "Show system tray icon")
+        };
+        let tray_sub = (!view.window_controls_left).then(|| {
+            tr(
+                lang,
+                "Win11 的托盘图标可能收在「^」溢出区，可拖出固定到任务栏",
+                "On Windows 11 the tray icon may sit in the ^ overflow; drag it out to pin it",
+            )
+        });
         if widgets::row_toggle(
             ui,
-            tr(lang, "显示菜单栏图标", "Show menu bar icon"),
-            None,
+            tray_title,
+            tray_sub,
             &mut view.settings.show_menu_bar_icon,
         ) {
             actions.push(SettingsAction::ShowMenuBarIcon(

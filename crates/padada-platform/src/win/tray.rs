@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetCursorPos, GetMessageW, PostMessageW, RegisterClassW, RegisterWindowMessageW,
     SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HMENU, MF_SEPARATOR,
-    MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_COMMAND, WM_LBUTTONUP,
     WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
 
@@ -83,14 +83,11 @@ impl TrayBackend for WinTray {
         let slot = Arc::new(AtomicIsize::new(0));
         let posted = slot.clone();
         let kick = Arc::new(move || {
-            // 窗口可能还没建好。这时候把消息丢掉，通道里的「显示图标」就再也不会被读到。
-            for _ in 0..50 {
-                let h = posted.load(Ordering::Acquire);
-                if h != 0 {
-                    unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+            // 窗口还没建好时直接返回，不在 UI 线程上 sleep 等它：
+            // 显隐状态另有 want_visible 原子兜底，托盘线程建完窗会自己读一次。
+            let h = posted.load(Ordering::Acquire);
+            if h != 0 {
+                unsafe { PostMessageW(h as HWND, WM_TRAY_CMD, 0, 0) };
             }
         });
         let icon_ready = Arc::new(AtomicBool::new(false));
@@ -236,16 +233,19 @@ fn rebuild_menu(old: HMENU, labels: &TrayLabels) -> HMENU {
             DestroyMenu(old);
         }
         let menu = CreatePopupMenu();
+        // 4 组：截图 / 工具 / 录制与历史 / 应用。
         append(menu, ID_SHOT, &labels.screenshot);
         append(menu, ID_FULL, &labels.fullscreen);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         append(menu, ID_MERGE, &labels.merge);
         append(menu, ID_QR, &labels.qrcode);
         append(menu, ID_UPLOAD, &labels.upload);
-        append(menu, ID_RECORD, &labels.record);
         append(menu, ID_CLIP, &labels.clipboard_image);
-        append(menu, ID_HISTORY, &labels.history);
-        append(menu, ID_SETTINGS, &labels.settings);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        append(menu, ID_RECORD, &labels.record);
+        append(menu, ID_HISTORY, &labels.history);
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        append(menu, ID_SETTINGS, &labels.settings);
         append(menu, ID_QUIT, &labels.quit);
         menu
     }
@@ -366,10 +366,9 @@ unsafe extern "system" fn wnd_proc(
     }
     if msg == CALLBACK_MSG {
         let mouse = lparam as u32;
-        // 双击图标：把主窗口拉到前台。单击仍是菜单。
-        if mouse == WM_LBUTTONDBLCLK {
-            send_action(hwnd, TrayAction::Settings);
-        } else if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP {
+        // 单击 / 右键都开菜单；不再单独绑双击——第一下会先开菜单，第二下通常
+        // 被菜单吃掉，实测不可靠。设置入口统一走菜单里的「设置」。
+        if mouse == WM_LBUTTONUP || mouse == WM_RBUTTONUP {
             show_menu(hwnd);
         }
         return 0;

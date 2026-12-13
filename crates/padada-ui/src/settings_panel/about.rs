@@ -2,14 +2,18 @@
 
 use padada_core::brand;
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 use crate::widgets;
 
-use super::SettingsView;
+use super::{SettingsAction, SettingsView};
 
-pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
+pub(super) fn about(
+    ui: &mut Ui,
+    view: &SettingsView,
+    actions: &mut Vec<SettingsAction>,
+) {
     let lang = view.settings.lang;
     ui.spacing_mut().item_spacing.y = 0.0;
 
@@ -18,15 +22,15 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
     const ROW_H: f32 = 47.0;
     const APP_H: f32 = 88.0;
     const LIST_TOP: f32 = 100.0;
-    // 关于页的卡片比别的页**窄**：真机右边沿 706（其余页 723），宽 434。
-    let w = 434.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 444.0), Sense::hover());
+    // Step 1 起全站卡片统一 grid::card_width（上限 620）；旧真机本页 706/434 已废止。
+    let w = crate::layout::grid::card_width(ui.available_width());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 272.0), Sense::hover());
     let p = ui.painter().clone();
     let (x0, y0) = (rect.min.x, rect.min.y);
 
     // ---- 应用卡
     let c1 = Rect::from_min_size(rect.min, vec2(w, APP_H));
-    widgets::paint_card(&p, c1, 10);
+    widgets::paint_card(&p, c1, crate::layout::grid::RADIUS_LG);
     let icon = Rect::from_min_size(pos2(x0 + 21.0, y0 + 20.0), vec2(46.0, 46.0));
     widgets::paint_app_icon(&p, icon);
 
@@ -46,20 +50,19 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
         &p,
         v_rect,
         &format!("v{}", view.version),
-        theme::text_link_sub(),
+        theme::text_sub(),
         theme::text_dim(),
         f32::INFINITY,
     );
-    // 真机 RELEASE 墨迹只有 28×8（7 个字宽），块 40×15：字号必须压到 9，
-    // 用 text_note(10.8) 会撑到 46 宽把版本号顶开。
-    let chip = Rect::from_min_size(pos2(tx + 62.0, y0 + 36.0), vec2(40.0, 15.0));
-    p.rect_filled(chip, cr(4), Color32::from_rgb(60, 79, 68));
+    // MICRO 字阶（10pt）下 "RELEASE" 约 46px 宽，胶囊必须容得下，否则折行。
+    let chip = Rect::from_min_size(pos2(tx + 62.0, y0 + 36.0), vec2(52.0, 15.0));
+    p.rect_filled(chip, cr(4), theme::success_bg());
     widgets::text_ink_centered(
         &p,
         chip,
         "RELEASE",
-        egui::FontId::proportional(9.0),
-        Color32::from_rgb(104, 206, 103),
+        theme::text_micro(),
+        theme::success_fg(),
         chip.width(),
     );
     // 副标题 ink 153..163
@@ -67,7 +70,7 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
         &p,
         Rect::from_min_max(pos2(tx, y0 + 56.0), pos2(x0 + w, y0 + 70.0)),
         tr(lang, "截图与标注工具", "Screenshot & annotation tool"),
-        theme::text_link_sub(),
+        theme::text_sub(),
         theme::text_dim(),
         f32::INFINITY,
     );
@@ -79,7 +82,7 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
     ];
     let rows_h = 49.0 + ROW_H * (rows.len() as f32 - 1.0);
     let c2 = Rect::from_min_size(pos2(x0, y0 + LIST_TOP), vec2(w, rows_h + 2.0));
-    widgets::paint_card(&p, c2, 10);
+    widgets::paint_card(&p, c2, crate::layout::grid::RADIUS_LG);
 
     for (i, (label, value)) in rows.iter().enumerate() {
         // 首行比其余行高 2px：卡顶 195、首线 244（49），之后每行 47。
@@ -100,7 +103,7 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
             // 粗体（苹方 Medium→egui 粗体字面）ink 比 rect 中心高 3px，实测补回。
             Rect::from_min_max(pos2(x0 + 14.0, cy - 6.0), pos2(x0 + 120.0, cy + 12.0)),
             label,
-            theme::text_label_medium(),
+            theme::text_body_medium(),
             theme::text(),
             f32::INFINITY,
         );
@@ -108,20 +111,61 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
             &p,
             Rect::from_min_max(pos2(x0 + 130.0, cy - 6.0), pos2(x0 + w - 15.0, cy + 10.0)),
             value,
-            theme::text_label(),
+            theme::text_body(),
             theme::text_dim(),
             w - 130.0 - 15.0,
         );
+        // 版本 / 数据目录整行可点：复制版本信息 / 打开数据目录。
+        let row_rect = Rect::from_min_size(pos2(x0, top), vec2(w, h));
+        let resp = ui
+            .interact(row_rect, ui.scope_id().with(("about-row", i)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.hovered() {
+            p.rect_filled(
+                row_rect.shrink2(vec2(1.0, 1.0)),
+                egui::CornerRadius::from(6),
+                theme::tile_hover(),
+            );
+            // 悬停底压在文字下会盖住它，重画一次文字。
+            widgets::text_ink_left(
+                &p,
+                Rect::from_min_max(pos2(x0 + 14.0, cy - 6.0), pos2(x0 + 120.0, cy + 12.0)),
+                label,
+                theme::text_body_medium(),
+                theme::text_primary(),
+                f32::INFINITY,
+            );
+            widgets::text_ink_right(
+                &p,
+                Rect::from_min_max(pos2(x0 + 130.0, cy - 6.0), pos2(x0 + w - 15.0, cy + 10.0)),
+                value,
+                theme::text_body(),
+                theme::text_secondary(),
+                w - 130.0 - 15.0,
+            );
+        }
+        if resp.clicked() {
+            if i == 0 {
+                actions.push(SettingsAction::CopyText(format!(
+                    "{}
+v{}",
+                    brand::display(lang),
+                    view.version
+                )));
+            } else {
+                actions.push(SettingsAction::OpenDataDir);
+            }
+        }
     }
 
     // ---- 错误日志卡
     let c3 = Rect::from_min_size(pos2(x0, y0 + LIST_TOP + rows_h + 2.0 + 15.0), vec2(w, 47.0));
-    widgets::paint_card(&p, c3, 10);
+    widgets::paint_card(&p, c3, crate::layout::grid::RADIUS_LG);
     widgets::text_ink_left(
         &p,
         Rect::from_min_max(pos2(x0 + 14.0, c3.center().y - 6.0), pos2(x0 + w - 180.0, c3.center().y + 12.0)),
         tr(lang, "错误日志", "Error log"),
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
@@ -129,9 +173,46 @@ pub(super) fn about(ui: &mut Ui, view: &SettingsView) {
         &p,
         Rect::from_min_max(pos2(x0 + 14.0, c3.center().y - 6.0), pos2(x0 + w - 24.0, c3.center().y + 10.0)),
         tr(lang, "暂无错误日志", "No errors yet"),
-        theme::text_label(),
+        theme::text_body(),
         theme::text_dim(),
         f32::INFINITY,
     );
-    widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_dim());
+    widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_secondary());
+    let log_resp = ui
+        .interact(c3, ui.scope_id().with("about-log"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if log_resp.hovered() {
+        widgets::paint_card(&p, c3, crate::layout::grid::RADIUS_LG);
+        p.rect_filled(
+            c3.shrink2(vec2(1.0, 1.0)),
+            egui::CornerRadius::from(10),
+            theme::tile_hover(),
+        );
+        widgets::text_ink_left(
+            &p,
+            Rect::from_min_max(
+                pos2(x0 + 14.0, c3.center().y - 6.0),
+                pos2(x0 + w - 180.0, c3.center().y + 12.0),
+            ),
+            tr(lang, "错误日志", "Error log"),
+            theme::text_body_medium(),
+            theme::text_primary(),
+            f32::INFINITY,
+        );
+        widgets::text_ink_right(
+            &p,
+            Rect::from_min_max(
+                pos2(x0 + 14.0, c3.center().y - 6.0),
+                pos2(x0 + w - 28.0, c3.center().y + 10.0),
+            ),
+            tr(lang, "打开日志目录", "Open log folder"),
+            theme::text_body(),
+            theme::text_secondary(),
+            f32::INFINITY,
+        );
+        widgets::paint_link_chevron(&p, x0 + w - 16.0, c3.center().y, theme::text_primary());
+    }
+    if log_resp.clicked() {
+        actions.push(SettingsAction::OpenLogDir);
+    }
 }

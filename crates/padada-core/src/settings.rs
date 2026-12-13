@@ -26,15 +26,31 @@ impl OutputQuality {
 /// MP4 录制的保存方式。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum RecordFormat {
-    /// 录制结束后选择保存位置。兼容旧设置中的 GIF 选项。
-    #[serde(alias = "Gif")]
-    Manual,
-    /// 直接保存到录制目录。
     Mp4,
+    Gif,
+    /// 旧配置兼容：Manual = MP4 + 询问。
+    #[serde(rename = "Manual")]
+    LegacyManual,
+    /// 旧配置兼容：GifManual = GIF + 询问。
+    #[serde(rename = "GifManual")]
+    LegacyGifManual,
 }
 
 impl RecordFormat {
-    pub const ALL: [Self; 2] = [Self::Manual, Self::Mp4];
+    pub const ALL: [Self; 2] = [Self::Mp4, Self::Gif];
+}
+/// 录制结束后的保存方式。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum RecordSave {
+    Auto,
+    Ask,
+}
+
+impl RecordSave {
+    pub const ALL: [Self; 2] = [Self::Auto, Self::Ask];
+}
+
+impl RecordFormat {
 }
 
 /// 文件名预设。真机下拉是这六项，「恢复默认」等价于「简短」。
@@ -113,7 +129,20 @@ pub struct ToolStyle {
     pub outline: bool,
     /// 手绘笔触
     pub sketch: bool,
+    /// 马赛克/模糊块尺寸（旧配置默认 10）。
+    #[serde(default = "block_default")]
+    pub block: f32,
+    /// 放大镜倍率（旧配置默认 2）。
+    #[serde(default = "zoom_default")]
+    pub zoom: f32,
 }
+
+fn block_default() -> f32 { 10.0 }
+fn zoom_default() -> f32 { 2.0 }
+fn jpeg_quality_default() -> u8 { 82 }
+fn gif_fps_default() -> u32 { 10 }
+fn record_save_unset() -> RecordSave { RecordSave::Auto }
+fn png_compression_default() -> u8 { 6 }
 
 impl ToolStyle {
     /// 缺项时的回落样式：默认红 + 默认线宽 + 不填充 + 默认字号 + 开关全关。
@@ -128,14 +157,28 @@ impl ToolStyle {
             rounded: false,
             outline: false,
             sketch: false,
+            block: 10.0,
+            zoom: 2.0,
         }
     }
+}
+
+/// 外观主题（Q7）：跟随系统 / 浅色 / 深色。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub lang: Lang,
+    /// 外观主题，持久化；启动时据此应用皮肤。
+    #[serde(default)]
+    pub theme: ThemePref,
     /// 框选时显示放大镜镜片
     pub magnifier: bool,
     /// 放大镜倍率
@@ -148,6 +191,9 @@ pub struct Settings {
     pub copy_toast: bool,
     /// 显示菜单栏（托盘）图标
     pub show_menu_bar_icon: bool,
+    /// 首次隐藏到托盘的一次性引导是否已显示。
+    #[serde(default)]
+    pub tray_guide_shown: bool,
     /// 快捷键绑定：动作 id → 绑定文本（见 `core::shortcut`）。缺项 = 未设置
     pub shortcuts: std::collections::BTreeMap<String, String>,
     /// 历史记录开关
@@ -174,6 +220,12 @@ pub struct Settings {
     pub quality_save: OutputQuality,
     /// 复制到剪贴板时的图片质量
     pub quality_clipboard: OutputQuality,
+    /// 压缩档 JPEG 质量（1–100）。
+    #[serde(default = "jpeg_quality_default")]
+    pub jpeg_quality: u8,
+    /// 原图 PNG 压缩等级（0–9，越大越慢/越小）。
+    #[serde(default = "png_compression_default")]
+    pub png_compression: u8,
     /// 文件名预设（改模板后自动变 Custom）
     pub name_preset: NamePreset,
     /// 图片文件名模板（不含扩展名）
@@ -221,6 +273,12 @@ pub struct Settings {
     pub record_dir: Option<String>,
     /// 录制保存方式（手动选择 / 直接保存 MP4）
     pub record_format: RecordFormat,
+    /// 自动保存 / 录制后询问。旧配置缺省为 Auto。
+    #[serde(default = "record_save_unset")]
+    pub record_save: RecordSave,
+    /// GIF 录制帧率（5/10/15）。
+    #[serde(default = "gif_fps_default")]
+    pub record_gif_fps: u32,
     /// 录屏时捕获应用与系统声音
     pub record_system_audio: bool,
     /// 录屏时捕获麦克风
@@ -234,6 +292,11 @@ pub struct Settings {
     /// OCR 提供商（真机下拉默认 Apple · 本地识别）
     #[serde(default)]
     pub ocr_provider: crate::ocr::OcrProvider,
+    #[serde(default)]
+    pub ocr_cloud: crate::ocr::OcrCloudSettings,
+    /// 美化参数（启用、背景、内边距、圆角、投影、预设等）。
+    #[serde(default)]
+    pub beautify: crate::beautify::BeautifySettings,
 
     // ---- 翻译页 ----
     /// 翻译提供商与词典模式
@@ -250,12 +313,14 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             lang: Lang::Zh,
+            theme: ThemePref::System,
             magnifier: true,
             magnifier_zoom: 8.0,
             show_size_label: true,
             aspect_lock: None,
             copy_toast: true,
             show_menu_bar_icon: true,
+            tray_guide_shown: false,
             shortcuts: crate::shortcut::default_bindings(),
             history_enabled: true,
             history_limit: 10,
@@ -268,6 +333,8 @@ impl Default for Settings {
             quality_upload: OutputQuality::Original,
             quality_save: OutputQuality::Original,
             quality_clipboard: OutputQuality::Original,
+            jpeg_quality: 82,
+            png_compression: 6,
             name_preset: NamePreset::Short,
             image_template: "padada-{date}-{time}".into(),
             record_template: "padada-rec-{date}-{time}".into(),
@@ -277,26 +344,30 @@ impl Default for Settings {
             tool_styles: std::collections::HashMap::new(),
             default_font_size: 20.0,
             toolbar: crate::toolbar::ToolbarLayout::default_layout(),
-            toolbar_rev: 1,
+            toolbar_rev: 6,
             tool_shortcuts: std::collections::BTreeMap::new(),
             countdown_secs: 3,
             window_shadow: true,
             shadow_size: 22,
             pin_all_spaces: false,
             record_dir: None,
-            record_format: RecordFormat::Manual,
+            record_format: RecordFormat::Mp4,
+            record_save: RecordSave::Ask,
+            record_gif_fps: 10,
             record_system_audio: false,
             record_mic: false,
             mic_device: None,
             show_in_finder: true,
             translate: crate::translate::TranslateSettings::default(),
             ocr_provider: crate::ocr::OcrProvider::default(),
+            ocr_cloud: crate::ocr::OcrCloudSettings::default(),
+            beautify: crate::beautify::BeautifySettings::default(),
             imagehost: crate::imagehost::ImageHostSettings::default(),
         }
     }
 }
 
-/// 旧配置没有 `toolbar_rev` 时不要用 `Default`（那已经是迁过的 1）。
+/// 旧配置没有 `toolbar_rev` 时不要用 `Default`（那已经是迁过的 2）。
 fn toolbar_rev_unset() -> u32 {
     0
 }
@@ -321,17 +392,59 @@ impl Settings {
         self.history_limit = self.history_limit.clamp(10, 200);
         self.history_text_limit = self.history_text_limit.clamp(10, 800);
         self.magnifier_zoom = self.magnifier_zoom.clamp(2.0, 16.0);
+        self.jpeg_quality = self.jpeg_quality.clamp(1, 100);
+        self.png_compression = self.png_compression.min(9);
+        self.record_gif_fps = self.record_gif_fps.clamp(1, 30);
+        match self.record_format {
+            RecordFormat::LegacyManual => {
+                self.record_format = RecordFormat::Mp4;
+                self.record_save = RecordSave::Ask;
+            }
+            RecordFormat::LegacyGifManual => {
+                self.record_format = RecordFormat::Gif;
+                self.record_save = RecordSave::Ask;
+            }
+            _ => {}
+        }
         self.default_width = self.default_width.clamp(1.0, 16.0);
         for style in self.tool_styles.values_mut() {
             style.width = style.width.clamp(1.0, 16.0);
             style.font_size = style.font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+            style.block = style.block.clamp(4.0, 32.0);
+            style.zoom = style.zoom.clamp(1.5, 8.0);
         }
         self.default_font_size = self.default_font_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
         // 只迁一次：仍是「手型在末尾」的旧出厂顺序时挪到主栏最前。
         // 之后用户再把工具拖走，不会被下一次启动拽回来。
-        if self.toolbar_rev < 1 {
+        // 布局迁移只做一次；精确旧出厂形态才重置，用户改过的顺序不动。
+        if self.toolbar_rev < 2 {
             self.toolbar.migrate_hand_to_front();
-            self.toolbar_rev = 1;
+            // 只有旧默认 moveSelection=v 才清掉（V 归 Select）；h 等用户自定义保留。
+            // 落盘值来自 Trigger::to_id()，字符已转小写，所以要忽略大小写比较。
+            if self
+                .tool_shortcuts
+                .get("moveSelection")
+                .is_some_and(|v| v.eq_ignore_ascii_case("v"))
+            {
+                self.tool_shortcuts.remove("moveSelection");
+            }
+            self.toolbar_rev = 2;
+        }
+        if self.toolbar_rev < 3 {
+            self.toolbar.ensure_ocr_visible();
+            self.toolbar_rev = 3;
+        }
+        if self.toolbar_rev < 4 {
+            self.toolbar.ensure_translate_visible();
+            self.toolbar_rev = 4;
+        }
+        if self.toolbar_rev < 5 {
+            self.toolbar.ensure_beautify_visible();
+            self.toolbar_rev = 5;
+        }
+        if self.toolbar_rev < 6 {
+            self.toolbar.reposition_beautify();
+            self.toolbar_rev = 6;
         }
         // 比例必须为正；非法值退回自由框选，避免除零
         self.aspect_lock = self.aspect_lock.filter(|r| *r > 0.05 && *r < 20.0);
@@ -348,7 +461,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_gif_recordings_use_the_mp4_save_dialog() -> serde_json::Result<()> {
+    fn legacy_manual_values_migrate_to_format_plus_ask() -> serde_json::Result<()> {
+        let a: Settings = serde_json::from_value(serde_json::json!({"record_format": "Manual"}))?;
+        let mut a = a;
+        a.clamp();
+        assert_eq!(a.record_format, RecordFormat::Mp4);
+        assert_eq!(a.record_save, RecordSave::Ask);
+        let b: Settings = serde_json::from_value(serde_json::json!({"record_format": "GifManual"}))?;
+        let mut b = b;
+        b.clamp();
+        assert_eq!(b.record_format, RecordFormat::Gif);
+        assert_eq!(b.record_save, RecordSave::Ask);
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_gif_setting_maps_to_gif_format() -> serde_json::Result<()> {
         let settings: Settings = serde_json::from_value(serde_json::json!({
             "record_format": "Gif",
             "ffmpeg_path": "old-encoder.exe",
@@ -356,12 +484,12 @@ mod tests {
             "mic_device": "External microphone",
             "record_dir": "recordings",
         }))?;
-        assert_eq!(settings.record_format, RecordFormat::Manual);
+        assert_eq!(settings.record_format, RecordFormat::Gif);
         assert!(settings.record_mic);
         assert_eq!(settings.mic_device.as_deref(), Some("External microphone"));
         assert_eq!(settings.record_dir.as_deref(), Some("recordings"));
         let serialized = serde_json::to_value(settings)?;
-        assert_eq!(serialized["record_format"], "Manual");
+        assert_eq!(serialized["record_format"], "Gif");
         assert!(serialized.get("ffmpeg_path").is_none());
         Ok(())
     }
@@ -447,9 +575,21 @@ mod tests {
     fn old_factory_toolbar_moves_hand_to_front_once() {
         use crate::toolbar::{ToolbarItem, ToolbarLayout};
 
+        // 精确的上一版 18+10 出厂形态（不是用户改过的布局）。
         let mut legacy = ToolbarLayout::default_layout();
-        legacy.remove(ToolbarItem::MoveSelection);
-        legacy.primary.push(ToolbarItem::MoveSelection);
+        legacy.hidden = vec![ToolbarItem::Beautify, ToolbarItem::ScrollCapture];
+        legacy.side = vec![
+            ToolbarItem::InsertImage,
+            ToolbarItem::Rotate,
+            ToolbarItem::Ocr,
+            ToolbarItem::ScreenshotTranslate,
+            ToolbarItem::Upload,
+            ToolbarItem::Save,
+            ToolbarItem::Pin,
+            ToolbarItem::Record,
+            ToolbarItem::Close,
+            ToolbarItem::Confirm,
+        ];
         let mut saved = Settings {
             toolbar: legacy,
             toolbar_rev: 0,
@@ -458,17 +598,61 @@ mod tests {
         let text = serde_json::to_string(&saved).unwrap();
         saved = serde_json::from_str(&text).unwrap();
         assert_eq!(saved.toolbar_rev, 0);
-        assert_ne!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         saved.clamp();
-        assert_eq!(saved.toolbar.primary[0], ToolbarItem::MoveSelection);
+        assert_eq!(saved.toolbar.primary[0], ToolbarItem::Select);
         assert_eq!(saved.toolbar, ToolbarLayout::default_layout());
-        assert_eq!(saved.toolbar_rev, 1);
+        assert_eq!(saved.toolbar_rev, 6);
 
         saved.toolbar.remove(ToolbarItem::MoveSelection);
         saved.toolbar.primary.push(ToolbarItem::MoveSelection);
         let rearranged = saved.toolbar.clone();
         saved.clamp();
         assert_eq!(saved.toolbar, rearranged, "迁过之后用户自己的顺序要留下");
+    }
+
+    #[test]
+    fn old_move_selection_v_is_cleared_once_h_is_kept() {
+        let mut s = Settings {
+            toolbar_rev: 1,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "v".to_owned());
+        s.clamp();
+        assert!(!s.tool_shortcuts.contains_key("moveSelection"));
+        assert_eq!(s.toolbar_rev, 6);
+
+        let mut s = Settings {
+            toolbar_rev: 1,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "h".to_owned());
+        s.clamp();
+        assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("h"));
+
+        // 已迁过的配置（rev2）不再碰用户快捷键。
+        let mut s = Settings {
+            toolbar_rev: 2,
+            ..Settings::default()
+        };
+        s.tool_shortcuts
+            .insert("moveSelection".to_owned(), "v".to_owned());
+        s.clamp();
+        assert_eq!(s.tool_shortcuts.get("moveSelection").map(String::as_str), Some("v"));
+    }
+
+    #[test]
+    fn tray_guide_flag_round_trips() {
+        let mut s = Settings::default();
+        assert!(!s.tray_guide_shown);
+        s.tray_guide_shown = true;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.tray_guide_shown);
+        // 旧配置缺字段默认 false，只会在首次隐藏时弹一次。
+        let old: Settings = serde_json::from_str(r#"{"lang":"Zh"}"#).unwrap();
+        assert!(!old.tray_guide_shown);
     }
 
     #[test]
@@ -492,6 +676,8 @@ mod tests {
             rounded: true,
             outline: false,
             sketch: false,
+            block: 10.0,
+            zoom: 2.0,
         };
         let arrow = ToolStyle {
             color: [0, 122, 255, 255],
@@ -503,12 +689,19 @@ mod tests {
             rounded: false,
             outline: true,
             sketch: true,
+            block: 10.0,
+            zoom: 2.0,
         };
+        let mut rect = rect;
+        rect.block = 18.0;
+        rect.zoom = 3.0;
         s.tool_styles.insert(Tool::Rect, rect);
         s.tool_styles.insert(Tool::Arrow, arrow);
         let text = serde_json::to_string(&s).unwrap();
         let back: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(back.tool_styles.get(&Tool::Rect), Some(&rect));
+        assert_eq!(back.tool_styles.get(&Tool::Rect).unwrap().block, 18.0);
+        assert_eq!(back.tool_styles.get(&Tool::Rect).unwrap().zoom, 3.0);
         assert_eq!(back.tool_styles.get(&Tool::Arrow), Some(&arrow));
 
         // 旧配置（含已废弃的 tool_colors）仍要能解析：未知字段忽略，
@@ -538,6 +731,8 @@ mod tests {
                 rounded: false,
                 outline: false,
                 sketch: false,
+                block: 10.0,
+                zoom: 2.0,
             },
         );
         s.clamp();
@@ -579,5 +774,60 @@ mod tests {
                 .unwrap();
         assert!(t.translate.forms["deepseek"].expanded);
         assert!(t.translate.dictionary_mode);
+    }
+}
+
+#[cfg(test)]
+mod theme_pref_tests {
+    use super::*;
+
+    #[test]
+    fn theme_defaults_to_system_and_roundtrips() {
+        let s = Settings::default();
+        assert_eq!(s.theme, ThemePref::System);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"theme\":\"System\""));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.theme, ThemePref::System);
+        let dark = serde_json::from_str::<Settings>(r#"{"theme":"Dark"}"#).unwrap();
+        assert_eq!(dark.theme, ThemePref::Dark);
+    }
+}
+
+#[cfg(test)]
+mod output_quality_tests {
+    use super::*;
+
+    #[test]
+    fn quality_params_default_for_old_settings_and_roundtrip() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.jpeg_quality, 82);
+        assert_eq!(old.png_compression, 6);
+
+        let mut s = Settings::default();
+        s.jpeg_quality = 95;
+        s.png_compression = 9;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.jpeg_quality, 95);
+        assert_eq!(back.png_compression, 9);
+    }
+}
+
+#[cfg(test)]
+mod ocr_legacy_id_tests {
+    use super::*;
+
+    #[test]
+    fn old_open_ai_compatible_id_keeps_other_settings() {
+        let s: Settings = serde_json::from_str(
+            r#"{"lang":"En","magnifier":false,"history_limit":42,"ocr_provider":"open-ai-compatible"}"#,
+        )
+        .unwrap();
+        assert_eq!(s.ocr_provider, crate::ocr::OcrProvider::OpenAiCompatible);
+        assert_eq!(s.lang, Lang::En);
+        assert!(!s.magnifier);
+        assert_eq!(s.history_limit, 42);
+        let back = serde_json::to_string(&s.ocr_provider).unwrap();
+        assert_eq!(back, r#""openai-compatible""#);
     }
 }

@@ -33,6 +33,7 @@ impl App {
 
     pub(crate) fn load_history(&mut self) {
         self.history = storage::list_history();
+        self.prune_editor_drafts();
     }
 
     /// 历史缩略图只在后台解码；主线程每帧非阻塞收结果、上传纹理。
@@ -60,6 +61,27 @@ impl App {
         });
         self.thumb_rx = Some(rx);
         ctx.request_repaint();
+    }
+
+    /// 隐藏态历史弹窗没有主窗口帧循环，异步 poll 跑不起来；无后台任务时每帧同步补 16 张。
+    pub(crate) fn load_thumbs_now(&mut self, ctx: &Context) {
+        let mut budget = 16usize;
+        for entry in &self.history {
+            if budget == 0 { break; }
+            if self.thumbs.contains_key(&entry.id) || entry.thumb.is_empty() {
+                continue;
+            }
+            if let Ok(img) = image::open(storage::thumb_path(entry)) {
+                let handle = tex::upload_owned(
+                    ctx,
+                    format!("thumb-{}", entry.id),
+                    img.to_rgba8(),
+                    egui::TextureOptions::LINEAR,
+                );
+                self.thumbs.insert(entry.id.clone(), handle);
+                budget -= 1;
+            }
+        }
     }
 
     /// 非阻塞收缩略图解码结果并上传纹理；解码期间定时唤醒。
@@ -108,10 +130,13 @@ pub(super) fn default_record_dir() -> std::path::PathBuf {
 }
 
 pub(super) fn user_path_label(p: &std::path::Path) -> String {
-    if let Some(home) = std::env::var_os("HOME") {
+    // Windows 的 HOME 可能是 `C:\Users\x`，直接拼 "~/" 会得到
+    // `~/Documents\screenshots` 混用正反斜杠；分隔符跟随平台。
+    let sep = std::path::MAIN_SEPARATOR;
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         let home = std::path::PathBuf::from(home);
         if let Ok(rest) = p.strip_prefix(&home) {
-            return format!("~/{}", rest.display());
+            return format!("~{sep}{}", rest.display());
         }
     }
     p.display().to_string()

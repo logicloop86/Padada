@@ -1,4 +1,4 @@
-//! 通知区图标的像素来源。品牌图优先，画不出来再退回 exe 资源和图标。
+//! 通知区图标的像素来源：按任务栏深浅选单色托盘图，失败再退回 exe 图标。
 
 use windows_sys::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -9,20 +9,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, GetSystemMetrics, LoadIconW, ICONINFO, SM_CXSMICON,
 };
 
-/// 品牌图优先；画不出来就用 exe 里的图标资源，再不行用系统应用程序图标。
+/// 单色品牌图优先；画不出来再用 exe 资源图标，最后退回系统应用程序图标。
 /// 空句柄交给 `Shell_NotifyIcon` 会一直失败。
 pub(super) unsafe fn load() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    // 优先用 exe 里由 RC 编译进去的图标：它是 Windows 自己生成的 HICON，
-    // 尺寸/预乘/掩码都由资源编译器处理，不存在自绘 DIB 在通知区被画成
-    // 透明块的风险。自绘品牌图只作为没有资源时的兜底。
+    let themed = themed_icon();
+    if !themed.is_null() {
+        return themed;
+    }
     let module = GetModuleHandleW(std::ptr::null());
     let embedded = LoadIconW(module, 1 as *const u16);
     if !embedded.is_null() {
         return embedded;
-    }
-    let drawn = brand_icon();
-    if !drawn.is_null() {
-        return drawn;
     }
     system_icon()
 }
@@ -33,23 +30,30 @@ pub(super) unsafe fn system_icon() -> windows_sys::Win32::UI::WindowsAndMessagin
     LoadIconW(std::ptr::null_mut(), 32512 as *const u16)
 }
 
-/// 托盘图标用关于页同一张品牌图，缩到系统小图标的像素尺寸。
-///
-/// 蒙版必须全 0。`CreateBitmap` 传空指针时位图内容是未初始化的，
-/// 托盘会把那些随机位当成透明，图标就发花。
-unsafe fn brand_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+/// 托盘单色图标：浅色任务栏用深色图形，深色任务栏用白色图形。
+/// 资源优先于 exe 图标，避免彩色应用图标在通知区被系统压暗/裁切。
+unsafe fn themed_icon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let side = GetSystemMetrics(SM_CXSMICON).clamp(16, 64) as u32;
-    let Some(rgba) = brand_pixels(side) else {
+    let Some(rgba) = tray_pixels(side) else {
         return std::ptr::null_mut();
     };
     icon_from_bgra(side, &rgba)
 }
 
-fn brand_pixels(side: u32) -> Option<Vec<u8>> {
-    let src = image::load_from_memory(include_bytes!(
-        "../../../padada-ui/assets/brand/app-icon.png"
-    ))
-    .ok()?;
+fn tray_pixels(side: u32) -> Option<Vec<u8>> {
+    let light_taskbar = crate::win::theme::taskbar_uses_light_theme().unwrap_or(true);
+    let bytes: &[u8] = if side <= 16 {
+        if light_taskbar {
+            include_bytes!("../../assets/tray/tray-light-16.png")
+        } else {
+            include_bytes!("../../assets/tray/tray-dark-16.png")
+        }
+    } else if light_taskbar {
+        include_bytes!("../../assets/tray/tray-light-32.png")
+    } else {
+        include_bytes!("../../assets/tray/tray-dark-32.png")
+    };
+    let src = image::load_from_memory(bytes).ok()?;
     let fitted = src.resize_exact(side, side, image::imageops::FilterType::Lanczos3);
     let rgba = fitted.to_rgba8();
     let mut bgra = Vec::with_capacity((side * side * 4) as usize);

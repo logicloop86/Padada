@@ -11,8 +11,8 @@ use padada_core::toolbar::{IconRole, ToolbarItem, ToolbarLayout};
 use egui::{pos2, vec2, Color32, Painter, Rect, Shape, Stroke, Ui};
 
 use crate::layout::tool_grid::{
-    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD, MOCK_BLOCK_X1, MOCK_H, MOCK_PILL_DY,
-    MOCK_PILL_H, MOCK_PILL_X0, MOCK_PILL_X1, PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM, SEL_LEFT,
+    HANDLE, MINI_BTN, MINI_GAP, MINI_OFFSET, MINI_PAD,
+    PREVIEW_MARGIN, PREVIEW_RADIUS, SEL_BOTTOM, SEL_LEFT,
     SEL_RIGHT, SEL_TOP, SIDE_MIN_H,
 };
 use crate::theme::{self, cr};
@@ -43,11 +43,9 @@ pub fn show(ui: &mut Ui, rect: Rect, layout: &ToolbarLayout) {
         paint_selection(&p, sel);
     }
 
-    // 工具条只画在"截图区"里：真机的截图区在 `MOCK_H` 处截断，主条因此只露 9px。
-    let mock = mock_rect(rect);
-    let mp = p.with_clip_rect(mock.intersect(p.clip_rect()));
-    paint_primary(&mp, rect, sel, &layout.primary);
-    paint_side(&mp, rect, sel, &layout.side);
+    // 规范 Step 3：完整展示虚拟选区 + 主工具栏 + 右侧动作栏，不再裁到只露 9px。
+    paint_primary(&p, rect, sel, &layout.primary);
+    paint_side(&p, rect, sel, &layout.side);
 }
 
 /// 背景：湖蓝竖向渐变 + 圆角。
@@ -58,30 +56,6 @@ pub fn show(ui: &mut Ui, rect: Rect, layout: &ToolbarLayout) {
 fn paint_backdrop(p: &Painter, rect: Rect) {
     crate::widgets::paint_vertical_gradient(p, rect, theme::preview_top(), theme::preview_bottom());
     crate::widgets::paint_corner_arcs(p, rect, PREVIEW_RADIUS as f32, theme::tool_card_bg());
-
-    // 示例图底部的两块浅色：真机预览图里就有，缺了它们下半部会显得空荡，
-    // 而且用户圈出来的那一条正好压在它们上面（实测位置见 `layout::tool_grid::MOCK_PILL_*`）。
-    let pill = Rect::from_min_size(
-        pos2(rect.min.x + MOCK_PILL_X0, rect.min.y + MOCK_PILL_DY),
-        vec2(MOCK_PILL_X1 - MOCK_PILL_X0, MOCK_PILL_H),
-    );
-    p.rect_filled(pill, cr(5), theme::preview_mock_pill());
-    let block = Rect::from_min_max(
-        pos2(pill.max.x, pill.min.y),
-        pos2(rect.min.x + MOCK_BLOCK_X1, pill.max.y + 1.0),
-    );
-    p.rect_filled(block, cr(3), theme::preview_mock_block());
-}
-
-/// 「截图区」：预览图里真正画截图内容的那块。真机在这里把工具条裁掉，
-/// 所以主工具条只露出 9px（条本身 27 高）。见 `layout::tool_grid::MOCK_H` 的注释。
-fn mock_rect(preview: Rect) -> Rect {
-    // +1：真机主条实测占 275..283、图标残影落在 284 那一行（抗锯齿行），
-    // 裁到 284 会少一行，条底和残影整体上移 1px。
-    Rect::from_min_max(
-        preview.min,
-        pos2(preview.max.x, (preview.min.y + MOCK_H + 1.0).min(preview.max.y)),
-    )
 }
 
 /// 选区：绿色虚线框 + 8 个手柄圆点。
@@ -96,7 +70,7 @@ fn selection_rect(preview: Rect) -> Rect {
 }
 
 fn paint_selection(p: &Painter, sel: Rect) {
-    let color = theme::accent();
+    let color = theme::capture_accent();
     let stroke = Stroke::new(1.5, color);
 
     // 四条边按 [5, 3] 的节奏虚线（egui 只支持直段虚线，四角本来就是手柄）
@@ -191,7 +165,7 @@ fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, ru
         }
         let color: Color32 = match item.tint_role() {
             IconRole::Danger => theme::danger(),
-            IconRole::Accent => theme::accent(),
+            IconRole::Accent => theme::capture_accent(),
             IconRole::Normal => Color32::WHITE,
         };
         let icon_rect = Rect::from_center_size(slot.center(), vec2(MINI_BTN - 4.0, MINI_BTN - 4.0));
@@ -203,8 +177,9 @@ fn paint_strip(p: &Painter, bar: Rect, items: &[ToolbarItem], vertical: bool, ru
 
 /// 预览图推荐高度（当前侧工具栏条数决定；原版 range 188..）。
 pub fn preferred_height(layout: &ToolbarLayout) -> f32 {
-    let side_run = capsule_run(layout.side.len());
-    let content = side_run.clamp(116.0, capsule_run(7));
+    // 预览框高度固定，不随侧栏项数变化（设置页锚点/网格位置保持稳定）。
+    let _ = layout;
+    let content = capsule_run(7);
     (bar_thickness() + 16.0 + crate::layout::tool_grid::SEL_TOP + content).max(188.0)
 }
 

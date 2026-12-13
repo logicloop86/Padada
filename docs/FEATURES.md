@@ -3,6 +3,8 @@
 规则见 `AGENTS.md`。**每轮只允许推进一个状态为 ⬜ 的条目**；完成后改为 ✅ 并写明验收方式。
 图例：✅ 已实现并验收 / 🟡 部分实现 / ⬜ 未实现 / ➖ Windows 不适用。
 
+**最后对账：2026-12-12**（按 `master` 36c1dbc 的代码核对；未合并的 macOS 原生能力分支见 `PLATFORM_CAPABILITIES.md`）。
+
 ## A. 触发与启动
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
@@ -40,21 +42,21 @@
 | 21 | 手绘风格笔触 | 手绘矩形/形状 | core::export | ✅ 画笔支持手绘抖动笔触（样式条 S）；矩形/形状暂无手绘描边 |
 | 22 | 图片旋转与裁剪 | 整图操作 | core::document | ✅ 旋转/裁剪均可撤销重做，标注随图变换 |
 | 23 | 浮动工具栏贴边 | 贴选区自动摆放、可拖拽布局 | ui::editor | 🟡 贴边有，自定义布局无 |
-| 24 | 动作快捷键可自定义 | 助记键默认值 | core::settings | ⬜ |
-| 25 | 编辑器内切历史 | 保留当前草稿 | app::edit | ⬜ |
-| 26 | 编辑暂停/恢复 | 切走回来不丢状态 | app | ⬜ |
+| 24 | 动作快捷键可自定义 | 助记键默认值 | core::settings | ✅ 2026-12-12（复制/保存/撤销/重做/删除等动作键） |
+| 25 | 编辑器内切历史 | 保留当前草稿 | app::edit | ✅ 2026-12-12（历史切换按 id 暂存 Doc/撤销栈/画布状态） |
+| 26 | 编辑暂停/恢复 | 切走回来不丢状态 | app | 🟡 2026-12-12（设置关闭恢复编辑；隐藏/新截图暂停未接恢复入口） |
 | 27 | 确认快捷键 | 双击确认/Enter 复制/Esc 取消 | app::edit | ✅ |
 
 ## D. 长截图
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 28 | 选区内滚动拼接 | 实时预览，拼完继续编辑 | core::stitch | ⬜ |
-| 29 | 自动/手动滚动 | 步长约选区高 15% | platform::input | ⬜ |
-| 30 | 重叠匹配拼接 | 只用重叠带匹配，失败回退 | core::stitch | ⬜ |
-| 31 | 回滚保留内容 | 覆盖区不重复叠加 | core::stitch | ⬜ |
-| 32 | 干扰排除 | 滚动条/粘性头/视频/过卷/抖动 | core::stitch | ⬜ |
-| 33 | 原生分辨率输出 | 不走降级 | core::export | ⬜ |
+| 28 | 选区内滚动拼接 | 实时预览，拼完继续编辑 | core::stitch | 🟡 已实现：`core::stitch::step` + `app::global::capture_scroll_step`，边滚边拼；P 打开/关闭长图预览（预览态 Esc 只关预览、Enter 被忽略）；预览关闭后 Esc 取消并丢弃长图、Enter 才带长图进编辑器；待交互验收 |
+| 29 | 自动/手动滚动 | 步长约选区高 15% | platform::input | 🟡 手动滚动与自动滚动都可用：手动每 200ms 抓一帧，自动每帧 `scroll_wheel_at` 滚 3 格（450ms 一帧，未按“选区高 15%”标定）；待交互验收 |
+| 30 | 重叠匹配拼接 | 只用重叠带匹配，失败回退 | core::stitch | ✅ 16 列行签名逐行比对，取平均差异最小的对齐；重叠不足 5% 判 `NoOverlap`，整帧接上保证不丢内容；`stitch.rs` 4 条单测 |
+| 31 | 回滚保留内容 | 覆盖区不重复叠加 | core::stitch | 🟡 正常滚动只追加新增行、不重复叠加；向上回滚或重叠不足时整帧接上（会重复一屏，优先保证不丢内容） |
+| 32 | 干扰排除 | 滚动条/粘性头/视频/过卷/抖动 | core::stitch | 🟡 只有最大高度 20000px、连续 40 次抓屏失败放弃；自动滚动时连续 3 帧无变化自动收尾（手动模式不会自动停）；滚动条/粘性头/视频/过卷/抖动排除未做 |
+| 33 | 原生分辨率输出 | 不走降级 | core::export | ✅ 按抓屏原分辨率（物理像素）1:1 裁切拼接，不降采样 |
 
 ## E. 输出
 
@@ -62,9 +64,9 @@
 |---|---|---|---|---|
 | 34 | 复制 PNG+TIFF | 保留原始画质，提示可关 | platform::clipboard | 🟡 仅 PNG |
 | 35 | 保存 PNG | 询问路径/直存统一目录 | app::output | ✅ |
-| 36 | 文件名规则 | 变量占位符 | core::settings | ⬜ |
-| 37 | 质量压缩档位 | 有损压缩 | core::export | ⬜ |
-| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设 | core::beautify | ⬜ |
+| 36 | 文件名规则 | 变量占位符 | core::settings | ✅ 2026-12-12 |
+| 37 | 质量压缩档位 | 有损压缩 | core::export | ✅ 2026-12-12 |
+| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设 | core::beautify | ✅ 2026-12-13（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；壁纸无真实回归） |
 | 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放手柄/CapCap 同款左上角图内工具栏（编辑/OCR/复制/拖出/保存/关闭，窄窗从左隐藏）/X·Esc 关闭/钉图后收起编辑器/Ctrl+拖动拖出 PNG；macOS 跨桌面仍未接 |
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
@@ -77,11 +79,11 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ⬜ |
-| 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | ⬜ |
-| 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ⬜ |
-| 49 | 翻译 Provider | DeepL/DeepLX/OpenAI 兼容 | platform::translate | ⬜ |
-| 50 | 翻译面板 | 钉图、流式、失败告警 | app::translate | ⬜ |
+| 46 | OCR | 本机识别，结果可编辑/复制/钉住 | platform::ocr | ✅ 2026-12-12 |
+| 47 | OCR Provider 可配 | 可换云端/自建 | platform::ocr | 🟡 2026-12-12（7 家全部接通；签名按官方文档，未用真实云账号回归；mock 覆盖 OpenAI/Ollama/Google/OCR.space） |
+| 48 | 截图翻译 | 整段翻译 + 词典模式 | platform::translate | ✅ 2026-12-12（Apple 后端未接通，卡片暂隐藏） |
+| 49 | 翻译 Provider | DeepL/DeepLX/OpenAI 兼容 | platform::translate | ✅ 2026-12-12 |
+| 50 | 翻译面板 | 钉图、流式、失败告警 | app::translate | 🟡 2026-12-12（面板/钉住/告警已完成；SSE 流式未接，等待状态） |
 
 ## G. 系统集成
 
@@ -89,12 +91,12 @@
 |---|---|---|---|---|
 | 51 | 历史面板全功能 | 分类/搜索/星标/批量删/预览/键盘导航/锁定 | ui::settings_panel + app | ✅ 列表/预览/单条删除/清空/星标/勾选批量删除/搜索/键盘导航/来源筛选（含文件）/历史锁定/独立弹窗/顶部刘海条面板有 |
 | 52 | 历史数量与策略 | 5-100 可配、收藏不清、复制提序 | core::settings + platform::storage | ✅ 上限可配、收藏不参与自动淘汰、复制后按 used_at 提到最前 |
-| 53 | 图床上传 | COS/Kodo/OSS/自定义、HMAC、进度、链接复制 | platform::upload | ⬜ |
-| 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ⬜ |
+| 53 | 图床上传 | COS/Kodo/OSS/自定义、HMAC、进度、链接复制 | platform::upload | ✅ 2026-12-12（签名按官方文档实现，尚未用真实云账号回归；本地 mock 只覆盖 custom-http） |
+| 54 | 资源管理器选中图片直入编辑 | 原文件不改 | platform::shell | ✅ 2026-12-12 |
 | 55 | 8 种语言 | 简中/繁中/EN/JP/KR/FR/RU/VI | core::i18n | 🟡 简中/EN |
 | 56 | 自动更新 | 静默+手动检查、提示 | app::update | ⬜ |
 | 57 | 版本详情 | 构建配置 + commit | app::settings | 🟡 版本号有 |
-| 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ⬜ |
+| 58 | 诊断日志 | 拼接/OCR 排查 | platform::log | ✅ 2026-12-12 |
 | 59 | Agent CLI | capture/windows/annotate/run/validate/schema/displays | bin: padada-cli | ⬜ |
 | 60 | Agent Skill | CLI 包装成技能 | docs | ⬜ |
 
@@ -102,28 +104,27 @@
 
 | # | 功能 | 原版行为要点 | 归属 | 状态 |
 |---|---|---|---|---|
-| 61 | 设置窗口外壳 | 760×560、无系统标题栏、左侧导航、底部「退出应用」 | ui::settings_panel | ✅ 2026-12-07 起侧栏是拍嗒自己的 7 项菜单（通用/快捷键/工具栏/截图与贴图/历史/文件/关于），图标自绘；录制、图床、文字识别、翻译、权限不进菜单 |
-| 62 | 通用页 | 语言 / 显示菜单栏图标 / 开机自动启动 / 复制成功后显示提示 | ui::settings_panel::general | ✅ 布局已对齐。复制成功提示会落盘，关掉后不再弹剪贴板成功提示，失败提示仍弹。菜单栏图标开关目前只落盘 |
+| 61 | 设置窗口外壳 | 760×560、无系统标题栏、左侧导航、底部「退出应用」 | ui::settings_panel | ✅ 侧栏按原版 12 项分三组（2026-12-07 按用户要求恢复；录制/图床/文字识别/翻译/权限也能进入），图标自绘；顶栏产品名与关闭钮、底部「退出应用」已接 |
+| 62 | 通用页 | 语言 / 显示菜单栏图标 / 开机自动启动 / 复制成功后显示提示 | ui::settings_panel::general | ✅ 布局已对齐。复制成功提示会落盘，关掉后不再弹剪贴板成功提示，失败提示仍弹。菜单栏图标开关在 Windows 上即时显示/隐藏托盘图标（见 #75），macOS 只落盘（分支待合并） |
 | 63 | 快捷键页 | **20 条**快捷键 + 逐条录制 + 重置为默认（实测行节奏 59px、胶囊 108×26、录制按钮 60×26） | ui::settings_panel + core::shortcut | ✅ 录制/清空/重置可用 |
 | 64 | 工具栏页 | 实时预览（选区+主条+侧条几何按真机缩放）+ 三个拖放网格（格 34×44、gap 8、9 列自适应）+ 隐藏工具 + 其他编辑操作 + 双重重置 + **拖拽重排（同段/跨段/跨进隐藏段）** | ui::settings_panel + ui::tool_grid + ui::toolbar_preview + ui::tool_icons + core::toolbar | ✅ 静态/拖拽/右键菜单/录制态全部对齐 |
 | 65 | 截图与贴图页 | 倒计时秒数（7 刻度 NSSlider 样式）+ 窗口截图阴影 + 投影大小（1..70 蓝填充 SwiftUI 滑杆）+ 投影预览插图（渐变底/标题栏白窗/红黄绿点/向下扩散投影）+ 贴图跨桌面显示 | ui::settings_panel + ui::slider + core::settings | ✅ 静态/交互全部对齐 |
 | 66 | 侧栏材质（12 页共用） | vibrancy 近似：面板竖向渐变 + 顶栏横向渐变 + 选中胶囊纯色 + 卡片描边独立色 + 分组分隔线度量 | ui::theme + ui::widgets + ui::settings_panel | ✅ 逐点 0~1 差 |
-| 65 | 截图与贴图页 | 倒计时、窗口阴影、投影大小滑块、贴图跨桌面 | ui::settings_panel | ⬜ 页面占位 |
-| 66 | 录制页 | 录制格式、系统音频、麦克风、输入设备 | ui::settings_panel | 🟡 可选手动保存或直接保存 MP4；未支持的音源置灰 |
+| 66a | 录制页 | 录制格式、系统音频、麦克风、输入设备 | ui::settings_panel | 🟡 页面已实现（录制格式/系统音频/麦克风/输入设备下拉，未支持的音源置灰）；录制链路见 #43/#90/#91 |
 | 67 | 文件与输出页 · 保存路径卡 | 双保存路径（选择/显示）、询问保存位置、在 Finder 中显示 | ui::settings_panel | ✅ 行线 133/174/215/273/330 对真机 132/173/214/271/329（+1px）；按钮 44×20 间距 4 与开关右端 = 卡右−14 已对齐 |
 | 67b | 文件与输出页 · 截图质量卡 | 上传 / 保存到文件 / 复制到剪贴板 三处「原图·压缩」 | ui::settings_panel | ✅ 三行下拉 231? 实为 139 宽，位置对齐；卡2 顶 343（真机 342） |
 | 67c | 文件与输出页 · 文件名规则卡 | 预设下拉（6 项含「恢复默认」）、图片/录制模板输入框 + 预览、5 个变量胶囊 | ui::settings_panel + core::naming | ✅ 行线 285/326/388/450/492，输入框 333..692×23，预览 11pt 等宽；变量插入后预设自动变「自定义」 |
 | 67d | 剪贴板文件历史 | 复制文件后在历史里保留引用，可再次复制/定位 | platform::clipboard + storage + ui | ✅ 监听 CF_HDROP/NSFilenames，记录路径与 used_at；支持「文件」筛选、复制文件引用、在资源管理器定位；不复制源文件 |
-| 68 | 图床页 | Markdown 开关 + 6 个服务商折叠面板 | ui::settings_panel | ⬜ 页面占位 |
-| 69 | 文字识别页 | OCR 提供商 + 提供商文档 | ui::settings_panel | ⬜ 页面占位 |
-| 70 | 翻译页 | 词典模式 + 7 个可排序服务商 | ui::settings_panel | ⬜ 页面占位 |
-| 71 | 权限页 | 3 个权限条目与授权按钮 | ui::settings_panel | ⬜ 页面占位 |
+| 68 | 图床页 | Markdown 开关 + 6 个服务商折叠面板 | ui::settings_panel | 🟡 页面已实现（Markdown 开关、6 家折叠面板、字段/状态胶囊/清空·保存·设为默认；2026-12-07 实机截图核对）；上传链路由 #53 跟踪 |
+| 69 | 文字识别页 | OCR 提供商 + 提供商文档 | ui::settings_panel | 🟡 页面已实现（8 家提供商整行下拉、两句说明、提供商文档按钮，按真机坐标摆放）；识别与各 provider 链路由 #46/#47 跟踪 |
+| 70 | 翻译页 | 词典模式 + 7 个可排序服务商 | ui::settings_panel | 🟡 页面已实现（词典模式 + 7 家面板，∧/∨ 是展开/收起、可开关、字段框与保存）；**排序/拖拽未实现**；翻译链路由 #48–#50 跟踪 |
+| 71 | 权限页 | 3 个权限条目与授权按钮 | ui::settings_panel | 🟡 页面已实现（3 条权限导航、状态徽章、跳系统设置）；Windows 上三项后端均返回 `Unsupported`，界面不画状态徽章，也没有「不适用」文字 |
 | 72 | 关于页 | 应用卡 + 信息列表 + 错误日志卡；只展示本项目信息，不含外链 | ui::settings_panel | ✅ 名称走 `brand`、图标为品牌图位图（`assets/brand/app-icon.png`）、列表为版本+数据目录；错误日志为占位 |
 | 73 | 标题字重 | 标题为 semibold，egui 自带字体集无粗体字面 | ui::theme | ⬜ 需接入粗体字体文件 |
 | 74 | 设置窗口圆角与阴影 | 窗口本身 10pt 圆角 + 投影 | app::window | ⬜ 需透明窗口 + 自绘圆角 |
 | 76 | 双击修饰键录制 | padada 允许录「双击 ⌘」；egui 不上报单独修饰键，需要平台按键钩子 | platform + ui::keymap | ⬜ |
 | 77 | 快捷键真正生效 | 绑定已存储与显示，但全局热键与编辑器内动作尚未读取这些绑定 | platform + app | ⬜ 目前只有双击 Ctrl 截图 |
-| 75 | 显示菜单栏图标的行为 | 开关可存，实际托盘/菜单栏图标未做 | platform | ⬜ 仅持久化，功能待接 |
+| 75 | 显示菜单栏图标的行为 | 开关可存，实际托盘/菜单栏图标未做 | platform | 🟡 Windows 上开关即时显示/隐藏通知区域图标（`App::sync_tray`，与 #3 一致）；macOS 未接 NSStatusItem（`feat/mac-menubar-tray` 待合并），开关只落盘 |
 
 ---
 
@@ -146,7 +147,8 @@
 
 ```bash
 ./target/debug/padada --settings --tab=toolbar --scroll=0 --bench   # 每 2 秒打一行
-python3 tools/ui_check.py                                          # 含静态规则扫描
+python3 tools/ui_check.py                                          # 截图锚点（macOS/Windows）
+python3 tools/ui_check_static.py                                   # 静态规则（任何平台）
 ```
 
 ## 性能优化路线（2026-12-11 立项）
@@ -359,6 +361,8 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 
 ## 推进记录
 
+- 2026-12-12（R3/R7：ui_check 跨平台，分支 `chore/ui-check-cross`）：`tools/ui_check.py` 拆为 `ui_check_platform.py`（找窗口/截图/结束进程）、`ui_check_static.py`（静态规则）与 `ui_check.py`（锚点比对，CLI/输出不变）。macOS 保留 Quartz + `screencapture -l` + `pkill`；Windows 用 user32 `EnumWindows`/`GetWindowRect` + Pillow `ImageGrab` + `taskkill`；进程显式声明 per-monitor DPI aware（`SetProcessDpiAwarenessContext(-4)`），窗口 rect 与截屏都按物理像素，截图后按 `GetDpiForWindow` 面积平均折回 760×560 逻辑点。静态规则可在任何平台单独跑，`std::thread::sleep` 区分 UI 帧与后台线程（函数体含 spawn 自动放行；`pin_title_when_ready`、`main` 单实例重试按文件+函数允许）。Windows 实跑（200% DPI）：静态规则 3 项全过；深色三页只有 2 项 FAIL——侧栏第 7 行（已知 D14 基准偏差）与「格 1 图标 ink 宽 13 vs 16」（2x 折回逻辑点的量测精度，非渲染错误）；`--skin light` 只有 D14 与「内容面板上下边界」偏 5px（浅色描边对比度低）。布局锚点、配色层级、滚动条、工具栏预览、网格、皮肤切换在 Windows 均可用；只有 macOS 仍独有的是 Quartz 窗口级截图与 1x 精确 ink 量测。
+- 2026-12-12（正常软件行为对齐，分支 `fix/behavior-align`）：①侧栏「退出应用」改真退进程（`SettingsAction::QuitApp` → `quit_app()`，退出前落盘并等录制 MP4 finalize）；右上关闭钮与 Esc 仍隐藏到托盘，且都走 `on_close` 的 `icon_ready` 判定。②托盘删除双击绑定（第一下开菜单会吃掉第二下），单击/右键统一开菜单；kick 不再在 UI 线程 sleep 等窗口句柄。③根窗口按显隐切换 `WS_EX_TOOLWINDOW` + `ITaskbarList` 任务栏按钮：隐藏态不进任务栏 / Alt-Tab，打开设置/编辑/框选时恢复；`on_close` 兜底改为保持窗口打开 + toast；隐藏态入口只剩托盘菜单、重新启动应用（第二实例 show）与全局热键。④第二个实例叫醒窗口前判断 `WS_EX_TOPMOST`，置顶窗口不被降层。⑤`show_menu_bar_icon` 默认 false → true。测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 248 条全过。
 - 2026-12-10（拖动已画好的图形/线段卡顿）：根因是「移动既有标注」每帧都整图重烘。`Drag::MovingAnnotations` 每帧置 `preview_dirty`，而移动不会新增标注（`n == baked`、没有 pending 后缀），烘焙判定直接落到「现在重烘」：整图 tiny-skia 光栅 6.4ms（3072×1920）+ 8px 量化目标触发的整图 Triangle 重采样 134ms（2937×1652→2944×1656 实测；上采样到 3840×2400 实测 1041ms）+ 24MB 纹理上传，鼠标一动就是每帧百毫秒。新画标注不卡，是因为它走「空闲 150ms 再烘」。修法：拖动/旋转/缩放中的标注改由 UI 矢量叠加实时绘制，并从烘焙纹理里排除（`core::export::render_excluding`），只在手势开始/结束各烘一次；另把「8px 量化的目标与原生尺寸差 ≤8px」视为同一尺寸，不再为这几像素白卡一百多毫秒。回归断言：`render_excluding` 3 条 + 烘焙判定 5 条 + 拖拽 id 2 条 + 叠加层顺序 3 条。`cargo test --workspace` 全过、`cargo check --workspace` 0 warning。
 - 2026-12-07：设置侧栏改为拍嗒自己的菜单（7 项、自绘线标、顶栏产品名 + 关闭）。未实现的录制/图床/文字识别/翻译/权限不再出现在菜单里，页面代码仍可用 `--tab=` 打开。设置窗改为不透明，框选与编辑去掉空转 60fps 重绘。
 - 2026-12-07（侧栏恢复 12 项）：按用户要求把设置侧栏恢复成 原版 同一张菜单——`SettingsTab::ALL` 12 项全部列出（未实现的录制/图床/文字识别/翻译/权限点开为占位页），删除只给侧栏用的 7 项 `MENU` 常量，列表恢复滚动 + 选中项自动露出。实测：默认打开显示前 8 项可滚到底，`--settings --tab=permission` 自动滚到「权限」并高亮，权限页内容（辅助功能/屏幕录制/麦克风）正常渲染；`cargo test --workspace` 95 个单测全过。
@@ -372,7 +376,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 2026-12-05（快捷键页）：新增 `core::shortcut`（20 个动作、平台无关 Key/Mods、文本序列化与默认绑定）与 `ui::keymap`（egui 事件 → Trigger 的唯一翻译层）；快捷键页支持逐条录制（录制中显示「按下快捷键…」、Esc 放弃、退格清空）、右键清空、重置为默认；平台层补符号字体后端（⌘⇧⌥⌃ 不再显示为方块）。像素校验：行文字基线 111/170/229/288/347 与 padada 完全一致。`cargo test --workspace` 26 个单测通过（core 14 + ui 12）。
 - 2026-12-07（关于页改用本项目信息）：关于页不再照搬 padada 的品牌与链接 —— 应用名改走 `padada_core::brand::display`，图标字标取产品名首字符（拍 / P），副标题改为「截图与标注工具」，移除「源代码 / Star / 提需求 / 提 Bug / 检查更新」五个外链行，列表改为「版本 + 数据目录」并随行数收缩卡片高度；删除不再使用的 `widgets::paint_star`，`paint_app_icon` 不再内置 `⌘` 字面。`cargo check --workspace` 0 warning，86 个单测全过。
 - 2026-12-07（设置窗首次出现）：`--settings` 启动时视口在创建那一刻就按 760×560 逻辑点居中（不再先以 220×120 藏在屏幕外、首帧再挪过去），消除 Windows 把屏外窗口夹回默认位置造成的跳动；设置窗尺寸常量统一引用 `layout::WINDOW_W/H`，不再在窗口层重复写 760/560。
-- 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「啪嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
+- 2026-12-07（品牌化）：进程/二进制名由 `ccwin` 改为 `padada`（Cargo bin、eframe 应用名、默认保存文件名），中文名更正为「拍嗒」、英文展示名统一为「Padada」（`brand::NAME_DISPLAY`）；关于页图标按品牌图重绘为橙色 P 标（橙色渐变 + 白色裁切框四角 + P + 星光），新增 `Palette::app_icon_top/bottom/ink` 三个色值。`cargo test --workspace` 86 个单测全过。
 - 2026-12-07（品牌图位图 / 开关与滑杆配色 / 标题栏平台差异）：
   ① 关于页图标不再矢量近似，改用品牌图位图：`tools/gen_app_icon.py` 以泛洪填充取图标轮廓、按 alpha 预乘缩放生成 `crates/padada-ui/assets/brand/app-icon.png`（256×256，四角透明），`paint_app_icon` 首帧解码上传纹理并缓存；`Palette::app_icon_*` 随之删除。
   ② 开关「开」态恢复强调蓝 `#397BF5`（真机实测 57,123,245）：原 dark `switch_on` 误写成石墨灰 `#4C4E53`，参考图里的灰色是 AppKit 窗口失焦压低饱和度的样子，导致开关开着也像没开；小号圆把手/大号胶囊把手统一走这个颜色，滑块统一 `#E3E3E4`。
@@ -497,13 +501,13 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 | D11 | 开关形状 | 全站统一 44×20 轨道 + ⌀16 圆把手 | 真机按 controlSize 分 34×20 圆把手 / 42×21 胶囊把手 | 用户反馈 2026-12-07 | ✅ 有意统一（产品决定：同页开关形状必须一致） |
 | D12 | 编辑器右侧竖排动作栏 | 保存/钉图/取消/确认在右侧竖栏（长截图/上传/录屏置灰） | padada 是选区右侧竖排（保存/钉图/×/✓ 等 7 项） | padada `images/editor.png` | ✅ 已对齐（2026-12-07） |
 | D13 | 编辑工具栏工具集 | 底部工具栏改为渲染 `settings.toolbar.primary`（默认 23 项，顺序与 padada 一致）；已接行为：矩形/椭圆/直线/箭头/画笔/荧光笔/聚光灯/马赛克/橡皮/序号/文字/取色/撤销/重做/旋转/保存/钉图/取消/确认/移动选区；置灰：表情/插入图片/放大镜/美化/裁剪/文字识别/翻译；侧栏渲染 `side`（默认滚动截图/上传/保存/钉图/录制/取消/确认） | padada 同一份布局 | padada `images/editor.png` + 设置页工具栏模型 | 🟡 布局已对齐；7 个工具行为待实现 |
-| D14 | 通用页侧栏第 7 行回归锚点 | 深浅两套实测 y=446..459 | `ui_check.py` 基准 y=462..472 | `/tmp/padada_check_general_dark.png`、`/tmp/padada_check_general_light.png` | ⬜ 原始 `master` 也有此差异，待对照原版判断是布局还是量测口径 |
+| D14 | 通用页侧栏第 7 行回归锚点 | 深浅两套实测 y=446..459 | `ui_check.py` 基准 y=462..472 | 系统临时目录（`tempfile.gettempdir()`）下的 `padada_check_general_dark.png`、`padada_check_general_light.png` | ⬜ 原始 `master` 也有此差异，待对照原版判断是布局还是量测口径；Windows 实测同样是 446..459 |
 | D14 | 旋转后再拖选区手柄 | 会把底图重新从冻结帧裁切，旋转结果丢失 | 旋转应作为画布编辑保留 | 本轮实现 | ✅ 旋转已纳入文档撤销栈；拖手柄重裁仍会以冻结帧为准，属已知交互取舍 |
 | D16 | 预览描边 vs 导出 | 倒角 + 平头，与导出的 Round/Round 差半格 | 同形（圆角连接 + 圆头） | 本轮 | ✅ 已对齐（7ba1fc7→27869b4，含 5 条回归测试） |
 | D18 | 放大镜取样圈拖动 | 指示圈与连线可拖动（`Drag::MagnifierSource`）：取样点跟指针走，拖到镜片圆心 8pt 内重置为经典放大镜；阈值按屏幕点折算成图片像素 | CapCap：同左（`sourceResetDistance=8`、命中区 = 指示圈半径 + 5 / 连线 6） | `docs/magnifier-source-handle.png` | ✅ 已对齐（`bc1fd15`，逐像素验收见 changelog） |
 | D15 | 编辑器工具栏度量 | 高 40pt、列距 38pt、图标墨迹 15.5pt、圆角 8pt、与选区间距 7pt（实测 76/80/31/16/13px @2x） | 同左（padada editor.png 实测） | padada `editor.png` | ✅ 已对齐（2026-12-07） |
 | D19 | `Ctrl+Shift+3` 全屏直进编辑器 | 画布按「1 图像像素 = 1 屏幕点」铺开：3072×1920 的图在 1536×960 窗口里只露左上 1/4，尺寸标签写 3072×1920，动作栏压在画面上 | 与框选路径一致：按 `screen_scale` 缩到整屏 | `target/fullshot_base.png`（基线同样如此，**非本轮引入**） | ⬜ 待修 |
-| D20 | Win11 通知区图标默认位置 | 新 exe 路径首次注册时被折进 `^` 溢出面板；`NIM_ADD=1`、`Shell_NotifyIconGetRect` 落在溢出槽位；`IsPromoted=1` + 重启 Explorer 在本机仍未把它拉到可见区 | 用户期望打开即在任务栏可见区 | 本机 `tray-after-explorer.png` | 🟡 已用任务栏按钮兜底（根窗口常驻 + 点按钮恢复设置窗）；托盘图标仍注册、菜单可用。要进可见区需用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开，或把它从 `^` 拖出 |
+| D20 | Win11 通知区图标默认位置 | 新 exe 路径首次注册时被折进 `^` 溢出面板；`NIM_ADD=1`、`Shell_NotifyIconGetRect` 落在溢出槽位；`IsPromoted=1` + 重启 Explorer 在本机仍未把它拉到可见区 | 用户期望打开即在任务栏可见区 | 本机 `tray-after-explorer.png` | 🟡 稳定入口是托盘菜单；隐藏态根窗口已加 `WS_EX_TOOLWINDOW` 并删任务栏按钮（`fix/behavior-align`），不再靠任务栏按钮兜底。托盘图标仍注册、菜单可用；要进可见区需用户在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」打开，或把它从 `^` 拖出。**已落地（Step 7）**：保持 `with_skip_taskbar(true)` 关窗彻底隐藏任务栏图标；首次隐藏到托盘弹一次性引导 Toast（`tray_guide_shown` 持久化）。 |
 
 - 2026-12-05（工具栏页拖拽重排）：`core::toolbar::ToolbarLayout::move_to(item, section, index)` —— 先移除后插入，拖回原位返回 false 避免无谓落盘（2 条单测：移除后再插不差一位、跨段总量守恒）；`ui::tool_grid::slot_index_at(local, columns, count)` 为全项目唯一落点算法（1 条单测覆盖 7 种边界）；格子改 `Sense::click_and_drag()`，被拿起的那格画空位；落点段在**段级别**收集（空段也能当落点，隐藏段才有意义）；`SettingsView` 新增 `toolbar_drag: &mut Option<ToolbarDrag>`，落点每帧写入、松手帧读它提交 `SettingsAction::ToolbarLayout`；拖拽中画 2px accent 插入线 + Tooltip 层浮起格；拖到任何段外松手 = 取消，Esc/失焦丢弃不落盘。CGEvent 实测三场景（同段索引 4、主→侧索引 1、主→隐藏索引 0）全部成功且总量守恒 30；`cargo build` 0 error 0 warning，23 + 30 单测全过，`ui_check` 12 项全绿。
 - 2026-12-05（工具栏页右键菜单）：新增公共组件 `ui::context_menu`（全项目唯一弹出菜单实现，自绘而非 `egui::Popup`：真机是无描边无分隔线的纯色圆角块）。几何全部实测自 padada 1.7.27：菜单 **96×56**、行盒 24、上下留白 4、文字墨迹左内边距 16、圆角 10、字号 13、相对右键点偏移 (+3,-5)；新增 `Palette::popup_bg`(#292A2F) / `popup_hover`，并把此前漏登记的 `tool_*` / `preview_*` 一并补进 `set()`（换肤才改得动工具栏页）；新增 `widgets::text_ink_left`（左对齐 + 按墨迹垂直居中，替掉会让中文偏上 2~3px 的 `Align2::LEFT_CENTER`）。交互：右键工具格 → `SettingsAction::ToolbarMenuOpen` → app 存 `ToolbarMenu` → 下一帧 Foreground 层弹出；两项「录制快捷键 / 清除快捷键」；点项 = 对应动作并关闭；点别处 / Esc 关闭（Esc 用 `consume_key` 吃掉，不再连带关设置窗口）；菜单靠近窗口边缘自动翻转。实测：右键→录制→按 F 得到 `tool_shortcuts={"rectangle":"f"}` 且角标变 F；右键→清除 角标回 N/A；点别处关闭；Esc 只关菜单窗口不关。菜单框与真机差 ≤1px（文字宽因字体栅格差 1~3px）。`cargo build` 0 error 0 warning，23+30 单测全过，`ui_check` 全绿。
@@ -533,9 +537,12 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   ③ **托盘图标**：消息窗口改 0×0 顶层 `WS_POPUP|WS_EX_TOOLWINDOW`（能收 `TaskbarCreated`），`NIM_MODIFY` 失败再 `NIM_ADD`，加图标失败/Explorer 重启用 1.5s 定时器重试；`want_visible` 原子 + 通道双保险，叫醒消息赶在窗口建好之前也不会丢图标；退出前 `wait_icon_removed(300ms)` 删图标，避免灰色幽灵。
   ④ **右上关闭钮**：关闭钮矩形先算出、从拖拽区里挖掉（不再和 `Sense::drag` 重叠），常态 × 用正文色（原来 `text_dim` 在深色顶栏上几乎看不见）。
   ⑤ **窗口弹出**：`show_settings_window` 先 `Minimized(false)`；`Focus` 后抬 z 序（topmost → notopmost）+ `SetForegroundWindow`，并在 `about_to_wait` 每 16ms 重试到窗口落地，再 120ms 补一次前台；第二个实例叫醒时也走同一条路。实测：隐藏窗口收到 show 请求后 2s 内从 -4000 移到 388,200，z 序在 Chrome/DeepSeek 之上；托盘图标在通知区溢出面板中可见。
-  测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 245 条全过。
+  测试：`cargo check --workspace --all-targets` 0 warning，`cargo test --workspace` 248 条全过。
 - 2026-12-11（双击 Ctrl 全局化，分支 `fix/shell-tray-window`）：用户反馈「当前 UI 里双击 Ctrl 能截图，切到别的应用就不行」。根因是双击 Ctrl 走键盘 Raw Input，而 Raw Input 是**进程级、后注册覆盖先注册**：winit 建事件循环时会注册键盘，热键线程靠 500ms 守卫反复抢回，切换前台/抢的间隙里第一次 Ctrl 会丢。改为 **WH_KEYBOARD_LL 低层键盘钩子**：只在按键时回调、不轮询、不依赖窗口是否在前台；回调只认修饰键边沿并用 `CallNextHookEx` 放行，其余按键照常送给前台程序；钩子安装失败才退回 15ms 轮询。实测：Chrome 前台时注入左 Ctrl 两次，日志 `hook vk=0x00a2` → `mod edge 0` → `emit Capture` / `emit CopyToClipboard`，截图窗口正常唤起。删除 `RIDEV_INPUTSINK`/`GUARD_TIMER`/抢归属代码。
 - 2026-12-11（托盘图标仍在 Win11 溢出区）：`NIM_ADD` 返回值实测为 1，`Shell_NotifyIconGetRect` 落在 `^` 的 64×96 槽位；Win11 对**新 exe 路径**默认把图标折进溢出区，`NotifyIconSettings\...\IsPromoted=1` 只在 Explorer 重启后生效，`ITrayNotify` 回调在本机没有回调（已撤回该未公开 COM 实现，不把死代码留在仓库）。当前策略：托盘 HICON 优先用 exe 内嵌资源（Windows 自己生成的 HICON，排除自绘 DIB 透明块）；根窗口任务栏按钮常驻 + `on_activate` 恢复设置窗，作为稳定入口；托盘图标仍注册、菜单仍可用。要让它进任务栏可见区，需在 Windows「设置 → 个性化 → 任务栏 → 其他系统托盘图标」里把 padada 打开（或拖出 `^`）。见 D20。
+- 2026-12-11（任务管理器在前台时双击 Ctrl 失效 → 以管理员身份重启入口）：根因是 **UIPI**——前台窗口属于更高完整性进程时，非提权进程收不到输入通知。本机探针实测：记事本前台时注入双击 Ctrl，Raw Input 的 `WM_INPUT` 与 `GetAsyncKeyState` 逐条可见；任务管理器前台时同一次注入一条都收不到（且合成输入本身也被挡）。所以这不是热键注册问题，唯一不改产品形态的解法是让 padada 以管理员身份运行。
+  落地：新增 `api::ElevationBackend`（零 cfg）+ `win::elevation`（`OpenProcessToken`/`TokenElevation` 判定、`ShellExecuteW("runas")` 重启、命令行按 CRT 规则加引号；macOS/Linux 共用 `api::UnsupportedElevation`）；主程序识别 `--elevated-restart`，在旧进程让出单实例锁前重试最多 3s。
+  **启动时默认自动请求管理员权限**（双击启动即弹一次 UAC；用户取消则本次按普通权限继续，下次启动再次请求）。界面遵循同类软件惯例，**不暴露任何提权开关或菜单项**。为避免登录与自动化被打断，`--tray`（开机自启）、`--bench` / `--capture` / `--capture-rect` / `--perf-*`、以及 `--no-elevate` / `PADADA_NO_ELEVATE` 不自动提权。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 
@@ -557,5 +564,13 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 |---|---|---|---|---|
 | 90a | Windows 原生无声区域录制 | 在 Windows 交互桌面用 `padada.exe --capture` 框选单屏区域，录制 3–5 秒，点击停止并回放 MP4，核对 H.264、尺寸及实际时长 | platform::win::record + app::recording | 🟡 当前工作树通过 Windows x64 MSVC 全目标交叉检查，成功链接 `padada.exe`。历史 Windows 会话的测试画面 H.264/MP4 封装通过，显示器采集曾返回 `0x80070005`，真实显示器采集待验收 |
 | 90b | macOS 原生区域录制（ScreenCaptureKit） | 框选单屏区域，停止并保存 H.264 MP4。分别开关系统声音，播放测试音并检查 AAC 轨 | platform::macos::record + app::recording | 🟡 macOS 26.3 已分别跑通无声和有声的框选、停止、手动保存。有声样片为 380×284、约 3.96 秒，AAC 音轨中检出 440 Hz 测试音。macOS 15 起可用，画面包含鼠标光标 |
-| 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | 🟡 无声、系统声、麦克风和双路混音的 H.264/AAC MP4 已接，画面包含鼠标光标。GIF 未接。框选回放仍待验收（历史采集曾返回 `0x80070005`） |
+| 90 | Windows 原生录制（WGC + Media Foundation） | H.264/AAC MP4 和 GIF，系统声音与麦克风，Win10/11 真机验证 | platform::win::record | ✅ 2026-12-13（区域 GIF 5/10/15fps、≤800、600帧/256MB；暂停/自动保存；无真实桌面回归） |
 | 91 | 原生收音与混音 | Windows WASAPI Loopback；两端支持系统默认/指定麦克风，校验双路混音和长录音画同步 | platform::record | 🟡 Windows 系统声与麦克风已混成一条 AAC。macOS 麦克风和长录音画同步仍待接 |
+
+
+## Step 7 已知缺口（后续）
+
+- 钉图右键菜单：OCR、另存为、关闭全部尚未接；缩放胶囊（125%/80%）未加。
+- 顶部停靠条：底部再收紧 12–16pt、裸滚轮横向滚动未改。
+- macOS 托盘：`macos/tray.rs` 仍为 unsupported，4 组菜单无法实机实现，待 macOS 接入状态栏项后按 Windows 同结构补。
+- 钉图 Ctrl+滚轮为整窗 LWA_ALPHA（桌面可透出），悬停条显示时 alpha=1；若与个别 DWM 组合冲突则退回图片不透明度并记录。

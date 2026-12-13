@@ -7,13 +7,15 @@ use padada_platform::monitors;
 use super::{Drag, Mode};
 
 const HIDDEN_POS: f32 = -4000.0;
-/// 设置窗口固定尺寸：与真机实测一致（`layout::WINDOW_W/H`，760×560，不可缩放）。
-/// 界面按这个尺寸做逐像素对齐，因此不提供缩放，避免布局漂移。
+/// 设置窗口默认尺寸与最小尺寸（规范 Q2：880×640，最小 780×560，可缩放）。
 const SETTINGS_SIZE: (f32, f32) = (padada_ui::layout::WINDOW_W, padada_ui::layout::WINDOW_H);
 
 impl super::App {
     pub(crate) fn show_recording_window(&self, ctx: &Context) {
-        let [w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
+        let [mut w, h] = padada_ui::layout::recording::STOP_WINDOW_SIZE;
+        if self.gif.is_some() {
+            w = w.max(570.0);
+        }
         let display = self.screen_bounds;
         let rect = Rect::new(
             display.x + (display.w - w) / 2.0,
@@ -25,8 +27,14 @@ impl super::App {
         ctx.send_viewport_cmd(ViewportCommand::Title(
             padada_ui::recording::title(self.settings.lang).into(),
         ));
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
-        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
+        // 调试：仅在 dev 构建且 PADADA_DEBUG_RECORD_BAR_VISIBLE 严格等于 "1" 时
+        // 允许截屏拍控制条；release 永远开启内容保护。
+        let debug_visible = cfg!(debug_assertions)
+            && std::env::var("PADADA_DEBUG_RECORD_BAR_VISIBLE").ok().as_deref() == Some("1");
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!debug_visible));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
@@ -53,8 +61,10 @@ impl super::App {
     pub(crate) fn fill_screen(&self, ctx: &Context, bounds: Rect) {
         self.debug_log(&format!("fill_screen {:?}", bounds));
         let (x, y, w, h) = viewport_points(bounds, self.screen_scale, ctx.pixels_per_point());
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         self.reset_recording_window(ctx);
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
         ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(w, h)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
@@ -95,18 +105,59 @@ impl super::App {
         self.fill_screen(ctx, self.screen_bounds);
     }
 
-    /// 回到隐藏态：挪到屏幕外并清空所有临时状态。
+    /// 回到隐藏态：真正 `Visible(false)` 并挪到屏幕外，再清空所有临时状态。
     ///
-    /// 注意不能用 `Visible(false)`：Windows 下窗口不可见后，这扇窗的重绘回调会停。
-    /// 热键和剪贴板改由自己的消息循环叫醒事件循环，但窗口本身仍要留着。
+    /// 隐藏后 Windows 不再给这扇窗派发 `RedrawRequested`；shell 的
+    /// `show_root_for_redraw` 会在下一次热键/定时唤醒、请求重绘之前先把根窗恢复
+    /// 可见（此时仍在屏幕外），所以双击 Ctrl 与剪贴板唤醒仍能进入下一帧。
+    /// 从编辑器打开设置后关闭设置：恢复全屏编辑器与草稿。
+    pub(crate) fn resume_edit_after_settings(&mut self, ctx: &Context) -> bool {
+        if !self.resume_edit_after_settings {
+            return false;
+        }
+        self.resume_edit_after_settings = false;
+        if self.doc.is_some() {
+            self.mode = Mode::Edit;
+            self.fill_screen(ctx, self.screen_bounds);
+            self.rebuild_preview(ctx);
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn go_hidden(&mut self, ctx: &Context) {
+        self.flush_beautify_persist();
+        // 退出编辑会丢掉当前文档，OCR 结果面板不再有效；钉住的文字是独立窗口，保留。
+        self.translate_panel = None;
+        self.translate_panel_rect = None;
+        self.translate_panel_pos = None;
+        self.ocr_panel = None;
+        self.ocr_panel_rect = None;
+        self.ocr_panel_pos = None;
         // 录制中退出编辑：先把录制收尾（后台线程保存），再隐藏窗口。
         if self.recorder.is_some() {
             self.stop_recording(ctx);
         }
         self.reset_recording_window(ctx);
         self.move_window_offscreen(ctx);
+        // 真正隐藏，而不是只挪到屏幕外：残留的全屏 overlay 在某些 DWM/DPI
+        // 组合下会被合成器继续拉伸显示，桌面看起来像蒙了一层模糊的旧截图。
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        self.debug_log("root hide: offscreen + Visible(false)");
+        // shell 会在下一次重绘前把仍在屏幕外的根窗恢复可见；这次 activate
+        // 不是用户打开设置，1 秒内不要弹设置窗，否则截图结束会闪一下。
+        self.suppress_activate_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
         self.mode = Mode::Hidden;
+        // Q6/D20：首次隐藏到托盘时提示一次入口（持久化 tray_guide_shown）。
+        if self.tray.icon_ready() && !self.settings.tray_guide_shown {
+            self.settings.tray_guide_shown = true;
+            self.persist_settings();
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "拍嗒已在后台运行：双击 Ctrl 截图；托盘图标若在右下角「^」内，可拖出固定",
+                "Padada is running in the background: double-tap Ctrl to capture. If the tray icon is under \"^\", drag it out to pin it",
+            ));
+        }
         self.reset_canvas_pan();
         self.selection = None;
         self.selection_is_window = false;
@@ -139,6 +190,8 @@ impl super::App {
 
     pub(crate) fn move_window_offscreen(&self, ctx: &Context) {
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(0.0, 0.0)));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(2.0, 2.0)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(HIDDEN_POS, HIDDEN_POS)));
     }
@@ -146,6 +199,10 @@ impl super::App {
     /// 以常规窗口打开设置界面（居中、可缩放、带边框）。
     pub(crate) fn show_settings_window(&mut self, ctx: &Context) {
         self.debug_log("show_settings_window");
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+        if self.mode == Mode::Edit && self.doc.is_some() {
+            self.resume_edit_after_settings = true;
+        }
         self.mode = Mode::Settings;
         self.load_history();
         // 缩略图**不在这里预载**：61 条历史要占 30MB 级纹理，打开「通用」页用不到。
@@ -168,11 +225,26 @@ impl super::App {
         );
         let (x, y, vw, vh) = viewport_points(rect, scale, ctx.pixels_per_point());
 
+        // 重开设置窗 = 回到已保存值：清掉翻译页跨帧草稿。
+        let draft_ids: Vec<egui::Id> = padada_core::translate::providers()
+            .iter()
+            .map(|p| egui::Id::unique(("tr-draft", p.id)))
+            .collect();
+        ctx.data_mut(|d| {
+            for id in draft_ids {
+                d.remove_temp::<padada_core::translate::ProviderForm>(id);
+            }
+        });
+
         // padada 设置窗口没有系统标题栏，顶栏由界面自绘
         self.reset_recording_window(ctx);
         // 从托盘/任务栏回来时窗口可能还是最小化状态，先还原再定位。
         ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(ViewportCommand::Resizable(false));
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(
+            padada_ui::layout::WINDOW_MIN_W,
+            padada_ui::layout::WINDOW_MIN_H,
+        )));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(vw, vh)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(x, y)));
@@ -185,7 +257,7 @@ impl super::App {
 /// 物理像素 = 逻辑点 × `monitor_scale`。
 /// egui 再乘一次当前窗口的 `pixels_per_point`，所以这里先除掉它。
 /// 两者相等时倍数是 1，和「原样透传逻辑点」相同。
-fn viewport_points(
+pub(crate) fn viewport_points(
     logical: Rect,
     monitor_scale: f32,
     pixels_per_point: f32,

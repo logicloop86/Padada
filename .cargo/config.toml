@@ -1,0 +1,4 @@
+# 绿色包要求：静态链接 MSVC CRT，避免全新 Windows 缺少 VCRUNTIME140.dll。
+# api-ms-win-crt-* 仍是系统 UCRT 转发器，Win10/11 自带。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -16,6 +16,17 @@ pub enum Mode {
     Settings,
 }
 
+/// 长截图抓屏的分段状态：状态窗压住选区时，把「移开 → 抓屏 → 移回」拆到帧间，
+/// 不在 UI 线程上 sleep（铁律六·32）。90ms / 30ms 只是给合成器留的落地时间。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollShotPhase {
+    Idle,
+    /// 状态窗已移出屏幕，等到 `resume_at` 再抓屏。
+    MovedAway { resume_at: std::time::Instant },
+    /// 已抓完并把状态窗移回，等到 `resume_at` 才允许开始下一轮。
+    Restored { resume_at: std::time::Instant },
+}
+
 /// 滚动截图的运行态。
 pub struct ScrollCapture {
     pub stitched: image::RgbaImage,
@@ -38,6 +49,8 @@ pub struct ScrollCapture {
     pub scroll_pt: egui::Pos2,
     /// 最后一次“画面确实变了”的时间：手动模式下用它判断用户是否还在滚。
     pub last_change: std::time::Instant,
+    /// 抓屏的分段状态（见 [`ScrollShotPhase`]）。
+    pub shot_phase: ScrollShotPhase,
 }
 
 /// 当前正在进行的指针拖拽。一个字段记录所有拖拽类型，避免到处散落布尔开关。
@@ -58,6 +71,11 @@ pub enum Drag {
         original: Rect,
     },
     ResizingSelection {
+        handle: usize,
+        original: Rect,
+    },
+    /// 编辑态未选中标注时，拖选区 8 手柄微调范围；松手裁进文档撤销栈。
+    ResizingFrame {
         handle: usize,
         original: Rect,
     },
@@ -102,6 +120,8 @@ pub enum Drag {
         start_angle: f32,
         start_rotation: f32,
     },
+    /// 拖直线/箭头端点手柄。
+    ResizingLineEndpoint { id: u64, endpoint: usize },
     /// 拖箭头/直线的中点手柄，弯曲。
     BendingArrow {
         id: u64,

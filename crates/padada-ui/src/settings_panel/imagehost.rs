@@ -26,18 +26,6 @@ fn ih_stamp(clock: &str, text: impl AsRef<str>) -> String {
     format!("{} {}", padada_core::imagehost::log_stamp_of(clock), text.as_ref())
 }
 
-/// 名称和开关之间的展开/收起箭头。朝上表示当前已展开、再点收起。
-fn ih_chevron(ui: &mut Ui, toggle: Rect, expanded: bool, key: &str, hint: &str) -> (Rect, bool) {
-    use crate::layout::imagehost as L;
-    let center = pos2(
-        toggle.min.x - L::CHEVRON_GAP - widgets::CHEVRON_HIT / 2.0,
-        toggle.center().y,
-    );
-    let rect = Rect::from_center_size(center, vec2(widgets::CHEVRON_HIT, widgets::CHEVRON_HIT));
-    let clicked = widgets::chevron_hit(ui, center, expanded, key, hint);
-    (rect, clicked)
-}
-
 fn ih_fold_hint(lang: padada_core::i18n::Lang, expanded: bool) -> &'static str {
     if expanded {
         tr(lang, "点击收起", "Click to collapse")
@@ -71,7 +59,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     let lang = view.settings.lang;
     let clock = view.clock.to_owned();
     let full_w = ui.available_width();
-    let card_w = full_w - L::CARD_TRIM;
+    let card_w = crate::layout::grid::card_width(full_w);
 
     // ---- 行 1：复制为 Markdown 链接（标题 + 三行说明 + 开关） ----
     let md_on = view.settings.imagehost.markdown_link;
@@ -81,7 +69,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     );
     let rect = Rect::from_min_size(slot.min, vec2(card_w, L::MARKDOWN_H));
     let p = ui.painter().clone();
-    widgets::paint_card(&p, rect, 10);
+    widgets::paint_card(&p, rect, crate::layout::grid::RADIUS_LG);
     widgets::text_ink_left(
         &p,
         Rect::from_min_max(
@@ -89,7 +77,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             pos2(rect.max.x - 64.0, rect.min.y + L::MD_TITLE_DY + 10.0),
         ),
         tr(lang, "复制为 Markdown 链接", "Copy as Markdown link"),
-        theme::text_link_medium(),
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
@@ -97,12 +85,12 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
     // （真机是 SwiftUI 自动换行，宽度一变换行点就变；这里窗口宽度固定 760）。
     let subs = match lang {
         padada_core::i18n::Lang::Zh => [
-            "开启后上传完成自动复制 Markdown 图片格式 ([![链接])，关闭则复制",
+            "开启后上传完成自动复制 Markdown 图片格式 ![链接](图片地址)，关闭则复制",
             "普通 URL。历史面板中，点击云图片按此设置复制，也可用悬浮按钮选",
             "择 MD 或普通链接",
         ],
         padada_core::i18n::Lang::En => [
-            "When on, an upload copies a Markdown image ([![link]); when off it",
+            "When on, an upload copies a Markdown image ![alt](url); when off it",
             "copies the plain URL. In the history panel, clicking a cloud image",
             "uses this setting; the floating button also lets you pick MD or URL.",
         ],
@@ -115,7 +103,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 pos2(rect.max.x - L::PAD_X, rect.min.y + L::MD_SUB_DY[i] + 8.0),
             ),
             line,
-            theme::text_note(),
+            theme::text_caption(),
             theme::text_desc(),
             f32::INFINITY,
         );
@@ -130,7 +118,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         vec2(TOGGLE_W, TOGGLE_H),
     );
     let t = ui.ctx().animate_bool(resp.id, md_on);
-    widgets::paint_toggle(&p, trect, t);
+    widgets::paint_toggle_ex(&p, trect, t, ui.is_enabled(), resp.hovered(), resp.has_focus());
     if resp.clicked() {
         view.settings.imagehost.markdown_link = !md_on;
         actions.push(SettingsAction::ImageHostSaved);
@@ -143,38 +131,43 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             let (slot, _) = ui.allocate_exact_size(vec2(full_w, L::ROW_H), Sense::hover());
             let r = Rect::from_min_size(slot.min, vec2(card_w, L::ROW_H));
             let p = ui.painter().clone();
-            widgets::paint_card(&p, r, 10);
+            widgets::paint_card(&p, r, crate::layout::grid::RADIUS_LG);
             let tog = Rect::from_center_size(
                 pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + L::ROW_TOGGLE_DY),
                 vec2(TOGGLE_W, TOGGLE_H),
             );
             // 标题和箭头展开；开关只改启用。箭头朝下，悬停写「点击展开」。
             let hint = ih_fold_hint(lang, false);
-            let (chev, chev_clicked) = ih_chevron(ui, tog, false, prov.id(), hint);
-            widgets::text_ink_left(
-                &p,
-                Rect::from_min_max(
+            let chev = widgets::chevron_center(tog);
+            let geom = widgets::FoldGeometry {
+                header: r,
+                title: Rect::from_min_max(
                     pos2(r.min.x + L::PAD_X, r.min.y + L::ROW_TITLE_DY - 10.0),
-                    pos2(chev.min.x - L::CHEVRON_GAP, r.min.y + L::ROW_TITLE_DY + 10.0),
+                    pos2(chev.x - 16.0, r.min.y + L::ROW_TITLE_DY + 10.0),
                 ),
-                prov.title(lang),
-                theme::text_link_medium(),
-                theme::text(),
-                f32::INFINITY,
-            );
-            let head = Rect::from_min_max(r.min, pos2(chev.min.x, r.max.y));
-            let head_clicked = ui
-                .interact(
-                    head,
-                    ui.scope_id().with(("ih-head", prov.id())),
-                    Sense::click(),
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(hint)
-                .clicked();
+                desc: None,
+                chevron: chev,
+                toggle: tog,
+                head: Rect::from_min_max(r.min, pos2(chev.x - 8.0, r.max.y)),
+            };
+            let head = widgets::FoldHeader {
+                title: prov.title(lang),
+                desc: None,
+                hint,
+                expanded: false,
+                status: Some((
+                    if form.enabled {
+                        tr(lang, "已启用", "Enabled")
+                    } else {
+                        tr(lang, "已停用", "Disabled")
+                    },
+                    form.enabled,
+                )),
+            };
             let mut enabled = form.enabled;
-            let toggled = widgets::toggle_at(ui, tog, prov.id(), &mut enabled);
-            if head_clicked || chev_clicked {
+            let fold = widgets::fold_header(ui, &geom, &head, prov.id(), &mut enabled);
+            let toggled = fold.toggle_changed;
+            if fold.toggled {
                 // 展开只打开表单，不拨动激活开关。
                 view.settings.imagehost.form_mut(prov).expanded = true;
                 ih_note_missing(view, prov, &clock);
@@ -206,7 +199,7 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         );
         let r = Rect::from_min_size(slot.min, vec2(card_w, panel_h));
         let p = ui.painter().clone();
-        widgets::paint_card(&p, r, 10);
+        widgets::paint_card(&p, r, crate::layout::grid::RADIUS_LG);
 
         let tog = Rect::from_center_size(
             pos2(r.max.x - L::PAD_X - TOGGLE_W / 2.0, r.min.y + 21.5),
@@ -214,35 +207,40 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         );
         // 再点标题或朝上的箭头收起。开关只切换启用，不收起。
         let hint = ih_fold_hint(lang, true);
-        let (chev, chev_clicked) = ih_chevron(ui, tog, true, prov.id(), hint);
-        // 标题墨迹中心 = 卡顶 + 21.5（真机 ink 207..218、卡顶 191），右端停在箭头前。
-        widgets::text_ink_left(
-            &p,
-            Rect::from_min_max(
+        let chev = widgets::chevron_center(tog);
+        let geom = widgets::FoldGeometry {
+            header: Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + L::FIELDS_TOP)),
+            // 标题墨迹中心 = 卡顶 + 21.5，右端停在箭头前。
+            title: Rect::from_min_max(
                 pos2(r.min.x + L::PAD_X, r.min.y + 11.5),
-                pos2(chev.min.x - L::CHEVRON_GAP, r.min.y + 31.5),
+                pos2(chev.x - 16.0, r.min.y + 31.5),
             ),
-            prov.title(lang),
-            theme::text_link_medium(),
-            theme::text(),
-            f32::INFINITY,
-        );
-        let head = Rect::from_min_max(r.min, pos2(chev.min.x, r.min.y + L::FIELDS_TOP));
-        let head_clicked = ui
-            .interact(
-                head,
-                ui.scope_id().with(("ih-head", prov.id())),
-                Sense::click(),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(hint)
-            .clicked();
-        if head_clicked || chev_clicked {
+            desc: None,
+            chevron: chev,
+            toggle: tog,
+            head: Rect::from_min_max(r.min, pos2(chev.x - 8.0, r.min.y + L::FIELDS_TOP)),
+        };
+        let head = widgets::FoldHeader {
+            title: prov.title(lang),
+            desc: None,
+            hint,
+            expanded: true,
+            status: Some((
+                if view.settings.imagehost.form_or_default(prov).enabled {
+                    tr(lang, "已启用", "Enabled")
+                } else {
+                    tr(lang, "已停用", "Disabled")
+                },
+                view.settings.imagehost.form_or_default(prov).enabled,
+            )),
+        };
+        let mut enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
+        let fold = widgets::fold_header(ui, &geom, &head, prov.id(), &mut enabled_now);
+        if fold.toggled {
             view.settings.imagehost.form_mut(prov).expanded = false;
             actions.push(SettingsAction::ImageHostSaved);
         }
-        let mut enabled_now = view.settings.imagehost.form_or_default(prov).enabled;
-        if widgets::toggle_at(ui, tog, prov.id(), &mut enabled_now) {
+        if fold.toggle_changed {
             view.settings.imagehost.form_mut(prov).enabled = enabled_now;
             if !enabled_now {
                 let line = ih_stamp(&clock, tr(lang, "已停用该图床", "Image host disabled"));
@@ -268,25 +266,26 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 ih_label_rect(r, box_rect),
                 f.label(lang),
                 // 真机字段标签是 11pt（SecretId 墨迹 42×8），13pt 会宽到 49 且整体偏上 6px
-                theme::text_link_sub(),
+                theme::text_sub(),
                 theme::text_desc(),
                 f32::INFINITY,
             );
             let mut val = view.settings.imagehost.form_or_default(prov).value(f.key).to_owned();
-            let resp = widgets::ih_text_field(
-                &mut child,
-                box_rect,
-                egui::Id::unique(("ih-field", prov.id(), f.key)),
-                &mut val,
-                f.hint(),
-                f.secret,
-            );
+            let field_id = egui::Id::unique(("ih-field", prov.id(), f.key));
+            let resp = if f.eye {
+                widgets::ih_secret_field(&mut child, box_rect, field_id, &mut val, f.hint())
+            } else {
+                widgets::ih_text_field(
+                    &mut child,
+                    box_rect,
+                    field_id,
+                    &mut val,
+                    f.hint(),
+                    f.secret,
+                )
+            };
             if resp.changed() {
                 view.settings.imagehost.form_mut(prov).set(f.key, val);
-            }
-            // 密文字段右侧的眼睛（显示/隐藏）：真机在框内右端 x≈686。
-            if f.eye {
-                widgets::paint_eye(&p, pos2(box_rect.max.x - 10.0, box_rect.center().y), true);
             }
         }
 
@@ -308,7 +307,8 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             (tr(lang, "无效的配置", "Invalid configuration"), false)
         };
         widgets::status_pill(&p, r.min.x + L::PAD_X, sy, status_text, status_ok);
-        // 三按钮几何（真机实测，均相对卡右 706 量）：清空底色 529..570、保存 579..620、
+        // 三按钮几何（旧真机相对卡右 706 量；Step 1 后外沿统一 724，右对齐仍按卡右计算）：
+        // 清空底色 529..570、保存 579..620、
         // 「设为默认」无底色仅灰字 640..681；间隙 9 / 20，右缩 25。
         let bh = 20.0;
         let mut bx = r.max.x - 25.0;
@@ -320,6 +320,12 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
         bx -= save_w + 9.0;
         let clear_w = 42.0;
         let clear_rect = Rect::from_min_size(pos2(bx - clear_w, sy - bh / 2.0), vec2(clear_w, bh));
+        bx -= clear_w + 9.0;
+        let test_w = 42.0;
+        let test_rect = Rect::from_min_size(pos2(bx - test_w, sy - bh / 2.0), vec2(test_w, bh));
+        if widgets::ih_button(ui, test_rect, tr(lang, "测试", "Test"), valid) {
+            actions.push(SettingsAction::ImageHostTest(prov));
+        }
 
         if widgets::ih_button(ui, clear_rect, tr(lang, "清空", "Clear"), true) {
             view.settings.imagehost.form_mut(prov).clear();
@@ -361,6 +367,6 @@ pub(super) fn imagehost_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
             ),
         );
         let log = view.settings.imagehost.log_of(prov.id()).to_vec();
-        widgets::log_box(&p, log_rect, &log);
+        widgets::log_box(ui, prov.id(), log_rect, &log);
     }
 }

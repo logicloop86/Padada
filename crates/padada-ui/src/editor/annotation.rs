@@ -3,7 +3,7 @@
 use padada_core::i18n::tr;
 use padada_core::annotation::magnifier_ring_width_px;
 use padada_core::{Annotation, AnnotationKind, Lang, Pt, Rect, Tool, SPOTLIGHT_DIM_ALPHA};
-use egui::{pos2, vec2, Align2, Color32, FontId, Rect as ERect, Shape, Stroke};
+use egui::{pos2, vec2, Color32, FontId, Rect as ERect, Shape, Stroke};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -114,6 +114,7 @@ pub fn paint_annotation(
     to_screen: &impl Fn(Pt) -> egui::Pos2,
     spx: f32,
     color_hint: Color32,
+    lang: padada_core::Lang,
     image_rect: ERect,
     canvas: Option<CanvasTexture>,
 ) {
@@ -472,7 +473,7 @@ pub fn paint_annotation(
             if let Some(anchor) = a.points.first() {
                 let pos = to_screen(*anchor);
                 let fs = (a.font_size * spx).max(6.0);
-                let display = if t.is_empty() { "输入文字…" } else { t.as_str() };
+                let display = if t.is_empty() { tr(lang, "输入文字…", "Type text…") } else { t.as_str() };
                 let c = if t.is_empty() { color.gamma_multiply(0.6) } else { color };
                 let font = if a.bold {
                     theme::title_font(fs)
@@ -481,14 +482,17 @@ pub fn paint_annotation(
                 };
                 let pivot = to_screen(a.rotation_center());
                 let text_shape = |offset: egui::Vec2, color: Color32| {
-                    let galley = painter.layout_no_wrap(display.to_owned(), font.clone(), color);
-                    let p = if a.rotation.abs() > 0.001 {
-                        pivot + offset - galley.size() / 2.0
+                    let galley = painter.layout(display.to_owned(), font.clone(), color, f32::INFINITY);
+                    if a.rotation.abs() > 0.001 {
+                        // 绕文字框中心旋转 = 把左上角放到「中心 − R·半尺寸」再转。
+                        // 等价于旧的 CENTER_CENTER 锚点，但不再依赖行盒对齐。
+                        let half = galley.size() / 2.0;
+                        let rot = egui::emath::Rot2::from_angle(a.rotation) * half;
+                        egui::epaint::TextShape::new(pivot + offset - rot, galley, color)
+                            .with_angle(a.rotation)
                     } else {
-                        pos + offset
-                    };
-                    egui::epaint::TextShape::new(p, galley, color)
-                        .with_angle_and_anchor(a.rotation, Align2::CENTER_CENTER)
+                        egui::epaint::TextShape::new(pos + offset, galley, color)
+                    }
                 };
                 if a.outline {
                     let edge = (fs * 0.06).clamp(1.0, 2.5);
@@ -507,12 +511,13 @@ pub fn paint_annotation(
                 let c = to_screen(*anchor);
                 let r = (a.badge_radius() * spx).max(8.0);
                 painter.circle_filled(c, r, color);
-                painter.text(
-                    c,
-                    Align2::CENTER_CENTER,
-                    n.to_string(),
+                widgets::text_ink_centered(
+                    &painter,
+                    ERect::from_center_size(c, vec2(r * 2.0, r * 2.0)),
+                    &n.to_string(),
                     FontId::proportional((r * 1.15).max(8.0)),
-                    Color32::WHITE,
+                    theme::text_on_accent(),
+                    f32::INFINITY,
                 );
             }
         }
@@ -614,10 +619,143 @@ pub fn selection_handles(
     [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]
 }
 
+/// 一帧只画一张暗化层，再把每个聚光灯的洞用画布纹理还原。
+/// 逐个聚光灯画整屏暗化会叠加 alpha：三个叠加就接近全黑，这是多聚光灯黑屏的根因。
+/// 洞边界按导出同一 `spotlight_radius` 生成圆角多边形，并带 1px 羽化。
+pub fn paint_spotlights(
+    painter: &egui::Painter,
+    anns: &[&Annotation],
+    to_screen: &impl Fn(Pt) -> egui::Pos2,
+    image_rect: ERect,
+    canvas: Option<CanvasTexture>,
+) {
+    if anns.is_empty() {
+        return;
+    }
+    painter.rect_filled(
+        image_rect,
+        cr(0),
+        Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA),
+    );
+    let Some(canvas) = canvas else { return };
+    if image_rect.width() <= 0.0 || image_rect.height() <= 0.0 {
+        return;
+    }
+    let uv_of = |p: egui::Pos2| {
+        let u = (p.x - image_rect.min.x) / image_rect.width();
+        let v = (p.y - image_rect.min.y) / image_rect.height();
+        pos2(
+            canvas.uv.min.x + canvas.uv.width() * u,
+            canvas.uv.min.y + canvas.uv.height() * v,
+        )
+    };
+    for a in anns {
+        if a.points.len() < 2 {
+            continue;
+        }
+        let r = padada_core::Rect::from_points(a.points[0], a.points[1]);
+        let radius = padada_core::annotation::spotlight_radius(r)
+            .min(r.w * 0.5)
+            .min(r.h * 0.5);
+        let pts: Vec<egui::Pos2> = round_rect_points(r, radius)
+            .into_iter()
+            .map(|p| to_screen(a.rotate_point(p)))
+            .collect();
+        if pts.len() < 3 {
+            continue;
+        }
+        let center = to_screen(a.rotate_point(r.center()));
+        let mut mesh = egui::Mesh::with_texture(canvas.id);
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: center,
+            uv: uv_of(center),
+            color: Color32::WHITE,
+        });
+        for p in &pts {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: *p,
+                uv: uv_of(*p),
+                color: Color32::WHITE,
+            });
+        }
+        for i in 0..pts.len() {
+            let j = (i + 1) % pts.len();
+            mesh.add_triangle(0, 1 + i as u32, 1 + j as u32);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+
+        // 1px 羽化环：外沿透明、内沿不透明，近似导出侧 AA 覆盖率。
+        let mut feather = egui::Mesh::with_texture(canvas.id);
+        for p in &pts {
+            let d = *p - center;
+            let n = d.normalized();
+            let outer = *p + n * 1.0;
+            feather.vertices.push(egui::epaint::Vertex {
+                pos: *p,
+                uv: uv_of(*p),
+                color: Color32::WHITE,
+            });
+            feather.vertices.push(egui::epaint::Vertex {
+                pos: outer,
+                uv: uv_of(outer),
+                color: Color32::from_white_alpha(0),
+            });
+        }
+        let n = pts.len() as u32;
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let a0 = i * 2;
+            let a1 = a0 + 1;
+            let b0 = j * 2;
+            let b1 = b0 + 1;
+            feather.add_triangle(a0, b0, b1);
+            feather.add_triangle(a0, b1, a1);
+        }
+        painter.add(egui::Shape::mesh(feather));
+    }
+}
+
+/// 与导出同一半径的圆角矩形边界（图片坐标，顺时针）。
+fn round_rect_points(r: padada_core::Rect, radius: f32) -> Vec<Pt> {
+    let radius = radius.max(0.0);
+    if radius <= 0.5 {
+        return vec![
+            Pt::new(r.x, r.y),
+            Pt::new(r.right(), r.y),
+            Pt::new(r.right(), r.bottom()),
+            Pt::new(r.x, r.bottom()),
+        ];
+    }
+    const SEG: usize = 5;
+    let arcs = [
+        (Pt::new(r.x + radius, r.y + radius), std::f32::consts::PI),
+        (
+            Pt::new(r.right() - radius, r.y + radius),
+            1.5 * std::f32::consts::PI,
+        ),
+        (Pt::new(r.right() - radius, r.bottom() - radius), 0.0),
+        (
+            Pt::new(r.x + radius, r.bottom() - radius),
+            0.5 * std::f32::consts::PI,
+        ),
+    ];
+    let mut out = Vec::with_capacity(4 * (SEG + 1));
+    for (c, start) in arcs {
+        for i in 0..=SEG {
+            let t = start + std::f32::consts::FRAC_PI_2 * i as f32 / SEG as f32;
+            out.push(Pt::new(c.x + radius * t.cos(), c.y + radius * t.sin()));
+        }
+    }
+    out
+}
+
 /// 聚光灯预览：整图压暗，亮区按圆角矩形挖空。
 ///
 /// egui 没有「带洞的矩形」，用四条外环色带 + 亮区四角的圆角补丁拼出来；
 /// 半径与导出同一算式（`padada_core::annotation::spotlight_radius`，按图片像素算再乘 spx 上屏）。
+/// 一帧只画一张暗化层，再把每个聚光灯的洞用画布纹理还原。
+/// 逐个聚光灯画整屏暗化会叠加 alpha：三个叠加就接近全黑，这是多聚光灯黑屏的根因。
+/// 旋转洞用四个旋转后的角点做带 UV 的 mesh，保证拖动旋转时洞跟着转，不会跳回未旋转位置。
 fn paint_spotlight_preview(painter: &egui::Painter, image: ERect, hole: ERect, radius: f32) {
     let dim = Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA);
     let h = hole.intersect(image);
@@ -772,6 +910,7 @@ mod tests {
                     &|pt: Pt| egui::pos2(pt.x, pt.y),
                     1.0,
                     Color32::WHITE,
+                    padada_core::Lang::Zh,
                     screen,
                     None,
                 );
@@ -878,6 +1017,7 @@ mod miter_tests {
                     &|pt: Pt| egui::pos2(pt.x, pt.y),
                     1.0,
                     Color32::WHITE,
+                    padada_core::Lang::Zh,
                     screen,
                     None,
                 );
@@ -957,6 +1097,7 @@ mod lens_tests {
                     &|pt: Pt| egui::pos2(pt.x, pt.y),
                     1.0,
                     Color32::WHITE,
+                    padada_core::Lang::Zh,
                     image,
                     canvas,
                 );
@@ -1174,9 +1315,20 @@ mod lens_tests {
     /// 外圈 hairline 必须与环色反差：亮环压深线、暗环提亮线。
     #[test]
     fn hairline_contrasts_with_ring() {
-        let dark_line = lens_hairline(Color32::from_rgb(0xF0, 0xF0, 0xF0));
+        let dark_line = lens_hairline(Color32::from_gray(0xF0));
         assert!(dark_line.r() < 60, "亮环应配深色 hairline：{dark_line:?}");
-        let light_line = lens_hairline(Color32::from_rgb(20, 20, 20));
+        let light_line = lens_hairline(Color32::from_gray(20));
         assert!(light_line.r() > 180, "暗环应配亮色 hairline：{light_line:?}");
+    }
+
+    #[test]
+    fn spotlight_preview_boundary_has_rounded_corners() {
+        let r = padada_core::Rect::new(10.0, 20.0, 100.0, 60.0);
+        let pts = round_rect_points(r, 6.0);
+        assert_eq!(pts.len(), 24);
+        assert!(pts.iter().all(|p| p.x >= 9.99 && p.x <= 110.01 && p.y >= 19.99 && p.y <= 80.01));
+        // 四个直角处不出现尖点，圆角起点至少在 x/y 内缩 radius。
+        assert!(!pts.iter().any(|p| (p.x - 10.0).abs() < 0.01 && (p.y - 20.0).abs() < 0.01));
+        assert!(pts.iter().any(|p| (p.y - 20.0).abs() < 0.01 && p.x > 15.9));
     }
 }

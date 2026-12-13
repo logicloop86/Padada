@@ -1,7 +1,7 @@
 //! 截图与贴图页：倒计时、窗口阴影、投影大小、贴图跨桌面。
 
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Rect, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
 use crate::widgets;
@@ -19,16 +19,16 @@ use super::{SettingsAction, SettingsView};
 pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
     use crate::layout::capture as c;
     let lang = view.settings.lang;
-    // 真机实测：这一页卡片右沿 **706**（卡左 272 → 宽 434），比其它页（右沿 723、宽 451）
-    // 窄 17。之前这里直接吃满 available_width，卡右跑到 723，与真机差 17px，
-    // 连带右下角的插图也跟着溢出卡边。
-    let card_w = (ui.available_width() - c::CARD_WIDTH_TRIM).max(240.0);
+    // Step 1 起全站卡片统一 grid::card_width（上限 620），不再为滚动条单独收窄。
+    // 本页插图仍按旧 14pt 内缩绘制；卡片变宽后插图右侧多出约 18pt 留白，
+    // 属 Step 3/4 页面重做范围。
+    let card_w = crate::layout::grid::card_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 0.0;
 
     // ================= 卡片 1：倒计时秒数 =================
     let card1 = Rect::from_min_size(ui.cursor().min, vec2(card_w, c::C1_H));
     ui.allocate_rect(card1, Sense::hover());
-    widgets::paint_card(ui.painter(), card1, 10);
+    widgets::paint_card(ui.painter(), card1, crate::layout::grid::RADIUS_LG);
     let inner = Rect::from_min_max(
         pos2(card1.left() + c::PAD, card1.top()),
         pos2(card1.right() - c::PAD, card1.bottom()),
@@ -42,7 +42,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter(),
         head,
         tr(lang, "倒计时秒数", "Countdown"),
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         inner.width(),
     );
@@ -51,7 +51,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter(),
         head,
         &secs_txt,
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         inner.width(),
     );
@@ -61,13 +61,16 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         vec2(inner.width(), crate::slider::H),
     );
     let mut secs = view.settings.countdown_secs as f32;
-    let (_, secs_changed) = crate::slider::show_in(
+    let (_, secs_changed) = crate::slider::show_in_opts(
         ui,
         "countdown-slider",
         s1,
         &mut secs,
         (3.0, 60.0),
-        crate::slider::Style::Tickmarks,
+        crate::slider::Options {
+            filled: false,
+            ticks: Some(crate::slider::Ticks::default_metrics()),
+        },
     );
     if secs_changed {
         view.settings.countdown_secs = secs as u32;
@@ -81,13 +84,21 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     widgets::text_ink_left(
         ui.painter(),
         hint1,
-        tr(
-            lang,
-            "按住 ⌥ Option 后双击 ⌘ 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
-            "Hold ⌥ Option and double-press ⌥ or use the capture shortcut to start a countdown; press Esc to cancel",
-        ),
+        if view.window_controls_left {
+            tr(
+                lang,
+                "按住 ⌥ Option 后双击 ⌘ 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
+                "Hold ⌥ and double-press ⌘ (or use the capture shortcut) to start a countdown; press Esc to cancel",
+            )
+        } else {
+            tr(
+                lang,
+                "按住 Alt 后双击 Ctrl 或按截图快捷键，先弹出倒计时再截图，按 Esc 取消",
+                "Hold Alt and double-press Ctrl (or use the capture shortcut) to start a countdown; press Esc to cancel",
+            )
+        },
         // 真机这行说明墨迹 380 宽（中文 24 字），text_sub(11.5) 会排到 401 宽
-        theme::text_note(),
+        theme::text_caption(),
         theme::text_dim(),
         inner.width(),
     );
@@ -97,7 +108,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     // ================= 卡片 2：窗口截图阴影 + 投影大小 =================
     let card2 = Rect::from_min_size(ui.cursor().min, vec2(card_w, c::C2_H));
     ui.allocate_rect(card2, Sense::hover());
-    widgets::paint_card(ui.painter(), card2, 10);
+    widgets::paint_card(ui.painter(), card2, crate::layout::grid::RADIUS_LG);
     let inner2 = Rect::from_min_max(
         pos2(card2.left() + c::PAD, card2.top()),
         pos2(card2.right() - c::PAD, card2.bottom()),
@@ -112,7 +123,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter(),
         h2,
         tr(lang, "窗口截图阴影", "Window shadow"),
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         inner2.width(),
     );
@@ -133,8 +144,8 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         sub2,
         tr(
             lang,
-            "点选窗口截图时自动裁出圆角，并加上 macOS 风格的投影",
-            "Rounded corners and a macOS-style drop shadow are applied to window captures",
+            "点选窗口截图时自动裁出圆角，并加上柔和投影",
+            "Rounded corners and a soft drop shadow are applied to window captures",
         ),
         theme::text_sub(),
         theme::text_dim(),
@@ -155,7 +166,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter(),
         h3,
         tr(lang, "投影大小", "Shadow size"),
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         inner2.width(),
     );
@@ -164,7 +175,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter(),
         h3,
         &size_txt,
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         inner2.width(),
     );
@@ -174,27 +185,38 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         vec2(inner2.width(), crate::slider::H),
     );
     let mut shadow = view.settings.shadow_size as f32;
-    let (_, shadow_changed) = crate::slider::show_in(
-        ui,
-        "shadow-slider",
-        s2,
-        &mut shadow,
-        (1.0, 70.0),
-        crate::slider::Style::Plain,
-    );
+    let shadow_changed = ui
+        .add_enabled_ui(view.settings.window_shadow, |ui| {
+            let (_, changed) = crate::slider::show_in_opts(
+                ui,
+                "shadow-slider",
+                s2,
+                &mut shadow,
+                (1.0, 70.0),
+                crate::slider::Options::default(),
+            );
+            changed
+        })
+        .inner;
     if shadow_changed {
         view.settings.shadow_size = shadow as u32;
         actions.push(SettingsAction::ShadowSize(shadow as u32));
     }
 
     // 预览插图
-    // 插图的左右缩进是 **14**（真机 x 286..692，卡左 272/卡右 706），
+    // 插图的左右缩进是 **14**（旧真机 x 286..692，卡左 272/卡右 706；外沿已统一 724），
     // 不是正文行用的 16；用 inner2 会让插图比真机每侧宽 2px、还溢出卡右沿。
     let pv = Rect::from_min_size(
         pos2(card2.left() + c::PREVIEW_PAD, card2.top() + c::C2_PREVIEW_TOP),
         vec2(card2.width() - c::PREVIEW_PAD * 2.0, c::C2_PREVIEW_H),
     );
-    paint_shadow_preview(ui.painter(), pv, view.settings.window_shadow);
+    paint_shadow_preview(
+        ui.painter(),
+        pv,
+        view.settings.window_shadow,
+        view.settings.shadow_size,
+        view.window_controls_left,
+    );
 
     let hint2 = Rect::from_center_size(
         pos2(inner2.center().x, card2.top() + c::C2_HINT_DY),
@@ -218,7 +240,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
     // ================= 卡片 3：贴图跨桌面显示 =================
     let card3 = Rect::from_min_size(ui.cursor().min, vec2(card_w, c::C3_H));
     ui.allocate_rect(card3, Sense::hover());
-    widgets::paint_card(ui.painter(), card3, 10);
+    widgets::paint_card(ui.painter(), card3, crate::layout::grid::RADIUS_LG);
     let inner3 = Rect::from_min_max(
         pos2(card3.left() + c::PAD, card3.top()),
         pos2(card3.right() - c::PAD, card3.bottom()),
@@ -231,7 +253,7 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         ui.painter(),
         h4,
         tr(lang, "贴图跨桌面显示", "Show pins on all desktops"),
-        theme::text_label_medium(),
+        theme::text_body_medium(),
         theme::text(),
         inner3.width(),
     );
@@ -251,7 +273,11 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
         sub3,
         tr(
             lang,
-            "开启后新贴图会出现在所有桌面与全屏空间",
+            if view.window_controls_left {
+                "开启后新贴图会出现在所有桌面与全屏空间"
+            } else {
+                "开启后新贴图会出现在所有虚拟桌面"
+            },
             "New pins will appear on every desktop and full-screen space",
         ),
         theme::text_sub(),
@@ -262,33 +288,41 @@ pub(super) fn capture_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Ve
 /// 投影预览插图：浅色渐变底 + 一枚带柔和投影的小窗口。
 ///
 /// 关掉「窗口截图阴影」时只去掉投影，圆角与标题栏保留 —— 与开关联动，这也是真机行为。
-fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
+fn paint_shadow_preview(
+    p: &egui::Painter,
+    rect: Rect,
+    shadow_on: bool,
+    shadow_size: u32,
+    mac: bool,
+) {
     use crate::layout::capture as c;
-    let (tr_, tg, tb) = c::PREVIEW_TOP;
-    let (br, bg, bb) = c::PREVIEW_BOTTOM;
     widgets::paint_vertical_gradient(
         p,
         rect,
-        Color32::from_rgb(tr_, tg, tb),
-        Color32::from_rgb(br, bg, bb),
+        theme::capture_preview_top(),
+        theme::capture_preview_bottom(),
     );
     // 真机插图的四个角是圆的（半径约 6），直接画渐变会得到直角块，
     // 一眼就和右边那条"贴边的方块"不同。和侧栏同一套做法：先铺直角渐变，
     // 再用卡片底色把四个角削圆。
     widgets::paint_corner_arcs(p, rect, c::PREVIEW_RADIUS as f32, theme::card_bg());
+    // 窗口在预览框内水平居中（Step 3：卡片变宽后不再沿用固定左偏）。
     let win = Rect::from_min_size(
-        rect.min + vec2(c::WIN_X, c::WIN_Y),
+        pos2(
+            rect.center().x - c::WIN_W / 2.0,
+            rect.min.y + c::WIN_Y,
+        ),
         vec2(c::WIN_W, c::WIN_H),
     );
     // 注意：开关只控制**投影**，圆角与标题栏始终存在（真机实测关闭后窗口仍是圆角带红绿灯）
     let radius = c::WIN_RADIUS;
 
     if shadow_on {
-        // 投影：由内到外 8 层渐隐纯黑，向下偏 4px。
-        // 真机最暗处距窗口底 1px 时比预览底暗 60（≈ 黑 35%），往外 20px 衰减到 0。
+        // 投影随「投影大小」实时变化：以 22 为基准缩放扩散距离，alpha 同步。
+        let scale = (shadow_size.max(1) as f32 / 22.0).clamp(0.15, 3.2);
         for k in 0..8u8 {
-            let grow = 1.0 + k as f32 * 2.2;
-            let alpha = 40u8.saturating_sub(k * 5);
+            let grow = (1.0 + k as f32 * 2.2) * scale;
+            let alpha = (40u8.saturating_sub(k * 5) as f32 * scale.min(1.6)).min(70.0) as u8;
             // 真机的投影主要**向下**扩散，两侧只有一点点：直接 expand 会在左边留下一条暗边
             let r = Rect::from_min_max(
                 pos2(win.left() - grow * 0.35, win.top() + grow * 0.25),
@@ -297,14 +331,13 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
             p.rect_filled(
                 r,
                 cr((radius as f32 + grow) as u8),
-                Color32::from_rgba_unmultiplied(0, 0, 0, alpha),
+                theme::capture_preview_shadow(alpha),
             );
         }
     }
-    p.rect_filled(win, cr(radius), Color32::from_rgb(0xFF, 0xFF, 0xFF));
+    p.rect_filled(win, cr(radius), theme::capture_preview_window());
     // 标题栏：只削上两角，底色比内容区灰一档（真机 #F1F1F1，没有分隔线）
     {
-        let (br_, bg_, bb_) = c::WIN_BAR;
         let bar = Rect::from_min_size(win.min, vec2(win.width(), c::WIN_BAR_H));
         p.rect_filled(
             bar,
@@ -314,19 +347,39 @@ fn paint_shadow_preview(p: &egui::Painter, rect: Rect, shadow_on: bool) {
                 sw: 0,
                 se: 0,
             },
-            Color32::from_rgb(br_, bg_, bb_),
+            theme::capture_preview_bar(),
         );
     }
-    // 三个红绿灯
-    let dot_r = c::DOT_D / 2.0;
-    let colors = [
-        // 真机是降饱和的系统色（实测圆心像素），不是纯红黄绿
-        Color32::from_rgb(0xF0, 0x7E, 0x71),
-        Color32::from_rgb(0xF8, 0xCA, 0x58),
-        Color32::from_rgb(0x7C, 0xCD, 0x6F),
-    ];
-    for (i, col) in colors.into_iter().enumerate() {
-        let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);
-        p.circle_filled(pos2(cx, win.top() + c::DOT_TOP + dot_r), dot_r, col);
+    if mac {
+        // macOS：三个红黄绿圆点。
+        let dot_r = c::DOT_D / 2.0;
+        let colors = [
+            theme::capture_dot_close(),
+            theme::capture_dot_min(),
+            theme::capture_dot_zoom(),
+        ];
+        for (i, col) in colors.into_iter().enumerate() {
+            let cx = win.left() + c::DOT_LEFT + dot_r + i as f32 * (c::DOT_D + c::DOT_GAP);
+            p.circle_filled(pos2(cx, win.top() + c::DOT_TOP + dot_r), dot_r, col);
+        }
+    } else {
+        // Windows：标题栏右侧简洁控制符（最小化横线 + 关闭 ×），不画 macOS 红绿灯。
+        let cy = win.top() + c::WIN_BAR_H / 2.0;
+        let ink = theme::text_muted();
+        let s = 1.0;
+        let min_c = pos2(win.right() - 38.0, cy);
+        p.line_segment(
+            [pos2(min_c.x - 4.0, min_c.y), pos2(min_c.x + 4.0, min_c.y)],
+            Stroke::new(1.0, ink),
+        );
+        let close_c = pos2(win.right() - 18.0, cy);
+        p.line_segment(
+            [pos2(close_c.x - s * 3.5, close_c.y - s * 3.5), pos2(close_c.x + s * 3.5, close_c.y + s * 3.5)],
+            Stroke::new(1.0, ink),
+        );
+        p.line_segment(
+            [pos2(close_c.x - s * 3.5, close_c.y + s * 3.5), pos2(close_c.x + s * 3.5, close_c.y - s * 3.5)],
+            Stroke::new(1.0, ink),
+        );
     }
 }

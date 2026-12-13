@@ -12,32 +12,50 @@ pub fn paint_surface(painter: &Painter, rect: Rect, radius: u8, fill: Color32, s
     }
 }
 
-/// 卡片底：**横向渐变** + 描边（真机卡片左边比右边亮 6 个色阶）。
+/// 浮层投影层级（规范 3.4）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Elevation {
+    None,
+    Low,
+    Float,
+}
+
+/// 投影层参数：`(dy, grow, alpha)`，从内到外 alpha 递减。
 ///
-/// egui 的圆角填充只支持纯色，所以横向切成 16 条色带，只有最左/最右两条带圆角，
-/// 中间色带是直边——直边正好落在卡片直的上下边上，圆角处不会漏出方角。
-pub fn paint_card(painter: &Painter, rect: Rect, radius: u8) {
-    const STRIPS: usize = 16;
-    let w = rect.width() / STRIPS as f32;
-    let (a, b) = (theme::card_bg(), theme::card_bg_end());
-    for i in 0..STRIPS {
-        let t = i as f32 / (STRIPS - 1) as f32;
-        let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-        let c = Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()));
-        let x0 = rect.min.x + w * i as f32;
-        let x1 = if i == STRIPS - 1 { rect.max.x } else { x0 + w };
-        let rr = if i == 0 || i == STRIPS - 1 { radius } else { 0 };
+/// 纯函数便于单测；实际绘制只是同心圆角矩形扩张，不做高斯模糊。
+pub fn elevation_layers(level: Elevation, dark: bool) -> &'static [(f32, f32, u8)] {
+    match (level, dark) {
+        (Elevation::None, _) => &[],
+        (Elevation::Low, true) => &[(3.0, 1.0, 32), (6.0, 3.0, 16)],
+        (Elevation::Low, false) => &[(3.0, 1.0, 18), (6.0, 3.0, 8)],
+        (Elevation::Float, true) => &[(4.0, 1.0, 40), (8.0, 3.0, 22), (14.0, 5.0, 10)],
+        (Elevation::Float, false) => &[(4.0, 1.0, 22), (8.0, 3.0, 12), (14.0, 5.0, 6)],
+    }
+}
+
+/// 在浮层下方画轻量投影（2–3 层同心圆角矩形，性能开销 < 0.05ms）。
+pub fn paint_elevation(painter: &Painter, rect: Rect, radius: u8, level: Elevation) {
+    for (dy, grow, alpha) in elevation_layers(level, theme::is_dark()) {
+        let layer = Rect::from_min_max(
+            pos2(rect.min.x - grow, rect.min.y - grow + dy),
+            pos2(rect.max.x + grow, rect.max.y + grow + dy),
+        );
         painter.rect_filled(
-            Rect::from_min_max(pos2(x0, rect.min.y), pos2(x1, rect.max.y)),
-            cr(rr),
-            c,
+            layer,
+            cr((radius as f32 + grow) as u8),
+            theme::shadow(*alpha),
         );
     }
-    painter.rect_stroke(
+}
+
+/// 卡片底：纯色 `bg_card` + 1px `border_card`（规范 3.4：卡片一律 `card_flat`）。
+pub fn paint_card(painter: &Painter, rect: Rect, radius: u8) {
+    paint_surface(
+        painter,
         rect,
-        cr(radius),
-        Stroke::new(1.0, theme::card_stroke()),
-        StrokeKind::Inside,
+        radius,
+        theme::bg_card(),
+        Some(theme::border_card()),
     );
 }
 
@@ -59,29 +77,29 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     // 注意：`egui::Frame` 带 stroke 会把**内容再内缩 1px**（内容从卡顶 +1 开始），
     // 真机 AppKit 不会。所以凡是用 `card` 的页面，行高/文字 dy 的实测值都是
     // "内容已内缩 1px" 前提下的值，不能直接套真机原始行高。
+    let w = crate::layout::grid::card_width(ui.available_width());
     egui::Frame::new()
-        // Frame 只能纯色填充，用渐变中值（左 #343740 / 右 #2E3137 的中点）
-        .fill(theme::card_bg_mid())
-        .stroke(Stroke::new(1.0, theme::card_stroke()))
-        .corner_radius(cr(10))
+        .fill(theme::bg_card())
+        .stroke(Stroke::new(1.0, theme::border_card()))
+        .corner_radius(cr(crate::layout::grid::RADIUS_LG))
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
 }
 
-/// `card` 的**定宽**版：本页（文件与输出）真机卡片右沿 706，比其它页窄 17px。
-/// 只有宽度不同，外观/描边/圆角与 `card` 完全一致，所以共用同一段 Frame 配置。
+/// `card` 的**定宽**版：宽度同样受 `grid::card_width` 上限约束。
+/// 外观/描边/圆角与 `card` 完全一致，所以共用同一段 Frame 配置。
 pub fn card_w(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) {
     // 注意：Frame 里的子 ui 在 set_width 之前可用宽度是 0，直接传负值会让 egui panic，
     // 所以这里先做下限保护。
-    let w = w.max(1.0);
+    let w = crate::layout::grid::card_width(w);
     egui::Frame::new()
-        .fill(theme::card_bg_mid())
-        .stroke(Stroke::new(1.0, theme::card_stroke()))
-        .corner_radius(cr(10))
+        .fill(theme::bg_card())
+        .stroke(Stroke::new(1.0, theme::border_card()))
+        .corner_radius(cr(crate::layout::grid::RADIUS_LG))
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
             ui.set_width(w);
@@ -100,19 +118,23 @@ pub fn card_w(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) {
 /// 所以这里：描边最后画（只压最外 1px，左右留白 14px 不会盖字），
 /// 内容横向仍然缩进 1px（真机卡框画在 x=272、内容从 273 起），纵向不缩。
 pub fn card_flat(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let stroke = Stroke::new(1.0, theme::card_stroke());
+    let stroke = Stroke::new(1.0, theme::border_card());
+    let w = crate::layout::grid::card_width(ui.available_width());
     let r = egui::Frame::new()
-        // Frame 只能纯色填充，用渐变中值（左 #343740 / 右 #2E3137 的中点）
-        .fill(theme::card_bg_mid())
-        .corner_radius(cr(10))
+        .fill(theme::bg_card())
+        .corner_radius(cr(crate::layout::grid::RADIUS_LG))
         .inner_margin(egui::Margin { left: 1, right: 1, top: 0, bottom: 0 })
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
-    ui.painter()
-        .rect_stroke(r.response.rect, cr(10), stroke, StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        r.response.rect,
+        cr(crate::layout::grid::RADIUS_LG),
+        stroke,
+        StrokeKind::Inside,
+    );
 }
 
 /// 虚线圆角“面”：**全项目唯一实现**（工具格空槽位、裁剪图标共用）。
@@ -162,5 +184,31 @@ pub fn paint_dashed_surface(
             pts.push(center + vec2(r * t.cos(), r * t.sin()));
         }
         painter.add(egui::Shape::line(pts, stroke));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elevation_layer_counts_and_falloff() {
+        assert!(elevation_layers(Elevation::None, true).is_empty());
+        assert_eq!(elevation_layers(Elevation::Low, true).len(), 2);
+        assert_eq!(elevation_layers(Elevation::Float, true).len(), 3);
+        for dark in [true, false] {
+            for level in [Elevation::Low, Elevation::Float] {
+                let layers = elevation_layers(level, dark);
+                assert!(
+                    layers.windows(2).all(|w| w[1].2 <= w[0].2),
+                    "投影必须由内到外递减：{layers:?}"
+                );
+                assert!(layers.windows(2).all(|w| w[0].1 <= w[1].1));
+            }
+        }
+        // 深色底需要更强的影子才看得出来。
+        let d: u8 = elevation_layers(Elevation::Low, true)[0].2;
+        let l: u8 = elevation_layers(Elevation::Low, false)[0].2;
+        assert!(d > l);
     }
 }

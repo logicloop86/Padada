@@ -21,6 +21,8 @@ mod output;
 mod perf_probe;
 mod pin;
 mod recording;
+mod recording_clock;
+mod recording_exit;
 mod settings_mode;
 pub(crate) mod timing;
 mod toast;
@@ -51,6 +53,17 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 剪贴板后台线程送给主线程的事件。差分在平台层，这里只收结果。
 pub(crate) use padada_platform::clipboard::ClipboardWatchEvent as ClipboardEvent;
 
+/// 编辑中被切走时暂存的完整编辑态（Doc 含撤销栈）。
+pub(crate) struct EditorDraft {
+    doc: Doc,
+    active_id: Option<u64>,
+    selected: Option<u64>,
+    multi: std::collections::BTreeSet<u64>,
+    canvas_offset: egui::Vec2,
+    canvas_zoom: f32,
+    touched: u64,
+}
+
 pub struct App {
     /// 全局快捷键服务。**必须等事件循环建好之后再启动**，见 `start_hotkeys`。
     pub(crate) hotkeys: Option<padada_platform::hotkey::HotkeyService>,
@@ -59,6 +72,8 @@ pub struct App {
     hotkey_wake: Arc<dyn Fn() + Send + Sync>,
     /// 上一次真正注册到系统的绑定，避免滑块每动一下都重注册。
     pub(crate) hotkey_bound: std::collections::BTreeMap<String, String>,
+    /// 平台钩子最近一次双击修饰键（设置页录制用）。
+    pub(crate) pending_mod_tap: Option<u8>,
     pub(crate) tray: TrayControl,
     pub(crate) tray_events: Receiver<padada_platform::tray::TrayAction>,
     pub(crate) settings: Settings,
@@ -108,6 +123,12 @@ pub struct App {
     /// 预览图缩放倍数（1.0 = 适应窗口）。Ctrl+滚轮 / Ctrl+± / Ctrl+0 控制。
     pub(crate) canvas_zoom: f32,
     pub(crate) hand_tool: bool,
+    /// Space 临时抓手：只由空格按下置位，松开时若仍是它置的就复位。
+    pub(crate) space_hand: bool,
+    pub(crate) block: f32,
+    pub(crate) magnifier_zoom: f32,
+    /// 编辑态拖选区手柄时的草稿矩形（图片坐标）。
+    pub(crate) frame_crop: Option<Rect>,
     pub(crate) tool: Tool,
     /// 当前样式条生效的颜色（始终等于当前工具那份 `tool_styles`，除非正在预览选中标注的样式）。
     pub(crate) color: Color32,
@@ -138,6 +159,8 @@ pub struct App {
     pub(crate) history_selected: BTreeSet<String>,
     /// 历史页搜索词（仅视图过滤，不落盘）。
     pub(crate) history_query: String,
+    /// 本地时区偏移（秒），历史列表的键盘导航/全选按本地时间过滤时使用。
+    pub(crate) history_offset_secs: i64,
     /// 历史键盘光标（条目 id）。
     pub(crate) history_cursor: Option<String>,
     /// 历史来源筛选；None = 全部。
@@ -192,19 +215,46 @@ pub struct App {
     pub(crate) countdown_until: Option<Instant>,
     pub(crate) countdown_bounds: Option<Rect>,
     pub(crate) countdown_total: u32,
+    /// 倒计时归零后待抓屏的目标屏；等窗口移出屏幕后再抓，避免拍到自身。
+    pub(crate) countdown_pending_capture: Option<Rect>,
     /// 后台 OCR 的结果通道（None = 没在识别）。
     pub(crate) ocr_rx: Option<Receiver<Result<String, String>>>,
+    /// 最近一次发起的 OCR provider id，用于结果面板来源标识。
+    pub(crate) ocr_last_provider: Option<String>,
+    /// 云端 OCR 等待时的取消位（Azure 轮询会检查）。
+    pub(crate) ocr_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// OCR 结果面板；None = 没有结果面板。
+    pub(crate) ocr_panel: Option<crate::app::edit::ocr_panel::OcrPanel>,
+    /// 上一帧 OCR 面板的屏幕矩形，用于把画布输入挡在外面。
+    pub(crate) ocr_panel_rect: Option<egui::Rect>,
+    /// OCR 面板位置（自定义无标题栏窗口的拖动状态）。
+    pub(crate) ocr_panel_pos: Option<egui::Pos2>,
+    /// 美化面板与预览纹理、壁纸缓存。
+    pub(crate) beautify_panel: bool,
+    pub(crate) beautify_preview: Option<egui::TextureHandle>,
+    pub(crate) beautify_dirty: bool,
+    pub(crate) beautify_dirty_at: Option<std::time::Instant>,
+    pub(crate) beautify_persist_at: Option<std::time::Instant>,
+    pub(crate) beautify_wallpaper: Option<std::sync::Arc<image::RgbaImage>>,
+    pub(crate) beautify_wallpaper_rx:
+        Option<Receiver<Option<(String, std::sync::Arc<image::RgbaImage>)>>>,
     /// 截图翻译（OCR + 在线翻译）的结果通道。
-    pub(crate) translate_rx: Option<Receiver<Result<String, String>>>,
+    pub(crate) translate_rx: Option<Receiver<Result<(String, String, bool), String>>>,
+    pub(crate) translate_panel: Option<crate::app::edit::translate_panel::TranslatePanel>,
+    pub(crate) translate_panel_rect: Option<egui::Rect>,
+    pub(crate) translate_panel_pos: Option<egui::Pos2>,
     /// 图床上传的结果通道，以及本次使用的提供商 id（用于写日志）。
     pub(crate) upload_rx: Option<Receiver<Result<String, String>>>,
     pub(crate) upload_provider: Option<String>,
+    /// 当前上传是否是设置页的「测试上传」（成功不复制链接）。
+    pub(crate) upload_is_test: bool,
     /// 后台保存（编码 + 落盘 + 写历史）的结果通道。
     pub(crate) save_rx: Option<Receiver<SaveDone>>,
     /// 后台复制（压缩 + 剪贴板 + 历史）的完成信号。
     pub(crate) copy_rx: Option<Receiver<Result<(), String>>>,
     /// 复制提示浮窗：编辑器已经立刻收起，提示改用独立小窗口显示到点为止。
     pub(crate) toast_view_until: Option<std::time::Instant>,
+    pub(crate) toast_view_level: u8,
     pub(crate) toast_view_text: Option<String>,
     /// 后台写历史（PNG 编码 + 缩略图）完成后回传条目。
     pub(crate) history_done_tx: std::sync::mpsc::Sender<padada_core::history::HistoryEntry>,
@@ -229,17 +279,37 @@ pub struct App {
     /// 预览纹理里已烘焙的标注数量（之后的用矢量叠加，不等导出）。
     pub(crate) baked: usize,
     pub(crate) recorder: Option<Box<dyn padada_platform::record::Recorder>>,
+    pub(crate) gif: Option<recording::GifSession>,
     pub(crate) record_started: Option<Instant>,
     pub(crate) pending_record: Option<padada_platform::record::RecordRequest>,
     pub(crate) record_rx: Option<Receiver<Result<PathBuf, String>>>,
+    /// 刚隐藏根窗口后，忽略由我们自己恢复可见触发的 activate，避免闪设置窗。
+    pub(crate) suppress_activate_until: Option<Instant>,
     pub(crate) record_output: Option<PathBuf>,
     /// 录制格式为「手动选择」：先录到临时 MP4，停止后再弹保存/格式选择。
     pub(crate) record_manual: bool,
     pub(crate) record_default_name: Option<String>,
+    /// 本次停止是否丢弃录制（控制条 ×）。
+    pub(crate) record_discard: bool,
+    /// 手动保存的异步文件对话框结果。
+    pub(crate) record_save_rx: Option<Receiver<Option<PathBuf>>>,
+    pub(crate) record_save_meta: Option<(PathBuf, String)>,
+    /// 录制区红虚线覆盖窗（平台能力；Drop 即关闭）。
+    pub(crate) record_frame: Option<padada_platform::record_frame::RecordFrame>,
+    pub(crate) record_paused_at: Option<Instant>,
+    pub(crate) record_paused_total: Duration,
     /// 剪贴板文本变化（后台线程轮询，主线程只收结果）。
     pub(crate) clipboard_rx: Receiver<ClipboardEvent>,
     /// 当前正在编辑的历史条目 id（上一张/下一张快捷键用）。
     pub(crate) current_history: Option<String>,
+    /// 历史图按 id 暂存的编辑草稿；切回同一张时恢复。
+    pub(crate) editor_drafts: std::collections::BTreeMap<String, EditorDraft>,
+    pub(crate) editor_draft_clock: u64,
+    /// 从编辑器打开设置，关闭设置后回到编辑。
+    pub(crate) resume_edit_after_settings: bool,
+    /// 钉图「另存为」的后台结果。
+    pub(crate) pin_save_rx: Option<Receiver<Result<std::path::PathBuf, String>>>,
+    pub(crate) pin_render_rx: Option<Receiver<image::RgbaImage>>,
 
     // 贴图
     pub(crate) pins: Vec<PinWindow>,
@@ -252,6 +322,8 @@ pub struct App {
 
     /// 启动时指定的初始模式（调试入口 `--settings` / `--capture`），只消费一次。
     pub(crate) pending_initial: Option<Mode>,
+    /// 命令行传入的图片（资源管理器「打开方式」/拖到 exe）：首帧打开第一张。
+    pub(crate) pending_image: Option<std::path::PathBuf>,
 
     /// 帧时间探针（`--bench`）。只统计，不改变任何业务行为。
     pub(crate) bench: Option<Bench>,
@@ -275,9 +347,17 @@ pub struct App {
     /// 目录（选目录 / 恢复默认）下一帧自动重算，不需要在每个写入点记得手动失效。
     pub(crate) dir_labels: Option<(String, String)>,
     pub(crate) dir_labels_src: (Option<String>, Option<String>),
+    /// 文件名预览的 daily 计数缓存（保存目录, 录制目录）与缓存键（两目录+日期）。
+    pub(crate) naming_daily: (u32, u32),
+    pub(crate) naming_daily_key: Option<(String, String, String)>,
 }
 
 impl App {
+    /// 资源管理器/命令行图片：首帧作为底图进编辑器。
+    pub fn set_initial_image(&mut self, path: std::path::PathBuf) {
+        self.pending_image = Some(path);
+    }
+
     /// 开发期入口：`--capture-rect=x,y,w,h`（冻结帧像素）。
     ///
     /// 合成鼠标事件会被 Windows 的前台窗口锁定挡住，故给一个参数直接进编辑器，
@@ -300,6 +380,9 @@ impl App {
             padada_platform::emoji_font(),
         );
         theme::apply_style(ctx);
+        // 启动形态可能是隐藏（--tray）或设置窗；让外壳在第一次 about_to_wait 就应用正确的
+        // 根窗口样式（Alt-Tab / 任务栏按钮），不用等第一帧 ui。
+        padada_shell::set_root_hidden(matches!(initial, Some(Mode::Hidden)));
 
         let settings = storage::load_settings();
         // 启动即回写一次：把旧项目名的文件名模板迁移成 Padada 后立刻落盘，
@@ -342,11 +425,29 @@ impl App {
             .copied()
             .unwrap_or(default_style);
         let color = theme::to_color(rect_style.color);
+        let (beautify_wallpaper_tx, beautify_wallpaper_rx) = std::sync::mpsc::channel();
+        let beautify_wallpaper_rx = {
+            let path = settings.beautify.wallpaper_path.trim().to_owned();
+            if path.is_empty() {
+                None
+            } else {
+                let wake = wake.clone();
+                std::thread::spawn(move || {
+                    let out = image::open(&path).ok().map(|img| {
+                        (path, std::sync::Arc::new(img.to_rgba8()))
+                    });
+                    let _ = beautify_wallpaper_tx.send(out);
+                    wake();
+                });
+                Some(beautify_wallpaper_rx)
+            }
+        };
         let app = Self {
             // 热键线程推迟到首帧再起：见 start_hotkeys 的注释。
             hotkeys: None,
             hotkey_wake,
             hotkey_bound: settings.shortcuts.clone(),
+            pending_mod_tap: None,
             tray,
             tray_events,
             tool: Tool::Rect,
@@ -383,12 +484,17 @@ impl App {
             canvas_offset: egui::Vec2::ZERO,
             canvas_zoom: 1.0,
             hand_tool: false,
+            space_hand: false,
+            block: 10.0,
+            magnifier_zoom: 2.0,
+            frame_crop: None,
             active_id: None,
             selected: None,
             hover: None,
             multi: BTreeSet::new(),
             history_selected: BTreeSet::new(),
             history_query: String::new(),
+            history_offset_secs: 0,
             history_cursor: None,
             history_kind: None,
             // 调试：PADADA_DEBUG_HISTORY=1 启动即打开历史面板，便于截图核对缩略图。
@@ -421,18 +527,38 @@ impl App {
             perf_probe: None,
             dir_labels: None,
             dir_labels_src: (None, None),
+            naming_daily: (1, 1),
+            naming_daily_key: None,
             naming_target: 0,
             last_capture_size: None,
             countdown_until: None,
             countdown_bounds: None,
             countdown_total: 0,
+            countdown_pending_capture: None,
             ocr_rx: None,
+            ocr_last_provider: None,
+            ocr_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ocr_panel: None,
+            ocr_panel_rect: None,
+            ocr_panel_pos: None,
+            beautify_panel: false,
+            beautify_preview: None,
+            beautify_dirty: true,
+            beautify_dirty_at: None,
+            beautify_persist_at: None,
+            beautify_wallpaper: None,
+            beautify_wallpaper_rx,
             translate_rx: None,
+            translate_panel: None,
+            translate_panel_rect: None,
+            translate_panel_pos: None,
             upload_rx: None,
             upload_provider: None,
+            upload_is_test: false,
             save_rx: None,
             copy_rx: None,
             toast_view_until: None,
+            toast_view_level: 0,
             toast_view_text: None,
             history_done_tx,
             history_done_rx,
@@ -449,19 +575,33 @@ impl App {
             last_image_px: None,
             baked: 0,
             recorder: None,
+            gif: None,
             record_started: None,
             pending_record: None,
             record_rx: None,
+            suppress_activate_until: None,
             record_output: None,
             record_manual: false,
             record_default_name: None,
+            record_discard: false,
+            record_save_rx: None,
+            record_save_meta: None,
+            record_frame: None,
+            record_paused_at: None,
+            record_paused_total: Duration::ZERO,
             clipboard_rx,
             current_history: None,
+            editor_drafts: std::collections::BTreeMap::new(),
+            editor_draft_clock: 0,
+            resume_edit_after_settings: false,
+            pin_save_rx: None,
+            pin_render_rx: None,
             pins: Vec::new(),
             pin_commands: Arc::new(Mutex::new(Vec::new())),
             pin_counter: 0,
             data_dir: storage::data_dir(),
             pending_initial: initial,
+            pending_image: None,
             bench: std::env::args()
                 .any(|a| a == "--bench")
                 .then(Bench::default),
@@ -473,6 +613,16 @@ impl App {
 }
 
 impl App {
+    /// 后台导出线程用：拿走设置与壁纸，不碰 UI。
+    pub(crate) fn beautify_parts(
+        &self,
+    ) -> (
+        padada_core::beautify::BeautifySettings,
+        Option<std::sync::Arc<image::RgbaImage>>,
+    ) {
+        (self.settings.beautify.clone(), self.beautify_wallpaper.clone())
+    }
+
     /// 轻量排障日志：只在“显示/热键”这类关键路径写一行，超过 256KB 自截断。
     pub(crate) fn debug_log(&self, msg: &str) {
         use std::io::Write;
@@ -533,24 +683,43 @@ impl padada_shell::App for App {
     }
 
     /// 关闭窗口 = 隐藏到托盘（托盘菜单“退出”才真的退进程）。
-    /// 通知区没有图标时不藏：藏到屏幕外之后双击也只是在后台挪一下，用户以为退出了。
+    ///
+    /// 托盘图标没挂上时不能藏：低完整性目录（UIPI 拒绝 Shell_NotifyIcon）、
+    /// Explorer 未就绪等情况会让窗口再也没有入口。此时保持窗口打开并提示，
+    /// 等托盘线程的重试把图标挂上（根窗口已 skip_taskbar，最小化也没有任务栏按钮）。
     fn on_close(&mut self, ctx: &egui::Context) -> bool {
-        if self.mode == Mode::Settings && !self.tray.icon_ready() {
-            // 通知区里没有图标时不要藏到屏幕外：任务栏按钮还在，
-            // 最小化至少能让用户从任务栏把窗口点回来。
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-        } else {
+        if self.resume_edit_after_settings(ctx) {
+            return false;
+        }
+        if self.tray.icon_ready() {
             self.go_hidden(ctx);
+        } else {
+            // 根窗口已 skip_taskbar：「最小化到任务栏」已经没有可点的入口。
+            // 保持窗口打开，等托盘线程的 1.5s 重试把图标挂上再允许关闭。
+            self.toast(padada_core::i18n::tr(
+                self.settings.lang,
+                "托盘图标不可用，窗口保持打开",
+                "Tray icon unavailable; keeping the window open",
+            ));
         }
         false
     }
 
-    /// 任务栏按钮/Alt-Tab 把隐藏窗口激活：把设置窗拉回屏幕并抢前台。
+    /// 窗口被激活（例如第二个实例叫醒、或外部工具切换）时，如果仍处于隐藏态，
+    /// 把设置窗拉回屏幕并抢前台。
     ///
-    /// 这是「关闭到托盘」之后唯一稳定的回程路径：Windows 11 默认把新托盘图标
-    /// 折进溢出区，只靠通知区图标用户可能找不到入口。
+    /// 隐藏态根窗口已加 `WS_EX_TOOLWINDOW`、不在任务栏 / Alt-Tab 里，
+    /// 所以这里不是用户找入口的主路径；稳定入口是托盘菜单。
     fn on_activate(&mut self, ctx: &egui::Context) {
-        if self.mode == Mode::Hidden && self.pending_initial.is_none() {
+        if self.mode == Mode::Hidden
+            && self.pending_initial.is_none()
+            && self.record_started.is_none()
+            && self.gif.is_none()
+            && self.record_rx.is_none()
+            && self
+                .suppress_activate_until
+                .is_none_or(|t| Instant::now() >= t)
+        {
             self.show_settings_window(ctx);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -582,12 +751,61 @@ impl padada_shell::App for App {
                 Mode::Edit | Mode::Countdown | Mode::Scroll => {}
             }
         }
+        if let Some(path) = self.pending_image.take() {
+            self.debug_log(&format!("open image {:?}", path));
+            match image::open(&path) {
+                Ok(img) => self.open_image_doc(&ctx, img.to_rgba8()),
+                Err(e) => self.toast(format!("打开图片失败：{e}")),
+            }
+        }
+        // 必须放在 pending_initial.take() 之后：--settings 启动时首帧 mode 还是 Hidden，
+        // 先写标记会让设置窗先闪一帧「隐藏态」（WS_EX_TOOLWINDOW / 删任务栏按钮）。
+        padada_shell::set_root_hidden(matches!(self.mode, Mode::Hidden));
         self.start_hotkeys();
         let mut hotkey_batch = Vec::new();
+        let mut hotkey_errors = Vec::new();
         if let Some(hotkeys) = self.hotkeys.as_ref() {
             while let Ok(ev) = hotkeys.events.try_recv() {
                 hotkey_batch.push(ev);
             }
+            while let Ok(tap) = hotkeys.mod_taps.try_recv() {
+                self.pending_mod_tap = Some(tap);
+            }
+            while let Ok(err) = hotkeys.errors.try_recv() {
+                hotkey_errors.push(err);
+            }
+        }
+        if !hotkey_errors.is_empty() {
+            let lang = self.settings.lang;
+            let names: Vec<String> = hotkey_errors
+                .iter()
+                .map(|err| {
+                    let name = padada_core::shortcut::Action::ALL
+                        .iter()
+                        .find(|a| a.id() == err.action_id)
+                        .map(|a| a.name(lang))
+                        .unwrap_or("快捷键");
+                    let keys = padada_core::shortcut::Trigger::parse(&err.trigger)
+                        .map(|t| t.label_platform(lang, cfg!(target_os = "macos")))
+                        .unwrap_or_else(|| err.trigger.clone());
+                    format!("{name} {keys}")
+                })
+                .collect();
+            let msg = if names.len() == 1 {
+                format!(
+                    "{} {}",
+                    names[0],
+                    padada_core::i18n::tr(lang, "注册失败，可能被其它程序占用", "could not be registered (already in use)")
+                )
+            } else {
+                format!(
+                    "{} {} {}",
+                    names.len(),
+                    padada_core::i18n::tr(lang, "个快捷键注册失败：", "shortcuts could not be registered:"),
+                    names.join(" / ")
+                )
+            };
+            self.toast(msg);
         }
         for ev in hotkey_batch {
             if !self.image_picker.is_pending() {
@@ -595,6 +813,8 @@ impl padada_shell::App for App {
             }
         }
         self.poll_ocr(&ctx);
+        self.poll_pin_render(&ctx);
+        self.poll_beautify_wallpaper();
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_save(&ctx);
@@ -623,11 +843,26 @@ impl padada_shell::App for App {
         if !self.image_picker.is_pending() {
             // 文件请求与命名事件两条路都算；事件不依赖数据目录可写。
             let mut show_now = padada_platform::single_instance::take_show_pending();
+            let mut open_image = false;
             if let Some(t) = show_request_mtime() {
                 if Some(t) != self.show_req_seen {
                     self.show_req_seen = Some(t);
-                    show_now = true;
+                    let req = padada_platform::data_dir()
+                        .join(padada_platform::single_instance::show_request_file_name());
+                    if let Ok(body) = std::fs::read_to_string(req) {
+                        if let Some(path) = body.strip_prefix("open:") {
+                            self.pending_image = Some(std::path::PathBuf::from(path));
+                            open_image = true;
+                        }
+                    }
+                    show_now = !open_image;
                 }
+            }
+            if open_image {
+                // 下一帧 pending_image 直接进编辑器，不要先闪设置窗；
+                // 第二实例的命名事件已经负责把它拉到前台。
+                show_now = false;
+                ctx.request_repaint();
             }
             if show_now {
                 if self.mode != Mode::Settings {
@@ -641,7 +876,8 @@ impl padada_shell::App for App {
 
         // 框选窗从屏幕外拉上来时，窗口 DPI 和屏幕 DPI 可能差一倍。
         // 尺寸对上之后这一支什么都不做。
-        if matches!(self.mode, Mode::Capture | Mode::Countdown | Mode::Edit) {
+        // 倒计时现在是 240×120 的小胶囊，不再铺满屏幕。
+        if matches!(self.mode, Mode::Capture | Mode::Edit) {
             self.ensure_fullscreen(&ctx);
         }
 
@@ -661,6 +897,11 @@ impl padada_shell::App for App {
             Mode::Settings => self.view_settings(ui),
         }
 
+        if self.mode == Mode::Edit {
+            self.show_ocr_panel(&ctx);
+            self.show_translate_panel(&ctx);
+            self.show_beautify_panel(&ctx);
+        }
         self.update_pins(&ctx);
         self.show_history_popup(&ctx);
 

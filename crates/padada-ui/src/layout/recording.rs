@@ -20,5 +20,5 @@ pub const SUB_TITLE_DY: f32 = 30.0;
 pub const SUB_TEXT_DY: f32 = 50.0;
 pub const SELECT_W: f32 = 150.0;
 
-/// 使用系统窗口装饰，内容仅显示时长和停止按钮。
-pub const STOP_WINDOW_SIZE: [f32; 2] = [220.0, 48.0];
+/// 无系统边框的置顶胶囊控制条。
+pub const STOP_WINDOW_SIZE: [f32; 2] = [300.0, 44.0];

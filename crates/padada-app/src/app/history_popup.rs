@@ -40,12 +40,31 @@ impl App {
         ctx.send_viewport_cmd_to(history_id(), ViewportCommand::Close);
     }
 
+    /// 托盘与全局快捷键共用：打开/关闭同一个历史浮窗。
+    pub(crate) fn toggle_history_popup(&mut self, ctx: &Context) {
+        if self.history_popup {
+            self.close_history_popup(ctx);
+        } else {
+            self.load_history();
+            self.load_thumbs(ctx);
+            self.history_popup_cursor = 0;
+            self.history_popup_pos = None;
+            self.history_popup = true;
+            self.show_history_popup(ctx);
+        }
+    }
+
     pub(crate) fn show_history_popup(&mut self, ctx: &Context) {
         if !self.history_popup {
             return;
         }
-        // 打开期间按需补齐缩略图（后台解码，主线程只收结果）。
-        self.load_thumbs(ctx);
+        // 缩略图只保留一路解码：有后台任务先收；没有时按每帧 16 张同步补缺项。
+        self.poll_thumbs(ctx);
+        if self.thumb_rx.is_none()
+            && self.history.iter().any(|e| !e.thumb.is_empty() && !self.thumbs.contains_key(&e.id))
+        {
+            self.load_thumbs_now(ctx);
+        }
         let entries = self.history.clone();
         let thumbs = self.thumbs.clone();
         let lang = self.settings.lang;
@@ -53,6 +72,22 @@ impl App {
         let sink = actions.clone();
         let cursor = Arc::new(std::sync::atomic::AtomicUsize::new(self.history_popup_cursor));
         let cursor_view = cursor.clone();
+        let local_offset = if self.history_offset_secs != 0 {
+            self.history_offset_secs
+        } else {
+            let now = padada_platform::local_now();
+            padada_core::history::unix_from_civil(
+                now.year as i64,
+                now.month,
+                now.day,
+                now.hour,
+                now.minute,
+                now.second,
+            ) - std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0)
+        };
         let notch = self.settings.history_notch;
         let mut builder = egui::ViewportBuilder::default()
             .with_title(padada_core::i18n::tr(lang, "历史", "History"))
@@ -86,6 +121,8 @@ impl App {
                             entries: &entries,
                             thumbs: &thumbs,
                             cursor: cursor_view.load(std::sync::atomic::Ordering::Relaxed),
+                            local_offset_secs: local_offset,
+                            mac: cfg!(target_os = "macos"),
                         };
                         let acts = if notch {
                             history_panel::show_notch(ui, &view)
@@ -96,6 +133,10 @@ impl App {
                             a.extend(acts);
                         }
                     });
+                if entries.iter().any(|e| !e.thumb.is_empty() && !thumbs.contains_key(&e.id)) {
+                    ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                }
                 if ctx.input(|i| i.viewport().close_requested()) {
                     if let Ok(mut a) = sink.lock() {
                         a.push(HistoryPanelAction::Close);
@@ -139,6 +180,13 @@ impl App {
                             std::sync::atomic::Ordering::Relaxed,
                         );
                         ctx.request_repaint();
+                    }
+                }
+                HistoryPanelAction::Pin(id) => {
+                    if let Some(e) = self.history.iter().find(|e| e.id == id) {
+                        if let Some(img) = padada_platform::storage::load_history_image(e) {
+                            self.pin_image(ctx, &img);
+                        }
                     }
                 }
                 HistoryPanelAction::OpenSettings => {

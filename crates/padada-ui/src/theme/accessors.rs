@@ -1,64 +1,34 @@
-//! 由调色板派生的颜色：底衬预混、渐变中间色、系统装饰色。
+//! 由调色板派生的颜色：底衬预混、示例图配色与皮肤判断。
+//!
+//! 示例图（工具栏预览、历史页示意图）画的是"一张截图/一段软件界面"，
+//! 不属于产品皮肤，颜色固定，深浅皮肤下保持同一张示意图。
 
 use egui::Color32;
 
 use super::*;
 
-/// 卡片渐变的中间色（`egui::Frame` 只能纯色填充时用它，误差最小）。
-pub fn card_bg_mid() -> Color32 {
-    let (a, b) = (palette().card_bg, palette().card_bg_end);
-    let f = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
-    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
-}
-/// 预览示例图底部的浅色胶囊（实测 (169,190,195)）。这不是控件，是示例图里的
-/// 一个浅色窗口/Dock 状块；用户圈的就是这一块，缺了它预览底部会显得空。
+/// 预览示例图底部的浅色胶囊（示例图里的浅色窗口/Dock 状块）。
 pub fn preview_mock_pill() -> Color32 {
     Color32::from_rgb(169, 190, 195)
 }
 
-/// 预览示例图底部右侧的淡色块（实测 (64,110,121)，约等于 8% 白叠在蓝色底上）。
+/// 预览示例图底部右侧的淡色块。
 pub fn preview_mock_block() -> Color32 {
     Color32::from_rgb(64, 110, 121)
 }
 
-/// 设置窗左上角的「关闭」红点。真机实测 (236,103,101)：不是 macOS 标准的
-/// #FF5F57 —— AppKit 在窗口失焦时会压低一档饱和度。这里照抄实测值。
-pub fn traffic_close() -> Color32 {
-    Color32::from_rgb(236, 103, 101)
-}
-
-/// 另外两个点（最小化/缩放）在 padada 的设置窗里是**禁用灰**：它的 NSPanel
-/// 不带 miniaturizable/resizable，AppKit 就把这两个画成灰点。实测 (70,78,91)。
-pub fn traffic_idle() -> Color32 {
-    Color32::from_rgb(70, 78, 91)
-}
-
-/// 弹出菜单里当前选中行的底色（真机实测 #558ADF）。
-pub fn menu_selected() -> Color32 {
-    Color32::from_rgb(85, 138, 223)
-}
-
-/// 输入框底色。真机实测就是中性灰 (36,36,36)：比卡底更暗，且不带卡底的蓝调。
-pub fn field_bg() -> Color32 {
-    Color32::from_rgb(36, 36, 36)
-}
 /// 图标底衬（26×26 圆角方块）**叠在侧栏上之后的实际颜色**。
 ///
-/// 为什么需要它：底衬是半透明白，画在侧栏底色上；有些图标要用"挖空"的方式
-/// 抠出内部图形（例：图床的云里那个向上箭头），拿不到最终混合色就只能用
-/// 近似值糊，换肤后会露馅。这里统一做一次 alpha 预混，成为全项目唯一真源。
+/// 需要它的地方是「挖空」图标：拿不到最终混合色就没法抠内部图形。
+/// 统一在 theme 里做一次 alpha 预混，成为全项目唯一真源。
 pub fn icon_chip_solid(selected: bool, hovered: bool) -> Color32 {
-    if selected {
-        // 选中态底衬是**垂直渐变**（真机实测：上 (124,155,226) → 下 (84,124,218)），
-        // 单色近似取中间值，只给需要"挖空"的图标当背景用。
-        return Color32::from_rgb(0x68, 0x8C, 0xDE);
-    }
-    // 侧栏现在是渐变：预混用一个代表色（上下端中值），保证"挖空"图标不会跳色。
-    let base = mix(panel_side_top(), panel_side_bottom(), 0.5);
-    let over = if hovered {
+    let base = bg_sidebar();
+    let over = if selected {
+        accent_subtle()
+    } else if hovered {
         tile_hover()
     } else {
-        icon_chip()
+        tile_hover()
     };
     blend_over(base, over)
 }
@@ -74,33 +44,97 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 /// `over` 按自身 alpha 叠到 `base` 上。
 fn blend_over(base: Color32, over: Color32) -> Color32 {
     // Color32 内部是**预乘**存储，`over.r()` 拿到的已经是乘过 alpha 的值；
-    // 必须走 `to_srgba_unmultiplied()`，否则会再乘一次 alpha —— 白 0x38 直接变黑，
-    // 表现为"选中项的胶囊底漆黑"。这个坑踩过一次，别改回去。
+    // 必须走 `to_srgba_unmultiplied()`，否则会再乘一次 alpha。
     let [or_, og, ob, oa] = over.to_srgba_unmultiplied();
     let a = oa as f32 / 255.0;
     let f = |b: u8, o: u8| (b as f32 * (1.0 - a) + o as f32 * a).round() as u8;
     Color32::from_rgb(f(base.r(), or_), f(base.g(), og), f(base.b(), ob))
 }
 
-/// 选中态图标底衬渐变的上端（真机实测）。
+/// 选中态图标底衬渐变的上端。
 pub fn icon_chip_top() -> Color32 {
-    if is_dark() {
-        Color32::from_rgb(0x7C, 0x9B, 0xE2)
-    } else {
-        Color32::from_rgb(0xFF, 0xFF, 0xFF)
-    }
+    accent_subtle()
 }
 
-/// 选中态图标底衬渐变的下端（真机实测）。
+/// 选中态图标底衬渐变的下端。
 pub fn icon_chip_bottom() -> Color32 {
-    if is_dark() {
-        Color32::from_rgb(0x6C, 0x8A, 0xD8)
-    } else {
-        Color32::from_rgb(0xE6, 0xEA, 0xF4)
-    }
+    accent_subtle()
 }
 
-/// 当前是深色皮肤吗（以面板底色的亮度判断，不额外维护一份状态）。
+/// 当前是深色皮肤吗（以窗口底色的亮度判断，不额外维护一份状态）。
 pub fn is_dark() -> bool {
-    palette().panel.r() < 128
+    bg_window().r() < 128
+}
+
+// ---- 示例图配色（固定，不属于皮肤）----
+pub fn preview_top() -> Color32 {
+    Color32::from_rgb(0x35, 0x54, 0x7C)
+}
+pub fn preview_bottom() -> Color32 {
+    Color32::from_rgb(0x37, 0x69, 0x71)
+}
+pub fn preview_bar() -> Color32 {
+    Color32::from_rgb(0x20, 0x22, 0x23)
+}
+pub fn preview_bar_sep() -> Color32 {
+    Color32::from_rgb(0x71, 0x72, 0x73)
+}
+pub fn history_screen() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x30, 0x33, 0x3B)
+    } else {
+        Color32::from_rgb(0xE8, 0xE9, 0xEE)
+    }
+}
+pub fn history_panel() -> Color32 {
+    if is_dark() {
+        Color32::from_rgb(0x03, 0x03, 0x03)
+    } else {
+        Color32::from_rgb(0x0A, 0x0A, 0x0C)
+    }
+}
+pub fn history_blue() -> Color32 {
+    Color32::from_rgb(0x42, 0x91, 0xF8)
+}
+pub fn history_pill_dim() -> Color32 {
+    Color32::from_rgb(0x2B, 0x2B, 0x2C)
+}
+pub fn history_pill_light() -> Color32 {
+    Color32::from_rgb(0x52, 0x52, 0x53)
+}
+pub fn history_slot() -> Color32 {
+    Color32::from_rgb(0x1C, 0x1C, 0x1D)
+}
+
+// ---- 截图页投影预览插图（固定浅色示例，不属于皮肤）----
+pub fn capture_preview_top() -> Color32 {
+    Color32::from_rgb(201, 209, 223)
+}
+pub fn capture_preview_bottom() -> Color32 {
+    Color32::from_rgb(172, 179, 195)
+}
+pub fn capture_preview_window() -> Color32 {
+    Color32::from_rgb(0xFF, 0xFF, 0xFF)
+}
+pub fn capture_preview_bar() -> Color32 {
+    Color32::from_rgb(241, 241, 241)
+}
+pub fn capture_dot_close() -> Color32 {
+    Color32::from_rgb(0xF0, 0x7E, 0x71)
+}
+pub fn capture_dot_min() -> Color32 {
+    Color32::from_rgb(0xF8, 0xCA, 0x58)
+}
+pub fn capture_dot_zoom() -> Color32 {
+    Color32::from_rgb(0x7C, 0xCD, 0x6F)
+}
+
+/// 截图页投影预览的柔和阴影层（固定黑色，alpha 由层数决定）。
+pub fn capture_preview_shadow(alpha: u8) -> Color32 {
+    shadow(alpha)
+}
+
+/// 浮层投影用的纯黑（alpha 由层级决定）。颜色只允许从 theme 出。
+pub fn shadow(alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(0, 0, 0, alpha)
 }

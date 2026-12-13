@@ -25,18 +25,25 @@ pub(super) fn recording_tab(
     let lang = view.settings.lang;
     let fmt_label = |f: &RecordFormat| -> String {
         match f {
-            RecordFormat::Manual => tr(lang, "手动选择", "Choose when saving").to_owned(),
             RecordFormat::Mp4 => "MP4".to_owned(),
+            RecordFormat::Gif => "GIF".to_owned(),
+            _ => "MP4".to_owned(),
+        }
+    };
+    let save_label = |s: &padada_core::settings::RecordSave| -> String {
+        match s {
+            padada_core::settings::RecordSave::Auto => {
+                tr(lang, "自动保存", "Save automatically").to_owned()
+            }
+            padada_core::settings::RecordSave::Ask => {
+                tr(lang, "录制后询问", "Ask after recording").to_owned()
+            }
         }
     };
 
-    let audio_row = |ui: &mut Ui, available: bool, title, detail, height, setting: &mut bool| {
+    let audio_row = |ui: &mut Ui, available: bool, title, detail, unavailable: &str, height, setting: &mut bool| {
         let mut checked = available && *setting;
-        let subtitle = if available {
-            detail
-        } else {
-            tr(lang, "当前系统暂不可用", "Unavailable on this system")
-        };
+        let subtitle = if available { detail } else { unavailable };
         if ui
             .add_enabled_ui(available, |ui| {
                 widgets::row_toggle_sub(
@@ -88,17 +95,82 @@ pub(super) fn recording_tab(
             actions.push(SettingsAction::RecordFormat(next));
         }
         widgets::sep_at(ui, -1.0);
+        let sv = view.settings.record_save;
+        if let Some(next) = widgets::row_widget_h(
+            ui,
+            tr(lang, "保存方式", "Save method"),
+            rl::SELECT_W,
+            rl::ROW_H1,
+            |ui| {
+                widgets::popup_choice(
+                    ui,
+                    "rec-save",
+                    rl::SELECT_W,
+                    &sv,
+                    &padada_core::settings::RecordSave::ALL,
+                    save_label,
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        ) {
+            view.settings.record_save = next;
+            actions.push(SettingsAction::RecordSave(next));
+        }
+        widgets::sep_at(ui, -1.0);
+        let gif = view.settings.record_format == RecordFormat::Gif;
+
+        if gif {
+            let fps = view.settings.record_gif_fps;
+            if let Some(next) = widgets::row_widget_h(
+                ui,
+                tr(lang, "GIF 帧率", "GIF frame rate"),
+                rl::SELECT_W,
+                rl::ROW_H1,
+                |ui| {
+                    widgets::popup_choice(
+                        ui,
+                        "rec-gif-fps",
+                        rl::SELECT_W,
+                        &fps,
+                        &[5u32, 10, 15],
+                        |v| format!("{v} fps"),
+                        None,
+                    )
+                    .and_then(|p| match p {
+                        widgets::Pick::Item(v) => Some(v),
+                        widgets::Pick::Footer => None,
+                    })
+                },
+            ) {
+                view.settings.record_gif_fps = next;
+                actions.push(SettingsAction::RecordGifFps(next));
+            }
+            widgets::sep_at(ui, -1.0);
+        }
 
         // ---- 行2：录制系统音频 ----
         if audio_row(
             ui,
-            view.record_system_audio_available,
+            view.record_system_audio_available && !gif,
             tr(lang, "录制系统音频", "Record system audio"),
-            tr(
-                lang,
-                "录屏时捕获应用和系统声音，下次录制生效",
-                "Capture app and system sound; applies to the next recording",
-            ),
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(
+                    lang,
+                    "录屏时捕获应用和系统声音，下次录制生效",
+                    "Capture app and system sound; applies to the next recording",
+                )
+            },
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(lang, "当前系统暂不可用", "Unavailable on this system")
+            },
             rl::ROW_H2,
             &mut view.settings.record_system_audio,
         ) {
@@ -111,13 +183,22 @@ pub(super) fn recording_tab(
         // ---- 行3：录制麦克风 ----
         if audio_row(
             ui,
-            view.record_microphone_available,
+            view.record_microphone_available && !gif,
             tr(lang, "录制麦克风", "Record microphone"),
-            tr(
-                lang,
-                "录屏时捕获你的声音，下次录制生效",
-                "Capture your voice; applies to the next recording",
-            ),
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(
+                    lang,
+                    "录屏时捕获你的声音，下次录制生效",
+                    "Capture your voice; applies to the next recording",
+                )
+            },
+            if gif {
+                tr(lang, "GIF 不支持音频", "GIF does not support audio")
+            } else {
+                tr(lang, "当前系统暂不可用", "Unavailable on this system")
+            },
             rl::ROW_H3,
             &mut view.settings.record_mic,
         ) {
@@ -126,7 +207,7 @@ pub(super) fn recording_tab(
         widgets::sep(ui);
 
         // ---- 行4：麦克风输入设备（麦克风关着时整行禁用）----
-        let mic_on = view.record_microphone_available && view.settings.record_mic;
+        let mic_on = !gif && view.record_microphone_available && view.settings.record_mic;
         let cur = view.settings.mic_device.clone();
         let cur_label = match &cur {
             None => tr(lang, "系统默认", "System default").to_owned(),
@@ -139,9 +220,19 @@ pub(super) fn recording_tab(
             let picked = widgets::row_widget_h(
                 ui,
                 tr(lang, "麦克风输入设备", "Microphone input"),
-                rl::SELECT_W,
+                rl::SELECT_W + 56.0,
                 rl::ROW_H4,
                 |ui| {
+                    if widgets::button(
+                        ui,
+                        tr(lang, "刷新", "Refresh"),
+                        widgets::ButtonVariant::Secondary,
+                        widgets::ButtonSize::Sm,
+                    )
+                    .clicked()
+                    {
+                        actions.push(SettingsAction::RefreshMicDevices);
+                    }
                     widgets::popup_choice(
                         ui,
                         "rec-mic-device",

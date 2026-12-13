@@ -51,6 +51,7 @@ pub use assembly::{
     monitor_at_point, monitor_under_pointer, monitors, open_in_file_manager, prewarm_capture,
     reveal_in_file_manager, save_dir, set_auto_start, spawn_hotkeys, symbol_font,
     virtual_bounds, window_at_point, window_controls_on_left, scroll_input_supported, scroll_wheel_at, restore_pointer,
+    system_theme_dark,
 };
 
 /// 窗口能力。保留模块路径是为了让调用方读起来更明确。
@@ -65,6 +66,14 @@ pub mod windows {
 /// 把两件事绑在一起会让上层以为「抓屏必须先授权」。
 pub mod permission {
     pub use crate::assembly::{open_permission_settings, permission_state, permission_states};
+}
+
+/// 管理员权限（Windows UIPI 边界）：检测是否提权、以管理员身份重启。
+///
+/// macOS / Linux 不支持，`supported()` 返回 false，UI 据此隐藏入口。
+pub mod elevation {
+    pub use crate::api::RESTART_FLAG;
+    pub use crate::assembly::{elevation_supported, is_elevated, relaunch_elevated};
 }
 
 /// 剪贴板能力。
@@ -87,9 +96,14 @@ pub mod ocr {
     pub use crate::assembly::{ocr_supported, recognize_text};
 }
 
+/// 云端 OCR（OpenAI 兼容 / Ollama），可移植实现。
+pub mod ocr_cloud {
+    pub use crate::portable::{recognize_cloud_ocr as recognize, CloudOcrRequest};
+}
+
 /// 跨虚拟桌面贴图。
 pub mod window_pin {
-    pub use crate::assembly::{set_window_pinned, window_pin_supported};
+    pub use crate::assembly::{set_window_alpha, set_window_pinned, window_pin_supported};
 }
 
 /// 贴图拖出到其他应用。
@@ -103,6 +117,15 @@ pub mod record {
     pub use crate::assembly::{
         record_microphone_supported, record_supported, record_system_audio_supported, start_recording,
     };
+}
+
+/// 录制区红虚线框（独立透明点击穿透置顶层；非 Windows 返回 None）。
+pub mod record_frame {
+    pub use crate::api::RecordRegion;
+    #[cfg(windows)]
+    pub use crate::win::record_frame::{show, RecordFrame};
+    #[cfg(not(windows))]
+    pub use crate::stub::record_frame::{show, RecordFrame};
 }
 
 /// 图床上传。

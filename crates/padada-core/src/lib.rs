@@ -1,10 +1,11 @@
-//! padada（啪嗒）核心层。
+//! padada（拍嗒）核心层。
 //!
 //! 依赖方向严格单向：`padada-core`（纯逻辑）← `padada-platform`（系统能力）← `padada-ui`（界面）← `padada-app`（组装）。
 //! 核心层不认识 egui、不认识 Win32，因此可以被单测直接驱动。
 
 pub mod annotation;
 pub mod beautify;
+pub mod gif_encode;
 pub mod brand;
 pub mod aspect;
 pub mod document;
@@ -33,4 +34,4 @@ pub use geometry::{Pt, Rect};
 pub use history::HistoryEntry;
 pub use i18n::Lang;
 pub use permission::{PermissionKind, PermissionState};
-pub use settings::Settings;
+pub use settings::{Settings, ThemePref};

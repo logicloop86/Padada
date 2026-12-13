@@ -21,10 +21,156 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+/// 根窗口是否处于「托盘隐藏态」。隐藏时加 `WS_EX_TOOLWINDOW`（从 Alt-Tab 移除）
+/// 并删掉任务栏按钮；打开设置 / 编辑 / 框选时恢复。由 app 每帧按当前 Mode 写入。
+#[cfg(windows)]
+static ROOT_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 根窗口当前的物理 x（由外壳在 `about_to_wait` 从 winit 读回）。
+/// 长截图要判断「状态窗是否真的已经移出屏幕」，不能只信状态机。
+static ROOT_X: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// 根窗口是否已经在屏幕外（物理像素 x <= -3000）。
+///
+/// 长截图「状态窗压住选区」时会把窗口移到 (-4000,-4000)；抓屏前用它复核，
+/// 避免预览/其它视口命令把窗口挪回来之后还把状态窗拍进长图。
+pub fn root_is_offscreen() -> bool {
+    ROOT_X.load(std::sync::atomic::Ordering::Acquire) <= -3000
+}
+
+/// 设置根窗口的隐藏样式（Windows）。其他平台是空实现。
+pub fn set_root_hidden(hidden: bool) {
+    #[cfg(windows)]
+    ROOT_HIDDEN.store(hidden, std::sync::atomic::Ordering::Release);
+    #[cfg(not(windows))]
+    let _ = hidden;
+}
+
+#[cfg(windows)]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut core::ffi::c_void,
+        attr: u32,
+        value: *const core::ffi::c_void,
+        size: u32,
+    ) -> i32;
+    fn DwmExtendFrameIntoClientArea(
+        hwnd: *mut core::ffi::c_void,
+        margins: *const Margins,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct Margins {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetWindowLongPtrW(hwnd: *mut core::ffi::c_void, index: i32) -> isize;
+    fn SetWindowLongPtrW(hwnd: *mut core::ffi::c_void, index: i32, value: isize) -> isize;
+    fn SetWindowPos(
+        hwnd: *mut core::ffi::c_void,
+        insert_after: *mut core::ffi::c_void,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
+}
+
+/// 退出路径用的阻塞式消息框。
+///
+/// 不用 `rfd::MessageDialog`：它只在调用的线程上用 `MessageBoxW`，而退出时根窗口已在屏幕外，
+/// 实测对话框会以「没有 WS_VISIBLE」的状态创建——进程阻塞，用户却看不到。这里改到独立线程里
+/// 弹，并加 `MB_TOPMOST | MB_SETFOREGROUND`，保证在隐藏态/全屏窗口之上也能看到。
+#[derive(Clone, Copy, Debug)]
+pub enum MessageKind {
+    Info,
+    Warning,
+    Error,
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn MessageBoxW(
+        hwnd: *mut core::ffi::c_void,
+        text: *const u16,
+        caption: *const u16,
+        utype: u32,
+    ) -> i32;
+}
+
+/// 显示一个阻塞到用户确认的消息框。非 Windows 平台写到 stderr，不阻塞。
+pub fn show_message_box(title: &str, text: &str, kind: MessageKind) {
+    #[cfg(windows)]
+    {
+        const MB_OK: u32 = 0x0000_0000;
+        const MB_ICONERROR: u32 = 0x0000_0010;
+        const MB_ICONWARNING: u32 = 0x0000_0030;
+        const MB_ICONINFORMATION: u32 = 0x0000_0040;
+        const MB_TOPMOST: u32 = 0x0004_0000;
+        const MB_SETFOREGROUND: u32 = 0x0001_0000;
+
+        let icon = match kind {
+            MessageKind::Info => MB_ICONINFORMATION,
+            MessageKind::Warning => MB_ICONWARNING,
+            MessageKind::Error => MB_ICONERROR,
+        };
+        let title = title.to_owned();
+        let text = text.to_owned();
+        // 在独立线程里弹：退出路径是在 winit 回调/帧内调用的，根窗口又在屏幕外，
+        // 直接在 UI 线程调 MessageBoxW 实测会创建出「没有 WS_VISIBLE」的对话框。
+        let _ = std::thread::spawn(move || {
+            let wide = |s: &str| -> Vec<u16> {
+                s.encode_utf16().chain(std::iter::once(0)).collect()
+            };
+            let text = wide(&text);
+            let caption = wide(&title);
+            unsafe {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    text.as_ptr(),
+                    caption.as_ptr(),
+                    MB_OK | icon | MB_TOPMOST | MB_SETFOREGROUND,
+                );
+            }
+        })
+        .join();
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("[{title}] {text:?} ({kind:?})");
+    }
+}
+
+#[cfg(windows)]
+const GWL_EXSTYLE: i32 = -20;
+#[cfg(windows)]
+const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+#[cfg(windows)]
+const SWP_NOMOVE: u32 = 0x0001;
+#[cfg(windows)]
+const SWP_NOSIZE: u32 = 0x0002;
+#[cfg(windows)]
+const SWP_NOZORDER: u32 = 0x0004;
+#[cfg(windows)]
+const SWP_FRAMECHANGED: u32 = 0x0020;
+
 #[derive(Clone, Debug)]
 pub struct WindowOptions {
     pub title: String,
     pub inner_size: (f32, f32),
+    /// 最小内尺寸（None = 系统默认）。设置窗 780×560；隐藏态/录制条会清掉。
+    pub min_inner_size: Option<(f32, f32)>,
     pub position: Option<(f32, f32)>,
     pub decorations: bool,
     pub resizable: bool,
@@ -40,6 +186,7 @@ impl Default for WindowOptions {
         Self {
             title: "padada".to_owned(),
             inner_size: (1180.0, 680.0),
+            min_inner_size: None,
             position: None,
             decorations: true,
             resizable: true,
@@ -139,12 +286,16 @@ struct Viewport {
     state: egui_winit::State,
     info: ViewportInfo,
     cb: Option<Arc<DeferredViewportUiCallback>>,
+    /// 这个视口是否需要键盘焦点（Toast 等 active=false 不抢焦点）。
+    active: bool,
 }
 
 struct RootWindow {
     surface: Surface,
     state: egui_winit::State,
     info: ViewportInfo,
+    /// 根窗口本体。隐藏/显示切换时要改它的扩展样式与任务栏按钮。
+    window: Arc<Window>,
 }
 
 struct Shell<A> {
@@ -174,6 +325,12 @@ struct Shell<A> {
     #[cfg(windows)]
     focus_retry: Option<(Arc<Window>, Instant)>,
     pending_close: bool,
+    /// 当前已应用的根窗口隐藏样式（`WS_EX_TOOLWINDOW` + 任务栏按钮）。
+    ///
+    /// `None` = 还没应用过：创建时的 `with_skip_taskbar(true)` 先按隐藏态建窗，
+    /// 第一次 `about_to_wait` 必须无条件按 app 的当前 Mode 重算一次。
+    #[cfg(windows)]
+    root_hidden_applied: Option<bool>,
     /// 事件风暴（原生窗口拖动会每帧发很多 Moved/CursorMoved）时限流重绘。
     last_redraw: Instant,
 }
@@ -351,12 +508,75 @@ impl<A: App> Shell<A> {
             #[cfg(windows)]
             focus_retry: None,
             pending_close: false,
+            #[cfg(windows)]
+            root_hidden_applied: None,
             last_redraw: Instant::now(),
+        }
+    }
+
+    /// 按 app 写入的隐藏态标记，切换根窗口的 `WS_EX_TOOLWINDOW` 与任务栏按钮。
+    ///
+    /// 只靠创建时的 `with_skip_taskbar(true)` 不够：winit 走 `ITaskbarList::DeleteTab`，
+    /// 只删任务栏按钮，不改扩展样式，也不影响 Alt-Tab。
+    #[cfg(windows)]
+    fn apply_root_hidden_style(&mut self) {
+        let Some(root) = self.root.as_ref() else {
+            return;
+        };
+        let want = ROOT_HIDDEN.load(std::sync::atomic::Ordering::Acquire);
+        use winit::platform::windows::WindowExtWindows;
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let Ok(handle) = root.window.window_handle() {
+            if let RawWindowHandle::Win32(raw) = handle.as_raw() {
+                let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+                unsafe {
+                    // 每帧都对一次实际值，而不是只按标记应用一次：创建早期 winit/系统
+                    // 还可能再改扩展样式（实测建窗后 `WS_EX_TOOLWINDOW` 会被清掉）。
+                    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                    let has = ex & WS_EX_TOOLWINDOW != 0;
+                    if has != want {
+                        let ex = if want {
+                            ex | WS_EX_TOOLWINDOW
+                        } else {
+                            ex & !WS_EX_TOOLWINDOW
+                        };
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+                        // 改扩展样式后让系统重算非客户区，Alt-Tab 列表才会立刻刷新。
+                        SetWindowPos(
+                            hwnd,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+                        );
+                    }
+                }
+            }
+        }
+        // 任务栏按钮只在状态变化时改（winit 内部走 ITaskbarList，没必要每帧调）。
+        if self.root_hidden_applied != Some(want) {
+            root.window.set_skip_taskbar(want);
+            self.root_hidden_applied = Some(want);
         }
     }
 
     /// 事件驱动的重绘请求限流：两个重绘请求至少间隔 8ms（约 120fps 上限），
     /// 避免拖动窗口时 1000+ fps 把单核跑满；攒下的请求交给 about_to_wait。
+    /// 隐藏态（`Visible(false)`）的窗口收不到 RedrawRequested。任何一次唤醒/
+    /// 定时重绘在发出 redraw 前先把根窗口恢复可见——它此刻仍在屏幕外，用户
+    /// 看不到；随后 app 若进入框选会把它铺到正确位置。没有这一步，隐藏后
+    /// 热键虽然能叫醒事件循环，却永远等不到下一帧。
+    fn show_root_for_redraw(&self) {
+        if let Some(root) = &self.root {
+            if root.surface.window.is_visible() != Some(true) {
+                root.surface.window.set_visible(true);
+            }
+        }
+    }
+
     fn request_redraw(&mut self, window: &Arc<Window>) {
         let now = Instant::now();
         let interval = if self.app.accelerate_canvas() && !self.root.as_ref().is_some_and(|r| r.surface.gpu.active()) {
@@ -366,6 +586,7 @@ impl<A: App> Shell<A> {
         };
         if now.saturating_duration_since(self.last_redraw) >= interval {
             self.last_redraw = now;
+            self.show_root_for_redraw();
             window.request_redraw();
         } else {
             let at = self.last_redraw + interval;
@@ -384,6 +605,49 @@ impl<A: App> Shell<A> {
         map
     }
 
+    /// Win11 圆角：DWM 圆角偏好（Toast/倒计时/录屏条/贴图），
+    /// softbuffer 本身不透明，圆角由 DWM 在合成层裁。
+    #[cfg(windows)]
+    fn round_corners(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        unsafe {
+            let pref: u32 = 2; // DWMWCP_ROUND
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                33, // DWMWA_WINDOW_CORNER_PREFERENCE
+                &pref as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    /// 无边框贴图：扩 1px DWM 帧，换取系统投影（普通视口不扩，避免 Toast 带阴影）。
+    #[cfg(windows)]
+    fn pin_shadow(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
+        unsafe { let _ = DwmExtendFrameIntoClientArea(hwnd, &margins); }
+    }
+
+    /// 提示浮窗：点击穿透 + 不激活。
+    #[cfg(windows)]
+    fn set_click_through(window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(raw) = handle.as_raw() else { return };
+        let hwnd = raw.hwnd.get() as *mut core::ffi::c_void;
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, -20);
+            SetWindowLongPtrW(hwnd, -20, ex | 0x20 | 0x0800_0000); // TRANSPARENT | NOACTIVATE
+        }
+    }
+
     fn create_root(&mut self, event_loop: &ActiveEventLoop) {
         if self.root.is_some() {
             return;
@@ -396,11 +660,22 @@ impl<A: App> Shell<A> {
             ))
             .with_decorations(self.options.decorations)
             .with_resizable(self.options.resizable);
+        if let Some((w, h)) = self.options.min_inner_size {
+            attrs = attrs.with_min_inner_size(winit::dpi::LogicalSize::new(w, h));
+        }
         if let Some((x, y)) = self.options.position {
             attrs = attrs.with_position(winit::dpi::LogicalPosition::new(x, y));
         }
         if self.options.always_on_top {
             attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+        }
+        // 根窗口也跳过任务栏：隐藏态是屏幕外的 2×2 窗口，正常软件不该在任务栏 /
+        // Alt-Tab 里留一个点不出来的按钮。回到前台的入口是托盘菜单（以及第二个
+        // 实例叫醒时走 show_settings_window）。
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_skip_taskbar(true);
         }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -412,6 +687,7 @@ impl<A: App> Shell<A> {
         };
         // 显式给窗口图标：任务栏/Alt-Tab 不再依赖 exe 资源是否被 Explorer 认出来。
         window.set_window_icon(self.icon.clone());
+        Self::round_corners(&window);
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
             ViewportId::ROOT,
@@ -432,12 +708,18 @@ impl<A: App> Shell<A> {
         };
         let mut info = ViewportInfo::default();
         egui_winit::update_viewport_info(&mut info, &self.ctx, &window, true);
+        Self::round_corners(&window);
         self.windows.insert(window.id(), ViewportId::ROOT);
         self.root = Some(RootWindow {
             surface,
             state,
             info,
+            window: window.clone(),
         });
+        // 屏幕外的隐藏窗口收不到 RedrawRequested，隐藏态启动时不会再有帧；
+        // 必须在窗口刚建好时就按 app 的启动形态应用一次根窗口样式。
+        #[cfg(windows)]
+        self.apply_root_hidden_style();
         window.set_visible(true);
         window.focus_window();
         self.app.setup(&self.ctx);
@@ -486,6 +768,13 @@ impl<A: App> Shell<A> {
             }
         };
         window.set_window_icon(self.icon.clone());
+        Self::round_corners(&window);
+        if builder.title.as_deref().is_some_and(|t| t.contains("-pin-")) {
+            Self::pin_shadow(&window);
+        }
+        if builder.active == Some(false) {
+            Self::set_click_through(&window);
+        }
         let mut state = egui_winit::State::new(
             self.ctx.clone(),
             id,
@@ -510,6 +799,7 @@ impl<A: App> Shell<A> {
             state,
             info,
             cb: Some(cb),
+            active: builder.active.unwrap_or(true),
         })
     }
 
@@ -573,6 +863,12 @@ impl<A: App> Shell<A> {
                         return;
                     }
                 }
+                ViewportCommand::Visible(on) => {
+                    if std::env::var_os("PADADA_SHELL_TRACE").is_some() {
+                        eprintln!("[shell] Visible({on})");
+                    }
+                    window.set_visible(*on);
+                }
                 ViewportCommand::Title(t) => window.set_title(t),
                 ViewportCommand::InnerSize(v) => {
                     let _ = window.request_inner_size(winit::dpi::LogicalSize::new(v.x, v.y));
@@ -617,6 +913,10 @@ impl<A: App> Shell<A> {
                     let _ = window.drag_window();
                 }
                 ViewportCommand::Minimized(on) => window.set_minimized(*on),
+                ViewportCommand::Maximized(on) => window.set_maximized(*on),
+                ViewportCommand::MinInnerSize(v) => window.set_min_inner_size(Some(
+                    winit::dpi::LogicalSize::new(v.x.max(0.0), v.y.max(0.0)),
+                )),
                 _ => {}
             }
         }
@@ -813,6 +1113,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         match event {
             UserEvent::Repaint { delay } => {
                 if delay.is_zero() {
+                    self.show_root_for_redraw();
                     if let Some(root) = &self.root {
                         root.surface.window.request_redraw();
                     }
@@ -865,7 +1166,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         } else if let Some(vp) = self.viewports.get_mut(&target) {
             // 贴图窗口是 topmost，但从后台创建时 Windows 常常不给前台激活；
             // 指针进入的瞬间主动要一次焦点，第一次点击才不会被“激活窗口”吃掉。
-            if matches!(event, WindowEvent::CursorEntered { .. }) {
+            if vp.active && matches!(event, WindowEvent::CursorEntered { .. }) {
                 window.focus_window();
             }
             let resp = vp.state.on_window_event(&window, &event);
@@ -890,6 +1191,10 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
                 }
             }
             WindowEvent::RedrawRequested => {
+                // 隐藏态不会持续重绘；第一次 RedrawRequested 时就应用启动形态的窗口样式，
+                // 不能等 about_to_wait（它可能先于根窗口创建跑过一次，之后在没有事件时不再来）。
+                #[cfg(windows)]
+                self.apply_root_hidden_style();
                 if is_root {
                     self.render_root();
                 } else {
@@ -923,6 +1228,14 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             event_loop.exit();
             return;
         }
+        // 回归给 app：长截图要确认根窗口确实移到了屏幕外才抓屏。
+        if let Some(root) = &self.root {
+            if let Ok(pos) = root.window.outer_position() {
+                ROOT_X.store(pos.x, std::sync::atomic::Ordering::Release);
+            }
+        }
+        #[cfg(windows)]
+        self.apply_root_hidden_style();
         let due: Vec<ViewportId> = self
             .vp_repaints
             .iter()
@@ -950,6 +1263,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         match self.next_repaint {
             Some(at) if at <= Instant::now() => {
                 self.next_repaint = None;
+                self.show_root_for_redraw();
                 if let Some(root) = &self.root {
                     root.surface.window.request_redraw();
                 }

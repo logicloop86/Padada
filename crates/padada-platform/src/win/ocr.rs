@@ -43,8 +43,44 @@ impl OcrBackend for WinOcr {
             h as i32,
         )
         .map_err(|e| failed("创建位图失败", e))?;
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| {
-            PlatformError::Failed(anyhow::Error::msg(format!("系统 OCR 不可用：{e}")))
+        // 选已安装的识别语言：优先中文（Windows 中文 OCR 引擎同时认英文），
+        // 否则用第一个可用语言；一个都没装就是缺语言包。
+        let lang_list = OcrEngine::AvailableRecognizerLanguages()
+            .map_err(|e| failed("读取 OCR 语言包失败", e))?;
+        let n = lang_list.Size().map_err(|e| failed("读取 OCR 语言包数量失败", e))?;
+        if n == 0 {
+            return Err(PlatformError::Failed(anyhow::Error::msg(
+                "系统未安装 OCR 语言包（设置 → 时间和语言 → 语言 → 添加中文/英文的识别组件）",
+            )));
+        }
+        let mut chosen = None;
+        let mut first = None;
+        for i in 0..n {
+            let language = lang_list
+                .GetAt(i)
+                .map_err(|e| failed("读取 OCR 语言失败", e))?;
+            let tag = language
+                .LanguageTag()
+                .map_err(|e| failed("读取 OCR 语言标记失败", e))?
+                .to_string();
+            if first.is_none() {
+                first = Some(language.clone());
+            }
+            if tag.to_ascii_lowercase().starts_with("zh") {
+                chosen = Some(language);
+                break;
+            }
+        }
+        let Some(language) = chosen.or(first) else {
+            return Err(PlatformError::Failed(anyhow::Error::msg(
+                "系统未安装 OCR 语言包",
+            )));
+        };
+        let engine = OcrEngine::TryCreateFromLanguage(&language).map_err(|e| {
+            PlatformError::Failed(anyhow::Error::msg(format!(
+                "系统 OCR 语言包不可用（{}）：{e}",
+                language.LanguageTag().map(|t| t.to_string()).unwrap_or_default()
+            )))
         })?;
         let op = engine
             .RecognizeAsync(&bitmap)

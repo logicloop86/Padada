@@ -23,26 +23,13 @@ pub enum NavIcon {
 }
 
 impl NavIcon {
-    /// 图标主色。只有"选中态图标反色"这一种例外，由调用方传入覆盖色。
-    ///
-    /// 色值全部按真机截图**逐图标取最亮像素**得到（2026-12-05 复测）：
-    /// 通用/关于是灰白 `#A1A8B6`（不是纯白，纯白会让整条侧栏发刺），
-    /// 工具栏是粉色 `#D58999`（它画的是三条滑杆，不是灰色滑块）。
+    /// 图标主色（规范 3.6）：未选中统一中性 `text_secondary`，
+    /// 退出项用危险色；选中态由调用方传 `text_on_accent` / `accent` 覆盖。
+    /// 不再使用 13 种高噪粉彩硬编码，浅色模式下也能保证对比度。
     pub fn tint(self) -> Color32 {
         match self {
-            NavIcon::General => Color32::from_rgb(0xA1, 0xA8, 0xB6),
-            NavIcon::Keyboard => Color32::from_rgb(0x6B, 0x9F, 0xEA),
-            NavIcon::Sliders => Color32::from_rgb(0xD5, 0x89, 0x99),
-            NavIcon::Capture => Color32::from_rgb(0x6C, 0xA2, 0xEB),
-            NavIcon::Record => Color32::from_rgb(0xE5, 0x8F, 0x9E),
-            NavIcon::History => Color32::from_rgb(0xAD, 0x91, 0xEE),
-            NavIcon::Output => Color32::from_rgb(0x7E, 0xCA, 0xC6),
-            NavIcon::ImageHost => Color32::from_rgb(0xF3, 0xBA, 0x64),
-            NavIcon::Ocr => Color32::from_rgb(0x62, 0xC8, 0xFF),
-            NavIcon::Translate => Color32::from_rgb(0x7A, 0xA8, 0xFF),
-            NavIcon::Shield => Color32::from_rgb(0x5A, 0xD6, 0x8A),
-            NavIcon::Info => Color32::from_rgb(0xB6, 0xBD, 0xC9),
-            NavIcon::Quit => Color32::from_rgb(0xEB, 0x54, 0x4D),
+            NavIcon::Quit => crate::theme::danger_fg(),
+            _ => crate::theme::text_secondary(),
         }
     }
 

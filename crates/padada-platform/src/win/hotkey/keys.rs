@@ -4,10 +4,11 @@
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT as W_MOD_ALT, MOD_CONTROL as W_MOD_CONTROL, MOD_NOREPEAT,
-    MOD_SHIFT as W_MOD_SHIFT, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    MOD_SHIFT as W_MOD_SHIFT, MOD_WIN as W_MOD_WIN, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
+    VK_SHIFT,
 };
 
-use padada_core::shortcut::{Key, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT};
+use padada_core::shortcut::{Key, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT, MOD_WIN};
 
 /// 左右键各占一位。逻辑修饰键从“全松开”变成“至少一侧按下”才算一次点按。
 #[derive(Clone, Copy, Default)]
@@ -62,6 +63,8 @@ fn mod_bit(vk: u16) -> Option<(usize, u8)> {
 pub(super) fn logical_mod(m: u8) -> usize {
     if m & MOD_META != 0 {
         0
+    } else if m & MOD_WIN != 0 {
+        3
     } else if m & MOD_ALT != 0 {
         1
     } else if m & MOD_SHIFT != 0 {
@@ -103,6 +106,9 @@ pub(super) fn win_mods(mods: u8) -> u32 {
     // 否则默认的「⌘S」会被注册成 Win+S，与系统搜索冲突。
     if mods & MOD_META != 0 {
         out |= W_MOD_CONTROL;
+    }
+    if mods & MOD_WIN != 0 {
+        out |= W_MOD_WIN;
     }
     out
 }

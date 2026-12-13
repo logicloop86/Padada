@@ -6,7 +6,7 @@ use crate::i18n::Lang;
 // 函数返回 `&'static [Field]`，字面量只在函数体内提升不出静态生命周期。
 // 腾讯云 COS 六项是实测的（真机展开后逐个量过框和标签）。
 pub(super) const COS_FIELDS: [Field; 6] = [
-    Field::new("secretId", "SecretId", "SecretId", "", false),
+    Field::new("secretId", "SecretId", "SecretId", "", true),
     Field::secret("secretKey", "SecretKey", "SecretKey", ""),
     Field::new(
         "bucket",
@@ -54,7 +54,7 @@ pub(super) const QINIU_FIELDS: [Field; 6] = [
 // 阿里云 OSS 实测：AccessKey Id（明文）/ AccessKey Secret（密文 + 眼睛）/
 // 存储桶 / **Endpoint 地域**（不是「地域」）/ 可选路径 / 可选自定义域名。
 pub(super) const OSS_FIELDS: [Field; 6] = [
-    Field::new("accessKeyId", "AccessKey Id", "AccessKey Id", "", false),
+    Field::new("accessKeyId", "AccessKey Id", "AccessKey Id", "", true),
     Field::secret(
         "accessKeySecret",
         "AccessKey Secret",

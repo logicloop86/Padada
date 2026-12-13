@@ -15,6 +15,7 @@ mod view;
 
 pub use annotation::{
     paint_annotation, paint_hover_frame, paint_selection_box, paint_selection_frame,
+    paint_spotlights,
     rotation_handle_geometry, selection_handles, tool_name, CanvasTexture,
 };
 pub use view::{show, toolbar_action};
@@ -34,6 +35,10 @@ pub enum EditorAction {
     ToggleColorPanel,
     Width(f32),
     FontSize(f32),
+    /// 马赛克/模糊块尺寸（图片像素）。
+    Block(f32),
+    /// 放大镜倍率。
+    MagnifierZoom(f32),
     /// 顺时针旋转画布 90°（底图与标注一起转）。
     Rotate,
     /// 给底图加留白、圆角与投影。
@@ -89,12 +94,20 @@ pub struct EditorView<'a> {
     /// 拖动选区时，虚线框单独画在这里；图片仍停在 `preferred_rect`。
     /// 与 `preferred_rect` 同一坐标系（尚未叠加 `canvas_offset`）。
     pub frame_rect: Option<ERect>,
+    /// 编辑态拖选区手柄时的草稿（图片坐标）。
+    pub frame_crop: Option<padada_core::Rect>,
     /// 用户配置的工具栏布局：主工具栏（bottom）与侧工具栏（右侧竖栏）。
     pub toolbar: &'a ToolbarLayout,
+    pub shortcuts: &'a std::collections::BTreeMap<String, String>,
+    pub mac: bool,
     pub tool: Tool,
     pub color: Color32,
     pub width: f32,
     pub font_size: f32,
+    /// 正在就地编辑的文字标注 id：不要再画它的占位符/旧内容。
+    pub text_editing: Option<u64>,
+    pub block: f32,
+    pub magnifier_zoom: f32,
     /// 矩形/椭圆是否填充。
     pub filled: bool,
     /// 描边是否虚线。

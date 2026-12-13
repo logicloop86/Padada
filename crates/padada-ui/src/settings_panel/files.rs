@@ -13,7 +13,7 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
     let reveal = tr(lang, "显示", "Show");
 
     // 本页三张卡都比其它页窄 17px（真机右沿 706）
-    let card_w = ui.available_width() - crate::layout::files::CARD_INSET;
+    let card_w = crate::layout::grid::card_width(ui.available_width());
     widgets::card_w(ui, card_w, |ui| {
         widgets::group_label(ui, tr(lang, "保存路径", "Save location"));
         widgets::sep(ui);
@@ -53,9 +53,14 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             actions.push(SettingsAction::AskSavePath(view.settings.ask_save_path));
         }
         widgets::sep(ui);
+        let reveal_title = if view.window_controls_left {
+            tr(lang, "在 Finder 中显示", "Show in Finder")
+        } else {
+            tr(lang, "在文件资源管理器中显示", "Show in File Explorer")
+        };
         if widgets::row_toggle_h(
             ui,
-            tr(lang, "在 Finder 中显示", "Show in Finder"),
+            reveal_title,
             None,
             crate::layout::files::TOGGLE_H,
             &mut view.settings.show_in_finder,
@@ -155,6 +160,42 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             view.settings.quality_clipboard = next;
             actions.push(SettingsAction::QualityClipboard(next));
         }
+        widgets::sep(ui);
+        let row = widgets::SliderRow {
+            title: tr(lang, "JPEG 质量", "JPEG quality"),
+            value: view.settings.jpeg_quality as f32,
+            range: (1.0, 100.0),
+            filled: true,
+            ticks: crate::slider::Ticks::default_metrics(),
+            h: 58.0,
+            title_dy: 6.0,
+            slider_dy: 30.0,
+            id: "files-jpeg-quality",
+        };
+        let (changed, v) = row.show(ui);
+        if changed {
+            let q = (v.round() as u8).clamp(1, 100);
+            view.settings.jpeg_quality = q;
+            actions.push(SettingsAction::JpegQuality(q));
+        }
+        widgets::sep(ui);
+        let row = widgets::SliderRow {
+            title: tr(lang, "PNG 压缩等级", "PNG compression"),
+            value: view.settings.png_compression as f32,
+            range: (0.0, 9.0),
+            filled: false,
+            ticks: crate::slider::Ticks::default_metrics(),
+            h: 58.0,
+            title_dy: 6.0,
+            slider_dy: 30.0,
+            id: "files-png-compression",
+        };
+        let (changed, v) = row.show(ui);
+        if changed {
+            let q = (v.round() as u8).min(9);
+            view.settings.png_compression = q;
+            actions.push(SettingsAction::PngCompression(q));
+        }
     });
 
     // 卡3「文件名规则」：预设下拉 + 图片/录制模板输入框 + 变量胶囊。
@@ -223,7 +264,7 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             "mp4",
             "files-rec",
             &mut view.settings.record_template,
-            view.naming,
+            view.naming_record,
             crate::layout::files::ROW_INPUT_H,
         );
         if img_focus {
@@ -248,9 +289,15 @@ pub(super) fn files_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<
             (padada_core::naming::VAR_SIZE, tr(lang, "尺寸", "Size").to_owned()),
         ];
         let refs: Vec<(&'static str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let target_name = if *view.naming_target == 0 {
+            tr(lang, "图片模板", "image template")
+        } else {
+            tr(lang, "录制模板", "recording template")
+        };
+        let vars_title = format!("{}（{}：{}）", tr(lang, "变量", "Variables"), tr(lang, "插入到", "for"), target_name);
         if let Some(var) = widgets::row_chips(
             ui,
-            tr(lang, "变量", "Variables"),
+            &vars_title,
             &refs,
             crate::layout::files::ROW_VAR_H,
         ) {

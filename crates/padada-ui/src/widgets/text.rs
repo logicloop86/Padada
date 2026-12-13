@@ -22,7 +22,7 @@ pub fn page_title(ui: &mut Ui, text: &str) {
         rect.left_top() + vec2(0.0, theme::TITLE_INK_DY),
         Align2::LEFT_TOP,
         text,
-        theme::text_title(),
+        theme::text_page_title(),
         theme::text(),
     );
 }

@@ -41,10 +41,6 @@ Copy-Item $exe (Join-Path $outDir "padada.exe")
 Copy-Item (Join-Path $root "tools\packaging\README.txt") (Join-Path $outDir "README.txt")
 Copy-Item (Join-Path $root "tools\packaging\LICENSE.txt") (Join-Path $outDir "LICENSE.txt")
 
-# 无 SmartScreen 的启动入口：cmd 用 CreateProcess 拉起 exe，不走 ShellExecute 的 App Rep。
-$cmd = '@echo off' + "`r`n" + 'start "" "%~dp0padada.exe"' + "`r`n"
-Set-Content -Path (Join-Path $outDir 'padada.cmd') -Value $cmd -Encoding ASCII
-
 # 签名必须在算哈希之前：签名会改写 exe，哈希要覆盖最终产物。
 if ($Sign) {
     & (Join-Path $PSScriptRoot "sign.ps1") -File (Join-Path $outDir "padada.exe")

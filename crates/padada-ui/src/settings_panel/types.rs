@@ -99,9 +99,53 @@ impl SettingsTab {
         SettingsTab::ALL.into_iter().find(|t| t.id() == id)
     }
 
-    /// 是否为新一组的首项（组前多留 GROUP_GAP）。
-    pub(super) fn starts_group(self) -> bool {
-        matches!(self, SettingsTab::Capture | SettingsTab::About)
+    /// 侧栏分组（规范 §2.3：基础 / 捕捉与录制 / 历史与输出 / 扩展与系统）。
+    pub fn group(self) -> usize {
+        match self {
+            SettingsTab::General | SettingsTab::Shortcuts | SettingsTab::Toolbar => 0,
+            SettingsTab::Capture | SettingsTab::Recording => 1,
+            SettingsTab::History | SettingsTab::Files | SettingsTab::ImageHost => 2,
+            SettingsTab::Ocr
+            | SettingsTab::Translate
+            | SettingsTab::Permission
+            | SettingsTab::About => 3,
+        }
+    }
+
+    /// 是否为组首项（组标题再画一次）。
+    pub fn starts_group(self) -> bool {
+        matches!(
+            self,
+            SettingsTab::General | SettingsTab::Capture | SettingsTab::History | SettingsTab::Ocr
+        )
+    }
+
+    /// 分组小标题。
+    pub fn group_title(group: usize, lang: Lang) -> &'static str {
+        match group {
+            0 => tr(lang, "基础", "Basics"),
+            1 => tr(lang, "捕捉与录制", "Capture & Recording"),
+            2 => tr(lang, "历史与输出", "History & Output"),
+            _ => tr(lang, "扩展与系统", "Extensions & System"),
+        }
+    }
+
+    /// 搜索关键词（标题之外提供少量同义词，便于侧栏搜索命中）。
+    pub fn keywords(self) -> &'static str {
+        match self {
+            SettingsTab::General => "theme skin appearance language tray 外观 主题 语言 托盘",
+            SettingsTab::Shortcuts => "hotkey key binding 热键 键位 冲突",
+            SettingsTab::Toolbar => "tool layout preview 工具 布局 预览",
+            SettingsTab::Capture => "shadow pin countdown 阴影 贴图 倒计时",
+            SettingsTab::Recording => "record video mic 录制 麦克风",
+            SettingsTab::History => "history clipboard 历史 剪贴板",
+            SettingsTab::Files => "save path template output 保存 路径 模板 输出",
+            SettingsTab::ImageHost => "upload oss cos s3 图床 上传",
+            SettingsTab::Ocr => "ocr text 文字识别",
+            SettingsTab::Translate => "translate 翻译",
+            SettingsTab::Permission => "permission privacy 权限 授权",
+            SettingsTab::About => "about version log 关于 版本 日志",
+        }
     }
 }
 
@@ -128,7 +172,10 @@ pub struct ToolbarMenu {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsAction {
+    /// 关闭设置窗口（隐藏到托盘）。右上关闭钮发它；Esc 走同一条 `on_close` 判定。
     Close,
+    /// 侧栏「退出应用」：真正结束进程。
+    QuitApp,
     ClearHistory,
     CopyHistory(String),
     EditHistory(String),
@@ -148,6 +195,8 @@ pub enum SettingsAction {
     ResetSaveDir,
     OpenSaveDir,
     Lang(Lang),
+    /// 外观主题（跟随系统 / 浅色 / 深色），立即应用并持久化。
+    Theme(padada_core::ThemePref),
     AutoStart(bool),
     ShowMenuBarIcon(bool),
     /// 「复制成功后显示提示」。关掉后不再弹剪贴板成功提示，错误提示仍走 `toast`。
@@ -162,6 +211,8 @@ pub enum SettingsAction {
     ToolbarLayout(Box<padada_core::toolbar::ToolbarLayout>),
     /// 工具栏布局恢复出厂
     ToolbarReset,
+    /// 只重置编辑器工具快捷键（不能误删全局快捷键）。
+    ToolbarShortcutsReset,
     /// 打开系统设置里某一项授权面板
     OpenPermission(PermissionKind),
     /// 文件与输出页：选择截图保存目录 / 在 Finder 中显示截图目录
@@ -178,21 +229,37 @@ pub enum SettingsAction {
     OcrProvider(padada_core::ocr::OcrProvider),
     /// 图床页有改动（开关 / 字段 / 保存 / 设为默认）需要立刻落盘
     ImageHostSaved,
+    /// 图床页：用 64×64 测试图真实上传一次。
+    ImageHostTest(padada_core::imagehost::Provider),
+    /// 复制一段文本（关于页版本信息等）。
+    CopyText(String),
+    /// 打开数据目录 / 日志目录。
+    OpenDataDir,
+    OpenLogDir,
     /// 「询问保存位置」开关
     AskSavePath(bool),
     /// 截图质量：上传 / 保存到文件 / 复制到剪贴板
     QualityUpload(padada_core::settings::OutputQuality),
     QualitySave(padada_core::settings::OutputQuality),
     QualityClipboard(padada_core::settings::OutputQuality),
+    /// 压缩档 JPEG 质量 / 原图 PNG 压缩等级。
+    JpegQuality(u8),
+    PngCompression(u8),
     /// 文件名规则：预设 / 模板 / 变量变更（app 层直接读 settings 落盘）
     FileNaming,
     /// 历史记录页：图片 / 文本条数滑杆改动，需要立刻落盘
     HistoryLimit,
+    /// 历史记录页：两个开关改动，需要立刻落盘。
+    HistorySettingsChanged,
     /// 录制页：格式 / 系统音频 / 麦克风 / 输入设备
     RecordFormat(padada_core::settings::RecordFormat),
+    RecordSave(padada_core::settings::RecordSave),
+    RecordGifFps(u32),
     RecordSystemAudio(bool),
     RecordMic(bool),
     MicDevice(Option<String>),
+    /// 重新枚举麦克风设备（热插拔后的手动刷新）。
+    RefreshMicDevices,
     /// 录制某个工具的快捷键
     ToolbarShortcutRecord(padada_core::toolbar::ToolbarItem),
     /// 清除某个工具的快捷键
@@ -249,6 +316,8 @@ pub struct SettingsView<'a> {
     pub record_dir_label: &'a str,
     /// 文件名预览用的当前时刻与尺寸（app 层从平台时钟取值注入 —— UI 层不取系统时间）。
     pub naming: &'a padada_core::naming::ExpandCtx,
+    /// 录制模板预览（daily 按录制目录计数）。
+    pub naming_record: &'a padada_core::naming::ExpandCtx,
     /// 「变量」按钮把变量插进哪个输入框：0 = 图片，1 = 录制（app 层持有，跨帧记住）。
     pub naming_target: &'a mut u8,
     /// 录制页「麦克风输入设备」可选设备名（app 层从平台枚举后注入 —— UI 层不碰 CoreAudio）。
@@ -261,4 +330,7 @@ pub struct SettingsView<'a> {
     /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。
     /// 由 app 层问平台注入，UI 不写平台判断（铁律五）。
     pub window_controls_left: bool,
+    /// 本地时区相对 UTC 的秒数（东八区 = 28800），由 app 层计算注入。
+    /// 历史条目的时间必须按它换算成本地时间。
+    pub local_offset_secs: i64,
 }

@@ -25,10 +25,16 @@ pub(crate) mod upload;
 pub(crate) mod record;
 pub(crate) mod window_pin;
 pub(crate) mod drag;
+pub(crate) mod elevation;
 mod types;
 
 pub use error::{Capability, PlatformError};
-pub use hotkey::{HotkeyControl, HotkeyEvent, HotkeyService};
+pub use elevation::{ElevationBackend, RESTART_FLAG};
+// 只在 macOS / Linux 装配里使用；Windows 构建下这条 re-export 属于未用，
+// 与上面的 `UnsupportedInput` 同理压掉。
+#[allow(unused_imports)]
+pub use elevation::UnsupportedElevation;
+pub use hotkey::{HotkeyControl, HotkeyError, HotkeyEvent, HotkeyService};
 #[allow(unused_imports)]
 pub use input::{InputBackend, UnsupportedInput};
 pub use ocr::OcrBackend;

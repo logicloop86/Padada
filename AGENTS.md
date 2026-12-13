@@ -11,9 +11,13 @@
 ## 0. 项目目标（不可偏离）
 
 用 **Rust + egui + 自绘 CPU 光栅外壳** 从零实现一套与 `https://github.com/realskyrin/padada`（macOS 原生截图工具）
-**功能一致、交互一致、界面 UI 一致**的截图软件。
+**功能一致、交互一致**的截图软件。
 
-- 对标基准：padada 的实际行为（README、CHANGELOG、源码目录行为），不是"看起来差不多"。
+- **UI 基准（2026-12-12 起切换，Q2）**：以仓库内 `docs/ui-redesign-spec.md`
+  《Padada UI 改版方案与界面规范》为**唯一 UI 基准**。原「界面 UI 与原版 macOS 逐像素一致」条款、
+  `docs/padada-设置界面规格.md` 的 `760×560` 固定不可缩放口径、以及 `docs/ui-reference/*.png`
+  的固定坐标断言**全部废止**。详见 §0.1。
+- 功能对标基准：padada 的实际行为（README、CHANGELOG、源码目录行为），不是"看起来差不多"。
 - 技术栈锁定：Rust + egui 0.37；窗口/输入/呈现由 `padada-shell`（winit + softbuffer + CPU 光栅）承担，**不再使用 eframe**。**禁止**改用 C#/WPF/Electron/Qt/Tauri。
 - **平台策略（强制）**：
   | 平台 | 定位 | 要求 |
@@ -24,6 +28,43 @@
 - 交付形态：单进程常驻，双击 Ctrl 唤起，全屏冻结框选 → 标注编辑 → 复制/保存/钉图。
 - **任何时候，整仓在三个平台都必须能 `cargo check --workspace` 通过。** 这是不可协商的底线。
 
+### 0.1 UI 基准切换与旧条款废止（2026-12-12，Q2 定稿）
+
+**继续严格执行的工程铁律（不变）**：
+
+- 技术栈锁定 Rust + egui 0.37 + `padada-shell`（CPU 光栅）；
+- 颜色只进 `padada-ui::theme::Palette`，几何只进 `padada-ui::layout`，文案只进 `padada-core::i18n::tr`；
+- 跨平台能力路由全部收敛于 `padada-platform::assembly`，UI/App/Core 层零 `#[cfg(target_os)]`；
+- UI 帧内零系统调用；半透明颜色一律 `from_rgba_unmultiplied` 并受测试守卫；自绘文字一律走 `text_ink_*` 墨迹对齐；
+- 铁律一（一次推进一个独立可验收单元）与铁律二（公共逻辑唯一实现）继续有效。
+
+**明确废止并替换的旧 UI 复刻条款**：
+
+1. 第 0 节「界面 UI 与原版 macOS padada 逐像素一致」→ 改为「以本界面规范 + 自有回归为准」。
+2. 《padada 设置界面规格》中固定 `760×560`、不可缩放的窗口口径 → 改为默认 `880×640`、
+   可缩放、最小 `780×560`（外壳在 Step 3 落地）。
+3. 铁律六中「侧栏强模拟 macOS vibrancy 深蓝渐变」→ 废止，改为中性石墨/雾白语义表面层级。
+4. 「下拉菜单必须按 AppKit `NSPopUpButton` 规则向右溢出窗口裁切」→ 废止，改为窗口内防溢出、
+   可自动上翻的常规下拉。
+5. 「允许跨页卡片右边界 706/723 不统一」→ 废止，改为统一公式
+   `layout::grid::card_width(available) = min(available, 620)`。
+   **注意**：Step 1 只统一了卡片外沿；页内行高、字段右缩、插图留白等仍沿用旧实测值
+   （`layout/{files,imagehost,capture,control}.rs` 里的 706/723 注释即历史来源），
+   这些内页几何在 Step 3/4 随页面重做，不在本步返工。
+6. 「工具栏预览故意裁切主条只露 9px」→ 废止，改为完整展示选区 + 主条 + 侧条。
+7. 「保留 macOS 专属术语与红绿灯预览」→ 废止，文案按平台原生习惯与 `i18n::tr` 输出。
+8. `tools/ui_check.py` 不再以 `docs/ui-reference/` 原版截图的固定坐标为断言基准，迁移为
+   **对本规范的自有布局不变量（统一卡宽、零越界、零重叠）+ 深/浅双肤对比度守卫 +
+   核心交互回归**。D14（侧栏第 7 行锚点）是跨平台的布局基准差异，已随新锚点统一；
+   Windows 专属的已知偏差只有 **2x ink 折回**（工具格图标 ink 尺寸不作断言）。
+9. D20 目标口径为「彻底隐藏任务栏图标 + 首次隐藏一次性托盘引导 Toast」，
+   废止「常驻任务栏按钮保底」旧描述；**该口径在 Step 7 落地**，当前代码与
+   `docs/FEATURES.md` 的 D20 条目仍记录现状，Step 7 交付时一起更新。
+10. 字阶例外（Step 1 记录）：设置页与 `widgets/field.rs` 已切到 6 级标度；
+    `history_panel.rs` 的裸字号留待 Step 7、`overlay.rs` / `editor/*` 留待 Step 5/6 重做时收敛；
+    图标：`icons.rs` 本步只登记退役计划，Step 6 编辑器重做时迁入 `tool_icons` 并删除（规范 Step 2 验收同步）。
+    `theme::TITLE_INK_DY = -2.0` 是标题按 `LEFT_TOP` 对齐的字体度量特例，不参与比例校正。
+
 ---
 
 ## 1. 铁律（违反即返工）
@@ -33,7 +74,7 @@
 - 每次只推进**一个功能单元**（一个可独立描述、独立验收的行为）。
 - 禁止"先把所有模块骨架铺满再统一修编译"这种做法。
 - 一个功能完成的定义（缺一不可）：
-  1. 行为已实现，且与原版一致；
+  1. 行为已实现，且与本界面规范（§0.1）及正常桌面软件行为一致；
   2. `cargo check --workspace` 通过、无新增 warning；
   3. 该功能有自己的验收路径，且已手动跑通一次；
   4. 独立提交（commit message 形如 `feat(capture): 窗口自动吸附`）。
@@ -75,6 +116,7 @@
   | macOS 原生录屏与系统声 MP4 | `macos::record`（ScreenCaptureKit） |
   | 录屏停止控件 | `padada-ui::recording`，由 `padada-app::app::recording` 调用 |
   | 开机自启 | `win::autostart` / `macos::autostart`，统一走 `AutoStartBackend` |
+  | 管理员权限检测 / 启动自动提权 | `win::elevation`，统一走 `ElevationBackend`；macOS/Linux 共用 `api::UnsupportedElevation` |
   | 菜单栏 / 托盘图标 | `win::tray` / `macos::tray`，统一走 `TrayBackend` |
   | 字体文件定位 + **字面索引**（`FontFile`） | `win|macos::fonts`，取字节与缓存只在 `assembly::cjk_font/cjk_bold_font/symbol_font` |
   | 平台装配（**全项目唯一出现 `#[cfg(target_os)]` 的地方**） | `padada-platform::assembly` |
@@ -185,6 +227,12 @@
    在 `assemble()` 加一个分支；`api/`、`portable/`、`storage`、`ui/`、`app/` 全部零改动。
 
 ### 铁律六：视觉一致性、取色纪律、改完必回归、换肤只改一处
+
+> **2026-12-12 基准切换注记**：本节中凡以「复刻原版 macOS 截图」为目的的取色/几何条款，
+> 按 §0.1 的废止清单执行；其中「侧栏 vibrancy 渐变」「下拉向右溢出裁切」
+> 「跨页卡片右边界不统一」「工具栏预览只露 9px」等已明确作废。
+> 取色纪律（颜色只进 Palette、半透明用 unmultiplied）、字体 index、墨迹对齐、
+> 几何只进 layout 等工程条款继续有效。
 
 界面是这个项目的交付物本身，不是附属品。以下四条每次动 UI 都要执行。
 
@@ -1044,7 +1092,7 @@ egui 自带滚动条又被 `AlwaysHidden` 关掉 —— 结果整条滚动条是
 
 反面示例（本轮真实踩过）：改名时改了标题和关于页，却把 `ccwin.lock`、
 `show-settings.req`、日志前缀 `[ccwin]`、数据目录 `Application Support/ccWin`
-留在原地 —— 结果关于页写着「啪嗒」、下面一行数据目录还是 `ccWin`，
+留在原地 —— 结果关于页写着「拍嗒」、下面一行数据目录还是 `ccWin`，
 单实例锁文件名也和产品名不匹配。
 
 配套要求：
@@ -1220,3 +1268,12 @@ x=648/664 那两块温差 330 就是它。
 就该出来？"。**教训**：交互流程要与原版逐步对照——README 的三步流程里没有"确认"这一步。
 现由 `capture.rs` 的松手分支直接调 `confirm_selection` 兜住，配套把画布改成
 "就地贴选区"（`EditorView.preferred_rect`），不再跳到屏幕中央放大。
+
+**错误 90 · 任务管理器在前台时双击 Ctrl 完全没反应**：第一反应会去查热键注册、Raw Input 归属、
+`RIDEV_INPUTSINK` 标志，其实都不是。**UIPI 会挡住非提权进程对高完整性前台窗口的输入观察**：
+本机探针实测，记事本前台时注入双击 Ctrl，`WM_INPUT` 与 `GetAsyncKeyState` 逐条可见；
+任务管理器前台时同一次注入一条都收不到（连合成输入本身都被挡）。`RegisterHotKey` 不受
+UIPI 限制，但双击修饰键无法用系统热键表达。**教训**：凡是"只在某个窗口前台时失效"的输入问题，
+先怀疑权限/完整性边界，再怀疑注册逻辑；修复走「启动时自动请求管理员权限」
+（`api::ElevationBackend` → `win::elevation`，界面不暴露提权开关；
+`--tray`（开机自启）、验收脚本参数与 `--no-elevate` 不自动提权）。

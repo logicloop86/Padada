@@ -1,107 +1,318 @@
-//! 文字识别页：提供商下拉 + 两句说明 + 提供商文档。
+//! 文字识别页：单一 OCR 引擎卡（本机 + 7 家云端）。
 
 use padada_core::i18n::tr;
-use egui::{pos2, vec2, Align, Layout, Rect, Sense, Ui, UiBuilder};
+use padada_core::ocr::{OcrEndpoint, OcrProvider};
+use egui::{pos2, vec2, Rect, Sense, Ui};
 
-use crate::theme::{self, cr};
+use crate::theme;
 use crate::widgets;
 
 use super::{SettingsAction, SettingsView};
 
-/// 文字识别页（真机 760×560 实测，内容区左 272 / 宽 451，无卡片容器）：
-///
-/// | 元素 | y | 说明 |
-/// |---|---|---|
-/// | 「OCR 提供商」 | ink 106..117 | 组标题，13pt |
-/// | 下拉 | 125..148 | **整行宽 451、高 24**（不是录制页那种 20 高的行内下拉） |
-/// | 说明 ① | ink 168..178 | 「在这台 Mac 上识别文字，无需上传图片」10.8pt / (163,165,168) |
-/// | 说明 ② | ink 198..209 | 「设置自动保存 · 下次识别时生效」 |
-/// | 「提供商文档」 | 227..250 | 宽 89、高 24 |
-///
-/// 全部按**绝对坐标**摆放：这一页没有卡片、元素间距不是统一节奏（19 / 30 / 18），
-/// 用 `add_space` 一层层叠容易累积误差。
-pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
-    let lang = view.settings.lang;
-    let top = ui.cursor().min;
-    let w = ui.available_width();
-    let (page, _) = ui.allocate_exact_size(vec2(w, 160.0), Sense::hover());
-    let p = ui.painter();
-    let x0 = top.x;
+/// 一个云端 provider 的必填字段是否齐全（enabled 不参与，选中即生效）。
+fn complete(p: OcrProvider, c: &OcrEndpoint) -> bool {
+    if c.base_url.trim().is_empty() {
+        return false;
+    }
+    let key_needed = p != OcrProvider::Ollama;
+    let secret_needed = matches!(p, OcrProvider::Baidu | OcrProvider::Tencent);
+    let model_needed = matches!(p, OcrProvider::OpenAiCompatible | OcrProvider::Ollama);
+    (!key_needed || !c.api_key.trim().is_empty())
+        && (!secret_needed || !c.api_secret.trim().is_empty())
+        && (!model_needed || !c.model.trim().is_empty())
+        && (p != OcrProvider::Tencent || !c.region.trim().is_empty())
+}
 
+fn provider_label(p: OcrProvider, lang: padada_core::Lang, mac: bool) -> String {
+    if p == OcrProvider::Apple && !mac {
+        tr(lang, "Windows 本地 OCR（离线）", "Windows on-device OCR (offline)").to_owned()
+    } else {
+        p.label(lang)
+    }
+}
+
+fn docs_url(p: OcrProvider, mac: bool) -> &'static str {
+    match p {
+        OcrProvider::Apple if mac => "https://support.apple.com/guide/mac-help/welcome/mac",
+        OcrProvider::Apple => "https://learn.microsoft.com/windows/win32/ocr/",
+        OcrProvider::Baidu => "https://cloud.baidu.com/doc/OCR/index.html",
+        OcrProvider::Tencent => "https://cloud.tencent.com/document/product/866",
+        OcrProvider::GoogleVision => "https://cloud.google.com/vision/docs/ocr",
+        OcrProvider::AzureVision => {
+            "https://learn.microsoft.com/azure/ai-services/computer-vision/overview-ocr"
+        }
+        OcrProvider::OcrSpace => "https://ocr.space/ocrapi",
+        OcrProvider::OpenAiCompatible => "https://platform.openai.com/docs/guides/vision",
+        OcrProvider::Ollama => "https://ollama.com/",
+    }
+}
+
+fn field_row(
+    ui: &mut Ui,
+    title: &str,
+    text: &mut String,
+    id: egui::Id,
+    hint: &str,
+    secret: bool,
+    width: f32,
+) -> bool {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), widgets::ROW_H), Sense::hover());
     widgets::text_ink_left(
-        p,
-        Rect::from_min_max(pos2(x0, top.y + 9.0), pos2(x0 + w, page.min.y + 26.5)),
-        tr(lang, "OCR 提供商", "OCR provider"),
-        // 真机标题是小一号的中黑：墨迹 106..116、宽 55；12.5 常规会宽出 4px 且偏细
-        theme::title_font(12.0),
+        ui.painter(),
+        Rect::from_min_max(
+            pos2(row.min.x + widgets::ROW_PAD, row.center().y - 10.0),
+            pos2(row.max.x - width - widgets::ROW_PAD - 8.0, row.center().y + 10.0),
+        ),
+        title,
+        theme::text_body_medium(),
         theme::text(),
         f32::INFINITY,
     );
-
-    // 下拉：整行宽、高 24、菜单宽 200（真机菜单比按钮窄，不是 ×1.5）。
-    let dd = Rect::from_min_max(pos2(x0, top.y + 31.0), pos2(x0 + w, top.y + 55.0));
-    let cur = view.settings.ocr_provider;
-    let items = padada_core::ocr::OcrProvider::all();
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(dd)
-            .layout(Layout::top_down(Align::LEFT)),
+    let field = Rect::from_center_size(
+        pos2(row.max.x - widgets::ROW_PAD - width / 2.0, row.center().y),
+        vec2(width, 26.0),
     );
-    if let Some(widgets::Pick::Item(picked)) = widgets::popup_choice_sized_bg(
-        &mut child,
-        "ocr-provider",
-        w,
-        24.0,
-        200.0,
-        &cur,
-        &items,
-        |it| it.label(lang),
-        None,
-        Some(theme::ocr_field_bg()),
-    ) {
-        view.settings.ocr_provider = picked;
-        actions.push(SettingsAction::OcrProvider(picked));
-    }
-
-    // 两句说明：本地识别不上传图片；改动自动保存。
-    let note1 = if cur.on_device() {
-        tr(lang, "在这台 Mac 上识别文字，无需上传图片", "Recognized on this Mac; nothing is uploaded")
+    let resp = if secret {
+        widgets::ih_secret_field(ui, field, id, text, hint)
     } else {
-        tr(lang, "识别时会把这页图片上传给该提供商", "The image is uploaded to this provider")
+        widgets::ih_text_field(ui, field, id, text, hint, false)
     };
-    // 真机两句说明是 12pt（墨迹宽 199 / 158）；用 NOTE(10.8) 会窄 19px
-    for (dy, text) in [(67.5, note1), (97.5, tr(lang, "设置自动保存 · 下次识别时生效", "Saved automatically · applies on next OCR"))]
-    {
+    resp.changed()
+}
+
+pub(super) fn ocr_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<SettingsAction>) {
+    let lang = view.settings.lang;
+    let mac = view.window_controls_left;
+    let providers = OcrProvider::all().to_vec();
+    let current = view.settings.ocr_provider;
+    let field_w = 300.0;
+    let mut selected = current;
+    let mut dirty = false;
+
+    widgets::card(ui, |ui| {
+        widgets::group_label(ui, tr(lang, "OCR 引擎", "OCR engine"));
+        widgets::sep(ui);
+
+        let next = widgets::row_widget_h(
+            ui,
+            tr(lang, "OCR 提供商", "OCR provider"),
+            field_w,
+            widgets::ROW_H,
+            |ui| {
+                widgets::popup_choice_sized(
+                    ui,
+                    "ocr-provider",
+                    field_w,
+                    widgets::CONTROL_H,
+                    field_w,
+                    &current,
+                    &providers,
+                    |p: &OcrProvider| provider_label(*p, lang, mac),
+                    None,
+                )
+                .and_then(|p| match p {
+                    widgets::Pick::Item(v) => Some(v),
+                    widgets::Pick::Footer => None,
+                })
+            },
+        );
+        if let Some(next) = next {
+            selected = next;
+            view.settings.ocr_provider = next;
+            if let Some(cfg) = view.settings.ocr_cloud.endpoint_mut(next) {
+                cfg.enabled = true;
+            }
+            actions.push(SettingsAction::OcrProvider(next));
+            dirty = true;
+        }
+
+        widgets::sep(ui);
+        let note = if selected == OcrProvider::Apple {
+            if mac {
+                tr(
+                    lang,
+                    "使用 Apple Vision 在本机识别，图片不会上传到网络。",
+                    "Uses Apple Vision on this Mac; the image never leaves the device.",
+                )
+            } else {
+                tr(
+                    lang,
+                    "使用 Windows 系统自带 OCR 在本机识别，图片不会上传到网络。",
+                    "Uses the built-in Windows OCR engine; the image never leaves the device.",
+                )
+            }
+        } else if selected == OcrProvider::Ollama {
+            tr(
+                lang,
+                "通过本机或局域网 Ollama 服务识别，图片不会上传到公网；密钥只保存在本机设置中。",
+                "Uses a local or LAN Ollama service; the image is not uploaded to the public internet.",
+            )
+        } else {
+            tr(
+                lang,
+                "云端识别会把当前图片上传到所选提供商；密钥只保存在本机设置中。",
+                "Cloud OCR uploads the image to the selected provider; keys stay in local settings.",
+            )
+        };
+        let (note_rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
         widgets::text_ink_left(
             ui.painter(),
-            Rect::from_min_max(pos2(x0, top.y + dy), pos2(x0 + w, top.y + dy + 22.0)),
-            text,
-            theme::text_small(),
-            theme::text_desc(),
-            f32::INFINITY,
+            Rect::from_min_max(
+                pos2(note_rect.min.x + widgets::ROW_PAD, note_rect.min.y),
+                pos2(note_rect.max.x - widgets::ROW_PAD, note_rect.max.y),
+            ),
+            note,
+            theme::text_sub(),
+            theme::text_secondary(),
+            note_rect.width() - widgets::ROW_PAD * 2.0,
         );
-    }
 
-    // 「提供商文档」：宽 89、高 24，字体 13pt（真机 ink 高 13）。
-    let btn = Rect::from_min_max(pos2(x0, top.y + 133.0), pos2(x0 + 89.0, top.y + 156.0));
-    let resp = ui.interact(btn, ui.scope_id().with("ocr-docs"), Sense::click());
-    let bg = if resp.hovered() {
-        theme::control_disabled()
-    } else {
-        theme::control_bg()
-    };
-    ui.painter().rect_filled(btn, cr(6), bg);
-    widgets::text_ink_centered(
-        ui.painter(),
-        btn,
-        tr(lang, "提供商文档", "Provider docs"),
-        theme::text_label(),
-        theme::text(),
-        240.0,
-    );
-    if resp.clicked() {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(
-            "https://support.apple.com/guide/mac-help/welcome/mac",
-        ));
-    }
+        if let Some(cfg) = view.settings.ocr_cloud.endpoint(selected) {
+            let mut base = cfg.base_url.clone();
+            let mut key = cfg.api_key.clone();
+            let mut secret = cfg.api_secret.clone();
+            let mut region = cfg.region.clone();
+            let mut model = cfg.model.clone();
+            widgets::sep(ui);
+            dirty |= field_row(
+                ui,
+                tr(lang, "接口地址", "Endpoint"),
+                &mut base,
+                egui::Id::unique(("ocr-base", selected.id())),
+                match selected {
+                    OcrProvider::OpenAiCompatible => "https://api.openai.com/v1",
+                    OcrProvider::Ollama => "http://127.0.0.1:11434",
+                    OcrProvider::Baidu => "https://aip.baidubce.com",
+                    OcrProvider::Tencent => "https://ocr.tencentcloudapi.com",
+                    OcrProvider::GoogleVision => "https://vision.googleapis.com",
+                    OcrProvider::AzureVision => "https://<resource>.cognitiveservices.azure.com",
+                    OcrProvider::OcrSpace => "https://api.ocr.space/parse/image",
+                    OcrProvider::Apple => "",
+                },
+                false,
+                field_w,
+            );
+            if matches!(selected, OcrProvider::OpenAiCompatible | OcrProvider::Ollama) {
+                widgets::sep(ui);
+                dirty |= field_row(
+                    ui,
+                    tr(lang, "模型", "Model"),
+                    &mut model,
+                    egui::Id::unique(("ocr-model", selected.id())),
+                    if selected == OcrProvider::Ollama {
+                        "llava"
+                    } else {
+                        "gpt-4o-mini"
+                    },
+                    false,
+                    field_w,
+                );
+            }
+            if selected != OcrProvider::Ollama {
+                widgets::sep(ui);
+                dirty |= field_row(
+                    ui,
+                    if selected == OcrProvider::Tencent {
+                        "SecretId"
+                    } else {
+                        tr(lang, "API Key", "API Key")
+                    },
+                    &mut key,
+                    egui::Id::unique(("ocr-key", selected.id())),
+                    if selected == OcrProvider::Tencent {
+                        "AKID…"
+                    } else {
+                        "API Key"
+                    },
+                    true,
+                    field_w,
+                );
+            }
+            if matches!(selected, OcrProvider::Baidu | OcrProvider::Tencent) {
+                widgets::sep(ui);
+                dirty |= field_row(
+                    ui,
+                    if selected == OcrProvider::Baidu {
+                        tr(lang, "Secret Key", "Secret Key")
+                    } else {
+                        "SecretKey"
+                    },
+                    &mut secret,
+                    egui::Id::unique(("ocr-secret", selected.id())),
+                    "Secret",
+                    true,
+                    field_w,
+                );
+            }
+            if selected == OcrProvider::Tencent {
+                widgets::sep(ui);
+                dirty |= field_row(
+                    ui,
+                    tr(lang, "地域", "Region"),
+                    &mut region,
+                    egui::Id::unique(("ocr-region", selected.id())),
+                    "ap-guangzhou",
+                    false,
+                    field_w,
+                );
+            }
+            if dirty {
+                if let Some(cfg) = view.settings.ocr_cloud.endpoint_mut(selected) {
+                    cfg.base_url = base;
+                    cfg.api_key = key;
+                    cfg.api_secret = secret;
+                    cfg.region = region;
+                    cfg.model = model;
+                }
+                actions.push(SettingsAction::OcrProvider(selected));
+            }
+
+        }
+
+        widgets::sep(ui);
+        let (status, ok) = if selected == OcrProvider::Apple {
+            (tr(lang, "本机识别", "On-device"), true)
+        } else {
+            let complete_now = view
+                .settings
+                .ocr_cloud
+                .endpoint(selected)
+                .map(|c| complete(selected, c))
+                .unwrap_or(false);
+            (
+                if complete_now {
+                    tr(lang, "配置完整", "Configured")
+                } else {
+                    tr(lang, "缺少必填项", "Missing required fields")
+                },
+                complete_now,
+            )
+        };
+        let (btn_row, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+        let btn = Rect::from_min_size(
+            pos2(btn_row.min.x + widgets::ROW_PAD, btn_row.center().y - 13.0),
+            vec2(112.0, 26.0),
+        );
+        let resp = ui
+            .interact(btn, ui.scope_id().with("ocr-docs"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        widgets::paint_chip(
+            ui.painter(),
+            btn,
+            tr(lang, "提供商文档", "Provider docs"),
+            resp.hovered(),
+        );
+        widgets::status_pill(
+            ui.painter(),
+            btn.max.x + 12.0,
+            btn.center().y,
+            status,
+            ok,
+        );
+        if resp.clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(docs_url(selected, mac)));
+        }
+    });
 }
