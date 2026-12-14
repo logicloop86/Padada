@@ -51,6 +51,38 @@ pub(crate) struct PinWindow {
 const PIN_MAX_W: u32 = 1400;
 const PIN_MAX_POINTS: f32 = 560.0;
 
+/// 把钉图左上角夹进显示器可用区域（逻辑点）。
+fn clamp_pin_pos(p: egui::Pos2, size: egui::Vec2, mon: padada_core::Rect) -> egui::Pos2 {
+    pos2(
+        p.x.clamp(mon.x + 4.0, (mon.right() - size.x - 4.0).max(mon.x + 4.0)),
+        p.y.clamp(mon.y + 4.0, (mon.bottom() - size.y - 4.0).max(mon.y + 4.0)),
+    )
+}
+
+/// 连续钉图落点重合时沿右下错开，避免多张钉图完全叠在一起。
+fn cascade_pin_pos(
+    start: egui::Pos2,
+    size: egui::Vec2,
+    mon: padada_core::Rect,
+    existing: &[egui::Pos2],
+) -> egui::Pos2 {
+    let mut p = clamp_pin_pos(start, size, mon);
+    for _ in 0..24 {
+        let stacked = existing
+            .iter()
+            .any(|q| (q.x - p.x).abs() < 8.0 && (q.y - p.y).abs() < 8.0);
+        if !stacked {
+            break;
+        }
+        let next = clamp_pin_pos(pos2(p.x + 24.0, p.y + 24.0), size, mon);
+        if (next - p).length() < 0.5 {
+            break;
+        }
+        p = next;
+    }
+    p
+}
+
 /// 钉图初始窗口尺寸：宽高同时受上限约束，始终保持原图长宽比。
 fn pin_fit_size(w: u32, h: u32, ppp: f32, max_points: f32) -> egui::Vec2 {
     let max_px = max_points * ppp;
@@ -214,6 +246,48 @@ impl App {
         let ppp = ctx.pixels_per_point().max(0.1);
         let size = pin_fit_size(thumb.width(), thumb.height(), ppp, PIN_MAX_POINTS);
         let aspect = if size.y > 1.0 { size.x / size.y } else { 1.0 };
+        let pos = {
+            let point = if matches!(self.mode, super::Mode::Edit) {
+                self.selection.map(|sel| {
+                    let s = self.screen_scale.max(0.0001);
+                    pos2(
+                        self.screen_bounds.x + sel.x / s,
+                        self.screen_bounds.y + sel.y / s,
+                    )
+                })
+            } else {
+                None
+            }
+            .or_else(|| ctx.input(|i| i.pointer.hover_pos()).map(|p| p - size * 0.5));
+            // 用包含目标点的显示器做钳制；副屏/异倍率下不能回主屏。
+            let mon = point
+                .and_then(|p| {
+                    padada_platform::monitors()
+                        .into_iter()
+                        .find(|m| {
+                            p.x >= m.bounds.x
+                                && p.x <= m.bounds.right()
+                                && p.y >= m.bounds.y
+                                && p.y <= m.bounds.bottom()
+                        })
+                        .map(|m| m.bounds)
+                })
+                .or_else(|| (self.screen_bounds.w > 0.0).then_some(self.screen_bounds))
+                .or_else(|| {
+                    padada_platform::monitors()
+                        .into_iter()
+                        .find(|m| m.primary)
+                        .map(|m| m.bounds)
+                })
+                .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
+            let existing: Vec<egui::Pos2> = self
+                .pins
+                .iter()
+                .filter(|p| p.alive.load(Ordering::Relaxed))
+                .filter_map(|p| p.pos)
+                .collect();
+            point.map(|p| cascade_pin_pos(p, size, mon, &existing))
+        };
         self.pins.push(PinWindow {
             id,
             title: title.clone(),
@@ -225,53 +299,7 @@ impl App {
             aspect,
             status: Arc::new(Mutex::new(None)),
             alpha: Arc::new(Mutex::new(1.0)),
-            pos: {
-                let point = if matches!(self.mode, super::Mode::Edit) {
-                    self.selection.map(|sel| {
-                        let s = self.screen_scale.max(0.0001);
-                        pos2(
-                            self.screen_bounds.x + sel.x / s,
-                            self.screen_bounds.y + sel.y / s,
-                        )
-                    })
-                } else {
-                    None
-                }
-                .or_else(|| ctx.input(|i| i.pointer.hover_pos()).map(|p| p - size * 0.5));
-                // 用包含目标点的显示器做钳制；副屏/异倍率下不能回主屏。
-                let mon = point
-                    .and_then(|p| {
-                        padada_platform::monitors()
-                            .into_iter()
-                            .find(|m| {
-                                p.x >= m.bounds.x
-                                    && p.x <= m.bounds.right()
-                                    && p.y >= m.bounds.y
-                                    && p.y <= m.bounds.bottom()
-                            })
-                            .map(|m| m.bounds)
-                    })
-                    .or_else(|| (self.screen_bounds.w > 0.0).then_some(self.screen_bounds))
-                    .or_else(|| {
-                        padada_platform::monitors()
-                            .into_iter()
-                            .find(|m| m.primary)
-                            .map(|m| m.bounds)
-                    })
-                    .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
-                point.map(|p| {
-                    pos2(
-                        p.x.clamp(
-                            mon.x + 4.0,
-                            (mon.right() - size.x - 4.0).max(mon.x + 4.0),
-                        ),
-                        p.y.clamp(
-                            mon.y + 4.0,
-                            (mon.bottom() - size.y - 4.0).max(mon.y + 4.0),
-                        ),
-                    )
-                })
-            },
+            pos,
             alive: Arc::new(AtomicBool::new(true)),
             text: None,
         });
@@ -593,7 +621,7 @@ impl App {
                                     let r = ui
                                         .interact(
                                             btn_rect,
-                                            Id::unique(("pin-tool", i, *kind)),
+                                            Id::unique(("pin-tool", seq, i, *kind)),
                                             Sense::click_and_drag(),
                                         )
                                         .on_hover_text(
@@ -782,7 +810,7 @@ impl App {
                             } else {
                                 Some(ui.interact(
                                     rect,
-                                    Id::unique("pin-surface"),
+                                    Id::unique(("pin-surface", seq)),
                                     Sense::click_and_drag(),
                                 ))
                             };
@@ -879,7 +907,7 @@ impl App {
                             );
                             let rz = ui.interact(
                                 grip,
-                                Id::unique("pin-resize"),
+                                Id::unique(("pin-resize", seq)),
                                 Sense::drag(),
                             );
                             if rz.hovered() || rz.dragged() {
@@ -960,6 +988,17 @@ mod tests {
             assert!((s.x / s.y - want).abs() < 0.001, "{w}x{h} -> {s:?}");
             assert!(s.x <= 560.0 + 0.01 && s.y <= 560.0 + 0.01);
         }
+    }
+
+    #[test]
+    fn cascade_pin_pos_offsets_stacked_pins_and_stays_on_monitor() {
+        let mon = padada_core::Rect::new(0.0, 0.0, 1536.0, 960.0);
+        let size = egui::vec2(1120.0, 700.0);
+        let p1 = cascade_pin_pos(pos2(0.0, 0.0), size, mon, &[]);
+        let p2 = cascade_pin_pos(pos2(0.0, 0.0), size, mon, &[p1]);
+        assert!((p2.x - p1.x).abs() > 8.0 || (p2.y - p1.y).abs() > 8.0);
+        assert!(p2.x >= 4.0 && p2.x + size.x <= mon.right() - 4.0 + 0.01);
+        assert!(p2.y >= 4.0 && p2.y + size.y <= mon.bottom() - 4.0 + 0.01);
     }
 }
 

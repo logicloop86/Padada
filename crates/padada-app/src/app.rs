@@ -995,6 +995,7 @@ impl padada_shell::App for App {
     /// 所以这里不是用户找入口的主路径；稳定入口是托盘菜单。
     fn on_activate(&mut self, ctx: &egui::Context) {
         if self.mode == Mode::Hidden
+            && !padada_shell::root_is_offscreen()
             && self.pending_initial.is_none()
             && self.record_started.is_none()
             && self.gif.is_none()

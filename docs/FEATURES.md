@@ -633,3 +633,22 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   （1000×700→1400×1000）、拉小（1400×1000→700×500）、拖右边中间手柄横向缩放（→900×500）、
   拖上边框移动整块选区（→+100,+120），拖动中截图均实时显示新区域冻结帧内容、框外压暗正确、
   尺寸标签同步，且拖动帧与松手帧整屏像素差均值 ≤0.04（仅光标/提示残差）。
+
+## 2026-12-15 钉图后仍可继续截屏并支持多张钉图（fix/pin-multiple-captures）
+
+- 问题：钉住一张图后无法再次截屏（热键线程已收到事件，但主事件循环没有响应）。
+  根因：`padada-shell` 把 `WindowEvent::RedrawRequested` 也交给 `egui_winit::State::on_window_event`，
+  它对 `RedrawRequested` 返回 `repaint: true`，外壳随即再次 `request_redraw()`；
+  钉图窗（子视口）路径没有节流，于是每个 `RedrawRequested` 都给自己排下一帧，
+  约 1 秒上万帧占满事件循环，热键唤醒/根窗口重绘永远排不上。
+- 修法：`window_event` 不再因 `RedrawRequested` 回环重排重绘；egui 的 repaint 回调按
+  `viewport_id` 路由（钉图窗 hover/缩放只重绘自己，不再连带根窗口与其它钉图窗），
+  延时重绘的 `vp_repaints` 一并计入 `WaitUntil` 唤醒时刻，避免多张钉图定时器漏唤醒。
+  `pin.rs` 中每张贴图的 egui 控件 id 全部带 `seq`（多张贴图共享同一 Context 不再撞 id），
+  新钉图与已钉图落点重合时按 24pt 阶梯向右下错开并夹在显示器内（仍可钉任意多张）。
+  托盘隐藏态下根窗在屏幕外收到 activate 不再误弹设置窗（关闭钉图按 Esc 时曾误触发）。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿
+  （新增 `cascade_pin_pos_offsets_stacked_pins_and_stays_on_monitor`）。真机 Windows 200% DPI：
+  `--capture --capture-rect=800,500,1000,700` → Ctrl+P 钉 pin-1 → Ctrl+Shift+3 全屏截图再次进入编辑成功 →
+  Ctrl+P 钉 pin-2 → 再次全屏截图成功 → Ctrl+P 钉 pin-3，三张贴图同时存在且位置错开（pin-2 (8,8)、pin-3 (56,56)）；
+  聚焦 pin-1 按 Esc 关闭后 pin-2 仍在、根窗保持隐藏（不弹设置窗）、再次全屏截图正常。
