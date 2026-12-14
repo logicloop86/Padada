@@ -35,8 +35,7 @@
 
 - `cargo check --workspace --locked`：0 error / 0 warning。
 - `cargo test --workspace --locked`：全部通过（新增 merge 横排/网格/A|B 角标、watermark 位置/透明度/图片、sensitive 手机号/身份证/订单/邮箱/地址、settings 缺省兼容、mosaic 预设范围）。
-- `python tools/ui_check.py`（dark）：全部通过。
-- `python tools/ui_check.py --skin light`：全部通过。
+- `python tools/ui_check.py`（固定深色）：全部通过。
 - `cargo build -p padada-app` 后真机截图见上。
 
 ## 已知缺口
@@ -119,8 +118,7 @@
 - `cargo check --workspace --locked`：0 error / 0 warning。
 - `cargo test --workspace --locked`：全部通过（core 195 + app 47 + platform 69 + ui 118 + render 11 + shell 4）。
 - `python tools/ui_check_static.py`：3 项全过。
-- `python tools/ui_check.py`（dark）：全部通过。
-- `python tools/ui_check.py --skin light`：全部通过。
+- `python tools/ui_check.py`（固定深色）：全部通过。
 
 ## 已知缺口
 

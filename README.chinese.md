@@ -30,20 +30,15 @@
 双击 <kbd>Ctrl</kbd>，框选、标注、复制一气呵成。框选前冻结屏幕，大屏与多屏下
 选区始终清晰稳定；所有处理默认在本机完成，云端 OCR/翻译/图床只在你主动使用时联网。
 
-## 浅色与深色原生界面
+## 深色原生界面
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/readme/settings-light.png" alt="拍嗒浅色设置页，含更新开关与更新源"><br>
-      <sub><b>浅色</b> · 跟随系统外观</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/readme/settings-dark.png" alt="拍嗒深色设置页，含更新开关与更新源"><br>
-      <sub><b>深色</b> · 低噪专注配色</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/settings-dark.png" alt="拍嗒深色设置页，含更新开关与更新源" width="70%"><br>
+  <sub><b>深色</b> · 全软件统一低噪专注配色</sub>
+</p>
+
+拍嗒固定使用深色主题：设置各页、编辑器、Toast、弹窗与菜单共用同一套深色
+Token，不再提供浅色或跟随系统切换。
 
 ## 功能概览
 

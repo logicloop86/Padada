@@ -4,7 +4,7 @@ use egui::{Color32, CornerRadius, Stroke, TextStyle};
 
 use super::{
     accent, accent_subtle, bg_input, bg_window, border_panel, control_active, control_bg,
-    control_hover, font, is_dark, text_primary,
+    control_hover, font, text_primary,
 };
 
 pub fn cr(r: u8) -> CornerRadius {
@@ -25,20 +25,11 @@ pub fn stroke(color: Color32) -> Stroke {
     Stroke::new(1.0, color)
 }
 
-/// 全局样式：紧凑间距、中性控件；深浅两套皮肤都由 Token 驱动。
+/// 全局样式：紧凑间距、中性控件；固定深色 Token。
 pub fn apply_style(ctx: &egui::Context) {
-    let dark = is_dark();
-    ctx.set_theme(if dark {
-        egui::ThemePreference::Dark
-    } else {
-        egui::ThemePreference::Light
-    });
+    ctx.set_theme(egui::ThemePreference::Dark);
     ctx.all_styles_mut(|style| {
-        let mut visuals = if dark {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        };
+        let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = bg_window();
         // 默认 egui 浮层（tooltip / 原生 Window）统一轻表面；tooltip 走 8 圆角。
         visuals.window_fill = super::bg_popover();

@@ -1,6 +1,6 @@
 //! 组件库展示：Step 2 验收截图用。
 //! 跑法：cargo run -p padada-shell --example components --release
-//! 皮肤：PADADA_SKIN=light 或 dark（默认 dark）。
+//! 皮肤：固定深色（组件库不再提供浅色预览）。
 
 use std::sync::Arc;
 
@@ -31,8 +31,7 @@ impl Default for Gallery {
 }
 impl App for Gallery {
     fn setup(&mut self, ctx: &Context) {
-        let skin = std::env::var("PADADA_SKIN").unwrap_or_else(|_| "dark".to_owned());
-        let _ = padada_ui::theme::apply_skin(&skin);
+        let _ = padada_ui::theme::apply_skin("dark");
         let mut fonts = FontDefinitions::default();
         if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\msyh.ttc") {
             let mut data = FontData::from_owned(bytes);

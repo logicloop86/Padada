@@ -336,8 +336,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // 换肤：`--skin=light` / `--skin=/path/theme.json`，或环境变量 PADADA_SKIN，
-    // 或 <数据目录>/theme.json（有就用）。失败只提示，不阻止启动。
+    // 全软件固定深色。`--skin=dark` / `--skin=/path/theme.json` / 环境变量
+    // PADADA_SKIN / <数据目录>/theme.json 只允许在深色底上覆盖若干颜色 Token；
+    // 浅色与跟随系统入口已移除。失败只提示，不阻止启动，也不改当前皮肤。
     let skin_spec = std::env::args()
         .find_map(|a| a.strip_prefix("--skin=").map(str::to_owned))
         .or_else(|| std::env::var("PADADA_SKIN").ok())
@@ -345,26 +346,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let p = padada_platform::storage::data_dir().join("theme.json");
             p.exists().then(|| p.display().to_string())
         });
-    if let Some(spec) = skin_spec {
-        match padada_ui::theme::apply_skin(&spec) {
+    match skin_spec {
+        Some(spec) => match padada_ui::theme::apply_skin(&spec) {
             Ok(how) => eprintln!("[{}] 皮肤已应用（{how}）：{spec}", padada_core::brand::NAME),
             Err(e) => eprintln!("[{}] 皮肤未应用：{e}（继续用默认深色）", padada_core::brand::NAME),
+        },
+        // 没有任何皮肤覆盖时显式应用内置深色。
+        None => {
+            let _ = padada_ui::theme::apply_skin("dark");
         }
-    } else {
-        // 没有 --skin / 环境变量 / theme.json 时，按设置里的外观主题启动。
-        let pref = padada_platform::storage::load_settings().theme;
-        let spec = match pref {
-            padada_core::ThemePref::Light => "light",
-            padada_core::ThemePref::Dark => "dark",
-            padada_core::ThemePref::System => {
-                if padada_platform::system_theme_dark().unwrap_or(true) {
-                    "dark"
-                } else {
-                    "light"
-                }
-            }
-        };
-        let _ = padada_ui::theme::apply_skin(spec);
     }
 
     let initial = initial_mode();
@@ -457,7 +447,7 @@ mod tests {
     fn auto_elevation_is_on_for_interactive_launches() {
         assert!(auto_elevate_allowed(&args(&[]), false));
         assert!(auto_elevate_allowed(&args(&["--settings"]), false));
-        assert!(auto_elevate_allowed(&args(&["--skin=light"]), false));
+        assert!(auto_elevate_allowed(&args(&["--skin=dark"]), false));
     }
 
     #[test]

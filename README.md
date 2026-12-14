@@ -32,20 +32,15 @@ before you choose, so selections stay sharp on large and multi-monitor desktops.
 Everything runs locally; cloud OCR, translation and image upload only run when
 you explicitly use them.
 
-## Native light & dark UI
+## Native dark UI
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/readme/settings-light.png" alt="padada light settings with update controls"><br>
-      <sub><b>Light</b> · follows the system theme</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/readme/settings-dark.png" alt="padada dark settings with update controls"><br>
-      <sub><b>Dark</b> · low-noise focus palette</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/settings-dark.png" alt="padada dark settings with update controls" width="70%"><br>
+  <sub><b>Dark</b> · one low-noise focus palette for every page, editor and overlay</sub>
+</p>
+
+Padada is dark-only by design. The settings window, editor, toasts, popups and menus
+all share the same dark token set, so there is no light/system theme switch to configure.
 
 ## Feature overview
 
@@ -54,7 +49,7 @@ you explicitly use them.
 | **Capture & selection** | Region, window snap, full screen, scrolling capture, magnifier, live color picker |
 | **Annotate & beautify** | Rectangle, arrow, numbered badge, mosaic, spotlight, text, one-click beautify & presets |
 | **Output & speed** | Pins, local history, region MP4 & GIF, local/cloud OCR, screenshot translation |
-| **Light & private** | Rust + egui, 7.2 MB portable build, no Electron, no telemetry, credentials stay local |
+| **Lean & private** | Rust + egui, 7.2 MB portable build, no Electron, no telemetry, credentials stay local |
 
 <details>
 <summary>About page & automatic updates</summary>

@@ -4,6 +4,11 @@
 > **适用范围**：`D:\AiProjects\padada` 全界面（设置窗口壳层与全部页面、截图态、标注编辑器、托盘菜单、Toast、历史弹窗、钉图窗口）
 > **配套高保真交互原型**：`C:\Users\dd420\.orca\bots\ui\padada-ui-redesign-preview.html`（本地浏览器打开即可切换深/浅肤色、逐页点选体验）
 > **技术栈约束**：Rust + egui 0.37 + `padada-shell`（winit + softbuffer + CPU 光栅）；颜色只进 `padada-ui::theme`，几何只进 `padada-ui::layout`，文案走 `padada-core::i18n`，UI 层零 `#[cfg(target_os)]`、零帧内系统调用。
+>
+> **深色锁定（2026-12-14）**：全软件固定深色（分支 `fix/dark-only`）。本文件中所有
+> 「浅色 / 跟随系统 / 双皮肤 / 外观主题切换」条款自本日起废止；深色 Token、几何、
+> 图标、对比度与布局规范继续有效。旧配置里的 `Light` / `System` 在读取时一次性迁移为
+> `Dark`，「通用」页只保留不可切换的「深色」说明。
 
 ---
 
