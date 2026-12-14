@@ -129,7 +129,7 @@ fn drag_inside_selected_stroke_box_moves_it() {
         let mut out = ctx.run_ui(raw, |_| {
             app.edge_cursor(&ctx, &frame, None, None);
             app.editor_input(&ctx, &frame);
-            super::cursor::show_annotation_drag(&ctx, &app.drag);
+            super::show_drag_feedback(&ctx, &app.drag);
         });
         out.textures_delta.clear();
         out.platform_output.cursor_icon

@@ -30,7 +30,7 @@ fn resize(handle: usize) -> Icon {
 }
 
 /// 拖拽进行中的光标：移动类用 Move，缩放类按手柄给方向。
-pub(super) fn active(drag: &Drag) -> Option<Icon> {
+fn active(drag: &Drag) -> Option<Icon> {
     match drag {
         Drag::MovingSelection { .. } | Drag::MovingAnnotations { .. }
         | Drag::PendingSelectionDrag { .. } | Drag::MagnifierSource { .. } => Some(Icon::Move),
@@ -46,8 +46,8 @@ pub(super) fn active(drag: &Drag) -> Option<Icon> {
 }
 
 /// 以输入处理后的状态为准，按下当帧就反馈，释放当帧移除光环。
-pub(super) fn show_annotation_drag(ctx: &Context, drag: &Drag) {
-    if drag.is_capture_adjustment() || matches!(drag, Drag::ResizingFrame { .. }) || !ctx.input(|i| i.pointer.primary_down()) {
+pub(in crate::app) fn show_drag_feedback(ctx: &Context, drag: &Drag) {
+    if !ctx.input(|i| i.pointer.primary_down()) {
         return;
     }
     if let (Some(icon), Some(p)) = (active(drag), ctx.pointer_hover_pos()) {
@@ -268,5 +268,32 @@ mod tests {
         // 框中心离四角都很远，不命中。
         let c = map.to_screen(Pt::new(b.x + b.w / 2.0, b.y + b.h / 2.0));
         assert_eq!(corner(b, &map, c), None);
+    }
+}
+
+#[test]
+fn frame_and_annotation_share_feedback_until_release() {
+    use egui::{Event, PointerButton, RawInput, pos2};
+    let original = Rect::new(10., 10., 100., 50.);
+    let pos = pos2(60., 10.);
+    for (drag, icon) in [
+        (Drag::MovingSelection { grab: padada_core::Pt::ZERO, original }, Icon::Move),
+        (Drag::ResizingFrame { handle: 1, original }, Icon::ResizeVertical),
+        (Drag::ResizingSelection { handle: 3, original }, Icon::ResizeHorizontal),
+        (Drag::MovingAnnotations { ids: vec![1], last: padada_core::Pt::ZERO }, Icon::Move),
+    ] {
+        let ctx = Context::default();
+        for pressed in [true, false] {
+            let mut raw = RawInput::default();
+            raw.events.push(Event::PointerMoved(pos));
+            raw.events.push(Event::PointerButton {
+                pos, button: PointerButton::Primary, pressed, modifiers: Default::default(),
+            });
+            let mut out = ctx.run_pass(raw, |ctx| show_drag_feedback(ctx, &drag));
+            out.textures_delta.clear();
+            assert_eq!(out.platform_output.cursor_icon, if pressed { icon } else { Icon::Default });
+            let rings = out.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Circle(_))).count();
+            assert_eq!(rings, if pressed { 2 } else { 0 });
+        }
     }
 }
