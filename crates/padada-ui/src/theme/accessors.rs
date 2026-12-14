@@ -61,6 +61,11 @@ pub fn icon_chip_bottom() -> Color32 {
     accent_subtle()
 }
 
+/// 当前是深色皮肤吗（以窗口底色的亮度判断，不额外维护一份状态）。
+pub fn is_dark() -> bool {
+    bg_window().r() < 128
+}
+
 // ---- 示例图配色（固定，不属于皮肤）----
 pub fn preview_top() -> Color32 {
     Color32::from_rgb(0x35, 0x54, 0x7C)
@@ -75,10 +80,18 @@ pub fn preview_bar_sep() -> Color32 {
     Color32::from_rgb(0x71, 0x72, 0x73)
 }
 pub fn history_screen() -> Color32 {
-    Color32::from_rgb(0x30, 0x33, 0x3B)
+    if is_dark() {
+        Color32::from_rgb(0x30, 0x33, 0x3B)
+    } else {
+        Color32::from_rgb(0xE8, 0xE9, 0xEE)
+    }
 }
 pub fn history_panel() -> Color32 {
-    Color32::from_rgb(0x03, 0x03, 0x03)
+    if is_dark() {
+        Color32::from_rgb(0x03, 0x03, 0x03)
+    } else {
+        Color32::from_rgb(0x0A, 0x0A, 0x0C)
+    }
 }
 pub fn history_blue() -> Color32 {
     Color32::from_rgb(0x42, 0x91, 0xF8)

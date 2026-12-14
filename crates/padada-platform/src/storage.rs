@@ -16,15 +16,266 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use anyhow::{bail, Context, Result};
 use image::RgbaImage;
 use padada_core::history::{HistoryEntry, HistoryKind};
 use padada_core::update::ReadyUpdate;
 use padada_core::Settings;
 
-/// 应用数据目录（根目录由平台层提供）。
+/// 自定义数据目录的 pointer 文件名。
+///
+/// 它**只放在默认数据目录**（`PathsBackend::data_dir`）里，内容是新目录的绝对路径。
+/// 这样数据目录的解析不依赖设置文件本身（设置就在数据目录里，不能自指），
+/// 便携版/解压即用版本也能用同一个机制。空文件或读不到时回落到默认目录。
+pub const DATA_DIR_POINTER: &str = "data-dir.txt";
+
+/// 应用数据目录（根目录由平台层提供，可能被 pointer 文件覆盖）。
 pub fn data_dir() -> PathBuf {
     crate::data_dir()
+}
+
+/// 默认数据目录（平台约定，不含 pointer 覆盖）。pointer 文件落在这里；
+/// 单实例锁/设置/历史则跟随解析后的 [`data_dir`]。
+pub fn default_data_dir() -> PathBuf {
+    crate::default_data_dir()
+}
+
+/// 解析数据目录：pointer 文件合法就返回它指向的目录，否则返回默认目录。
+///
+/// 指针值按 `trim()` 处理并去掉 UTF-8 BOM；相对路径以默认目录为基准。
+/// 这里只做解析，不检查目标是否存在——目标盘暂时未挂载时也保留用户的选择，
+/// 由后续写盘失败走错误分支，而不是悄悄切回默认目录。
+pub fn resolve_data_dir(default: &Path) -> PathBuf {
+    read_data_dir_pointer(default).unwrap_or_else(|| default.to_path_buf())
+}
+
+/// 读取 pointer 文件；没有、为空或不可读时返回 `None`。
+pub fn read_data_dir_pointer(default: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(default.join(DATA_DIR_POINTER)).ok()?;
+    let text = text.trim().trim_start_matches('\u{feff}').trim();
+    if text.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(text);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        default.join(path)
+    };
+    Some(clean_path(&path))
+}
+
+/// 更改数据目录：把当前数据安全复制到目标目录，成功后写 pointer；**需要重启生效**。
+///
+/// 规则：
+/// - 只复制 `settings.json`、`theme.json` 与 `history/`，目标已有的同名文件一律不覆盖；
+/// - 任何一步失败都回滚本次新建的文件，pointer 不写，当前目录与原始数据不变；
+/// - 目标等于默认目录时删除 pointer（切回默认）；
+/// - 目标不能在当前数据目录内部，也不能是当前目录的父目录（避免递归复制）。
+pub fn change_data_dir(target: &Path) -> Result<PathBuf> {
+    let default = default_data_dir();
+    let current = data_dir();
+    let target = absolute_path(target, &current);
+    migrate_data_dir(&default, &current, &target)
+}
+
+/// `change_data_dir` 的纯函数实现（测试注入临时目录，不碰真实用户数据）。
+pub fn migrate_data_dir(default: &Path, current: &Path, target: &Path) -> Result<PathBuf> {
+    let current_abs = absolute_path(current, default);
+    let target_abs = absolute_path(target, &current_abs);
+    if same_path(&target_abs, &current_abs) {
+        return Ok(current_abs);
+    }
+    if target_abs.starts_with(&current_abs) || current_abs.starts_with(&target_abs) {
+        bail!("新数据目录不能位于当前数据目录内部，也不能是它的上级目录");
+    }
+
+    let target_existed = target_abs.exists();
+    std::fs::create_dir_all(&target_abs)
+        .with_context(|| format!("无法创建数据目录：{}", target_abs.display()))?;
+    // 先探测可写：目录存在但只读时，会在复制到一半才失败。
+    let probe = target_abs.join(".padada-write-test");
+    std::fs::write(&probe, b"padada")
+        .with_context(|| format!("数据目录不可写：{}", target_abs.display()))?;
+    let _ = std::fs::remove_file(&probe);
+
+    let mut copied = Vec::new();
+    let mut created_dirs = Vec::new();
+    let copy_result = copy_data_into(&current_abs, &target_abs, &mut copied, &mut created_dirs);
+    if let Err(e) = copy_result {
+        rollback(&copied, &created_dirs, target_existed, &target_abs);
+        return Err(e);
+    }
+
+    let pointer_result = if same_path(&target_abs, &absolute_path(default, default)) {
+        remove_data_dir_pointer(default)
+    } else {
+        write_data_dir_pointer(default, &target_abs)
+    };
+    if let Err(e) = pointer_result {
+        rollback(&copied, &created_dirs, target_existed, &target_abs);
+        return Err(e);
+    }
+    Ok(clean_path(&target_abs))
+}
+
+/// 写 pointer（先写临时文件再替换，避免半截文件造成启动时落回错误目录）。
+fn write_data_dir_pointer(default: &Path, target: &Path) -> Result<()> {
+    std::fs::create_dir_all(default)
+        .with_context(|| format!("无法创建默认数据目录：{}", default.display()))?;
+    let path = default.join(DATA_DIR_POINTER);
+    let tmp = default.join(format!("{DATA_DIR_POINTER}.tmp"));
+    // 不把 Windows 的 `\\?\` 扩展前缀写进配置：它只服务超长路径 API，
+    // 显示给用户时是噪声，也会让“默认目录/自定义目录”的字符串比较对不上。
+    let text = clean_path(target).to_string_lossy().into_owned();
+    std::fs::write(&tmp, text.as_bytes())
+        .with_context(|| format!("无法写入数据目录配置：{}", tmp.display()))?;
+    // 失败时恢复旧 pointer：否则“替换 pointer 失败”会把用户原来的自定义目录配置丢掉，
+    // 下次启动静默退回默认目录。
+    let previous = std::fs::read(&path).ok();
+    if path.exists() {
+        if let Err(e) = std::fs::remove_file(&path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e)
+                .with_context(|| format!("无法替换数据目录配置：{}", path.display()));
+        }
+    }
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        if let Some(old) = previous {
+            let _ = std::fs::write(&path, old);
+        }
+        return Err(e)
+            .with_context(|| format!("无法保存数据目录配置：{}", path.display()));
+    }
+    Ok(())
+}
+
+fn remove_data_dir_pointer(default: &Path) -> Result<()> {
+    let path = default.join(DATA_DIR_POINTER);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("无法删除数据目录配置：{}", path.display())),
+    }
+}
+
+/// 复制数据目录里属于用户的内容；目标已有同名文件时一律跳过。
+fn copy_data_into(
+    current: &Path,
+    target: &Path,
+    copied: &mut Vec<PathBuf>,
+    created_dirs: &mut Vec<PathBuf>,
+) -> Result<()> {
+    for name in ["settings.json", "theme.json"] {
+        let src = current.join(name);
+        if src.is_file() {
+            copy_file_if_missing(&src, &target.join(name), copied)?;
+        }
+    }
+    let src_history = current.join("history");
+    if src_history.is_dir() {
+        let dst_history = target.join("history");
+        if !dst_history.exists() {
+            std::fs::create_dir_all(&dst_history)
+                .with_context(|| format!("无法创建历史目录：{}", dst_history.display()))?;
+            created_dirs.push(dst_history.clone());
+        }
+        copy_dir_if_missing(&src_history, &dst_history, copied, created_dirs)?;
+    }
+    Ok(())
+}
+
+fn copy_dir_if_missing(
+    src: &Path,
+    dst: &Path,
+    copied: &mut Vec<PathBuf>,
+    created_dirs: &mut Vec<PathBuf>,
+) -> Result<()> {
+    for entry in std::fs::read_dir(src)
+        .with_context(|| format!("无法读取目录：{}", src.display()))?
+    {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            if !to.exists() {
+                std::fs::create_dir_all(&to)
+                    .with_context(|| format!("无法创建目录：{}", to.display()))?;
+                created_dirs.push(to.clone());
+            }
+            copy_dir_if_missing(&from, &to, copied, created_dirs)?;
+        } else if from.is_file() {
+            copy_file_if_missing(&from, &to, copied)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_file_if_missing(src: &Path, dst: &Path, copied: &mut Vec<PathBuf>) -> Result<()> {
+    if dst.exists() {
+        return Ok(());
+    }
+    std::fs::copy(src, dst)
+        .with_context(|| format!("无法复制 {} → {}", src.display(), dst.display()))?;
+    copied.push(dst.to_path_buf());
+    Ok(())
+}
+
+/// 回滚本次新建的文件与目录；目标里原本就有的内容一律不动。
+fn rollback(copied: &[PathBuf], created_dirs: &[PathBuf], target_existed: bool, target: &Path) {
+    for path in copied {
+        let _ = std::fs::remove_file(path);
+    }
+    for dir in created_dirs.iter().rev() {
+        let _ = std::fs::remove_dir(dir); // 只删空目录，非空时失败即保留
+    }
+    if !target_existed {
+        let _ = std::fs::remove_dir(target);
+    }
+}
+
+/// 相对路径以基准目录为父；已存在时尽量 canonicalize，便于做父子关系判断。
+fn absolute_path(path: &Path, base: &Path) -> PathBuf {
+    let raw = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    };
+    if let Ok(p) = raw.canonicalize() {
+        return p;
+    }
+    match (raw.parent(), raw.file_name()) {
+        (Some(parent), Some(name)) if parent.exists() => match parent.canonicalize() {
+            Ok(p) => p.join(name),
+            Err(_) => raw,
+        },
+        _ => raw,
+    }
+}
+
+/// 去掉 Windows canonicalize 附带的 `\\?\` / `\\?\UNC\` 前缀（其它平台原样返回）。
+///
+/// 内部比较仍用 canonicalize 后的路径；只有写 pointer、返回给界面/文档的路径
+/// 需要人可读的形式。
+fn clean_path(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+/// 路径比较：canonicalize 之后仍逐字比较；Windows 大小写不敏感，
+/// 先按小写字符串比较一次，避免 `D:\Data` 与 `d:\data` 被当成两个目录。
+fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
 pub fn history_dir() -> PathBuf {
@@ -420,7 +671,167 @@ pub fn adopt_legacy_dir(legacy: &std::path::Path, current: &std::path::Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::repair_unclosed_strings;
+    use super::{
+        migrate_data_dir, read_data_dir_pointer, repair_unclosed_strings, resolve_data_dir,
+        DATA_DIR_POINTER,
+    };
+    use std::path::Path;
+
+    fn write(path: &Path, text: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("建目录");
+        }
+        std::fs::write(path, text).expect("写文件");
+    }
+
+    #[test]
+    fn pointer_resolution_handles_absolute_relative_and_missing() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let default = tmp.path().join("default");
+        std::fs::create_dir_all(&default).expect("建默认目录");
+
+        // 没有 pointer：回落默认目录。
+        assert_eq!(resolve_data_dir(&default), default);
+
+        // 空 pointer：仍回落默认目录。
+        write(&default.join(DATA_DIR_POINTER), "  \n");
+        assert_eq!(resolve_data_dir(&default), default);
+
+        // 相对路径以默认目录为基准。
+        write(&default.join(DATA_DIR_POINTER), "custom\n");
+        assert_eq!(resolve_data_dir(&default), default.join("custom"));
+        assert_eq!(
+            read_data_dir_pointer(&default),
+            Some(default.join("custom"))
+        );
+
+        // 绝对路径原样返回；BOM 与首尾空白被清掉。
+        let target = tmp.path().join("elsewhere");
+        write(
+            &default.join(DATA_DIR_POINTER),
+            &format!("\u{feff}  {}  \r\n", target.display()),
+        );
+        assert_eq!(resolve_data_dir(&default), target);
+    }
+
+    #[test]
+    fn migration_copies_settings_and_history_then_writes_pointer() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let default = tmp.path().join("default");
+        let current = tmp.path().join("current");
+        let target = tmp.path().join("target");
+        write(&current.join("settings.json"), r#"{"lang":"En"}"#);
+        write(&current.join("theme.json"), r#"{"colors":{}}"#);
+        write(&current.join("history/index.json"), "[]");
+        write(&current.join("history/a.png"), "png");
+
+        let result = migrate_data_dir(&default, &current, &target).expect("迁移成功");
+        // 返回的是去掉 `\\?\` 前缀的人可读绝对路径；与目标原路径一致。
+        assert_eq!(result, target);
+        assert_eq!(
+            std::fs::read_to_string(target.join("settings.json")).unwrap(),
+            r#"{"lang":"En"}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join("history/a.png")).unwrap(),
+            "png"
+        );
+        assert_eq!(read_data_dir_pointer(&default), Some(result));
+        // 「复制」而非「移动」：原目录与数据必须保留。
+        assert!(current.join("settings.json").exists());
+        assert!(current.join("history/a.png").exists());
+    }
+
+    #[test]
+    fn migration_never_overwrites_existing_target_files() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let default = tmp.path().join("default");
+        let current = tmp.path().join("current");
+        let target = tmp.path().join("target");
+        write(&current.join("settings.json"), "source");
+        write(&target.join("settings.json"), "target");
+
+        migrate_data_dir(&default, &current, &target).expect("迁移成功");
+        assert_eq!(
+            std::fs::read_to_string(target.join("settings.json")).unwrap(),
+            "target"
+        );
+    }
+
+    #[test]
+    fn switching_back_to_default_removes_pointer() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let default = tmp.path().join("default");
+        let current = tmp.path().join("current");
+        write(&default.join(DATA_DIR_POINTER), &current.display().to_string());
+        write(&current.join("settings.json"), "custom");
+
+        migrate_data_dir(&default, &current, &default).expect("切回默认");
+        assert!(read_data_dir_pointer(&default).is_none());
+        // 当前数据被安全复制回默认目录（默认目录原来没有 settings.json）。
+        assert_eq!(
+            std::fs::read_to_string(default.join("settings.json")).unwrap(),
+            "custom"
+        );
+        assert!(current.join("settings.json").exists());
+    }
+
+    #[test]
+    fn failure_rolls_back_copies_and_keeps_pointer_untouched() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        // 默认目录被一个普通文件占住 → 最后写 pointer 必然失败。
+        let default = tmp.path().join("default-is-a-file");
+        write(&default, "not a directory");
+        let current = tmp.path().join("current");
+        let target = tmp.path().join("target");
+        write(&current.join("settings.json"), "source");
+        write(&current.join("history/a.png"), "png");
+
+        let err = migrate_data_dir(&default, &current, &target).expect_err("应失败");
+        assert!(err.to_string().contains("数据目录") || err.to_string().contains("默认数据目录"));
+        // 回滚：本次新建的目标目录与其内容全部撤销，原始数据不动。
+        assert!(!target.exists(), "目标目录应被回滚");
+        assert_eq!(
+            std::fs::read_to_string(current.join("settings.json")).unwrap(),
+            "source"
+        );
+        assert!(current.join("history/a.png").exists());
+    }
+
+    #[test]
+    fn pointer_write_failure_keeps_previous_pointer_and_rolls_back() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let default = tmp.path().join("default");
+        let current = tmp.path().join("current");
+        let target = tmp.path().join("target");
+        write(&default.join(DATA_DIR_POINTER), "old-custom");
+        // 临时文件路径被目录占住 → 写 pointer 的第一步就失败。
+        std::fs::create_dir_all(default.join(format!("{DATA_DIR_POINTER}.tmp"))).unwrap();
+        write(&current.join("settings.json"), "source");
+
+        migrate_data_dir(&default, &current, &target).expect_err("应失败");
+        assert_eq!(read_data_dir_pointer(&default), Some(default.join("old-custom")));
+        assert!(!target.exists(), "目标目录应被回滚");
+        assert_eq!(
+            std::fs::read_to_string(current.join("settings.json")).unwrap(),
+            "source"
+        );
+    }
+
+    #[test]
+    fn nesting_current_and_target_is_rejected() {
+        let tmp = tempfile::tempdir().expect("临时目录");
+        let default = tmp.path().join("default");
+        let current = tmp.path().join("current");
+        write(&current.join("settings.json"), "source");
+
+        for target in [current.join("child"), tmp.path().to_path_buf()] {
+            let err = migrate_data_dir(&default, &current, &target).expect_err("应拒绝");
+            assert!(err.to_string().contains("不能"));
+            assert!(read_data_dir_pointer(&default).is_none());
+        }
+        assert!(current.join("settings.json").exists());
+    }
 
     #[test]
     fn repair_closes_string_before_comma() {

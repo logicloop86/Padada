@@ -52,7 +52,7 @@ pub fn paint_toggle_ex(
     let tt = t.clamp(0.0, 1.0);
     let mut track = theme::mix(theme::toggle_off(), theme::accent(), tt);
     if hovered && enabled {
-        // 关态悬停压深（深色 #434957），开态悬停提亮。
+        // 关态悬停压深（浅色 #D5DCE8 / 深色 #434957），开态悬停提亮。
         if tt > 0.5 {
             track = theme::mix(track, theme::text_on_accent(), 0.09);
         } else {
@@ -68,8 +68,8 @@ pub fn paint_toggle_ex(
     let (knob_rect, _, _) = knob_geometry(rect, t);
     let knob_rect = knob_rect.round_to_pixels(ppp);
     p.rect_filled(knob_rect, cr((KNOB_H / 2.0).round() as u8), knob);
-    // 深色关态的纯白滑块需要一枚极淡描边（P2）：只是 1px 低对比线，
-    // 不改变整体体积。
+    // 浅色关态的纯白滑块落在白页面上需要一枚极淡描边（P2）；深色同样只是
+    // 1px 低对比线，不改变整体体积。
     p.rect_stroke(
         knob_rect,
         cr((KNOB_H / 2.0).round() as u8),

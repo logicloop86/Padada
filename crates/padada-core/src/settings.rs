@@ -165,24 +165,16 @@ impl ToolStyle {
     }
 }
 
-/// 外观主题。全软件固定深色。
+/// 外观主题（Q7）：跟随系统 / 浅色 / 深色，默认深色。
 ///
-/// `Light` / `System` 仅为**反序列化兼容**而保留：旧版本落盘的配置里可能还有
-/// 这两个值，读取时由 [`Settings::migrate_theme`] 一次性归一成 `Dark`。
-/// 新代码不得再产生这两个变体。
+/// 0.2.3 曾把所有旧配置统一迁移为 `Dark`；0.2.4 恢复三档选择，
+/// 已经迁移到深色的用户可手动切回浅色或跟随系统。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ThemePref {
     System,
     Light,
     #[default]
     Dark,
-}
-
-impl ThemePref {
-    /// 当前版本唯一支持的皮肤。
-    pub fn normalized(self) -> Self {
-        ThemePref::Dark
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -499,21 +491,8 @@ impl Settings {
         }
     }
 
-    /// 把旧外观主题（`Light` / `System`）迁移成唯一的 `Dark`。
-    ///
-    /// 返回本次是否真的改动了值；重复调用返回 `false`，因此迁移是幂等的。
-    /// 除 `theme` 外的所有字段保持原样。
-    pub fn migrate_theme(&mut self) -> bool {
-        let before = self.theme;
-        self.theme = self.theme.normalized();
-        before != self.theme
-    }
-
     /// 历史保留数量收敛到合法范围。
     pub fn clamp(&mut self) {
-        // 全软件固定深色：旧配置里的 Light / System 在这里一次性归一成 Dark。
-        // 迁移是幂等的，重复调用只会返回 false，不会改动其它设置。
-        self.migrate_theme();
         // 项目改名之前落盘的文件名模板仍是旧前缀：启动时静默换成本项目名，
         // 不让用户在保存对话框里看到别的项目名。
         for t in [&mut self.image_template, &mut self.record_template] {
@@ -1017,7 +996,7 @@ mod theme_pref_tests {
     use super::*;
 
     #[test]
-    fn theme_defaults_to_dark_and_legacy_values_migrate_once() {
+    fn theme_defaults_to_dark_and_preserves_saved_choice() {
         let s = Settings::default();
         assert_eq!(s.theme, ThemePref::Dark);
         let json = serde_json::to_string(&s).unwrap();
@@ -1025,18 +1004,22 @@ mod theme_pref_tests {
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.theme, ThemePref::Dark);
 
-        // 旧配置里的 Light / System 仍可反序列化（serde 兼容），
-        // 但读取后必须归一成 Dark，且其它设置原样保留。
-        for legacy in ["System", "Light"] {
-            let raw = format!(r#"{{"theme":"{legacy}","lang":"En","magnifier":false}}"#);
+        // 0.2.3 的强制迁移已撤销：旧配置里的 Light / System 原样保留，
+        // 读取（含 clamp）后不再被改成 Dark，用户可手动切回。
+        for legacy in [ThemePref::System, ThemePref::Light] {
+            let raw = format!(
+                r#"{{"theme":"{}","lang":"En","magnifier":false}}"#,
+                match legacy {
+                    ThemePref::System => "System",
+                    ThemePref::Light => "Light",
+                    ThemePref::Dark => "Dark",
+                }
+            );
             let mut parsed: Settings = serde_json::from_str(&raw).unwrap();
             parsed.clamp();
-            assert_eq!(parsed.theme, ThemePref::Dark, "legacy={legacy}");
+            assert_eq!(parsed.theme, legacy, "legacy={legacy:?}");
             assert_eq!(parsed.lang, Lang::En);
             assert!(!parsed.magnifier);
-            // 幂等：第二次迁移不再改动。
-            assert!(!parsed.migrate_theme(), "legacy={legacy}");
-            assert_eq!(parsed.theme, ThemePref::Dark);
         }
     }
 }
@@ -1083,14 +1066,12 @@ mod ocr_legacy_id_tests {
         assert_eq!(Settings::default().theme, ThemePref::Dark);
         let parsed: Settings = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(parsed.theme, ThemePref::Dark);
-        // 旧配置保存过 Light/System 时，读取（clamp）后归一到深色。
-        let mut light: Settings =
+        // Light / System 是可选值，反序列化后必须保留用户选择。
+        let light: Settings =
             serde_json::from_value(serde_json::json!({"theme":"Light"})).unwrap();
-        light.clamp();
-        assert_eq!(light.theme, ThemePref::Dark);
-        let mut system: Settings =
+        assert_eq!(light.theme, ThemePref::Light);
+        let system: Settings =
             serde_json::from_value(serde_json::json!({"theme":"System"})).unwrap();
-        system.clamp();
-        assert_eq!(system.theme, ThemePref::Dark);
+        assert_eq!(system.theme, ThemePref::System);
     }
 }

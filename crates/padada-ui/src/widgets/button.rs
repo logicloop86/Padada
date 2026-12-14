@@ -178,12 +178,19 @@ pub fn colors(
             };
             (Some(bg), theme::text_on_accent(), None)
         }
-        // 次按钮：细描边透明底。
+        // 次按钮：白面细描边（浅色）/ 半透明面细描边（深色）。
         Secondary => {
             let bg = match state {
                 Active => Some(theme::control_active()),
                 Hover | Focus => Some(theme::control_hover()),
-                _ => None,
+                // 深色备用：细描边透明底；浅色主线：白面。
+                _ => {
+                    if theme::is_dark() {
+                        None
+                    } else {
+                        Some(theme::bg_input())
+                    }
+                }
             };
             (bg, theme::text_primary(), Some(theme::border_input()))
         }
@@ -219,9 +226,9 @@ pub fn segment_rects(slot: Rect, widths: &[f32], inset: f32) -> Vec<Rect> {
         .collect()
 }
 
-/// 分段选择控件（通用标签页切换）。
+/// 分段选择控件（如外观主题「深色 / 浅色 / 跟随系统」）。
 ///
-/// 旧实现把三个 `Ghost/Primary` 按钮直接排在行里：没有统一槽底，未选中段
+/// 旧实现把三个 `Ghost/Primary` 按钮直接排在行里：没有统一槽底，浅色未选中段
 /// 与卡片同色、边界发平，选中块贴住行底。这里用一段圆角槽底 + 内缩 2pt 的
 /// 强调色滑块，高度 32pt。返回被点击的索引。
 pub fn segmented(ui: &mut Ui, id: &str, labels: &[&str], selected: usize) -> Option<usize> {

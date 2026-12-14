@@ -70,7 +70,7 @@
 <tr>
   <td align="center">
     <img src="docs/readme/settings-dark.png" alt="padada dark settings window with the CapCap reskin" /><br/>
-    <sub><b>Dark, by design</b><br/>Every page, editor and overlay uses one dark token set — no light/system switch.</sub>
+    <sub><b>Dark by default</b><br/>Ships dark and light token sets plus “Follow system”; switch live in General → Appearance.</sub>
   </td>
 </tr>
 <tr>
