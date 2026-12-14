@@ -39,7 +39,6 @@ impl App {
         };
         self.apply_editor_actions(&ctx, actions);
         self.editor_input(&ctx, &shown.frame);
-        super::cursor::show_annotation_drag(&ctx, &self.drag);
         self.text_editor_ui(&ctx, &shown.frame);
         if self.close_due() {
             self.go_hidden(&ctx);

@@ -6,7 +6,6 @@ use padada_ui::map::ImageMap;
 use padada_ui::theme;
 use egui::{Color32, Context, Ui};
 
-use super::super::cursor;
 use super::ShownEdit;
 use crate::app::{App, Drag};
 
@@ -36,10 +35,6 @@ impl App {
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if handling_capture_drag || matches!(self.drag, Drag::ResizingFrame { .. }) {
-            if let Some(icon) = cursor::active(&self.drag) {
-                ctx.set_cursor_icon(icon);
-            }
         }
         if handling_capture_drag || self.image_picker.is_pending() {
             return false;
