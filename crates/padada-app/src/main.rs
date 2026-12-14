@@ -126,14 +126,15 @@ fn perf_probe_count() -> Option<usize> {
     None
 }
 
-/// 启动时是否自动请求管理员权限。
+/// 启动时是否自动请求管理员权限（拉起提权热键辅助进程）。
 ///
 /// 默认开启：Windows 上 UIPI 会让非提权进程收不到提权前台窗口的按键
-/// （任务管理器等），自动提权后双击 Ctrl 才能正常工作。UAC 确认框无法绕过，
-/// 用户取消时按普通权限继续启动。
+/// （任务管理器等），需要提权的辅助进程监听全局热键。主界面本身保持普通权限，
+/// 否则中文输入法无法注入高完整性窗口。UAC 确认框无法绕过，用户取消时
+/// 退回主界面进程内监听热键。
 ///
 /// 以下情况不请求：
-/// - `--elevated-restart`：本次就是提权重启出来的，避免循环；
+/// - `--elevated-restart`：兼容旧参数，不请求；
 /// - `--tray`：开机自启，登录时不该弹 UAC；
 /// - `--bench` / `--capture` / `--capture-rect` / `--perf-*`：开发与验收脚本，
 ///   UAC 会挡住自动化；
@@ -252,6 +253,10 @@ fn install_crash_log() {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     install_crash_log();
+    // 提权热键辅助进程：只做全局热键监听，不建窗口、不抢单实例锁。
+    if padada_platform::hotkey::run_hotkey_helper_if_requested() {
+        return Ok(());
+    }
     // 离线汇总：不建窗口、不抢单实例锁，读完文件就退出。
     if let Some(path) = perf_report_path() {
         if app::timing::print_report(&path) {
@@ -262,66 +267,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 单实例：同一台机器只允许一个 padada ----
     // 必须在创建窗口、装热键之前做：否则第二个实例会先抢走全局热键、
     // 先把剪贴板轮询跑起来，再自己退出，留下一地副作用。
-    //
-    // 提权重启（`--elevated-restart`）时，旧进程刚被要求退出、锁可能还没放：
-    // 此时不要把自己当成"第二个实例"退掉，短暂重试即可。
-    let relaunched = std::env::args().any(|a| a == padada_platform::elevation::RESTART_FLAG);
-    let mut acquired = None;
-    let mut waited_ms = 0u32;
-    loop {
-        match padada_platform::single_instance::acquire(&instance_lock_path()) {
-            Ok(Some(guard)) => {
-                acquired = Some(guard);
-                break;
+    let _instance = match padada_platform::single_instance::acquire(&instance_lock_path()) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            // 已经有实例在跑：带图片就请它打开图片，否则把设置窗叫到前台。
+            if let Some(image) = initial_image_path() {
+                request_open_image(&image);
+            } else {
+                request_show_settings();
             }
-            Ok(None) => {
-                if relaunched && waited_ms < 3000 {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                    waited_ms += 100;
-                    continue;
-                }
-                // 已经有实例在跑：带图片就请它打开图片，否则把设置窗叫到前台。
-                if let Some(image) = initial_image_path() {
-                    request_open_image(&image);
-                } else {
-                    request_show_settings();
-                }
-                return Ok(());
-            }
-            Err(e) => {
-                // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
-                // 只是退化成"允许多开"，并把原因写进日志。
-                eprintln!("{}: 单实例锁不可用（{e}），继续启动", padada_core::brand::NAME);
-                break;
-            }
+            return Ok(());
         }
-    }
-    let _instance = acquired;
+        Err(e) => {
+            // 锁文件写不了（只读目录/权限问题）不该让程序起不来，
+            // 只是退化成"允许多开"，并把原因写进日志。
+            eprintln!("{}: 单实例锁不可用（{e}），继续启动", padada_core::brand::NAME);
+            None
+        }
+    };
 
-    // ---- 启动时自动提权（Windows）----
-    // UIPI 会挡住非提权进程对提权前台窗口的按键观察，自动提权后双击 Ctrl
-    // 才能在任务管理器等窗口上生效。必须放在单实例锁**之后**：已经有实例
-    // 在跑时应当先把它叫出来，而不是白弹一次 UAC。
-    // 新实例带 `--elevated-restart`，会在本进程释放锁之前重试取锁。
+    // ---- 启动提权热键辅助进程（Windows）----
+    // 双击 Ctrl 需要提权才能覆盖任务管理器等提权前台窗口（UIPI 会掐掉非提权
+    // 进程的输入观察）；但主界面若整体提权，TSF/IMM 输入法无法注入高完整性
+    // 窗口，中文输入法会失效（只能输入英文和数字）。因此只把热键监听交给独立
+    // 辅助进程，主界面保持普通权限。必须放在单实例锁之后：已有实例在跑时
+    // 应先把它叫出来，而不是白弹一次 UAC。
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if padada_platform::elevation::elevation_supported()
-        && auto_elevate_allowed(&args, std::env::var_os("PADADA_NO_ELEVATE").is_some())
-        && !padada_platform::elevation::is_elevated()
-    {
-        match padada_platform::elevation::relaunch_elevated() {
-            Ok(()) => {
-                // 先让出新实例正在抢的单实例锁，再退出。
-                drop(_instance);
-                return Ok(());
-            }
-            Err(e) => {
-                // 用户取消 UAC 不是故障：本次按普通权限继续。
-                eprintln!(
-                    "{}: 未获得管理员权限（{e}），以普通权限启动",
-                    padada_core::brand::NAME
-                );
-            }
-        }
+    let allow_helper_elevation =
+        auto_elevate_allowed(&args, std::env::var_os("PADADA_NO_ELEVATE").is_some());
+    if padada_platform::hotkey::prepare_elevated_helper(allow_helper_elevation) {
+        eprintln!(
+            "{}: 热键辅助进程已提权启动，主界面保持普通权限（中文输入法可用）",
+            padada_core::brand::NAME
+        );
     }
 
     // 改名前的遗留文件（ccwin.lock / show-settings.req）：留着会让"谁是主实例"

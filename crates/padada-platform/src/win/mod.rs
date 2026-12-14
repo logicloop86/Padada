@@ -19,6 +19,7 @@ pub(crate) mod desktop_icons;
 mod elevation;
 mod fonts;
 mod hotkey;
+pub(crate) mod hotkey_helper;
 mod input;
 mod ocr;
 mod paths;

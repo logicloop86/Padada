@@ -462,6 +462,34 @@ pub fn spawn_hotkeys(
     backend().hotkey.spawn(bindings, wake)
 }
 
+/// 启动阶段准备提权热键辅助进程（仅 Windows 需要，其余平台直接返回 false）。
+///
+/// 主界面必须保持普通权限，否则中文输入法无法注入；把全局热键监听单独放进
+/// 提权辅助进程，两边才能同时可用。
+pub fn prepare_elevated_helper(allow_elevate: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::win::hotkey_helper::prepare(allow_elevate)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = allow_elevate;
+        false
+    }
+}
+
+/// 当前进程若是提权热键辅助进程则运行监听并返回 true（运行结束后由上层退出进程）。
+pub fn run_hotkey_helper_if_requested() -> bool {
+    #[cfg(windows)]
+    {
+        crate::win::hotkey_helper::run_if_requested()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 // ===================== 开机自启 =====================
 
 /// 本系统是否支持开机自启。

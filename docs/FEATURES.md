@@ -549,6 +549,7 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 2026-12-11（任务管理器在前台时双击 Ctrl 失效 → 以管理员身份重启入口）：根因是 **UIPI**——前台窗口属于更高完整性进程时，非提权进程收不到输入通知。本机探针实测：记事本前台时注入双击 Ctrl，Raw Input 的 `WM_INPUT` 与 `GetAsyncKeyState` 逐条可见；任务管理器前台时同一次注入一条都收不到（且合成输入本身也被挡）。所以这不是热键注册问题，唯一不改产品形态的解法是让 padada 以管理员身份运行。
   落地：新增 `api::ElevationBackend`（零 cfg）+ `win::elevation`（`OpenProcessToken`/`TokenElevation` 判定、`ShellExecuteW("runas")` 重启、命令行按 CRT 规则加引号；macOS/Linux 共用 `api::UnsupportedElevation`）；主程序识别 `--elevated-restart`，在旧进程让出单实例锁前重试最多 3s。
   **启动时默认自动请求管理员权限**（双击启动即弹一次 UAC；用户取消则本次按普通权限继续，下次启动再次请求）。界面遵循同类软件惯例，**不暴露任何提权开关或菜单项**。为避免登录与自动化被打断，`--tray`（开机自启）、`--bench` / `--capture` / `--capture-rect` / `--perf-*`、以及 `--no-elevate` / `PADADA_NO_ELEVATE` 不自动提权。
+  **2026-12-14 修订（中文输入法修复，分支 `fix/ime-chinese-input`）**：整体提权会让 Windows 的 TSF/IMM 输入法无法注入高完整性窗口，中文输入法完全失效（只能输入英文和数字）。改为**主界面保持普通权限**，只把全局热键监听交给同 exe 的隐藏提权辅助进程（`platform::win::hotkey_helper`，`--padada-hotkey-helper=\\.\pipe\...`），通过命名管道交换绑定表与热键事件；主进程退出 / 管道断开后辅助进程自动退出。UAC 取消 / `--no-elevate` / `--tray` / 验收参数时退回主进程内监听。另修复标注文字输入层组词期间每帧调用 `request_focus` 触发 `interrupt_ime`、导致中文组合被反复打断的问题（仅在缺少焦点时请求）；并修复标注文字 `Area` 子 Ui 沿用上一帧宽度、把 `TextEdit` 换行宽度压窄到约一个字宽，导致组词/中文提交逐字竖排、IME 候选窗逐键下跳（表现为一直闪）的问题：显式 `ui.set_width(max_w)` 让换行只由屏幕右边界决定，可见字框仍按文本实际宽度绘制并作为点击判定区。验收：`cargo check/test --workspace` 全绿；真机实测拼音/五笔组词上屏单行、候选窗位置稳定、点击框外正常提交；新增回归测试 `area_keeps_ime_composition_on_one_line`。
 
 ## 侧栏导航图标（✅ 已完成 2026-12-05）
 

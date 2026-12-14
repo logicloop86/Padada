@@ -65,29 +65,44 @@ impl HotkeyBackend for WinHotkey {
         bindings: &BTreeMap<String, String>,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> HotkeyService {
-        let (events_tx, events) = channel::<HotkeyEvent>();
-        let (mod_taps_tx, mod_taps) = channel::<u8>();
-        let (errors_tx, errors) = channel::<HotkeyError>();
-        let (updates_tx, updates) = channel::<BTreeMap<String, String>>();
-        let slot = Arc::new(AtomicIsize::new(0));
-        let posted = slot.clone();
-        let kick = Arc::new(move || {
-            let h = posted.load(Ordering::Acquire);
-            if h != 0 {
-                unsafe { PostMessageW(h as HWND, WM_RELOAD, 0, 0) };
-            }
-        });
-        let initial = bindings.clone();
-        thread::Builder::new()
-            .name("padada-hotkey".into())
-            .spawn(move || run(initial, updates, events_tx, mod_taps_tx, errors_tx, wake, slot))
-            .ok();
-        HotkeyService {
-            control: HotkeyControl::with_kick(updates_tx, kick),
-            events,
-            mod_taps,
-            errors,
+        // 主进程未提权且已拉起辅助进程时，热键在辅助进程里监听；
+        // 否则在本进程起线程（--no-elevate、托盘自启、用户取消 UAC 等）。
+        if let Some(service) =
+            crate::win::hotkey_helper::take_service(bindings, wake.clone())
+        {
+            return service;
         }
+        spawn_local(bindings, wake)
+    }
+}
+
+/// 在当前进程里启动热键监听线程（本进程路径与提权辅助进程共用）。
+pub(super) fn spawn_local(
+    bindings: &BTreeMap<String, String>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) -> HotkeyService {
+    let (events_tx, events) = channel::<HotkeyEvent>();
+    let (mod_taps_tx, mod_taps) = channel::<u8>();
+    let (errors_tx, errors) = channel::<HotkeyError>();
+    let (updates_tx, updates) = channel::<BTreeMap<String, String>>();
+    let slot = Arc::new(AtomicIsize::new(0));
+    let posted = slot.clone();
+    let kick = Arc::new(move || {
+        let h = posted.load(Ordering::Acquire);
+        if h != 0 {
+            unsafe { PostMessageW(h as HWND, WM_RELOAD, 0, 0) };
+        }
+    });
+    let initial = bindings.clone();
+    thread::Builder::new()
+        .name("padada-hotkey".into())
+        .spawn(move || run(initial, updates, events_tx, mod_taps_tx, errors_tx, wake, slot))
+        .ok();
+    HotkeyService {
+        control: HotkeyControl::with_kick(updates_tx, kick),
+        events,
+        mod_taps,
+        errors,
     }
 }
 
