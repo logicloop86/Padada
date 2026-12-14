@@ -90,7 +90,13 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
             actions.push(HistoryPanelAction::Close);
         }
     }
-    ui.painter().rect_filled(ui.max_rect(), 0, theme::window_bg());
+    ui.painter().rect_filled(ui.max_rect(), 0, theme::bg_popover());
+    ui.painter().rect_stroke(
+        ui.max_rect(),
+        egui::CornerRadius::from(12),
+        Stroke::new(1.0, theme::border_popover()),
+        egui::StrokeKind::Inside,
+    );
     let full = ui.max_rect();
 
     let title = Rect::from_min_max(
@@ -211,7 +217,7 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                     ui.painter().rect_filled(
                         row,
                         egui::CornerRadius::from(7),
-                        theme::select_blue().gamma_multiply(0.22),
+                        theme::accent_subtle(),
                     );
                     if index != last_cursor {
                         ui.scroll_to_rect(row, Some(egui::Align::Center));
@@ -221,6 +227,10 @@ pub fn show(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelAction>
                     ui.painter()
                         .rect_filled(row, egui::CornerRadius::from(7), theme::tile_hover());
                 }
+                ui.painter().line_segment(
+                    [pos2(row.left() + 4.0, row.bottom()), pos2(row.right() - 4.0, row.bottom())],
+                    Stroke::new(1.0, theme::border_divider()),
+                );
                 let thumb = Rect::from_min_size(
                     pos2(row.left() + 4.0, row.center().y - h::THUMB_H / 2.0),
                     vec2(h::THUMB_W, h::THUMB_H),
@@ -353,7 +363,13 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
             actions.push(HistoryPanelAction::Close);
         }
     }
-    ui.painter().rect_filled(ui.max_rect(), 0, theme::window_bg());
+    ui.painter().rect_filled(ui.max_rect(), 0, theme::bg_popover());
+    ui.painter().rect_stroke(
+        ui.max_rect(),
+        egui::CornerRadius::from(12),
+        Stroke::new(1.0, theme::border_popover()),
+        egui::StrokeKind::Inside,
+    );
     let full = ui.max_rect();
     let all = Rect::from_min_size(
         pos2(full.right() - 112.0, full.top() + 8.0),
@@ -478,7 +494,7 @@ pub fn show_notch(ui: &mut Ui, view: &HistoryPanelView<'_>) -> Vec<HistoryPanelA
                         ui.painter().rect_filled(
                             card,
                             egui::CornerRadius::from(8),
-                            theme::select_blue().gamma_multiply(0.22),
+                            theme::accent_subtle(),
                         );
                         if index != last_cursor {
                             ui.scroll_to_rect(card, Some(egui::Align::Center));

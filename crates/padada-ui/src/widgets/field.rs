@@ -1,7 +1,7 @@
 //! 输入与模板控件：跳转行、模板输入框、预览行、变量胶囊。
 
 use egui::{
-    pos2, vec2, Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    pos2, vec2, Color32, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
 };
 
 use crate::theme::{self, cr};
@@ -122,6 +122,95 @@ pub fn input_border(focused: bool, error: bool) -> (f32, egui::Color32) {
     }
 }
 
+
+/// 输入框视觉状态（组件总览与静态示例共用）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldState {
+    Normal,
+    Hover,
+    Focus,
+    Disabled,
+    Error,
+}
+
+fn field_face(state: FieldState) -> (egui::Color32, egui::Color32) {
+    let fill = if state == FieldState::Disabled {
+        theme::control_disabled()
+    } else {
+        theme::bg_input()
+    };
+    let border = match state {
+        FieldState::Focus => theme::border_focus(),
+        FieldState::Error => theme::danger_fg(),
+        FieldState::Hover => theme::border_input(),
+        _ => theme::border_input(),
+    };
+    (fill, border)
+}
+
+/// 只画底（TextEdit 在这之后叠文字）。
+pub fn paint_field_fill(p: &Painter, rect: Rect, state: FieldState) {
+    let (fill, _) = field_face(state);
+    p.rect_filled(rect, cr(crate::layout::control::RADIUS), fill);
+}
+
+/// 只画描边（TextEdit 画完之后再叠）。
+pub fn paint_field_border(p: &Painter, rect: Rect, state: FieldState) {
+    let (_, border) = field_face(state);
+    let w = match state {
+        FieldState::Focus | FieldState::Error => 1.5,
+        _ => 1.0,
+    };
+    // Focus / Error 的 2px 柔光外环（不改变输入框几何）。
+    if state == FieldState::Focus {
+        p.rect_stroke(
+            rect,
+            cr(crate::layout::control::RADIUS),
+            Stroke::new(1.5, border),
+            StrokeKind::Inside,
+        );
+        p.rect_stroke(
+            rect.expand(2.0),
+            cr(crate::layout::control::RADIUS + 2),
+            Stroke::new(2.0, theme::accent_subtle()),
+            StrokeKind::Inside,
+        );
+        return;
+    }
+    if state == FieldState::Error {
+        p.rect_stroke(
+            rect,
+            cr(crate::layout::control::RADIUS),
+            Stroke::new(1.5, border),
+            StrokeKind::Inside,
+        );
+        p.rect_stroke(
+            rect.expand(2.0),
+            cr(crate::layout::control::RADIUS + 2),
+            Stroke::new(2.0, theme::danger_bg()),
+            StrokeKind::Inside,
+        );
+        return;
+    }
+    p.rect_stroke(
+        rect,
+        cr(crate::layout::control::RADIUS),
+        Stroke::new(w, border),
+        StrokeKind::Inside,
+    );
+}
+
+/// 底 + 描边一次画完（静态示例/组件总览用），返回文字色。
+pub fn paint_field_frame(p: &Painter, rect: Rect, state: FieldState) -> Color32 {
+    paint_field_fill(p, rect, state);
+    paint_field_border(p, rect, state);
+    if state == FieldState::Disabled {
+        theme::text_disabled()
+    } else {
+        theme::text_primary()
+    }
+}
+
 /// 单行模板输入框（绝对定位版）：同一份绘制/交互实现，供已知矩形的行使用。
 pub fn text_field_at(ui: &mut Ui, id: &str, value: &mut String, rect: Rect) -> bool {
     text_field_at_error(ui, id, value, rect, false)
@@ -135,8 +224,12 @@ pub fn text_field_at_error(
     rect: Rect,
     error: bool,
 ) -> bool {
-    ui.painter()
-        .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
+    let state = if error {
+        FieldState::Error
+    } else {
+        FieldState::Normal
+    };
+    paint_field_fill(ui.painter(), rect, state);
     let inner = rect.shrink2(vec2(crate::layout::files::FIELD_PAD_X, 0.0));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -153,13 +246,16 @@ pub fn text_field_at_error(
         .show(&mut child)
         .response;
     // 规范 3.5：输入框常显 1px border_input，聚焦/Error 切 1.5pt。
-    let (w, color) = input_border(resp.has_focus(), error);
-    ui.painter().rect_stroke(
-        rect,
-        cr(crate::layout::control::RADIUS),
-        Stroke::new(w, color),
-        StrokeKind::Inside,
-    );
+    let state = if error {
+        FieldState::Error
+    } else if resp.has_focus() {
+        FieldState::Focus
+    } else if ui.rect_contains_pointer(rect) {
+        FieldState::Hover
+    } else {
+        FieldState::Normal
+    };
+    paint_field_border(ui.painter(), rect, state);
     resp.changed()
 }
 
@@ -167,7 +263,7 @@ pub fn text_field_at_error(
 /// 搜索框文字内区：默认 +2pt 行盒补偿；侧栏另加 text_dy=3。
 fn search_inner_rect(rect: Rect, clear: bool, text_dy: f32) -> Rect {
     Rect::from_min_max(
-        pos2(rect.min.x + 26.0, rect.min.y + 3.0 + text_dy),
+        pos2(rect.min.x + 30.0, rect.min.y + 3.0 + text_dy),
         pos2(
             rect.max.x - if clear { 26.0 } else { 8.0 },
             rect.max.y + 1.0 + text_dy,
@@ -187,7 +283,7 @@ pub fn search_field_at(
         .rect_filled(rect, cr(crate::layout::control::RADIUS), theme::bg_input());
     let p = ui.painter();
     // 放大镜（圆 + 斜柄）
-    let c = pos2(rect.min.x + 14.0, rect.center().y);
+    let c = pos2(rect.min.x + 16.0, rect.center().y);
     let icon = theme::text_muted();
     p.circle_stroke(c, 4.0, Stroke::new(1.2, icon));
     p.line_segment(
@@ -217,14 +313,14 @@ pub fn search_field_at(
         .response;
     let mut changed = resp.changed();
     if clear {
-        let xr = Rect::from_center_size(pos2(rect.max.x - 12.0, rect.center().y), egui::Vec2::splat(18.0));
+        let xr = Rect::from_center_size(pos2(rect.max.x - 16.0, rect.center().y), egui::Vec2::splat(32.0));
         let cr_resp = ui
             .interact(xr, ui.scope_id().with((id, "clear")), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("清除");
         // × 图标
         let cc = xr.center();
-        let s = 3.5;
+        let s = 4.0;
         ui.painter().line_segment(
             [pos2(cc.x - s, cc.y - s), pos2(cc.x + s, cc.y + s)],
             Stroke::new(1.2, theme::text_muted()),

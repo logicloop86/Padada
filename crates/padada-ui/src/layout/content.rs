@@ -1,49 +1,61 @@
 //! `layout` 的 content 分组（数值唯一真源）。
+//!
+//! CapCap 轻量化口径：内容区是**一整块单层表面**（顶栏之下、侧栏之右），
+//! 不再有"浮在窗口上的圆角大面板 + 卡中卡"。页边距 32、模块间距 24，
+//! 页面标题 17/600 直接落在表面左上，行与行只用 1px 极淡分隔线。
 
 // ===================== 内容区 =====================
 
+/// 内容表面左上角相对窗口左上角（顶栏之下、侧栏之右）。
+pub const SURFACE_LEFT: f32 = crate::layout::side::W;
+pub const SURFACE_TOP: f32 = crate::layout::side::TOP;
 
-/// 大面板：左边界距侧栏右边界（实测描边列 x=250，侧栏右 229）
-pub const PANEL_X: f32 = 12.0;
-/// 大面板：右边界距窗口右边（实测描边列 x=746）
-pub const PANEL_RIGHT: f32 = 12.0;
-/// 大面板：顶边（实测上描边 y=38，与侧栏面板同顶）
-pub const PANEL_TOP: f32 = 40.0;
-/// 大面板：底边（实测下描边 y=545）
-pub const PANEL_BOTTOM: f32 = 12.0;
-/// 大面板圆角
-pub const PANEL_RADIUS: u8 = 12;
-/// 大面板左右内距（标题/卡片 x=272 = 250 + 22；卡片右 724 = 746 - 22，两侧对称）
-pub const PANEL_PAD: f32 = 24.0;
+/// 页面内边距（规范：32px）
+pub const PAGE_PAD: f32 = 32.0;
+/// 页面顶部内边距（标题上沿离表面顶 28）
+pub const PAGE_TOP: f32 = 28.0;
+/// 页面底部内边距
+pub const PAGE_BOTTOM: f32 = 24.0;
 
-/// 滚动条宽（实测 handle/track x 732..742，11px）
-pub const SCROLLBAR_W: f32 = 8.0;
-/// 滚动条右边缘距面板右描边（面板右 746、条右沿 743）
-pub const SCROLLBAR_INSET: f32 = 4.0;
-/// 滚动条下沿相对视口底的上收（真机轨道 93..536，视口到 546）
+/// 页面标题占位高度（17pt 标题行盒 24）
+pub const TITLE_H: f32 = 24.0;
+/// 标题与第一组内容之间的空隙（规范 22）
+pub const TITLE_GAP: f32 = 22.0;
+/// 模块（分组）之间的间距（规范 24）
+pub const SECTION_GAP: f32 = 24.0;
+
+// ---- 旧名兼容（外壳与历史测试仍引用；新代码请用上面的常量）----
+/// 旧「大面板左内距」= 页面左右内边距。
+pub const PANEL_PAD: f32 = PAGE_PAD;
+/// 旧「大面板圆角」：单层表面不再画圆角，保留常量给历史测试。
+pub const PANEL_RADIUS: u8 = 0;
+/// 旧「面板左边界距侧栏右边界」：单层表面贴侧栏，故为 0。
+pub const PANEL_X: f32 = 0.0;
+/// 旧「面板右边界距窗口右边」：单层表面贴窗口右边，故为 0。
+pub const PANEL_RIGHT: f32 = 0.0;
+/// 旧「面板顶边」。
+pub const PANEL_TOP: f32 = SURFACE_TOP;
+/// 旧「面板底边」。
+pub const PANEL_BOTTOM: f32 = 0.0;
+
+/// 滚动条宽（12，轻量化后仍细）
+pub const SCROLLBAR_W: f32 = 5.0;
+/// 滚动条右边缘距表面右边（留 6 的呼吸位）
+pub const SCROLLBAR_INSET: f32 = 5.0;
+/// 滚动条下沿相对视口底的上收
 pub const SCROLLBAR_BOTTOM: f32 = 0.0;
-/// 滚动条最小高度（按比例算，实测 handle 165 / 视口 444 正好是内容比例，不再额外抬）
-pub const SCROLLBAR_MIN_H: f32 = 20.0;
-/// 滚动条圆角（12 宽全圆）
-pub const SCROLLBAR_RADIUS: u8 = 4;
+/// 滚动条最小高度
+pub const SCROLLBAR_MIN_H: f32 = 28.0;
+/// 滚动条圆角
+pub const SCROLLBAR_RADIUS: u8 = 255;
 
-/// 内容区左边与侧栏右边界的偏移（实测卡片左边界 x=272，侧栏右 229）
-/// 旧内容左缩进（外壳已改用 PANEL_X/PANEL_PAD，保留给旧测试）。
-pub const X: f32 = 24.0;
-/// 内容区右边与窗口右边的距离（实测卡片右边界 x=724）
-/// 旧内容右缩进（外壳已改用 PANEL_RIGHT/PANEL_PAD）。
-pub const RIGHT: f32 = 24.0;
-/// 内容区顶（页面标题顶）
-pub const TOP: f32 = 40.0;
-/// 内容区底与窗口底的距离（实测卡片可画到 y=546，视口底就是 546）
-pub const BOTTOM: f32 = 12.0;
-/// 页面标题占位高度（标题字形 59..76，占位到 81）
-pub const TITLE_H: f32 = 28.0;
-/// 滚动内容底部内边距。
-///
-/// 实测为 **0**：让内容底与视口底齐平后，文件页滚到底时的输入框/分隔线
-/// 才与真机逐像素对齐（真机 368/430，我方 369/431）。加任何正值都会把
-/// 整页往上顶同样的距离，之前 14 让整卡上移 14px，是典型的"猜一个留白"。
+/// 旧内容左缩进（保留给旧测试）。
+pub const X: f32 = PAGE_PAD;
+/// 旧内容右缩进（保留给旧测试）。
+pub const RIGHT: f32 = PAGE_PAD;
+/// 旧内容区顶。
+pub const TOP: f32 = SURFACE_TOP + PAGE_TOP;
+/// 旧内容区底。
+pub const BOTTOM: f32 = PAGE_BOTTOM;
+/// 滚动内容底部内边距（保持 0：滚到底时最后一行贴视口底）。
 pub const SCROLL_PAD_BOTTOM: f32 = 0.0;
-/// 标题与卡片之间的空隙（实测卡片顶 y=94 = 59 + 22 + 13）
-pub const TITLE_GAP: f32 = 16.0;

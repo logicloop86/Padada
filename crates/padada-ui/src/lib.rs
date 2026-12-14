@@ -7,6 +7,7 @@ pub mod context_menu;
 pub mod countdown;
 pub mod slider;
 pub mod editor;
+pub mod gallery;
 pub mod history_panel;
 pub mod history_preview;
 pub mod keymap;

@@ -20,14 +20,14 @@
 
 // ===================== 窗口 =====================
 
-/// 设置窗口默认逻辑尺寸（规范 Q2：880×640，可缩放）
-pub const WINDOW_W: f32 = 880.0;
+/// 设置窗口默认逻辑尺寸（CapCap 轻量化：900×640，可缩放）
+pub const WINDOW_W: f32 = 900.0;
 pub const WINDOW_H: f32 = 640.0;
-/// 最小窗口尺寸（规范 Q2）
+/// 最小窗口尺寸
 pub const WINDOW_MIN_W: f32 = 780.0;
 pub const WINDOW_MIN_H: f32 = 560.0;
-/// 窗口外轮廓圆角（规范 radius LG）
-pub const WINDOW_RADIUS: u8 = 12;
+/// 窗口外轮廓圆角（规范 radius window = 16）
+pub const WINDOW_RADIUS: u8 = 16;
 
 
 pub mod grid;
@@ -49,38 +49,37 @@ pub mod imagehost;
 
 // ===================== 由上面推导出来的量 =====================
 
-/// 侧栏面板矩形（相对窗口左上角）
+/// 侧栏面板矩形（相对窗口左上角）：贴左边、顶栏之下、通高。
 pub fn side_panel() -> (f32, f32, f32, f32) {
     (
-        side::PAD,
+        0.0,
         side::TOP,
         side::W,
-        WINDOW_H - side::TOP - side::BOTTOM,
+        WINDOW_H - side::TOP,
     )
 }
 
 /// 侧栏列表可视区底边 —— 必须停在「退出应用」上沿，
 /// 否则后面的条目会滚到退出按钮底下，文字互相压住。
 pub fn nav_list_bottom() -> f32 {
-    // 留 6px 呼吸位：列表最后一行贴着「退出应用」时，两行文字看上去像挤在一起
     side::QUIT_CENTER_Y - side::ITEM_H / 2.0 - side::NAV_LIST_GAP
 }
 
-/// 「退出应用」行矩形
+/// 「退出应用」行矩形（侧栏内缩 10）
 pub fn quit_row() -> (f32, f32, f32, f32) {
     (
-        side::PAD,
+        side::ITEM_INSET,
         side::QUIT_CENTER_Y - side::ITEM_H / 2.0,
-        side::W,
+        side::W - side::ITEM_INSET - side::ITEM_INSET_RIGHT,
         side::ITEM_H,
     )
 }
 
-/// 卡片（设置页内容卡）的水平范围
+/// 页面内容（单层表面内、页边距之内）的水平范围。
 pub fn card_x() -> (f32, f32) {
     (
-        side::PAD + side::W + content::PANEL_X + content::PANEL_PAD,
-        WINDOW_W - content::PANEL_RIGHT - content::PANEL_PAD,
+        side::W + content::PAGE_PAD,
+        WINDOW_W - content::PAGE_PAD,
     )
 }
 

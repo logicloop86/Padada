@@ -11,17 +11,17 @@ use egui::{Context, Id, Pos2, Rect, Sense, Ui, Vec2};
 
 /// 视觉常量：全部来自真机实测，不要按"我觉得好看"改。
 pub mod metrics {
-    /// 行高：两行文字墨迹中心 425.5 / 449.5 → 间距 24（不是把 56 均分）
-    pub const ROW_H: f32 = 24.0;
-    /// 行盒上下留白：56 = 4 + 24 + 24 + 4
-    pub const PAD_V: f32 = 4.0;
+    /// 行高（CapCap 菜单 34 舒适行）
+    pub const ROW_H: f32 = 34.0;
+    /// 菜单上下留白
+    pub const PAD_V: f32 = 6.0;
     /// 文字左内边距：菜单左沿 306 → 文字左沿 322
     pub const PAD_LEFT: f32 = 16.0;
     /// 文字右内边距：真机 384→401 是 17，但我们的中文字面比真机宽约 2px（同一字号不同栅格），
     /// 取 14 让**菜单框**回到 96 宽，宁可右边紧一点也不要整块变宽
     pub const PAD_RIGHT: f32 = 14.0;
-    /// 圆角（放大 7 倍目测，约 10）
-    pub const RADIUS: u8 = 10;
+    /// 菜单圆角（规范 12）
+    pub const RADIUS: u8 = 12;
     /// 字号：文字墨迹高 13px
     pub const FONT_SIZE: f32 = 13.0;
     /// 菜单左上相对右键点的偏移（实测菜单 306..401 × 410..465，右键点 304,415）
@@ -113,7 +113,7 @@ pub fn show(
                 painter,
                 area,
                 metrics::RADIUS,
-                crate::widgets::Elevation::Low,
+                crate::widgets::Elevation::Float,
             );
             painter.rect_filled(area, crate::theme::cr(metrics::RADIUS), crate::theme::popup_bg());
             painter.rect_stroke(
@@ -137,7 +137,7 @@ pub fn show(
                     // 悬停底只铺在文字行范围，圆角随菜单（首/末行只圆外侧太难，原机也几乎看不出）
                     painter.rect_filled(
                         row.shrink2(Vec2::new(3.0, 1.0)),
-                        crate::theme::cr(metrics::RADIUS.saturating_sub(3)),
+                        crate::theme::cr(8),
                         crate::theme::popup_hover(),
                     );
                 }

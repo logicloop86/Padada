@@ -170,6 +170,45 @@ impl App {
                                     changed = true;
                                 }
                                 if s.background != BeautifyBackground::Wallpaper {
+                                    // CapCap 圆形渐变色珠：一键套用背景渐变。
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.add_space(widgets::ROW_PAD);
+                                        for bead in padada_ui::theme::BEAUTY_BEADS {
+                                            let top = padada_ui::theme::to_color(bead[0]);
+                                            let bottom = padada_ui::theme::to_color(bead[1]);
+                                            let (rect, resp) = ui.allocate_exact_size(
+                                                egui::vec2(24.0, 24.0),
+                                                egui::Sense::click(),
+                                            );
+                                            if ui.is_rect_visible(rect) {
+                                                widgets::paint_gradient_bead(
+                                                    ui.painter(),
+                                                    rect.center(),
+                                                    11.0,
+                                                    top,
+                                                    bottom,
+                                                );
+                                                if s.top_color == [bead[0][0], bead[0][1], bead[0][2]]
+                                                    && s.bottom_color
+                                                        == [bead[1][0], bead[1][1], bead[1][2]]
+                                                {
+                                                    ui.painter().circle_stroke(
+                                                        rect.center(),
+                                                        13.0,
+                                                        egui::Stroke::new(2.0, padada_ui::theme::accent()),
+                                                    );
+                                                }
+                                            }
+                                            if resp.clicked() {
+                                                s.background = BeautifyBackground::Gradient;
+                                                s.top_color =
+                                                    [bead[0][0], bead[0][1], bead[0][2]];
+                                                s.bottom_color =
+                                                    [bead[1][0], bead[1][1], bead[1][2]];
+                                                changed = true;
+                                            }
+                                        }
+                                    });
                                     ui.horizontal(|ui| {
                                         ui.add_space(widgets::ROW_PAD);
                                         ui.label(if s.background == BeautifyBackground::Solid {

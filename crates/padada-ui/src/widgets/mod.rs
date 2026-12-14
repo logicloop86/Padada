@@ -9,12 +9,13 @@
 // 尺寸不在本文件定义：全部来自 `layout`（唯一真源）。
 pub use crate::layout::control::H as CONTROL_H;
 pub use crate::layout::control::TOGGLE_H;
-pub use crate::layout::control::TOGGLE_W;
+pub use crate::layout::control::{CHECK, TOGGLE_W};
 pub use crate::layout::row::H as ROW_H;
 pub use crate::layout::row::H_SUB as ROW_H_SUB;
 pub use crate::layout::row::FIRST_EXTRA as ROW_FIRST_EXTRA;
 pub use crate::layout::row::PAD as ROW_PAD;
 
+mod badge;
 mod button;
 mod chrome;
 mod field;
@@ -25,11 +26,14 @@ mod path;
 mod popup;
 mod row;
 mod scrollbar;
+mod selection;
 mod stroke;
+mod tabs;
 mod surface;
 mod text;
 mod toggle;
 
+pub use badge::*;
 pub use button::*;
 pub use chrome::*;
 pub use field::*;
@@ -40,7 +44,9 @@ pub use path::*;
 pub use popup::*;
 pub use row::*;
 pub use scrollbar::*;
+pub use selection::*;
 pub use stroke::*;
+pub use tabs::*;
 pub use surface::*;
 pub use text::*;
 pub use toggle::*;
@@ -48,10 +54,10 @@ pub use toggle::*;
 /// 标准告警条：warning 语义底色/描边、16×12 内边距、标题 13、明细 12/18。
 pub fn alert_banner(ui: &mut egui::Ui, title: &str, items: &[String]) {
     let w = crate::layout::grid::card_width(ui.available_width());
+    // 轻柔语义带：无外框、12 圆角、16×12 内距（不再做成一张黄色厚卡片）。
     egui::Frame::new()
         .fill(crate::theme::warning_bg())
-        .stroke(egui::Stroke::new(1.0, crate::theme::warning_fg()))
-        .corner_radius(crate::theme::cr(8))
+        .corner_radius(crate::theme::cr(12))
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width((w - 32.0).max(1.0));

@@ -282,8 +282,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let placed_above = bar.max.y <= anchor.min.y + 0.5;
     toolbar_rect = Some(bar);
 
-    painter.rect_filled(bar, cr(8), theme::toolbar_bg());
-    painter.rect_stroke(bar, cr(8), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+    widgets::paint_elevation(&painter, bar, 12, widgets::Elevation::Float);
+    painter.rect_filled(bar, cr(12), theme::toolbar_bg());
+    painter.rect_stroke(bar, cr(12), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
     // 主条末端「⋯」：右键菜单入口的可见替代（设置）。
     let more = ERect::from_min_size(
@@ -370,8 +371,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 样式条 ----------
     // 选中标注时也显示样式条：用标注对应的工具决定填充/字号/圆角等控件。
     if let Some(style_bar) = bars.style {
-        painter.rect_filled(style_bar, cr(10), theme::toolbar_bg());
-        painter.rect_stroke(style_bar, cr(10), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
+        widgets::paint_elevation(&painter, style_bar, 12, widgets::Elevation::Float);
+        painter.rect_filled(style_bar, cr(12), theme::toolbar_bg());
+        painter.rect_stroke(style_bar, cr(12), Stroke::new(1.0, theme::toolbar_border()), egui::StrokeKind::Inside);
 
         // 展开的调色盘：位置由浮动条布局统一避让（不许压住任何一条）。
         if let Some(panel) = bars.palette {
@@ -379,10 +381,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             let cols = 8usize;
             let cell = 24.0;
             let gap = 2.0;
-            painter.rect_filled(panel, cr(10), theme::toolbar_bg());
+            widgets::paint_elevation(&painter, panel, 14, widgets::Elevation::Float);
+            painter.rect_filled(panel, cr(14), theme::toolbar_bg());
             painter.rect_stroke(
                 panel,
-                cr(10),
+                cr(14),
                 Stroke::new(1.0, theme::toolbar_border()),
                 egui::StrokeKind::Inside,
             );
@@ -1106,10 +1109,11 @@ fn paint_action_bar(
     let side = &view.toolbar.side;
     let bar = rect?;
     let slot = (bar.height() - L::ACTION_PAD * 2.0) / side.len() as f32;
-    painter.rect_filled(bar, cr(L::ACTION_RADIUS), theme::toolbar_bg());
+    widgets::paint_elevation(&painter, bar, 12, widgets::Elevation::Float);
+    painter.rect_filled(bar, cr(12), theme::toolbar_bg());
     painter.rect_stroke(
         bar,
-        cr(L::ACTION_RADIUS),
+        cr(12),
         Stroke::new(1.0, theme::toolbar_border()),
         egui::StrokeKind::Inside,
     );
@@ -1321,30 +1325,21 @@ fn tool_tile(
     };
     let hovered = resp.hovered() && enabled;
     if active {
-        painter.rect_filled(rect, cr(8), theme::tile_active());
+        widgets::paint_vertical_gradient(painter, rect, theme::nav_active_top(), theme::nav_active_bottom());
+        widgets::paint_corner_arcs(painter, rect, 8.0, theme::toolbar_bg());
     } else if hovered {
         painter.rect_filled(rect, cr(8), theme::tile_hover());
     }
     let color = if !enabled {
         theme::text_dim().gamma_multiply(0.45)
     } else if active {
-        theme::accent()
+        theme::text_on_accent()
     } else {
         theme::text()
     };
     let icon_rect = ERect::from_center_size(rect.center(), vec2(TOOL_ICON, TOOL_ICON));
-    crate::tool_icons::paint(painter, icon_rect, item, color, theme::toolbar_bg());
-    if active {
-        // 激活态：底边居中 2×14pt 短条，而不是左侧竖边。
-        painter.rect_filled(
-            ERect::from_center_size(
-                pos2(rect.center().x, rect.max.y - 2.0),
-                vec2(14.0, 2.0),
-            ),
-            cr(1),
-            theme::accent(),
-        );
-    }
+    let cut_bg = if active { theme::accent() } else { theme::toolbar_bg() };
+    crate::tool_icons::paint(painter, icon_rect, item, color, cut_bg);
     // 置灰的工具也要带提示（提示文案里已追加「暂未支持」）：
     // 灰色图标连名字都没有时，用户无法知道它是什么、为什么点不动。
     // 注意不能用 `on_disabled_hover_text`——那要求 response 本身是禁用态，
@@ -1374,9 +1369,16 @@ fn tile_swatch(
     if resp.hovered() {
         painter.rect_filled(rect.expand(2.0), cr(6), theme::tile_hover());
     }
-    painter.circle_filled(rect.center(), rect.width() * 0.42, color);
+    // CapCap 圆形色珠：主色圆 + 左上高光，选中蓝环。
+    let r = rect.width() * 0.42;
+    painter.circle_filled(rect.center(), r, color);
+    painter.circle_filled(
+        rect.center() - vec2(r * 0.28, r * 0.28),
+        r * 0.42,
+        Color32::from_white_alpha(46),
+    );
     if selected {
-        painter.circle_stroke(rect.center(), rect.width() * 0.52, Stroke::new(2.0, theme::accent()));
+        painter.circle_stroke(rect.center(), rect.width() * 0.53, Stroke::new(2.0, theme::accent()));
     }
     resp.clicked()
 }

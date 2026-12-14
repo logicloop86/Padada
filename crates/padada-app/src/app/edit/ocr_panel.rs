@@ -18,13 +18,17 @@ pub(crate) fn popover_frame() -> egui::Frame {
     egui::Frame::NONE
         .fill(theme::bg_popover())
         .stroke(egui::Stroke::new(1.0, theme::border_popover()))
-        .corner_radius(theme::cr(12))
-        .inner_margin(12.0)
+        .corner_radius(theme::cr(14))
+        .inner_margin(16.0)
         .shadow(egui::epaint::Shadow {
             offset: [0, 8],
             blur: 24,
             spread: 0,
-            color: Color32::from_black_alpha(60),
+            color: if theme::is_dark() {
+                Color32::from_black_alpha(72)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 26)
+            },
         })
 }
 

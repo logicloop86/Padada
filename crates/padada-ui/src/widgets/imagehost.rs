@@ -40,7 +40,7 @@ pub fn ih_text_field(
 pub fn field_inner(rect: Rect, reserve_right: f32) -> Rect {
     let dy = -crate::theme::TEXT_INK_FACTOR * crate::theme::size::SUB;
     Rect::from_min_max(
-        pos2(rect.min.x + 6.0, rect.min.y + 1.0 + dy),
+        pos2(rect.min.x + 10.0, rect.min.y + 1.0 + dy),
         pos2(rect.max.x - reserve_right, rect.max.y - 1.0 + dy),
     )
 }
@@ -135,34 +135,52 @@ pub fn ih_secret_field(
 ///
 /// 与 `chip_button` 的区别只有高度：那一个是 26，真机这三个是 20。
 pub fn ih_button(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
+    ih_button_variant(ui, rect, text, enabled, false)
+}
+
+/// `ih_button` 的主按钮变体（蓝底白字；一屏唯一主操作）。
+pub fn ih_button_primary(ui: &mut Ui, rect: Rect, text: &str, enabled: bool) -> bool {
+    ih_button_variant(ui, rect, text, enabled, true)
+}
+
+fn ih_button_variant(ui: &mut Ui, rect: Rect, text: &str, enabled: bool, primary: bool) -> bool {
     // id 必须带位置：同一页现在有多张卡各有一组「清空 / 保存」，
     // 只按文字取 id 会撞车，egui 直接弹 "First use of widget ID" 红条。
     let id = ui
         .scope_id()
-        .with((text, rect.min.x as i32, rect.min.y as i32));
+        .with((text, rect.min.x as i32, rect.min.y as i32, primary));
     let rect = egui::Rect::from_center_size(rect.center(), vec2(rect.width(), 32.0));
     let resp = ui.interact(rect, id, Sense::click());
     let hovered = resp.hovered() && enabled;
-    // 真机禁用态**没有底色**：底色采样 (48,52,57) 与卡底 (47,50,57) 相同，
-    // 只有字变灰（峰值 78）。旧假设"禁用保留底色"是错的。
-    let bg = if !enabled {
-        None
-    } else if hovered {
-        Some(theme::control_disabled())
-    } else {
-        Some(theme::control_bg())
-    };
-    if let Some(bg) = bg {
-        ui.painter().rect_filled(rect, cr(6), bg);
+    // CapCap：次按钮 = 白面细描边；主按钮 = 蓝底白字；禁用 = 无底灰字。
+    if enabled {
+        let radius = cr(crate::layout::control::RADIUS);
+        if primary {
+            let bg = if hovered { theme::accent_hover() } else { theme::accent() };
+            ui.painter().rect_filled(rect, radius, bg);
+        } else {
+            let bg = if hovered { theme::control_hover() } else { theme::bg_input() };
+            ui.painter().rect_filled(rect, radius, bg);
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(1.0, theme::border_input()),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
     text_ink_centered(
         ui.painter(),
         rect,
         text,
-        // 真机「清空」墨迹 21×10，13pt 会到 24×13，偏大一档 → NOTE 档（10.8）。
         theme::text_sub(),
-        // 真机禁用按钮字最亮 78（≈(75,77,82)），text_dim 172 明显过亮。
-        if enabled { theme::text() } else { theme::text_btn_off() },
+        if !enabled {
+            theme::text_btn_off()
+        } else if primary {
+            theme::text_on_accent()
+        } else {
+            theme::text()
+        },
         // 按钮文字**永不换行**：真机「设为默认」字宽 43 > 框宽 41，允许左右各溢 1px，
         // 早期传 rect.width() 会让它折成两行。
         rect.width().max(240.0),
@@ -182,9 +200,9 @@ pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) 
     // 底色 = 前景色 14% 叠在卡底上（(76,64,59) 正好是 (240,151,72) 的 14%）。
     let galley = p
         .ctx()
-        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_sub(), color, f32::INFINITY));
+        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_caption(), color, f32::INFINITY));
     let ink = galley.mesh_bounds;
-    let (pad_l, dot, gap, pad_r, h) = (7.0, 6.0, 3.0, 7.0, 18.0);
+    let (pad_l, dot, gap, pad_r, h) = (8.0, 6.0, 4.0, 8.0, 22.0);
     let w = pad_l + dot + gap + ink.width() + pad_r;
     let rect = Rect::from_min_size(pos2(left, center_y - h / 2.0), vec2(w, h));
     // 注意 egui 的 Color32 是**预乘**的：不能先造带 alpha 的颜色再混，
@@ -232,7 +250,7 @@ fn lines_hash(lines: &[String]) -> u64 {
 
 pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
     let p = ui.painter();
-    p.rect_filled(rect, cr(6), theme::log_bg());
+    p.rect_filled(rect, cr(crate::layout::grid::RADIUS_MD), theme::bg_subtle());
     let inset = 7.0;
     let avail = rect.width() - 14.0;
     // 先排版：悬挂缩进（续行对齐到时间戳之后）。
@@ -250,7 +268,7 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
                 f.layout(
                     prefix.to_owned(),
                     theme::text_caption_mono(),
-                    theme::status_warn(),
+                    theme::text_muted(),
                     f32::INFINITY,
                 )
             });
@@ -261,7 +279,7 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
             f.layout(
                 rest.to_owned(),
                 theme::text_caption_mono(),
-                theme::status_warn(),
+                theme::text_secondary(),
                 (avail - pw).max(40.0),
             )
         });
@@ -297,12 +315,12 @@ pub fn log_box(ui: &mut egui::Ui, id: &str, rect: Rect, lines: &[String]) {
     for (pg, g, pw, h) in rows {
         if y + h >= rect.min.y && y <= rect.max.y {
             if let Some(pg) = pg {
-                clip.galley(pos2(rect.min.x + inset, y), pg, theme::status_warn());
+                clip.galley(pos2(rect.min.x + inset, y), pg, theme::text_muted());
             }
             clip.galley(
                 pos2(rect.min.x + inset + pw, y),
                 g,
-                theme::status_warn(),
+                theme::text_secondary(),
             );
         }
         y += h;

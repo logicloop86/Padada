@@ -50,18 +50,22 @@ pub fn pending_hint(ui: &mut Ui, text: &str) {
 /// 快捷键胶囊：高 26、圆角 6、底色 `#1F1F21`、1px 描边。
 /// `dim = true` 时文字为灰色（未设置/占位）。
 pub fn key_capsule(ui: &mut Ui, text: &str, width: f32, dim: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(width, crate::layout::control::KEYCAP_H),
+        Sense::click(),
+    );
     paint_key_capsule(ui.painter(), rect, text, dim);
     resp
 }
 
 /// 胶囊外观的唯一实现（页面需要自己排矩形时调用它，别重画一遍）。
 pub fn paint_key_capsule(p: &Painter, rect: Rect, text: &str, dim: bool) {
-    p.rect_filled(rect, cr(6), theme::capsule_bg());
+    let radius = cr(crate::layout::control::KEYCAP_RADIUS);
+    p.rect_filled(rect, radius, theme::bg_subtle());
     p.rect_stroke(
         rect,
-        cr(6),
-        Stroke::new(1.0, theme::row_sep()),
+        radius,
+        Stroke::new(1.0, theme::border_divider()),
         egui::StrokeKind::Inside,
     );
     text_ink_centered(

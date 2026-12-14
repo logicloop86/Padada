@@ -18,7 +18,7 @@ pub mod metrics {
     pub const KNOB_D: f32 = 16.0;
     /// 刻度点半径、相对轨道中心的纵向偏移
     pub const TICK_R: f32 = 1.5;
-    pub const TICK_DY: f32 = 8.5;
+    pub const TICK_DY: f32 = 6.0;
     pub const TICK_COUNT: usize = 7;
     pub const TICK_INSET_L: f32 = 59.0;
     pub const TICK_SPAN: f32 = 341.0;
@@ -212,6 +212,9 @@ fn paint(
         KNOB_D / 2.0
     };
     let c = pos2(knob_x, cy);
+    if active {
+        p.circle_stroke(c, radius + 2.0, egui::Stroke::new(3.0, theme::accent_subtle()));
+    }
     p.circle_filled(c, radius, dim(theme::toggle_knob()));
     p.circle_stroke(
         c,

@@ -113,10 +113,10 @@ fn paint_status_badge(p: &Painter, g: &FoldGeometry, text: &str, ok: bool) {
             theme::warning_fg()
         },
     );
-    let w = galley.size().x + 12.0;
+    let w = galley.size().x + 16.0;
     let rect = Rect::from_min_size(
-        pos2(g.chevron.x - 16.0 - w, g.chevron.y - 9.0),
-        vec2(w, 18.0),
+        pos2(g.chevron.x - 16.0 - w, g.chevron.y - 11.0),
+        vec2(w, 22.0),
     );
     p.rect_filled(
         rect,

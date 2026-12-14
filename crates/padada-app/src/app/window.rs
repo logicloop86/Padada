@@ -237,7 +237,17 @@ impl super::App {
             w,
             h,
         );
-        let (x, y, vw, vh) = viewport_points(rect, scale, ctx.pixels_per_point());
+        let (x, y, mut vw, mut vh) = viewport_points(rect, scale, ctx.pixels_per_point());
+        let (mut x, mut y) = (x, y);
+        if self.gallery && self.ui_zoom.is_some() {
+            // 调试缩放：窗口物理尺寸保持不变，交给 egui 的 ppp 放大/缩小界面。
+            // InnerSize 由 winit 按原生 scale 解释，这里必须用原生逻辑尺寸；
+            // 位置固定到屏幕左上，避免任务栏压住截图底部。
+            vw = w;
+            vh = h;
+            x = bounds.x + 20.0;
+            y = bounds.y + 20.0;
+        }
 
         // 重开设置窗 = 回到已保存值：清掉翻译页跨帧草稿。
         let draft_ids: Vec<egui::Id> = padada_core::translate::providers()

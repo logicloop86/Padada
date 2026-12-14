@@ -59,44 +59,50 @@ BIN = ui_check_platform.bin_path(ROOT)
 WORK_DIR = tempfile.gettempdir()
 
 # ---- 已验收的期望值（改布局就要同步改这里，并说明理由）----
-EXPECT_W, EXPECT_H = 880, 640
+EXPECT_W, EXPECT_H = 900, 640
 NAV_ROW_TOL = 2
-# 侧栏行锚点：Windows 11 项 + 退出；macOS 12 项（含权限）+ 退出。
-# 36pt 行高、17pt 组标题；macOS 列表高度 492，640 高下仍留 4px 余量。
-# 2026-12-14：侧栏条目 36→34（审计建议 34–36），组间改为「组前 12 / 组后 4」，
-# 分组标题行 17→13，使 Windows 11 项在 640 高下一屏免滚。以下锚点为改后真机截图
-# 实测值（text_blocks 的 ink 起止），不是由常量推算。
-NAV_ROWS_WINDOWS = [
-    (109, 122),
-    (146, 158),
-    (182, 194),
-    (245, 256),
-    (281, 293),
-    (344, 356),
-    (380, 392),
-    (416, 427),
-    (479, 491),
-    (515, 527),
-    (551, 563),
-    (596, 609),
-]
-NAV_ROWS_MAC = NAV_ROWS_WINDOWS[:-1] + [(551, 563), (596, 609)]
-NAV_ROWS = NAV_ROWS_MAC if sys.platform == "darwin" else NAV_ROWS_WINDOWS
-
 CARD_TOL = 2
-CARD_X = (252, 845)
-PANEL_X = (228, 867)
-PANEL_Y = (40, 627)
-SC_ROWS = [108, 120, 146, 166]  # 冲突告警条后：分组标题 + 前 3 行文字顶
-SC_TOL = 2
+# 侧栏锚点：CapCap 轻量化侧栏（196 宽、条目 34、图标底衬 22）。
+# 这里量的是**图标底衬顶边**（x=40 竖扫），不受分组小标题文字干扰。
+# 2026-12-14 起为新版实测值（900×640、Windows 11 项）。
+NAV_CHIP_TOPS = [104, 148, 184, 244, 280, 340, 376, 412, 472, 508, 544]
+NAV_CHIP_TOPS_MAC = NAV_CHIP_TOPS
+NAV_CHIP_TOPS = NAV_CHIP_TOPS_MAC if sys.platform == "darwin" else NAV_CHIP_TOPS
 
-# 工具栏页（880×640 新基准实测）
-TB_CARD_X = (252, 845)
-TB_PREVIEW = (266, 829, 122, 321)  # 预览图 x0..x1, y0..y1
-TB_GRID_TOP = 408               # 主工具栏网格第 1 行顶
-TB_GRID_COLS = 13               # 卡片 592 宽、34px 格子
-TB_FIRST_TILE = 268
-TB_ICON_INK = (16, 15)          # 仅 macOS 1x 断言
+SC_ROWS = [339, 388, 435, 483]  # 快捷键页前 4 个动作行文字顶
+SC_TOL = 2
+SCAN_Y0, SCAN_Y1 = 300, 620
+
+# 工具栏页（900×640 新基准实测）
+TB_PREVIEW = (252, 843, 126, 325)  # 预览图 x0..x1, y0..y1
+TB_GRID_TOP = 414                 # 主工具栏网格第 1 行顶
+TB_GRID_COLS = 14                 # 卡片 620 宽、34px 格子
+TB_FIRST_TILE = 254
+TB_ICON_INK = (16, 15)            # 仅 macOS 1x 断言
+
+# 侧栏 / 顶栏 / 内容表面
+SIDEBAR_W = 196
+TITLEBAR_H = 38
+PAGE_TITLE_X = 238
+
+
+def nav_chip_blocks(im):
+    """侧栏图标底衬的竖扫：x=40 穿过 22×22 底衬，绕开分组标题（只到 x≈92 但高仅 10px）。"""
+    bg = im.getpixel((2, 300))
+    out, cur = [], None
+    for y in range(80, 600):
+        c = im.getpixel((40, y))
+        hit = max(abs(c[k] - bg[k]) for k in range(3)) > 4
+        if hit and cur is None:
+            cur = y
+        elif not hit and cur is not None:
+            if y - cur >= 16:
+                out.append((cur, y - 1))
+            cur = None
+    if cur is not None:
+        out.append((cur, 599))
+    return out
+
 
 def launch(tab, skin):
     # 启动时的自动提权会弹 UAC，把截图/测量脚本卡住；验收必须显式关闭。
@@ -234,120 +240,89 @@ def check_tab(tab, skin, backend, keep):
 
     ok("窗口尺寸", (w, h) == (EXPECT_W, EXPECT_H), f"{w}x{h} 期望 {EXPECT_W}x{EXPECT_H}")
 
-    if tab == "shortcuts":
-        sb = scrollbar_probe(im)
-        ok(
-            "滚动条 x 与宽度",
-            abs(sb["x0"] - 856) <= CARD_TOL and abs(sb["x1"] - 863) <= CARD_TOL,
-            f"实测 {sb['x0']}..{sb['x1']} 期望 856..863",
-        )
-        ok(
-            "滚动条 track 上下",
-            abs(sb["t0"] - 108) <= CARD_TOL and abs(sb["t1"] - 603) <= CARD_TOL,
-            f"实测 {sb['t0']}..{sb['t1']} 期望 108..603",
-        )
-
     if tab == "general":
-        blocks = text_blocks(im, 40, 200, 70, 620)
-        blocks = [b for b in blocks if b[1] - b[0] >= 11]
-        got = blocks[: len(NAV_ROWS)]
-        for i, (exp, g) in enumerate(zip(NAV_ROWS, got)):
-            if g is None:
-                ok(f"侧栏第{i+1}行", False, "缺行")
+        chips = nav_chip_blocks(im)
+        ok(
+            "侧栏条目数",
+            len(chips) == len(NAV_CHIP_TOPS),
+            f"实测 {len(chips)} 个，期望 {len(NAV_CHIP_TOPS)}",
+        )
+        for i, exp in enumerate(NAV_CHIP_TOPS):
+            if i >= len(chips):
+                ok(f"侧栏图标第{i+1}行", False, "缺行")
                 continue
-            d = max(abs(g[0] - exp[0]), abs(g[1] - exp[1]))
-            ok(f"侧栏第{i+1}行 {exp}", d <= NAV_ROW_TOL, f"实测 {g} 偏差 {d}px")
+            d = abs(chips[i][0] - exp)
+            ok(
+                f"侧栏图标第{i+1}行 {exp}",
+                d <= NAV_ROW_TOL,
+                f"实测 {chips[i][0]} 偏差 {d}px",
+            )
 
-        pleft, pright = panel_edges(im, 480)
-        ok(
-            "内容面板左右边界",
-            abs(pleft - PANEL_X[0]) <= CARD_TOL and abs(pright - PANEL_X[1]) <= CARD_TOL,
-            f"实测 {pleft}..{pright} 期望 {PANEL_X[0]}..{PANEL_X[1]}",
-        )
-        ptop, pbot = panel_edges_v(im, 700)
-        ok(
-            "内容面板上下边界",
-            abs(ptop - PANEL_Y[0]) <= CARD_TOL and abs(pbot - PANEL_Y[1]) <= CARD_TOL,
-            f"实测 {ptop}..{pbot} 期望 {PANEL_Y[0]}..{PANEL_Y[1]}",
-        )
-
-        left, right = card_edges(im, 200)
-        ok(
-            "卡片左右边界",
-            abs(left - CARD_X[0]) <= CARD_TOL and abs(right - CARD_X[1]) <= CARD_TOL,
-            f"实测 {left}..{right} 期望 {CARD_X[0]}..{CARD_X[1]}",
-        )
-
-        # 配色层级（多点取中位数）
-        # 窗口底取内容面板右侧的窗口留白（746..760）；x=700 在内容面板里，
-        # 拿它当"窗口底"会把 面板 < 侧栏 的层级读反。
-        bg = median_patch(im, 875, 300)
         side = median_patch(im, 100, 300)
-        card = median_patch(im, 400, 200)
-        ctrl = median_patch(im, 780, 166)
-        # 分隔线：在行内空白列 x=650 上扫，取与卡片底色**亮度差最大**的一条。
-        # 不写死"最亮/最暗"：深色皮肤线比卡底亮（#3F4148 vs #33353D），
-        # 浅色皮肤线比卡底暗（#DADDE3 vs #FFFFFF），方向随主题反转。
-        sep = max(
-            (im.getpixel((650, y)) for y in range(130, 330)),
-            key=lambda c: abs(lum(c) - lum(card)),
+        content = median_patch(im, 400, 300)
+
+        # 单层内容表面：左边界紧贴侧栏（196），顶边紧贴 38 高标题栏。
+        xs = [
+            x
+            for x in range(180, 230)
+            if max(abs(im.getpixel((x, 300))[k] - side[k]) for k in range(3)) > 4
+        ]
+        left = xs[0] if xs else 0
+        ok("内容表面左边界", abs(left - SIDEBAR_W) <= 2, f"实测 {left} 期望 {SIDEBAR_W}")
+
+        ys = [
+            y
+            for y in range(20, 60)
+            if max(abs(im.getpixel((700, y))[k] - content[k]) for k in range(3)) <= 4
+        ]
+        top = ys[0] if ys else 0
+        ok("顶栏高度", abs(top - TITLEBAR_H) <= 2, f"实测 {top} 期望 {TITLEBAR_H}")
+
+        # 页面标题墨迹左边界（页边距 32 + 卡片居中留白 10）。
+        txs = [
+            x
+            for x in range(200, 900)
+            if any(
+                max(abs(im.getpixel((x, y))[k] - content[k]) for k in range(3)) > 60
+                for y in range(58, 92)
+            )
+        ]
+        ok(
+            "页面标题左边界",
+            bool(txs) and abs(txs[0] - PAGE_TITLE_X) <= 2,
+            f"实测 {txs[0] if txs else '?'} 期望 {PAGE_TITLE_X}",
         )
-        if skin in (None, "dark"):
-            # 深色皮肤的既定层级：窗口底 < 侧栏 < 卡片 < 控件，分隔线亮于卡片
-            ok("窗口底 < 侧栏", lum(bg) < lum(side), f"{bg} vs {side}")
-            ok("侧栏 < 卡片", lum(side) < lum(card), f"{side} vs {card}")
-            ok("卡片 < 控件", lum(card) <= lum(ctrl), f"{card} vs {ctrl}")
-            ok("分隔线亮于卡片", lum(sep) > lum(card), f"{sep} vs {card}")
-        else:
-            # 其它皮肤：不锁方向，只要求四个面两两能区分开（层级没塌）
-            for a_, b_, na, nb in (
-                (bg, side, "窗口底", "侧栏"),
-                (side, card, "侧栏", "卡片"),
-                (card, ctrl, "卡片", "控件"),
-                (sep, card, "分隔线", "卡片"),
-            ):
-                ok(f"{na}≠{nb}", abs(lum(a_) - lum(b_)) >= 4, f"{a_} vs {b_}")
+
+        # 1px 极淡分隔线：在 x=650 的空白列上取与内容面差异最大的那一行。
+        sep = max(
+            (im.getpixel((650, y)) for y in range(130, 400)),
+            key=lambda c: max(abs(c[k] - content[k]) for k in range(3)),
+        )
+        ok(
+            "行分隔线可见",
+            max(abs(sep[k] - content[k]) for k in range(3)) >= 8,
+            f"分隔线 {sep} vs 内容面 {content}",
+        )
+
+        # 层级：侧栏必须与内容面可区分；选中胶囊必须是钴蓝。
+        ok("侧栏 ≠ 内容面", abs(lum(side) - lum(content)) >= 4, f"{side} vs {content}")
+        sel = median_patch(im, 160, 120, r=2)
+        ok("选中胶囊是蓝色", sel[2] >= sel[0] + 40, f"{sel}")
 
     if tab == "toolbar":
-        # 卡片2 的空白处取样（避开预览图）
-        card_bg = median_patch(im, 700, 390)
-        panel_bg = median_patch(im, 850, 390, r=1)
-        ok(
-            "卡片内是卡片底色",
-            abs(lum(card_bg) - lum(panel_bg)) >= 4,
-            f"卡片 {card_bg} 面板 {panel_bg}",
-        )
-        ok(
-            "卡片左沿 x=252 內外分层",
-            abs(lum(median_patch(im, 248, 390)) - lum(panel_bg))
-            < abs(lum(median_patch(im, 256, 390)) - lum(panel_bg)),
-            f"x=248 {median_patch(im, 248, 390)} / x=256 {median_patch(im, 256, 390)}",
-        )
-        ok(
-            "卡片右沿 x=845 內外分层",
-            abs(lum(median_patch(im, 840, 390)) - lum(card_bg))
-            < abs(lum(median_patch(im, 850, 390, r=1)) - lum(card_bg)),
-            f"x=840 {median_patch(im, 840, 390)} / x=850 {median_patch(im, 850, 390, r=1)}",
-        )
-
         px = im.load()
+        content = median_patch(im, 850, 390, r=1)
 
-        def first_x(y, pred, x0=260, x1=840):
-            for x in range(x0, x1):
-                if pred(px[x, y]):
-                    return x
-            return None
-
-        def last_x(y, pred, x0=260, x1=840):
-            got = None
-            for x in range(x0, x1):
-                if pred(px[x, y]):
-                    got = x
-            return got
-
-        is_preview = lambda c: c[2] > c[1] > c[0] and c[2] - c[0] > 25
-        pvl = first_x(200, is_preview)
-        pvr = last_x(200, is_preview)
+        is_preview = lambda c: c[2] > c[1] > c[0] and c[2] - c[0] > 10
+        pvl = None
+        pvr = None
+        for x in range(240, 860):
+            if is_preview(px[x, 200]):
+                pvl = x
+                break
+        for x in range(240, 860):
+            if is_preview(px[x, 200]):
+                pvr = x
         ok(
             "预览图左右边界",
             pvl is not None and pvr is not None
@@ -363,9 +338,9 @@ def check_tab(tab, skin, backend, keep):
 
         # 网格第 1 行：按 34px 格子数段。
         mid = TB_GRID_TOP + 12
-        base = lum(card_bg)
+        base = lum(content)
         segs, start_x = [], None
-        for x in range(260, 840):
+        for x in range(250, 850):
             d = abs(lum(px[x, mid]) - base) > 3
             if d and start_x is None:
                 start_x = x
@@ -373,7 +348,7 @@ def check_tab(tab, skin, backend, keep):
                 segs.append((start_x, x - 1))
                 start_x = None
         if start_x is not None:
-            segs.append((start_x, 839))
+            segs.append((start_x, 849))
         tiles = [g for g in segs if 30 <= g[1] - g[0] + 1 <= 40]
         ok(
             f"网格第 1 行有 {TB_GRID_COLS} 个格子",
@@ -386,11 +361,11 @@ def check_tab(tab, skin, backend, keep):
         iy = [
             y
             for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
-            if any(abs(lum(px[x, y]) - tile_bg) > 40 for x in range(272, 300))
+            if any(abs(lum(px[x, y]) - tile_bg) > 40 for x in range(266, 292))
         ]
         ix = [
             x
-            for x in range(272, 300)
+            for x in range(266, 292)
             if any(
                 abs(lum(px[x, y]) - tile_bg) > 40
                 for y in range(TB_GRID_TOP + 3, TB_GRID_TOP + 27)
@@ -413,7 +388,7 @@ def check_tab(tab, skin, backend, keep):
                 f"实测 {(ix[-1]-ix[0]+1) if ix else '?'}x{(iy[-1]-iy[0]+1) if iy else '?'} 期望 {TB_ICON_INK[0]}x{TB_ICON_INK[1]}",
             )
 
-        col = [y for y in range(400, 540) if abs(lum(px[280, y]) - base) > 3]
+        col = [y for y in range(TB_GRID_TOP - 8, TB_GRID_TOP + 40) if abs(lum(px[280, y]) - base) > 3]
         ok(
             "网格第 1 行上边",
             col and abs(col[0] - TB_GRID_TOP) <= CARD_TOL,
@@ -421,7 +396,7 @@ def check_tab(tab, skin, backend, keep):
         )
 
     if tab == "shortcuts":
-        tops = [b[0] for b in text_blocks(im, 284, 400, 100, 330)]
+        tops = [b[0] for b in text_blocks(im, 274, 500, SCAN_Y0, SCAN_Y1)]
         for i, exp in enumerate(SC_ROWS):
             if i >= len(tops):
                 ok(f"快捷键第{i+1}行", False, "缺行")

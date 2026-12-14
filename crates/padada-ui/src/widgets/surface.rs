@@ -48,15 +48,12 @@ pub fn paint_elevation(painter: &Painter, rect: Rect, radius: u8, level: Elevati
     }
 }
 
-/// 卡片底：纯色 `bg_card` + 1px `border_card`（规范 3.4：卡片一律 `card_flat`）。
+/// 卡片底：CapCap 单层表面——与内容面同色、无描边。
+///
+/// 旧实现是"纯色卡底 + 1px 描边"，12 页叠在一起就是典型的"卡中卡"。
+/// 现在卡片只承担分组的语义，视觉上融入内容表面；分组靠 1px 分隔线。
 pub fn paint_card(painter: &Painter, rect: Rect, radius: u8) {
-    paint_surface(
-        painter,
-        rect,
-        radius,
-        theme::bg_card(),
-        Some(theme::border_card()),
-    );
+    paint_surface(painter, rect, radius, theme::bg_card(), None);
 }
 
 /// 滚动条：**全项目唯一实现**。
@@ -80,7 +77,6 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let w = crate::layout::grid::card_width(ui.available_width());
     egui::Frame::new()
         .fill(theme::bg_card())
-        .stroke(Stroke::new(1.0, theme::border_card()))
         .corner_radius(cr(crate::layout::grid::RADIUS_LG))
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
@@ -98,7 +94,6 @@ pub fn card_w(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) {
     let w = crate::layout::grid::card_width(w);
     egui::Frame::new()
         .fill(theme::bg_card())
-        .stroke(Stroke::new(1.0, theme::border_card()))
         .corner_radius(cr(crate::layout::grid::RADIUS_LG))
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
@@ -118,23 +113,16 @@ pub fn card_w(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui)) {
 /// 所以这里：描边最后画（只压最外 1px，左右留白 14px 不会盖字），
 /// 内容横向仍然缩进 1px（真机卡框画在 x=272、内容从 273 起），纵向不缩。
 pub fn card_flat(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let stroke = Stroke::new(1.0, theme::border_card());
     let w = crate::layout::grid::card_width(ui.available_width());
-    let r = egui::Frame::new()
+    egui::Frame::new()
         .fill(theme::bg_card())
         .corner_radius(cr(crate::layout::grid::RADIUS_LG))
-        .inner_margin(egui::Margin { left: 1, right: 1, top: 0, bottom: 0 })
+        .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
             ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
-    ui.painter().rect_stroke(
-        r.response.rect,
-        cr(crate::layout::grid::RADIUS_LG),
-        stroke,
-        StrokeKind::Inside,
-    );
 }
 
 /// 虚线圆角“面”：**全项目唯一实现**（工具格空槽位、裁剪图标共用）。

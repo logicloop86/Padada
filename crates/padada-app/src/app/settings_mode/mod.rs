@@ -252,6 +252,8 @@ impl App {
                 update_source,
                 update_check,
                 clock: &clock,
+                gallery: self.gallery,
+                gallery_page: self.gallery_page,
                 window_controls_left: padada_platform::window_controls_on_left(),
                 local_offset_secs,
             };

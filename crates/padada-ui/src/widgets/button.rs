@@ -125,10 +125,11 @@ pub fn paint_button(
     }
     text_ink_centered(p, rect, text, size.font(), fg, rect.width());
     if focused && state != ButtonState::Disabled {
+        // 2px 柔蓝 Focus 外环（与输入框/下拉一致）。
         p.rect_stroke(
             focus_ring_rect(rect),
-            cr(crate::layout::grid::RADIUS_SM),
-            Stroke::new(1.5, theme::border_focus()),
+            cr(crate::layout::grid::RADIUS_SM + 2),
+            Stroke::new(2.0, theme::accent_subtle()),
             egui::StrokeKind::Inside,
         );
     }
@@ -160,12 +161,13 @@ pub fn colors(
     use ButtonState::*;
     use ButtonVariant::*;
     if state == Disabled {
-        // 规范：禁用保留轻底 + text_disabled，Ghost 也不例外（不再隐形无底）。
-        return (
-            Some(theme::control_disabled()),
-            theme::text_disabled(),
-            Some(theme::border_card()),
-        );
+        // CapCap 轻量化：禁用按钮不保留灰底，只把文字降档；
+        // 有描边的次/危险按钮保留一圈极淡边，避免"整颗消失"。
+        let edge = match variant {
+            Primary | Ghost => None,
+            Secondary | Danger => Some(theme::border_divider()),
+        };
+        return (None, theme::text_disabled(), edge);
     }
     match variant {
         Primary => {
@@ -176,13 +178,21 @@ pub fn colors(
             };
             (Some(bg), theme::text_on_accent(), None)
         }
+        // 次按钮：白面细描边（浅色）/ 半透明面细描边（深色）。
         Secondary => {
             let bg = match state {
-                Active => theme::control_active(),
-                Hover | Focus => theme::control_hover(),
-                _ => theme::control_bg(),
+                Active => Some(theme::control_active()),
+                Hover | Focus => Some(theme::control_hover()),
+                // 深色备用：细描边透明底；浅色主线：白面。
+                _ => {
+                    if theme::is_dark() {
+                        None
+                    } else {
+                        Some(theme::bg_input())
+                    }
+                }
             };
-            (Some(bg), theme::text_primary(), Some(theme::border_card()))
+            (bg, theme::text_primary(), Some(theme::border_input()))
         }
         Ghost => match state {
             Active => (Some(theme::tile_active()), theme::text_primary(), None),
@@ -240,6 +250,12 @@ pub fn segmented(ui: &mut Ui, id: &str, labels: &[&str], selected: usize) -> Opt
     let (slot, _) = ui.allocate_exact_size(vec2(total_w, 32.0), Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(slot, cr(crate::layout::grid::RADIUS_SM), theme::control_bg());
+    p.rect_stroke(
+        slot,
+        cr(crate::layout::grid::RADIUS_SM),
+        Stroke::new(1.0, theme::border_divider()),
+        egui::StrokeKind::Inside,
+    );
     let rects = segment_rects(slot, &widths, inset);
     let mut clicked = None;
     for (i, (seg, label)) in rects.iter().zip(labels).enumerate() {
@@ -277,18 +293,22 @@ mod tests {
     }
 
     #[test]
-    fn disabled_is_never_transparent_for_filled_variants() {
+    fn disabled_is_bare_text_in_every_variant() {
         for v in [
             ButtonVariant::Primary,
             ButtonVariant::Secondary,
             ButtonVariant::Danger,
+            ButtonVariant::Ghost,
         ] {
-            let (bg, fg, _) = colors(v, ButtonState::Disabled);
-            assert!(bg.is_some(), "禁用态必须保留轻底，否则按钮会消失");
+            let (bg, fg, stroke) = colors(v, ButtonState::Disabled);
+            assert!(bg.is_none(), "CapCap 轻量化禁用态不保留灰底");
             assert_eq!(fg, theme::text_disabled(), "禁用文字必须是 text_disabled");
+            if matches!(v, ButtonVariant::Secondary | ButtonVariant::Danger) {
+                assert!(stroke.is_some(), "次/危险按钮禁用时保留极淡边");
+            } else {
+                assert!(stroke.is_none(), "主/幽灵按钮禁用时完全去掉描边");
+            }
         }
-        let (bg, _, _) = colors(ButtonVariant::Ghost, ButtonState::Disabled);
-        assert!(bg.is_some(), "规范要求禁用态保留轻底，Ghost 也不能隐形");
     }
 
     #[test]

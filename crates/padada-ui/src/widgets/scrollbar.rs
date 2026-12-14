@@ -89,9 +89,10 @@ pub fn scrollbar_interact(
     Some(t * max_off)
 }
 
-fn visual_thumb(track: Rect, thumb: Rect, hot: bool) -> Rect {
+fn visual_thumb(_track: Rect, thumb: Rect, hot: bool) -> Rect {
     if hot {
-        let w = (track.width() + 2.0).min(12.0).max(thumb.width());
+        // 5px 静置 → 7px 悬停（以右沿为锚向左扩）。
+        let w = 7.0_f32.max(thumb.width());
         Rect::from_min_max(
             egui::pos2(thumb.max.x - w, thumb.min.y),
             egui::pos2(thumb.max.x, thumb.max.y),
@@ -124,15 +125,8 @@ pub fn paint_scrollbar_state(
     if content_h <= view_h + 0.5 {
         return;
     }
-    // 真机实测（工具栏页，需滚动）：轨道 x 732..742、y 93..536，色 (46,48,55)；
-    // 滑块同宽、色 (162,163,167)，高 = 视口 × 内容比。
-    // 三点关键：① 有轨道（比面板底亮一档）② **常显**、不淡出
-    // ③ **不占位** —— 卡右边界任何页面都是 723，滚动条浮在右侧留白里。
-    painter.rect_filled(
-        track,
-        cr(crate::layout::content::SCROLLBAR_RADIUS),
-        theme::scroll_track(),
-    );
+    // CapCap 轻量化：不画灰色轨道，只保留一根低对比滑块（悬停才加深）。
+    // 滑块仍常显、不占位，几何与命中共用同一份。
     let Some(r) = scrollbar_thumb(track, offset_y, content_h, view_h) else {
         return;
     };
@@ -166,11 +160,11 @@ mod tests {
 
     #[test]
     fn hover_thumb_never_shrinks() {
-        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(8.0, 400.0));
-        let thumb = Rect::from_min_size(pos2(0.0, 10.0), vec2(8.0, 80.0));
+        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(5.0, 400.0));
+        let thumb = Rect::from_min_size(pos2(0.0, 10.0), vec2(5.0, 80.0));
         let hot = visual_thumb(track, thumb, true);
-        assert_eq!(thumb.width(), 8.0);
-        assert!(hot.width() > thumb.width(), "hover 应加粗，不能缩成 6pt");
+        assert_eq!(thumb.width(), 5.0);
+        assert_eq!(hot.width(), 7.0, "hover 应为 7px");
         assert_eq!(hot.max.x, thumb.max.x, "以右沿为锚");
         assert_eq!(visual_thumb(track, thumb, false), thumb);
     }

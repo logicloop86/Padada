@@ -253,6 +253,12 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
 
         // 展开：字段 + 「清空 / 保存」
         if has_fields && form.expanded {
+            // 无边框柔和底色带：字段与按钮都落在同一层浅底上。
+            let band = Rect::from_min_max(
+                pos2(rect.min.x, rect.min.y + C::FORM_HEADER_H - 10.0),
+                pos2(rect.max.x, rect.max.y - 4.0),
+            );
+            p.rect_filled(band, crate::theme::cr(12), theme::bg_subtle());
             // 第一行字段从标题区底边（48）开始；32pt 框 + 12 间距，与图床页同源。
             let mut cursor_y = rect.min.y + C::FORM_HEADER_H;
             for f in prov.fields.iter() {
@@ -312,7 +318,12 @@ pub(super) fn translate_tab(ui: &mut Ui, view: &mut SettingsView, actions: &mut 
                 dirty = true;
             }
             // 草稿有改动时「保存」才进入激活态；点击后写回并落盘。
-            if widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), dirty) {
+            let saved = if dirty {
+                widgets::ih_button_primary(ui, save_rect, tr(lang, "保存", "Save"), true)
+            } else {
+                widgets::ih_button(ui, save_rect, tr(lang, "保存", "Save"), false)
+            };
+            if saved {
                 view.settings
                     .translate
                     .forms

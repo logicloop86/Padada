@@ -132,9 +132,9 @@ impl App {
             .map(|m| m.bounds)
             .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
         // 按真实字形宽度测量（CJK 每字约 13px，不能用 chars*8 估）。
-        let font = egui::FontId::proportional(13.0);
+        let font = egui::FontId::proportional(13.5);
         let text_w = ctx.fonts_mut(|f| {
-            f.layout(text.clone(), font.clone(), egui::Color32::WHITE, f32::INFINITY)
+            f.layout(text.clone(), font.clone(), padada_ui::theme::text_primary(), f32::INFINITY)
                 .size()
                 .x
         });
@@ -148,7 +148,7 @@ impl App {
                 0.0,
                 egui::TextFormat {
                     font_id: font.clone(),
-                    color: egui::Color32::WHITE,
+                    color: padada_ui::theme::text_primary(),
                     line_height: Some(TOAST_LINE_H),
                     ..Default::default()
                 },
@@ -211,11 +211,15 @@ impl App {
                 .show(ctx, |ui| {
                     let rect = ui.max_rect();
                     let painter = ui.painter();
-                    painter.rect_filled(rect, egui::CornerRadius::from(10), egui::Color32::from_rgb(28, 31, 38));
+                    painter.rect_filled(
+                        rect,
+                        egui::CornerRadius::from(12),
+                        padada_ui::theme::bg_popover(),
+                    );
                     painter.rect_stroke(
                         rect,
-                        egui::CornerRadius::from(10),
-                        egui::Stroke::new(1.0, egui::Color32::from_white_alpha(38)),
+                        egui::CornerRadius::from(12),
+                        egui::Stroke::new(1.0, padada_ui::theme::border_popover()),
                         egui::StrokeKind::Inside,
                     );
                     // 文字块整体在胶囊里竖直居中；图标与**首行文字中线**对齐，
@@ -229,10 +233,10 @@ impl App {
                         egui::vec2(16.0, 16.0),
                     );
                     let color = match level {
-                        1 => egui::Color32::from_rgb(34, 197, 94),
-                        2 => egui::Color32::from_rgb(245, 158, 11),
-                        3 => egui::Color32::from_rgb(239, 68, 68),
-                        _ => egui::Color32::from_rgb(59, 130, 246),
+                        1 => padada_ui::theme::success_fg(),
+                        2 => padada_ui::theme::warning_fg(),
+                        3 => padada_ui::theme::danger_fg(),
+                        _ => padada_ui::theme::accent(),
                     };
                     let st = egui::Stroke::new(1.6, color);
                     match level {
@@ -262,7 +266,7 @@ impl App {
                     painter.galley(
                         egui::pos2(rect.min.x + 44.0, text_top),
                         galley,
-                        egui::Color32::WHITE,
+                        padada_ui::theme::text_primary(),
                     );
                 });
         });

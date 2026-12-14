@@ -122,6 +122,12 @@ pub struct App {
     /// 存在的理由：合成鼠标事件会被 Windows 的前台窗口锁定挡住，
     /// 「框选 → 编辑」这条路径没法脚本化验收。单位是**冻结帧像素**。
     pub(crate) dev_capture_rect: Option<Rect>,
+    /// 仅调试：`--components` 组件总览。
+    pub(crate) gallery: bool,
+    /// 仅调试：组件总览分页。
+    pub(crate) gallery_page: Option<usize>,
+    /// 仅调试：`--ui-zoom=` 覆盖 egui 缩放（100%/150% DPI 截图用）。
+    pub(crate) ui_zoom: Option<f32>,
 
     // 编辑态
     pub(crate) doc: Option<Doc>,
@@ -446,6 +452,21 @@ impl App {
         self.dev_capture_rect = rect;
     }
 
+    /// 仅调试：组件总览。
+    pub fn set_gallery(&mut self, on: bool) {
+        self.gallery = on;
+    }
+
+    /// 仅调试：覆盖 egui 缩放（1.0 = 100% DPI，1.5 = 150% DPI）。
+    pub fn set_ui_zoom(&mut self, zoom: Option<f32>) {
+        self.ui_zoom = zoom;
+    }
+
+    /// 仅调试：组件总览分页。
+    pub fn set_gallery_page(&mut self, page: Option<usize>) {
+        self.gallery_page = page;
+    }
+
     pub fn new(
         ctx: &egui::Context,
         initial: Option<Mode>,
@@ -558,6 +579,9 @@ impl App {
             window_list: Vec::new(),
             window_list_rx: None,
             dev_capture_rect: None,
+            gallery: false,
+            gallery_page: None,
+            ui_zoom: None,
             doc: None,
             preview_base: Default::default(),
             preview_tex: None,

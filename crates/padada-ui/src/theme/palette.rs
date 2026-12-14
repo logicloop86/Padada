@@ -23,14 +23,28 @@ pub struct Palette {
     pub bg_card: Color32,
     /// 可点击卡片悬停
     pub bg_card_hover: Color32,
-    /// 输入框 / 键帽 / 日志槽（凹陷面）
+    /// 输入框 / 搜索框（凹陷面）
     pub bg_input: Color32,
+    /// 下拉触发器 / 选择器表面（深色比输入框亮一档）
+    pub bg_select: Color32,
     /// 下拉菜单 / 右键菜单 / 调色盘
     pub bg_popover: Color32,
-    /// 浮动工具栏 / 尺寸胶囊 / 钉图条
+    /// 浮动工具栏 / 尺寸胶囊 / 钉图条（轻雾 HUD）
     pub bg_overlay_bar: Color32,
     /// 全屏压暗遮罩
     pub bg_scrim: Color32,
+    /// 页内柔和展开带 / 分段槽底（比内容面低一档，无描边）
+    pub bg_subtle: Color32,
+
+    // ---- A2. 侧栏导航强调 ----
+    /// 选中胶囊渐变上端（亮钴蓝）
+    pub nav_active_top: Color32,
+    /// 选中胶囊渐变下端
+    pub nav_active_bottom: Color32,
+    /// 未选中导航图标底衬（22×22，极淡）
+    pub nav_icon_chip: Color32,
+    /// 选中导航图标底衬（白色半透明）
+    pub nav_icon_chip_active: Color32,
 
     // ---- B. 边框与分隔线 ----
     pub border_window: Color32,
@@ -100,9 +114,15 @@ impl Palette {
             "bg_input" | "input_bg" | "log_bg" | "ocr_field_bg" | "tool_badge_bg" => {
                 &mut self.bg_input
             }
+            "bg_select" | "select_bg" => &mut self.bg_select,
             "bg_popover" | "popup_bg" => &mut self.bg_popover,
             "bg_overlay_bar" | "toolbar_bg" => &mut self.bg_overlay_bar,
             "bg_scrim" => &mut self.bg_scrim,
+            "bg_subtle" | "bg_subtle_band" => &mut self.bg_subtle,
+            "nav_active_top" => &mut self.nav_active_top,
+            "nav_active_bottom" => &mut self.nav_active_bottom,
+            "nav_icon_chip" => &mut self.nav_icon_chip,
+            "nav_icon_chip_active" => &mut self.nav_icon_chip_active,
             "border_window" => &mut self.border_window,
             "border_panel" | "stroke_subtle" | "icon_chip_stroke" => &mut self.border_panel,
             "border_card" | "card_stroke" | "block_stroke" | "tool_tile_stroke" => {
@@ -127,7 +147,7 @@ impl Palette {
             "accent_subtle" => &mut self.accent_subtle,
             "capture_accent" => &mut self.capture_accent,
             "capture_tint" | "sel_hint" => &mut self.capture_tint,
-            "control_bg" | "capsule_bg" | "select_bg" | "tool_tile_bg" => &mut self.control_bg,
+            "control_bg" | "capsule_bg" | "tool_tile_bg" => &mut self.control_bg,
             "control_hover" | "control_bg_hover" | "tool_tile_hover" => &mut self.control_hover,
             "control_active" => &mut self.control_active,
             "control_disabled" | "control_bg_off" => &mut self.control_disabled,
