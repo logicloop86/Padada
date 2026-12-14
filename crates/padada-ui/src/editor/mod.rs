@@ -103,6 +103,8 @@ pub struct EditorView<'a> {
     pub frame_rect: Option<ERect>,
     /// 编辑态拖选区手柄时的草稿（图片坐标）。
     pub frame_crop: Option<padada_core::Rect>,
+    /// 编辑态拖绿框/手柄时的实时裁剪预览（冻结帧坐标）。
+    pub frame_preview: Option<FrameAdjustPreview<'a>>,
     /// 用户配置的工具栏布局：主工具栏（bottom）与侧工具栏（右侧竖栏）。
     pub toolbar: &'a ToolbarLayout,
     pub shortcuts: &'a std::collections::BTreeMap<String, String>,
@@ -159,6 +161,19 @@ pub struct CaptureDragPreview<'a> {
     pub frozen: &'a egui::TextureHandle,
     pub uv: ERect,
     pub original_preview_rect: Option<ERect>,
+}
+
+/// 编辑态调整截图绿框时的实时裁剪预览。
+///
+/// 坐标全部是冻结帧绝对像素：`old_selection` 对应当前画布底图（doc 原点），
+/// `new_selection` 是本次拖拽的草稿选区；视图用同一套冻结帧坐标把新框里的
+/// 原图内容实时画出来，松手前就不再是黑块/残留亮块。
+pub struct FrameAdjustPreview<'a> {
+    /// 整屏冻结帧纹理；历史图再编辑没有冻结帧时为 None（只能从旧画布裁切预览）。
+    pub frozen: Option<&'a egui::TextureHandle>,
+    pub frozen_size: (u32, u32),
+    pub old_selection: padada_core::Rect,
+    pub new_selection: padada_core::Rect,
 }
 
 /// 编辑器里的水印预览（与导出共用 `core::watermark::overlay_origin`）。
@@ -225,6 +240,32 @@ pub fn frozen_rect_on_screen(
     (frozen, image_rect, spx)
 }
 
+
+/// 实时调整截图框时，由画布映射与新旧选区算出「冻结帧整屏」和「新框」的屏幕矩形。
+///
+/// 旧画布矩形 `image_rect` 的左上角对应冻结帧像素 `old_selection.min`，
+/// `spx` 是每个冻结帧像素占的逻辑点数；新框按同一比例尺平移/缩放，
+/// 这样拖动过程中画面与绿框、以及松手后的画布位置使用同一坐标基准。
+pub fn frame_preview_rects(
+    image_rect: egui::Rect,
+    spx: f32,
+    old_selection: padada_core::geometry::Rect,
+    new_selection: padada_core::geometry::Rect,
+    frozen_size: (u32, u32),
+) -> (egui::Rect, egui::Rect) {
+    let frozen_screen = egui::Rect::from_min_size(
+        image_rect.min - egui::vec2(old_selection.x * spx, old_selection.y * spx),
+        egui::vec2(frozen_size.0 as f32 * spx, frozen_size.1 as f32 * spx),
+    );
+    let live_frame = egui::Rect::from_min_size(
+        egui::pos2(
+            image_rect.min.x + (new_selection.x - old_selection.x) * spx,
+            image_rect.min.y + (new_selection.y - old_selection.y) * spx,
+        ),
+        egui::vec2(new_selection.w * spx, new_selection.h * spx),
+    );
+    (frozen_screen, live_frame)
+}
 
 /// 画布缩放的范围。0.25 以下没有可读性，4.0 以上早就变成马赛克；
 /// 与 CapCap「适应窗口 ↔ 必要时放大」的定位一致，不再给 0.1–8.0。
@@ -347,6 +388,35 @@ mod tests {
             }
         }
     }
+    /// 实时调整截图框：冻结帧整屏位置不变，新框跟着拖拽选区在同比例尺下移动/缩放。
+    #[test]
+    fn frame_preview_rects_follow_frame_and_keep_frozen_anchor() {
+        let image_rect =
+            egui::Rect::from_min_size(egui::pos2(400.0, 250.0), egui::vec2(500.0, 350.0));
+        let spx = 0.5;
+        let frozen = (3072u32, 1920u32);
+        let old = padada_core::geometry::Rect::new(800.0, 500.0, 1000.0, 700.0);
+        let grow = padada_core::geometry::Rect::new(800.0, 500.0, 1400.0, 1000.0);
+        let (frozen_rect, live) = frame_preview_rects(image_rect, spx, old, grow, frozen);
+        assert_eq!(frozen_rect.min, egui::pos2(0.0, 0.0));
+        assert_eq!(frozen_rect.size(), egui::vec2(1536.0, 960.0));
+        assert_eq!(live.min, egui::pos2(400.0, 250.0));
+        assert_eq!(live.size(), egui::vec2(700.0, 500.0));
+
+        // 移动选区：整屏坐标不动，框按冻结帧像素位移映射。
+        let moved = padada_core::geometry::Rect::new(1000.0, 650.0, 1000.0, 700.0);
+        let (frozen_rect, live) = frame_preview_rects(image_rect, spx, old, moved, frozen);
+        assert_eq!(frozen_rect.min, egui::pos2(0.0, 0.0));
+        assert_eq!(live.min, egui::pos2(500.0, 325.0));
+        assert_eq!(live.size(), egui::vec2(500.0, 350.0));
+
+        // 缩小并改变左上角：画布锚点仍在旧选区上，新框向对应方向收缩。
+        let shrink = padada_core::geometry::Rect::new(900.0, 600.0, 700.0, 500.0);
+        let (_, live) = frame_preview_rects(image_rect, spx, old, shrink, frozen);
+        assert_eq!(live.min, egui::pos2(450.0, 300.0));
+        assert_eq!(live.size(), egui::vec2(350.0, 250.0));
+    }
+
     /// 图像像素 ⇄ 屏幕点必须是严格的互逆变换，否则命中与绘制会各走一套。
     #[test]
     fn viewport_round_trips_at_any_zoom() {

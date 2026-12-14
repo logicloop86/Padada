@@ -185,6 +185,54 @@ impl App {
             capture_pixels.map(|pixels| ImageMap::from_rect(full.translate(self.canvas_offset), pixels))
         });
         let drag_original = shifted_capture_map.and_then(|map| self.update_capture_drag(&ctx, map));
+        // 调整截图绿框期间实时预览需要整屏冻结帧；整屏选区进编辑器时会释放它，
+        // 这里在第一次拖框时补传一次，避免扩大选区时新增区域只能画黑底。
+        let frame_adjust = matches!(
+            self.drag,
+            Drag::ResizingFrame { .. }
+                | Drag::MovingSelection { .. }
+                | Drag::ResizingSelection { .. }
+        );
+        if frame_adjust && self.frozen_tex.is_none() {
+            if let Some(frozen) = self.frozen.as_ref() {
+                self.frozen_tex = Some(padada_ui::tex::upload(&ctx, "frozen", frozen.as_ref()));
+            }
+        }
+        let doc_size = self.doc.as_ref().map(|d| d.size());
+        let frame_preview_parts = if frame_adjust {
+            let frozen_size = self
+                .frozen
+                .as_ref()
+                .map(|f| f.dimensions())
+                .or(self.capture_pixels)
+                .or(doc_size);
+            frozen_size.and_then(|frozen_size| {
+                let (old_selection, new_selection) = match self.drag {
+                    Drag::ResizingFrame { .. } => {
+                        let old = self.selection.unwrap_or_else(|| match doc_size {
+                            Some((dw, dh)) => Rect::new(0.0, 0.0, dw as f32, dh as f32),
+                            None => Rect::new(0.0, 0.0, frozen_size.0 as f32, frozen_size.1 as f32),
+                        });
+                        let new = self
+                            .frame_crop
+                            .map(|crop| {
+                                super::super::input::frame_crop_abs(old, crop, frozen_size)
+                            })
+                            .unwrap_or(old);
+                        (old, new)
+                    }
+                    Drag::MovingSelection { original, .. }
+                    | Drag::ResizingSelection { original, .. } => {
+                        (original, self.selection.unwrap_or(original))
+                    }
+                    _ => return None,
+                };
+                Some((old_selection, new_selection, frozen_size))
+            })
+        } else {
+            None
+        };
+        let frame_adjust_preview_active = frame_preview_parts.is_some();
         let (Some((tex_handle, uv)), Some((w, h))) = (
             self.preview_tex.clone(),
             self.doc.as_ref().map(|d| d.size()),
@@ -294,8 +342,9 @@ impl App {
                     && r.max.y >= full.max.y - 1.0
             })
             .unwrap_or(false);
-        if covers_full {
-            // 底图完全盖住整屏，什么背景都不用画。
+        if covers_full && !frame_adjust_preview_active {
+            // 底图完全盖住整屏，什么背景都不用画；
+            // 但拖框预览时新框可能缩小，仍需先铺整屏冻结帧作底，避免露出残影。
         } else if let Some(bg) = &self.frozen_tex {
             painter.image(
                 bg.id(),
@@ -386,6 +435,14 @@ impl App {
             preferred_rect: capture_rect,
             frame_rect,
             frame_crop: self.frame_crop,
+            frame_preview: frame_preview_parts.map(
+                |(old_selection, new_selection, frozen_size)| editor::FrameAdjustPreview {
+                    frozen: self.frozen_tex.as_ref(),
+                    frozen_size,
+                    old_selection,
+                    new_selection,
+                },
+            ),
             toolbar: &self.settings.toolbar,
             shortcuts: &self.settings.tool_shortcuts,
             mac: cfg!(target_os = "macos"),

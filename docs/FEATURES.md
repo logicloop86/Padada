@@ -616,3 +616,20 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   持有单实例锁，`prepare()` 按规则拒绝（不动用户/他实例进程）。本改动只动
   `core::geometry` 与 `app::edit`，不触及设置页布局，深/浅截图作为遗留项，待该实例
   释放后补跑：`python tools/ui_check.py` 与 `python tools/ui_check.py --skin light`。
+
+## 2026-12-15 编辑态拖动截图绿框实时裁剪预览（fix/capture-live-resize）
+
+- 问题：编辑器里拖 8 个手柄调整截图绿框、或拖边框移动选区时，只有松手才重裁并重建底图；
+  拖动过程中拉大选区新增区域是黑/暗底，拉小选区被裁掉的部分仍是亮图，尺寸标签也不变。
+- 修法：新增 `padada_ui::editor::FrameAdjustPreview` 与纯几何函数 `frame_preview_rects`
+  （把旧选区到新选区的变化按冻结帧坐标映射成屏幕矩形，单测
+  `frame_preview_rects_follow_frame_and_keep_frozen_anchor`）；`app::edit::view::frame`
+  在 `ResizingFrame` / `MovingSelection` / `ResizingSelection` 期间构建实时预览，并在整屏选区
+  曾释放 `frozen_tex` 时按需补传整屏冻结帧纹理；`editor::show` 用同一冻结帧纹理按新选区 UV
+  画亮区，把旧画布（含已烘焙标注/水印）裁进新旧交集，矢量标注按 `image_rect ∩ 新框` 裁剪，
+  尺寸标签改用新选区尺寸；框外围压暗口径与松手后一致，避免松手瞬间背景亮度跳动。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿。
+  真机（Windows 200% DPI，`--capture --capture-rect=800,500,1000,700`）分别拖右下角手柄拉大
+  （1000×700→1400×1000）、拉小（1400×1000→700×500）、拖右边中间手柄横向缩放（→900×500）、
+  拖上边框移动整块选区（→+100,+120），拖动中截图均实时显示新区域冻结帧内容、框外压暗正确、
+  尺寸标签同步，且拖动帧与松手帧整屏像素差均值 ≤0.04（仅光标/提示残差）。

@@ -18,7 +18,7 @@ use crate::app::{App, Drag};
 
 /// 编辑态手柄把「相对当前文档」的裁剪矩形换算回冻结帧绝对坐标。
 /// 向外可扩到整屏，向内只缩；超出冻结帧的部分钳掉。
-fn frame_crop_abs(old_sel: Rect, crop: Rect, frozen: (u32, u32)) -> Rect {
+pub(super) fn frame_crop_abs(old_sel: Rect, crop: Rect, frozen: (u32, u32)) -> Rect {
     let x = (old_sel.x + crop.x).max(0.0);
     let y = (old_sel.y + crop.y).max(0.0);
     let right = (old_sel.x + crop.x + crop.w).min(frozen.0 as f32);
