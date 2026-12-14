@@ -31,12 +31,12 @@ fn preview_max_w() -> u32 {
 }
 
 pub(crate) fn vector_shape_preview(doc: &padada_core::Doc) -> bool {
-    use padada_core::AnnotationKind::{Arrow, Ellipse, Line, Pen, Rect};
+    use padada_core::AnnotationKind::{Arrow, Ellipse, Line, Pen, Rect, Spotlight};
     // Keep short strokes on the existing live overlay. Cap work per frame
     // for long freehand sessions and retain baked rendering for pixel effects.
     let mut remaining = 256usize;
     doc.annotations.iter().all(|a| match a.kind {
-        Rect | Ellipse | Line | Arrow => true,
+        Rect | Ellipse | Line | Arrow | Spotlight => true,
         Pen if !a.sketch && a.points.len() <= remaining => {
             remaining -= a.points.len();
             true
@@ -87,7 +87,23 @@ impl App {
             bake_target_for(self.last_image_px, &self.preview_target_src, &doc.image);
         let base_only = vector_shape_preview(doc);
         // 正在拖动的那一组标注由 UI 矢量叠加绘制，烘进纹理只会留下旧位置的残影。
-        let live = &self.live_annotations;
+        // A spotlight mask cannot be split across the texture and live overlay.
+        // Keep the drag IDs separate so moving one hole never moves its siblings.
+        self.preview_excluded.clear();
+        if !base_only {
+            use padada_core::AnnotationKind::Spotlight;
+            let live = &self.live_annotations;
+            self.preview_excluded.extend_from_slice(live);
+            let editing_mask = self.active_id.into_iter().chain(live.iter().copied()).any(|id| {
+                doc.get(id).is_some_and(|a| matches!(a.kind, Spotlight))
+            });
+            if editing_mask {
+                self.preview_excluded.extend(doc.annotations.iter().filter_map(|a| {
+                    (matches!(a.kind, Spotlight) && !live.contains(&a.id)).then_some(a.id)
+                }));
+            }
+        }
+        let live = &self.preview_excluded;
         // 预览必须与复制/保存看到同一张图：水印参数（含凭证时间戳）只取一份。
         let watermark = self.watermark_export_parts();
         // 水印开启时不复用冻结纹理，否则预览会绕过水印。
