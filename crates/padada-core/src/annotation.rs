@@ -468,7 +468,13 @@ impl Annotation {
             }
             AnnotationKind::Text(t) => {
                 let anchor = self.points.first().copied().unwrap_or(Pt::ZERO);
-                let w = (t.chars().count() as f32) * self.font_size * 0.62;
+                // 全角汉字占一字宽，组合附标不单独占位。命中时不加载导出字体。
+                use unicode_width::UnicodeWidthChar;
+                let w = t.chars().map(|ch| match ch.width() {
+                    None | Some(0) => 0.0,
+                    Some(1) => 0.62,
+                    _ => 1.0,
+                }).sum::<f32>() * self.font_size;
                 Rect::new(anchor.x, anchor.y, w.max(8.0), self.font_size * 1.35)
             }
             AnnotationKind::Number(n) => {
@@ -989,4 +995,12 @@ mod tests {
         a.set_bend_from_point(Pt::new(50.0, -15.0));
         assert!((a.bend + 15.0).abs() < 0.01);
     }
+}
+
+#[test]
+fn last_chinese_character_is_editable() {
+    let mut a = Annotation::new(1, AnnotationKind::Text("中文输入测试".into()), vec![Pt::ZERO]);
+    a.font_size = 20.0;
+    assert!(a.hit_test(Pt::new(110.0, 10.0), 0.0));
+    assert!(!a.hit_test(Pt::new(150.0, 10.0), 0.0));
 }

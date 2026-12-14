@@ -91,6 +91,7 @@
 | 两色线性插值 | `padada-ui::theme::mix` |
 | 侧栏面板底色（渐变） | `Palette::panel_side_top/bottom` + `widgets` 两步绘制，只许在 `settings_panel::show` 用一次 |
 | 顶栏底色（横向渐变） | `Palette::titlebar_bg/titlebar_bg_right` |
+  | 标注横排文字输入 | `padada-ui::editor::annotation_input` |
   | 编辑器布局与控件 | `padada-ui::editor` |
   | 设置面板布局与控件 | `padada-ui::settings_panel` |
 

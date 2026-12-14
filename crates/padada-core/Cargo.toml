@@ -13,3 +13,4 @@ image = { workspace = true }
 qrcode = { workspace = true }
 tiny-skia = { workspace = true }
 fontdue = { workspace = true }
+unicode-width = "0.2"

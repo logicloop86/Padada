@@ -5,23 +5,27 @@
 //! 不会再冒出第二个框。编辑期间先把标注自身文字清空（预览不再重复绘制），
 //! 提交时再把缓冲区写回。
 
+use egui::{Context, Id, Key, Order};
 use padada_core::{AnnotationKind, Rect};
 use padada_ui::editor::{self, EditorFrame};
 use padada_ui::map::ImageMap;
 use padada_ui::theme;
-use egui::{Context, Id, Key, Order};
 
 use crate::app::App;
 
 impl App {
     pub(crate) fn text_editor_ui(&mut self, ctx: &Context, frame: &EditorFrame) {
-        let Some(editor) = &mut self.text_editor else { return };
+        let Some(editor) = &mut self.text_editor else {
+            return;
+        };
         let Some(doc) = &mut self.doc else { return };
         let Some(ann) = doc.get(editor.id) else {
             self.text_editor = None;
             return;
         };
-        let Some(anchor) = ann.points.first().copied() else { return };
+        let Some(anchor) = ann.points.first().copied() else {
+            return;
+        };
 
         let map = ImageMap::new(frame.image_rect.min, frame.spx);
         let pos = map.to_screen(anchor);
@@ -57,18 +61,24 @@ impl App {
         let area = egui::Area::new(Id::unique(("text-editor", id)))
             .order(Order::Foreground)
             .fixed_pos(pos)
+            .movable(false)
             .show(ctx, |ui| {
                 let pointer_down = ui.input(|i| i.pointer.any_down());
-                let esc = ui.input(|i| i.key_pressed(Key::Escape));
-                let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                let ime = protect_composition(ui.ctx(), &mut editor.composing);
+                if !pointer_down && (!editor.got_focus || ime) {
+                    ui.memory_mut(|m| m.request_focus(field_id));
+                }
+                let esc = !ime && ui.input(|i| i.key_pressed(Key::Escape));
+                let enter = !ime && ui.input(|i| i.key_pressed(Key::Enter));
                 let resp = ui.add_sized(
                     [field_w, field_h],
-                    egui::TextEdit::singleline(&mut editor.buffer)
-                        .id(field_id)
-                        .font(egui::FontId::proportional(font))
-                        .text_color(text_color)
-                        .frame(egui::Frame::NONE)
-                        .margin(egui::Margin::ZERO),
+                    padada_ui::editor::annotation_input(
+                        &mut editor.buffer,
+                        field_id,
+                        font,
+                        text_color,
+                        field_w,
+                    ),
                 );
 
                 // 本帧按键是在上面这个 TextEdit 里才写进 buffer 的，所以绿框必须
@@ -83,13 +93,11 @@ impl App {
                     .size()
                     .x
                 });
-                let box_rect = egui::Rect::from_min_size(
-                    pos,
-                    egui::vec2(text_w_now + caret_w * 2.0, field_h),
-                )
-                // egui 画光标时会把矩形向四边各扩 1.5px（cursor_rect 里的 expand(1.5)），
-                // 框再让 2px 才能把光标整个罩住。
-                .expand(2.0);
+                let box_rect =
+                    egui::Rect::from_min_size(pos, egui::vec2(text_w_now + caret_w * 2.0, field_h))
+                        // egui 画光标时会把矩形向四边各扩 1.5px（cursor_rect 里的 expand(1.5)），
+                        // 框再让 2px 才能把光标整个罩住。
+                        .expand(2.0);
                 let painter = ui.ctx().layer_painter(egui::LayerId::new(
                     Order::Middle,
                     Id::unique(("text-editor-box", id)),
@@ -118,7 +126,7 @@ impl App {
                     commit = true;
                 } else if resp.has_focus() {
                     editor.got_focus = true;
-                } else if editor.got_focus {
+                } else if editor.got_focus && !ime {
                     // 拿到过焦点后又丢失（点画布别处 / 窗口失焦）→ 提交。
                     commit = true;
                 } else if !pointer_down {
@@ -131,20 +139,7 @@ impl App {
         editor.rect = Some(area.response.rect);
 
         if commit {
-            // 重编辑已有文字：先把旧内容记进撤销栈（新建时创建那一步已经快照过）。
-            if !editor.is_new {
-                doc.snapshot();
-            }
-            if editor.buffer.trim().is_empty() {
-                // 空文字不留空标注。
-                doc.remove(id);
-            } else if let Some(a) = doc.get_mut(id) {
-                if let AnnotationKind::Text(t) = &mut a.kind {
-                    *t = editor.buffer.clone();
-                }
-            }
-            self.preview_dirty = true;
-            self.text_editor = None;
+            self.commit_text_buffer();
         } else if cancel {
             // Esc 取消：新建的文字标注直接丢弃；重编辑恢复原文（编辑期间画布上
             // 已临时清空，不能只"放弃修改"）。
@@ -159,4 +154,89 @@ impl App {
             self.text_editor = None;
         }
     }
+}
+
+// IME 选词的回车、取消键可能与上屏事件在同一帧，不能再触发标注提交。
+fn protect_composition(ctx: &Context, composing: &mut bool) -> bool {
+    ctx.input_mut(|input| {
+        let mut protected = *composing;
+        for event in &input.events {
+            match event {
+                egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                    protected = true;
+                    *composing = !text.is_empty();
+                }
+                egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                    protected = true;
+                    *composing = false;
+                }
+                _ => {}
+            }
+        }
+        if protected {
+            input.events.retain(|ev| {
+                !matches!(
+                    ev,
+                    egui::Event::Key {
+                        key: Key::Enter | Key::Escape,
+                        ..
+                    }
+                )
+            });
+        }
+        protected
+    })
+}
+
+#[test]
+fn chinese_commit_keeps_focus_and_one_row() {
+    use egui::{Event, ImeEvent, RawInput};
+    let ctx = Context::default();
+    let mut buffer = String::new();
+    let mut composing = false;
+    let field = Id::unique("test-ime");
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    let preedit = Event::Ime(ImeEvent::Preedit {
+        text: "zhongwen".into(),
+        active_range_chars: None,
+    });
+    let commit = Event::Ime(ImeEvent::Commit("中文".into()));
+    for (n, events) in [
+        vec![],
+        vec![preedit],
+        vec![enter, commit],
+        vec![Event::Text("ABC".into())],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut out = ctx.run_ui(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let protected = protect_composition(ui.ctx(), &mut composing);
+                assert_eq!(protected, n == 1 || n == 2);
+                if n == 0 {
+                    ui.memory_mut(|m| m.request_focus(field));
+                }
+                let result =
+                    editor::annotation_input(&mut buffer, field, 20., egui::Color32::WHITE, 32.)
+                        .show(ui);
+                assert!(result.response.has_focus());
+                assert_eq!(result.galley.rows.len(), 1);
+            },
+        );
+        out.textures_delta.clear();
+        assert!(out.platform_output.ime.is_some());
+    }
+    assert_eq!(buffer, "中文ABC");
+    assert!(!composing);
 }

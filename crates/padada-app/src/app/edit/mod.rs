@@ -23,6 +23,7 @@ pub(crate) struct TextEditor {
     pub(crate) original: String,
     /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
     pub(crate) got_focus: bool,
+    composing: bool,
     /// 输入层上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
     pub(crate) rect: Option<egui::Rect>,
     /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。
@@ -36,7 +37,7 @@ impl App {
 
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
         // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
-        if self.drag.is_capture_adjustment() || self.hand_tool {
+        if self.drag.is_capture_adjustment() {
             return;
         }
         let moving = matches!(self.drag, Drag::MovingAnnotations { .. });
@@ -56,6 +57,52 @@ impl App {
         let over_action_controls = pointer.is_some_and(|p| frame.over_action_controls(p));
 
         let additive = ctx.input(|i| i.modifiers.shift || i.modifiers.command);
+        // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
+        // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
+        let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+        if double && !additive && !over_action_controls && self.text_editor.is_none()
+            && (self.hand_tool || matches!(self.tool, Tool::Select | Tool::Text))
+        {
+            let reopen = pointer.filter(|p| image_rect.contains(*p)).and_then(|p| {
+                let ip = map.to_image(p);
+                let doc = self.doc.as_ref()?;
+                let id = doc.hit_test_text(ip, 4.0 / map.scale)?;
+                let ann = doc.get(id)?;
+                if let AnnotationKind::Text(t) = &ann.kind {
+                    Some((id, t.clone()))
+                } else {
+                    None
+                }
+            });
+            if let Some((id, buffer)) = reopen {
+                // 就地编辑：先清空画布上的旧文字，避免预览与输入层重复绘制；
+                // 原文留在 `original` 里，Esc 取消时恢复。
+                if let Some(a) = self.doc.as_mut().and_then(|d| d.get_mut(id)) {
+                    if let AnnotationKind::Text(t) = &mut a.kind {
+                        *t = String::new();
+                    }
+                }
+                self.preview_dirty = true;
+                self.text_editor = Some(TextEditor {
+                    id,
+                    original: buffer.clone(),
+                    buffer,
+                    got_focus: false,
+                    composing: false,
+                    rect: None,
+                    is_new: false,
+                });
+                self.hand_tool = false;
+                self.multi.clear();
+                self.multi.insert(id);
+                self.selected = Some(id);
+                self.drag = Drag::None;
+                self.active_id = None;
+                return;
+            }
+        }
+
+        if self.hand_tool { return; }
         if pressed && additive && !over_action_controls && self.text_editor.is_none()
             && pointer.filter(|p| image_rect.contains(*p)).is_some_and(|p| {
                 self.doc.as_ref().is_some_and(|d| d.hit_test(map.to_image(p), 4.0 / map.scale).is_some())
@@ -207,45 +254,6 @@ impl App {
         } else {
             None
         };
-
-        // 双击已有文字：重新打开输入框编辑（padada 的「双击改字」）。
-        // 必须在按下分支之前处理，并清掉拖拽状态，避免双击同时把标注拖走。
-        let double = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-        if double && !additive && !over_action_controls && matches!(tool, Tool::Select | Tool::Text) {
-            let reopen = pointer.and_then(|p| {
-                let ip = map.to_image(p);
-                let doc = self.doc.as_ref()?;
-                let id = doc.hit_test_text(ip, 4.0 / map.scale)?;
-                let ann = doc.get(id)?;
-                if let AnnotationKind::Text(t) = &ann.kind {
-                    Some((id, t.clone()))
-                } else {
-                    None
-                }
-            });
-            if let Some((id, buffer)) = reopen {
-                // 就地编辑：先清空画布上的旧文字，避免预览与输入层重复绘制；
-                // 原文留在 `original` 里，Esc 取消时恢复。
-                if let Some(a) = self.doc.as_mut().and_then(|d| d.get_mut(id)) {
-                    if let AnnotationKind::Text(t) = &mut a.kind {
-                        *t = String::new();
-                    }
-                }
-                self.preview_dirty = true;
-                self.text_editor = Some(TextEditor {
-                    id,
-                    original: buffer.clone(),
-                    buffer,
-                    got_focus: false,
-                    rect: None,
-                    is_new: false,
-                });
-                self.selected = Some(id);
-                self.drag = Drag::None;
-                self.active_id = None;
-                return;
-            }
-        }
 
         let mut live_begin: Option<Vec<u64>> = None;
         {
@@ -447,6 +455,7 @@ impl App {
                                         buffer: String::new(),
                                         original: String::new(),
                                         got_focus: false,
+                                        composing: false,
                                         rect: None,
                                         is_new: true,
                                     });
@@ -1095,6 +1104,9 @@ impl App {
         if let Some(doc) = self.doc.as_mut() {
             // 重编辑已有文字：先把旧内容记进撤销栈（新建那一步已经快照过）。
             if !ed.is_new {
+                if let Some(a) = doc.get_mut(ed.id) {
+                    a.kind = AnnotationKind::Text(ed.original);
+                }
                 doc.snapshot();
             }
             if ed.buffer.trim().is_empty() {
@@ -1806,11 +1818,14 @@ impl App {
             None
         };
         // 叠加层 = 尚未烘进纹理的后缀标注 + 正在拖动、被烘焙排除的标注。
-        let pending: Vec<&Annotation> = self
+        let mut pending: Vec<&Annotation> = self
             .doc
             .as_ref()
             .map(|d| overlay_annotations(d, self.baked, &self.live_annotations))
             .unwrap_or_default();
+        if let Some(field) = &self.text_editor {
+            pending.retain(|a| a.id != field.id);
+        }
         let view = EditorView {
             texture: &tex_handle,
             // 实时镜片采样预览纹理。拖动选区时画布换成冻结帧（capture_drag），
