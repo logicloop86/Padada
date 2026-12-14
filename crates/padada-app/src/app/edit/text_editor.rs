@@ -70,13 +70,14 @@ impl App {
                 // 纯 Enter 留给多行换行 / 输入法选词；Ctrl/Cmd+Enter 才提交。
                 let enter =
                     !ime && ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
-                let resp = ui.add(padada_ui::editor::annotation_input(
+                let resp = padada_ui::editor::annotation_input(
+                    ui,
                     &mut editor.buffer,
                     field_id,
                     font,
                     text_color,
                     field_w,
-                ));
+                ).response;
                 let field_h = resp.rect.height();
 
                 // 本帧按键是在上面这个 TextEdit 里才写进 buffer 的，所以绿框必须
@@ -243,13 +244,13 @@ mod tests {
                         ui.memory_mut(|m| m.request_focus(field));
                     }
                     let result = editor::annotation_input(
+                        ui,
                         &mut buffer,
                         field,
                         20.0,
                         egui::Color32::WHITE,
-                        240.0,
-                    )
-                    .show(ui);
+                        32.0,
+                    );
                     assert!(result.response.has_focus(), "frame {n}: 焦点丢失");
                     assert_eq!(result.galley.rows.len(), 1, "frame {n}: 不该换行");
                     // 光标停在末尾，没有丢字。
