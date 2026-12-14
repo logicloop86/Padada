@@ -39,4 +39,7 @@
 
 ## 校验
 
-构建完成后由 release 脚本写入 Windows/macOS SHA256 与 `updates/latest.json`。
+- Windows `padada-0.2.2-win64.zip`：`F35639BEEDE40214C0F4FE8E9922A04D3A6CC07A022E8E23034D5FB18EA7C35B`（7,251,048 bytes）
+- macOS `padada-0.2.2-macos-universal.dmg`：`3D5A8F6FBC5861506182DDDD4ACD16E8AC20A6BFE387AA373CBBB7052D0A8718`（12,178,317 bytes）
+- macOS `padada-0.2.2-macos-universal.zip`：`61E35DAD5D0A1795B747982D6BF2BD25A9C1913A14826BF10B400B58D5824C77`（11,265,048 bytes）
+- `updates/latest.json` 已 ed25519 签名，`verify_update` 通过。
