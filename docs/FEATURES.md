@@ -605,4 +605,9 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   锚点不动、其余点镜像、退化返回 `None`）、`stroke_resize_scales_linearly_without_flip`、
   集成测试 `dragging_stroke_handle_across_anchor_flips_points`（模拟拖左上角越过右下，
   锚点侧点留在原处、最左点跨到锚点右侧）。`cargo check/test --workspace --locked`
-  全绿，`ui_check` 深/浅双肤全绿。
+  全绿；`ui_check_static` 全绿。
+- **验收缺口（2026-12-14）**：`tools/ui_check.py` 的 GUI 深/浅截图本轮**未跑**——
+  机器上有一个不属于本 worktree 的提权 `padada.exe`（PID 13156，父进程已退出）
+  持有单实例锁，`prepare()` 按规则拒绝（不动用户/他实例进程）。本改动只动
+  `core::geometry` 与 `app::edit`，不触及设置页布局，深/浅截图作为遗留项，待该实例
+  释放后补跑：`python tools/ui_check.py` 与 `python tools/ui_check.py --skin light`。
