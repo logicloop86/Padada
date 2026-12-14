@@ -1191,6 +1191,10 @@ impl padada_shell::App for App {
             Mode::Settings => self.view_settings(ui),
         }
 
+        // 框选和编辑都在处理完指针事件后统一绘制，避免重复叠加光环。
+        if matches!(self.mode, Mode::Capture | Mode::Edit) {
+            edit::show_drag_feedback(&ctx, &self.drag);
+        }
         if self.mode == Mode::Edit {
             self.show_ocr_panel(&ctx);
             self.show_translate_panel(&ctx);

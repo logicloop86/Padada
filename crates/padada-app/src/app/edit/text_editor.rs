@@ -34,11 +34,22 @@ impl App {
         let font = (font_px * frame.spx).max(6.0);
         let text_color = theme::to_color(color);
 
+        // 宽度贴着文字长（多留一个光标位），换行的横向滚动交给 TextEdit。
+        let text_w = ctx.fonts_mut(|f| {
+            f.layout_no_wrap(
+                editor.buffer.clone(),
+                egui::FontId::proportional(font),
+                text_color,
+            )
+            .size()
+            .x
+        });
         // 光标另算一格宽度；再多留半格，否则末尾字形会被 TextEdit 的裁剪
         // 矩形切掉半边（实测苹方 "o" 的右半被切）。
         let caret_w = (font * 0.7).max(6.0);
         // 换行只由屏幕右边界决定；可见字框仍按文本实际宽度绘制（box_rect）。
         let max_w = (ctx.content_rect().max.x - pos.x - 8.0).max(caret_w * 2.0);
+        let field_w = (text_w + caret_w * 2.0).clamp(caret_w * 2.0, max_w);
 
         let mut commit = false;
         let mut cancel = false;
@@ -72,13 +83,15 @@ impl App {
                 // 纯 Enter 留给多行换行 / 输入法选词；Ctrl/Cmd+Enter 才提交。
                 let enter =
                     !ime && ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
-                let resp = ui.add(padada_ui::editor::annotation_input(
+                let resp = padada_ui::editor::annotation_input(
+                    ui,
                     &mut editor.buffer,
                     field_id,
                     font,
                     text_color,
-                    max_w,
-                ));
+                    field_w,
+                )
+                .response;
                 let field_h = resp.rect.height();
 
                 // 本帧按键是在上面这个 TextEdit 里才写进 buffer 的，所以绿框必须
@@ -258,13 +271,13 @@ mod tests {
                         ui.memory_mut(|m| m.request_focus(field));
                     }
                     let result = editor::annotation_input(
+                        ui,
                         &mut buffer,
                         field,
                         20.0,
                         egui::Color32::WHITE,
-                        240.0,
-                    )
-                    .show(ui);
+                        32.0,
+                    );
                     assert!(result.response.has_focus(), "frame {n}: 焦点丢失");
                     got_focus = true;
                     assert_eq!(result.galley.rows.len(), 1, "frame {n}: 不该换行");
@@ -401,13 +414,13 @@ mod tests {
                         .show(ui.ctx(), |ui| {
                             ui.set_width(600.0);
                             let result = editor::annotation_input(
+                                ui,
                                 &mut buffer,
                                 field,
                                 20.0,
                                 egui::Color32::WHITE,
                                 600.0,
-                            )
-                            .show(ui);
+                            );
                             result.response.request_focus();
                             rows = result.galley.rows.len();
                         });

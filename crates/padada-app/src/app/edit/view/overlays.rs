@@ -6,7 +6,6 @@ use padada_ui::map::ImageMap;
 use padada_ui::theme;
 use egui::{Color32, Context, Ui};
 
-use super::super::cursor;
 use super::ShownEdit;
 use crate::app::{App, Drag};
 
@@ -36,8 +35,6 @@ impl App {
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if let Some(icon) = cursor::active(&self.drag) {
-            ctx.set_cursor_icon(icon);
         }
         if handling_capture_drag || self.image_picker.is_pending() {
             return false;
@@ -155,7 +152,7 @@ impl App {
 
         if let Some(p) = ctx.pointer_hover_pos() {
             let rotating = matches!(self.drag, Drag::Rotating { .. } | Drag::RotatingGroup { .. });
-            let over_dot = rotation_dot.is_some_and(|h| h.distance(p) <= 9.0)
+            let over_dot = matches!(self.drag, Drag::None) && rotation_dot.is_some_and(|h| h.distance(p) <= 9.0)
                 && !frame.over_action_controls(p) && !self.hand_tool;
             if rotating || over_dot {
                 ctx.set_cursor_icon(egui::CursorIcon::None);

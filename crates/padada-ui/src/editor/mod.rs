@@ -369,3 +369,9 @@ mod tests {
     }
 
 }
+/// 只画在编辑器的指针层，不写入标注文档。
+pub fn paint_drag_indicator(painter: &egui::Painter, center: egui::Pos2) {
+    let radius = crate::layout::editor::SELECTION_HIT * 2.0;
+    painter.circle_stroke(center, radius, egui::Stroke::new(4.0, crate::theme::window_bg()));
+    painter.circle_stroke(center, radius, egui::Stroke::new(2.0, crate::theme::accent()));
+}
