@@ -22,6 +22,8 @@ pub(crate) struct TextEditor {
     pub(crate) original: String,
     /// 输入框是否已经拿到过焦点（拿到后丢失 = 提交）。
     pub(crate) got_focus: bool,
+    /// 输入法是否正在组词。组词期间的上屏/取消键不能当成标注的提交/取消。
+    pub(crate) composing: bool,
     /// 输入层上一帧的屏幕矩形：判断「点在框内」时不能新建标注。
     pub(crate) rect: Option<egui::Rect>,
     /// 是不是这次新建的文字（新建时 Esc 取消要删除标注；重编辑时只放弃修改）。

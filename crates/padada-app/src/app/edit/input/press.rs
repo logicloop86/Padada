@@ -307,6 +307,7 @@ impl App {
                                         buffer: String::new(),
                                         original: String::new(),
                                         got_focus: false,
+                                        composing: false,
                                         rect: None,
                                         is_new: true,
                                     });

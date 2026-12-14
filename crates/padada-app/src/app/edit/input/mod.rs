@@ -144,7 +144,8 @@ impl App {
 
     pub(crate) fn editor_input(&mut self, ctx: &Context, frame: &EditorFrame) {
         // 正在拖动选区手柄/移动选区时不画标注（两种拖拽互斥）。
-        if self.drag.is_capture_adjustment() || self.hand_tool {
+        // 手形工具不在这里直接返回：还要允许双击重新编辑文字（下方 `hand_tool` 分支）。
+        if self.drag.is_capture_adjustment() {
             return;
         }
         let moving = matches!(self.drag, Drag::MovingAnnotations { .. });
@@ -213,9 +214,9 @@ impl App {
             && self.text_editor.is_none()
             && !additive
             && !over_action_controls
-            && matches!(tool, Tool::Select | Tool::Text)
+            && (self.hand_tool || matches!(tool, Tool::Select | Tool::Text))
         {
-            let reopen = pointer.and_then(|p| {
+            let reopen = pointer.filter(|p| image_rect.contains(*p)).and_then(|p| {
                 let ip = map.to_image(p);
                 let doc = self.doc.as_ref()?;
                 let id = doc.hit_test_text(ip, 4.0 / map.scale)?;
@@ -240,14 +241,24 @@ impl App {
                     original: buffer.clone(),
                     buffer,
                     got_focus: false,
+                    composing: false,
                     rect: None,
                     is_new: false,
                 });
+                // 手形工具下也能双击改字：退出平移、选中该文字。
+                self.hand_tool = false;
+                self.multi.clear();
+                self.multi.insert(id);
                 self.selected = Some(id);
                 self.drag = Drag::None;
                 self.active_id = None;
                 return;
             }
+        }
+
+        // 手形工具只做平移，不进入任何标注手势（双击改字已在上面处理）。
+        if self.hand_tool {
+            return;
         }
 
         // 输入框开着时，画布输入全部让位给浮层：

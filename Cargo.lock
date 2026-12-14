@@ -2518,6 +2518,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiny-skia",
+ "unicode-width",
 ]
 
 [[package]]
