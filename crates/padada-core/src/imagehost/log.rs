@@ -28,3 +28,15 @@ pub fn missing_line(lang: Lang, missing: &[&str]) -> String {
         Lang::En => format!("Missing required fields: {joined}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chinese_missing_line_is_utf8_not_mojibake() {
+        let s = missing_line(Lang::Zh, &["SecretKey"]);
+        assert_eq!(s, "缺少必填字段: SecretKey");
+        assert!(s.as_bytes().windows(3).any(|w| w == "缺".as_bytes()));
+    }
+}

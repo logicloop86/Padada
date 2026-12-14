@@ -68,6 +68,14 @@ pub fn paint_toggle_ex(
     let (knob_rect, _, _) = knob_geometry(rect, t);
     let knob_rect = knob_rect.round_to_pixels(ppp);
     p.rect_filled(knob_rect, cr((KNOB_H / 2.0).round() as u8), knob);
+    // 浅色关态的纯白滑块落在白页面上需要一枚极淡描边（P2）；深色同样只是
+    // 1px 低对比线，不改变整体体积。
+    p.rect_stroke(
+        knob_rect,
+        cr((KNOB_H / 2.0).round() as u8),
+        Stroke::new(1.0, theme::border_divider()),
+        egui::StrokeKind::Inside,
+    );
     if focused && enabled {
         p.rect_stroke(
             rect.expand(2.0),
