@@ -1,24 +1,24 @@
 {
-  "version": "0.2.1",
-  "pub_date": "2026-12-13T20:11:38Z",
-  "notes": "0.2.1：macOS Universal、长截图固定页头去重/三步向导、图床批量上传与链接管理。",
+  "version": "0.2.2",
+  "pub_date": "2026-12-14T01:26:16Z",
+  "notes": "0.2.2：CapCap 轻量换肤、15 类组件重绘、开关锯齿修复与后台自动更新。",
   "assets": {
     "windows-x64": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.1/padada-0.2.1-win64.zip",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.1/padada-0.2.1-win64.zip"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.2/padada-0.2.2-win64.zip",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.2/padada-0.2.2-win64.zip"
       ],
-      "sha256": "6531794bade461b44154172d9f345001b421e4188550bca1f6818671bfe792fc",
-      "size": 7200310
+      "sha256": "f35639beede40214c0f4fe8e9922a04d3a6cc07a022e8e23034d5fb18ea7c35b",
+      "size": 7251048
     },
     "macos-universal": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.1/padada-0.2.1-macos-universal.dmg",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.1/padada-0.2.1-macos-universal.dmg"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.2/padada-0.2.2-macos-universal.dmg",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.2/padada-0.2.2-macos-universal.dmg"
       ],
-      "sha256": "59df7aea8fba716f36fc4bd3531720651754a52a54c7e011181044d6048cf6b7",
-      "size": 12100237
+      "sha256": "3d5a8f6fbc5861506182dddd4acd16e8ac20a6bfe387aa373cbbb7052d0a8718",
+      "size": 12178317
     }
   },
-  "signature": "4mEfJwckiVbHsJzBwJ7FQweC8aTCTrjWmrfsyfaUHl4/vyP3WaOelN6L4XxaKQk53JxluYUWu4C2dfO6vjhPAg=="
+  "signature": "415Fgv76F232e1HCa9YHs8j2NbS4oQtmLw8F3HDSJ9wQU5zjojR7mdrvfW+E4UvgXNs9p+skVlE7VXBgaUT+DQ=="
 }
