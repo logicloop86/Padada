@@ -43,3 +43,48 @@ impl App {
         }
     }
 }
+
+#[test]
+fn spotlight_pointer_drag_emits_one_dim_layer() {
+    use egui::{pos2, Event, PointerButton, RawInput};
+    use padada_core::{Doc, Tool, SPOTLIGHT_DIM_ALPHA};
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    app.doc = Some(Doc::new(image::RgbaImage::from_pixel(800, 600, image::Rgba([255; 4]))));
+    app.tool = Tool::Spotlight;
+    app.rebuild_preview(&ctx);
+    let tick = |app: &mut App, pos, button: Option<bool>| {
+        let mut raw = RawInput::default();
+        raw.screen_rect = Some(egui::Rect::from_min_max(pos2(0., 0.), pos2(800., 600.)));
+        raw.events.push(Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+        let mut out = ctx.run_ui(raw, |ui| {
+            let shown = app.view_edit_frame(ui).unwrap();
+            app.editor_input(&ctx, &shown.frame);
+        });
+        out.textures_delta.clear();
+        let dim = egui::Color32::from_black_alpha(SPOTLIGHT_DIM_ALPHA);
+        out.shapes.iter().filter(|s| {
+            matches!(&s.shape, egui::Shape::Rect(r) if r.fill == dim)
+        }).count()
+    };
+    tick(&mut app, pos2(180., 240.), None);
+    for (i, x) in [180., 350., 520.].into_iter().enumerate() {
+        tick(&mut app, pos2(x, 240.), Some(true));
+        let end = pos2(x + 85., 330.);
+        tick(&mut app, end, None);
+        assert_eq!(tick(&mut app, end, None), 1);
+        assert_eq!(app.baked, 0);
+        tick(&mut app, end, Some(false));
+        assert_eq!(tick(&mut app, end, None), 1);
+        assert_eq!(app.doc.as_ref().unwrap().annotations.len(), i + 1);
+        assert_eq!(app.baked, 0);
+    }
+}

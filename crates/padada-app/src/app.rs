@@ -131,6 +131,8 @@ pub struct App {
 
     // 编辑态
     pub(crate) doc: Option<Doc>,
+    // IDs omitted from the current texture, including the entire active spotlight mask.
+    pub(crate) preview_excluded: Vec<u64>,
     pub(crate) preview_base: std::sync::Weak<image::RgbaImage>,
     pub(crate) preview_tex: Option<(TextureHandle, egui::Rect)>,
     pub(crate) preview_dirty: bool,
@@ -583,6 +585,7 @@ impl App {
             gallery_page: None,
             ui_zoom: None,
             doc: None,
+            preview_excluded: Vec::new(),
             preview_base: Default::default(),
             preview_tex: None,
             preview_dirty: false,

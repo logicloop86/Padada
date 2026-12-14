@@ -140,3 +140,58 @@
         // baked 大于标注数也不能越界。
         assert!(overlay_annotations(&doc, 99, &[]).is_empty());
     }
+
+    #[test]
+    fn spotlight_drafts_and_moves_share_one_mask_even_with_mosaic() {
+        use padada_core::{export, Doc, Pt, Tool};
+        let ctx = egui::Context::default();
+        let mut app = crate::app::App::new(&ctx, None, None, None);
+        let white = image::Rgba([255; 4]);
+        app.doc = Some(Doc::new(image::RgbaImage::from_pixel(160, 80, white)));
+        let add = |doc: &mut Doc, tool, x| {
+            doc.create(
+                tool,
+                vec![Pt::new(x, 10.), Pt::new(x + 30., 40.)],
+                [255; 4],
+                2.,
+                12.,
+            ).unwrap()
+        };
+        let first = add(app.doc.as_mut().unwrap(), Tool::Spotlight, 10.);
+        app.rebuild_preview(&ctx);
+        assert_eq!(app.baked, 0);
+        let dim = *export::render(app.doc.as_ref().unwrap()).get_pixel(0, 0);
+        assert_ne!(dim, white);
+        let second = add(app.doc.as_mut().unwrap(), Tool::Spotlight, 50.);
+        app.active_id = Some(second);
+        app.rebuild_preview(&ctx);
+        assert_eq!(app.baked, 0);
+        app.active_id = None;
+        add(app.doc.as_mut().unwrap(), Tool::Mosaic, 125.);
+        app.rebuild_preview(&ctx);
+        assert_eq!(app.baked, 3);
+        let third = add(app.doc.as_mut().unwrap(), Tool::Spotlight, 90.);
+        for moving in [false, true] {
+            if moving {
+                app.live_annotations.push(first);
+                app.doc.as_mut().unwrap().get_mut(first).unwrap().move_by(0., 5.);
+            } else {
+                app.active_id = Some(third);
+            }
+            app.rebuild_preview(&ctx);
+            let doc = app.doc.as_ref().unwrap();
+            let overlay = overlay_annotations(doc, app.baked, &app.preview_excluded);
+            assert_eq!(overlay.iter().map(|a| a.id).collect::<Vec<_>>(), [first, second, third]);
+            let base = export::render_excluding(doc, &app.preview_excluded);
+            assert_eq!(*base.get_pixel(0, 0), white);
+            app.live_annotations.clear();
+            app.active_id = None;
+            app.rebuild_preview(&ctx);
+            assert!(app.preview_excluded.is_empty());
+            let result = export::render(app.doc.as_ref().unwrap());
+            assert_eq!(*result.get_pixel(0, 0), dim);
+            for x in [25, 65, 105] {
+                assert_eq!(*result.get_pixel(x, 25), white);
+            }
+        }
+    }

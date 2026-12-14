@@ -323,7 +323,7 @@ impl App {
         let pending: Vec<&Annotation> = self
             .doc
             .as_ref()
-            .map(|d| overlay_annotations(d, self.baked, &self.live_annotations))
+            .map(|d| overlay_annotations(d, self.baked, &self.preview_excluded))
             .unwrap_or_default();
         let wm_effective = self.effective_watermark();
         let watermark = if wm_effective.enabled {

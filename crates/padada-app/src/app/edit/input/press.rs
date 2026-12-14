@@ -358,6 +358,10 @@ impl App {
                                         a.zoom = self.magnifier_zoom;
                                     }
                                 }
+                                if tool == Tool::Spotlight && id.is_some() && self.baked > 0 {
+                                    // Remove any previously baked mask before drawing the new hole.
+                                    *dirty = true;
+                                }
                                 self.active_id = id;
                             }
                         }
