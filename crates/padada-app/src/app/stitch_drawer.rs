@@ -137,7 +137,7 @@ impl App {
                             .unwrap_or(false);
                         let mut is_checked = checked;
                         ui.horizontal(|ui| {
-                            let resp = ui.checkbox(&mut is_checked, "");
+                            let resp = widgets::checkbox(ui, &mut is_checked);
                             if let Some(tex) = tex {
                                 ui.image((
                                     tex.id(),
