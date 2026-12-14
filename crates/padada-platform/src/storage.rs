@@ -726,8 +726,12 @@ mod tests {
         write(&current.join("history/a.png"), "png");
 
         let result = migrate_data_dir(&default, &current, &target).expect("迁移成功");
-        // 返回的是去掉 `\\?\` 前缀的人可读绝对路径；与目标原路径一致。
-        assert_eq!(result, target);
+        // 返回的是去掉 `\\?\` 前缀的人可读绝对路径；macOS 的 /var 会被
+        // canonicalize 成 /private/var，比较规范化后的实际目录。
+        assert_eq!(
+            result.canonicalize().unwrap(),
+            target.canonicalize().unwrap()
+        );
         assert_eq!(
             std::fs::read_to_string(target.join("settings.json")).unwrap(),
             r#"{"lang":"En"}"#
