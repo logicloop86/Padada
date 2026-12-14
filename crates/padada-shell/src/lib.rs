@@ -328,6 +328,11 @@ struct Shell<A> {
     /// 120ms 后前台窗口已稳定，第二次通常能成功。
     #[cfg(windows)]
     focus_retry: Option<(Arc<Window>, Instant)>,
+    /// 最近一次交给 egui-winit 的根窗口焦点状态。
+    /// winit 在「窗口已前台但缺键盘焦点」再被 `SetFocus` 时可能不发 `Focused(true)`，
+    /// 用它和 Win32 实测状态对账，避免文字标注输入层永远拿不到焦点。
+    #[cfg(windows)]
+    root_focus_reported: bool,
     pending_close: bool,
     /// 当前已应用的根窗口隐藏样式（`WS_EX_TOOLWINDOW` + 任务栏按钮）。
     ///
@@ -455,6 +460,7 @@ fn raise_to_foreground(window: &Window) {
         fn AttachThreadInput(from: u32, to: u32, attach: i32) -> i32;
         fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
         fn BringWindowToTop(hwnd: *mut c_void) -> i32;
+        fn SetFocus(hwnd: *mut c_void) -> *mut c_void;
     }
 
     const GWL_EXSTYLE: i32 = -20;
@@ -491,11 +497,59 @@ fn raise_to_foreground(window: &Window) {
             fg_thread != 0 && fg_thread != ours && AttachThreadInput(fg_thread, ours, 1) != 0;
         SetForegroundWindow(hwnd);
         BringWindowToTop(hwnd);
+        // 只把窗口抬成前台不够：窗口可能已经处于「前台激活但焦点不在它」的
+        // 状态，`SetForegroundWindow` 变成 no-op，winit 收不到 `WM_SETFOCUS`，
+        // 也就不会发 `WindowEvent::Focused(true)`。egui-winit 的 `focused` 一直
+        // 是 false 时，文字标注输入层每帧都会重新 request_focus 并打断输入法。
+        SetFocus(hwnd);
         if attached {
             AttachThreadInput(fg_thread, ours, 0);
         }
     }
     window.focus_window();
+}
+
+/// 根窗口在 Win32 视角下的（是否前台窗口，是否有键盘焦点）。
+#[cfg(windows)]
+fn win32_window_focus_state(window: &Window) -> (bool, bool) {
+    use std::ffi::c_void;
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> *mut c_void;
+        fn GetFocus() -> *mut c_void;
+    }
+
+    let Ok(handle) = window.window_handle() else {
+        return (false, false);
+    };
+    let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+        return (false, false);
+    };
+    let hwnd = raw.hwnd.get() as *mut c_void;
+    unsafe {
+        let foreground = GetForegroundWindow() == hwnd;
+        let focused = foreground && GetFocus() == hwnd;
+        (foreground, focused)
+    }
+}
+
+/// 根据 Win32 实测焦点，算出是否需要给 egui-winit 补发 `Focused`。
+///
+/// 只在「确定已拿到前台+键盘焦点而 egui 还是失焦」或「确定已不在前台而 egui
+/// 还认为聚焦」时补发；仍在前台、只是焦点暂时不在本窗口（如输入法候选窗切换）
+/// 时不误报失焦。
+#[cfg(any(windows, test))]
+fn focus_sync_target(reported: bool, foreground: bool, focused: bool) -> Option<bool> {
+    let want = foreground && focused;
+    if want == reported {
+        None
+    } else if !want && foreground {
+        None
+    } else {
+        Some(want)
+    }
 }
 
 #[cfg(windows)]
@@ -530,6 +584,8 @@ impl<A: App> Shell<A> {
             pending_raise: None,
             #[cfg(windows)]
             focus_retry: None,
+            #[cfg(windows)]
+            root_focus_reported: false,
             pending_close: false,
             #[cfg(windows)]
             root_hidden_applied: None,
@@ -931,6 +987,9 @@ impl<A: App> Shell<A> {
                             // 第一次常被 Windows 的前台锁拒绝；DWM 稳定后再补一次。
                             self.focus_retry =
                                 Some((window.clone(), Instant::now() + Duration::from_millis(120)));
+                            if id == ViewportId::ROOT {
+                                self.sync_root_focus();
+                            }
                         }
                     }
                     #[cfg(not(windows))]
@@ -946,6 +1005,44 @@ impl<A: App> Shell<A> {
                 )),
                 _ => {}
             }
+        }
+    }
+
+    /// 用 Win32 实测的前台/焦点状态校正 egui-winit 的焦点标志。
+    ///
+    /// 从别的应用用全局热键唤起框选/编辑时，窗口经过显示、移动、抬前台几步；
+    /// winit 的 `is_active` 与 `is_focused` 可能只回来一边，收不到 `WM_SETFOCUS`/
+    /// `WM_NCACTIVATE` 的净变化，于是不发 `WindowEvent::Focused(true)`。
+    /// egui 端 `RawInput.focused` 停留在 false 会让文字标注输入层每帧
+    /// `request_focus()` → `interrupt_ime()`，中文完全无法上屏。
+    #[cfg(windows)]
+    fn sync_root_focus(&mut self) {
+        let Some(window) = self
+            .root
+            .as_ref()
+            .map(|r| r.surface.window.clone())
+        else {
+            return;
+        };
+        let (foreground, focused) = win32_window_focus_state(&window);
+        let Some(want) =
+            focus_sync_target(self.root_focus_reported, foreground, focused)
+        else {
+            return;
+        };
+        self.root_focus_reported = want;
+        let mut repaint = false;
+        if let Some(root) = self.root.as_mut() {
+            let resp = root
+                .state
+                .on_window_event(&root.surface.window, &WindowEvent::Focused(want));
+            repaint = resp.repaint;
+        }
+        if want {
+            self.app.on_activate(&self.ctx);
+        }
+        if repaint {
+            self.request_redraw(&window);
         }
     }
 
@@ -966,6 +1063,7 @@ impl<A: App> Shell<A> {
             self.pending_raise = None;
             raise_to_foreground(&window);
             self.focus_retry = Some((window, Instant::now() + Duration::from_millis(120)));
+            self.sync_root_focus();
         } else {
             self.pending_raise = Some((window.clone(), tries.saturating_add(1)));
             window.request_redraw();
@@ -978,6 +1076,8 @@ impl<A: App> Shell<A> {
     fn render_root(&mut self) {
         #[cfg(windows)]
         self.flush_pending_raise();
+        #[cfg(windows)]
+        self.sync_root_focus();
         let ctx = self.ctx.clone();
         let Some(root) = self.root.as_mut() else {
             return;
@@ -1188,6 +1288,10 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             if let WindowEvent::Focused(true) = &event {
                 self.app.on_activate(&self.ctx);
             }
+            #[cfg(windows)]
+            if let WindowEvent::Focused(f) = &event {
+                self.root_focus_reported = *f;
+            }
             if let Some(root) = self.root.as_mut() {
                 let resp = root.state.on_window_event(&window, &event);
                 if resp.repaint {
@@ -1286,6 +1390,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             if at <= Instant::now() {
                 self.focus_retry = None;
                 raise_to_foreground(&window);
+                self.sync_root_focus();
             } else {
                 // 复用下一帧的等待时机：到点再抬一次，不额外起线程。
                 self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
@@ -1307,7 +1412,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
 
 #[cfg(test)]
 mod redraw_tests {
-    use super::{needs_cpu_repaint, redraw_interval};
+    use super::{focus_sync_target, needs_cpu_repaint, redraw_interval};
 
     #[test]
     fn cpu_repaint_only_on_gpu_to_cpu_transition() {
@@ -1321,5 +1426,19 @@ mod redraw_tests {
     fn cpu_path_keeps_8ms_and_gpu_uses_60fps() {
         assert_eq!(redraw_interval(false), std::time::Duration::from_millis(8));
         assert_eq!(redraw_interval(true), std::time::Duration::from_micros(16_667));
+    }
+
+    #[test]
+    fn focus_sync_only_fills_missing_or_stale_state() {
+        // 程序化唤起后 Win32 已前台且聚焦，但 egui 还是失焦 → 补发 true。
+        assert_eq!(focus_sync_target(false, true, true), Some(true));
+        // 失焦状态下窗口不在前台 → 保持失焦，不补事件。
+        assert_eq!(focus_sync_target(false, false, false), None);
+        // 仍在前台、只是键盘焦点短暂不在（如输入法候选窗）→ 不误报失焦。
+        assert_eq!(focus_sync_target(true, true, false), None);
+        // 已不在前台 → 补发 false，避免 egui 一直以为前台。
+        assert_eq!(focus_sync_target(true, false, false), Some(false));
+        // 状态一致 → 不重复发事件。
+        assert_eq!(focus_sync_target(true, true, true), None);
     }
 }

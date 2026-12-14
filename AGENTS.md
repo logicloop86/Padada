@@ -1290,3 +1290,10 @@ Area 尺寸，`TextEdit` 的 `desired_width` 会被它压窄；中文组词时�
 IME 候选窗逐键下跳，观感就是"一直闪"。输入层须先 `ui.set_width(max_w)`（换行只由
 屏幕右边界决定），可见字框另按文本实际宽度画并用它作为点击区；回归测试
 `area_keeps_ime_composition_on_one_line` 钉住单行。
+**2026-12-14 补充（程序化唤起后的焦点事件丢失）**：从其它应用前台按热键唤起框选时，
+窗口经过显示/移动/抬前台，winit 的 `is_active`/`is_focused` 可能只恢复一半，不触发
+`WindowEvent::Focused(true)`；egui-winit 的 `RawInput.focused` 保持 false 会让文字标注
+输入层每帧 `request_focus()`（进而 `interrupt_ime()`），中文完全打不出来，且只在
+"从别的应用唤起"时复现。`raise_to_foreground` 须在 `AttachThreadInput` 区间内补
+`SetFocus(hwnd)`；`Shell::sync_root_focus` 再用 Win32 `GetForegroundWindow/GetFocus`
+与已上报状态对账、必要时补发 `Focused`（前台仍在但焦点短暂不在本窗口时不误报失焦）。
