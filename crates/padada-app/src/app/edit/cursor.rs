@@ -32,7 +32,9 @@ fn resize(handle: usize) -> Icon {
 /// 拖拽进行中的光标：移动类用 Move，缩放类按手柄给方向。
 pub(super) fn active(drag: &Drag) -> Option<Icon> {
     match drag {
-        Drag::MovingSelection { .. } | Drag::MovingAnnotations { .. } => Some(Icon::Move),
+        Drag::MovingSelection { .. } | Drag::MovingAnnotations { .. }
+        | Drag::PendingSelectionDrag { .. } | Drag::MagnifierSource { .. } => Some(Icon::Move),
+        Drag::ResizingLineEndpoint { .. } | Drag::BendingArrow { .. } => Some(Icon::Crosshair),
         Drag::ResizingSelection { handle, .. }
         | Drag::ResizingFrame { handle, .. }
         | Drag::ResizingShape { handle, .. }
@@ -41,6 +43,24 @@ pub(super) fn active(drag: &Drag) -> Option<Icon> {
         | Drag::ResizingGroup { handle, .. } => Some(resize(*handle)),
         _ => None,
     }
+}
+
+/// 以输入处理后的状态为准，按下当帧就反馈，释放当帧移除光环。
+pub(super) fn show_annotation_drag(ctx: &Context, drag: &Drag) {
+    if drag.is_capture_adjustment() || matches!(drag, Drag::ResizingFrame { .. }) || !ctx.input(|i| i.pointer.primary_down()) {
+        return;
+    }
+    if let (Some(icon), Some(p)) = (active(drag), ctx.pointer_hover_pos()) {
+        ctx.set_cursor_icon(icon);
+        editor::paint_drag_indicator(&ctx.debug_painter(), p);
+    }
+}
+
+pub(super) fn line_endpoint(a: &padada_core::Annotation, map: &ImageMap, p: Pos2) -> Option<usize> {
+    if !matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
+        return None;
+    }
+    a.points.iter().take(2).position(|pt| map.to_screen(*pt).distance(p) <= 8.0)
 }
 
 /// 指针是否落在绿框**边沿**（不含内区）以及边沿上对应哪种光标。
@@ -93,6 +113,12 @@ impl App {
             if let Some(doc) = self.doc.as_ref() {
                 let ip = map.to_image(p);
                 let group = self.multi.len() > 1;
+                if !group && self.selected.and_then(|id| doc.get(id))
+                    .is_some_and(|a| line_endpoint(a, &map, p).is_some() || self.bend_start(&map, p).is_some())
+                {
+                    ctx.set_cursor_icon(Icon::PointingHand);
+                    return false;
+                }
                 let bounds = if group {
                     self.multi_bounds(doc)
                 } else {
@@ -128,7 +154,8 @@ impl App {
                             .is_some_and(|b| b.expand(4.0 / map.scale.max(0.001)).contains(ip))
                             || doc.hit_test(ip, 4.0 / map.scale).is_some())
                 {
-                    ctx.set_cursor_icon(Icon::Move);
+                    // Windows 将 Grab / Grabbing / Move 都映射为同一个四向箭头。
+                    ctx.set_cursor_icon(Icon::PointingHand);
                     return false;
                 }
             }
