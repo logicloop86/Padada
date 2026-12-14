@@ -179,6 +179,7 @@ impl super::App {
         self.crop_draft = None;
         self.crop_anchor = None;
         self.text_editor = None;
+        self.delete_menu = None;
         self.eyedropper = false;
         self.hide_at = None;
         // 缩略图纹理只在设置/历史可见时有意义，收起窗口就释放（30MB 级）。

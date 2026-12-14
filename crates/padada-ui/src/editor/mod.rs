@@ -12,6 +12,7 @@ use egui::{Color32, Rect as ERect, Vec2};
 mod annotation;
 mod input;
 mod bars;
+mod delete_menu;
 mod view;
 
 pub use annotation::{
@@ -19,6 +20,7 @@ pub use annotation::{
     paint_spotlights,
     rotation_handle_geometry, selection_handles, tool_name, CanvasTexture,
 };
+pub use delete_menu::{delete_menu, DeleteMenuAction};
 pub use input::annotation_input;
 pub use view::{show, toolbar_action};
 

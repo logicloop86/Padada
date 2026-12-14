@@ -225,6 +225,8 @@ pub struct App {
     pub(crate) crop_anchor: Option<Pt>,
     /// 当前选中的表情（表情工具单击画布时放置）。
     pub(crate) emoji: String,
+    /// 右键删除菜单的锚点（屏幕点）；None = 菜单没开。
+    pub(crate) delete_menu: Option<egui::Pos2>,
     pub(crate) eyedropper: bool,
     /// 编辑器里的展开调色盘是否打开。
     pub(crate) color_panel: bool,
@@ -639,6 +641,7 @@ impl App {
             crop_draft: None,
             crop_anchor: None,
             emoji: "😀".to_string(),
+            delete_menu: None,
             eyedropper: false,
             // 默认收起：点四色格子再展开 40 色面板；默认色仍是第一种（红）。
             color_panel: false,
