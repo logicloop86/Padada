@@ -116,7 +116,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         );
     }
 
-    let to_screen = |p: Pt| pos2(image_rect.min.x + p.x * spx, image_rect.min.y + p.y * spx);
+    let map = crate::map::ImageMap::new(image_rect.min, spx);
+    let to_screen = |p: Pt| map.to_screen(p);
 
     // ---------- 草稿标注 ----------
     // 放大镜的实时镜片采样这张画布纹理；其余标注忽略它。
@@ -162,6 +163,22 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             spx,
             view.image_size,
         );
+    }
+
+    // ---------- 对齐参考线 ----------
+    // `distance` 是图片像素；乘 `spx` 折成逻辑点后再比阈值，
+    // 这样缩放画布不会改变"贴到多近才显示"。
+    if let Some(guides) = &view.guides {
+        use crate::layout::editor::{GUIDE_DISTANCE, GUIDE_WIDTH};
+        for line in guides
+            .iter()
+            .filter(|line| line.distance * spx <= GUIDE_DISTANCE)
+        {
+            annotation_painter.line_segment(
+                line.ends.map(to_screen),
+                Stroke::new(GUIDE_WIDTH, theme::accent()),
+            );
+        }
     }
 
     // ---------- 裁剪框 ----------

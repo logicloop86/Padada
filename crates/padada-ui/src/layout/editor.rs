@@ -46,3 +46,22 @@ pub const BAR_GAP: f32 = 6.0;
 pub const PAN_VISIBLE_EDGE: f32 = 40.0;
 /// 选区手柄与绿框边沿的命中半径（逻辑点）。手柄圆半径 4，再留一圈才点得中。
 pub const SELECTION_HIT: f32 = 7.0;
+
+/// 拖动标注时显示对齐参考线的距离阈值（逻辑点）。
+///
+/// 用屏幕逻辑点而不是图片像素：缩放画布不改变"贴到多近才显示"的手感。
+/// 视图层按 `图片距离 × 缩放比例` 与它比较。
+pub const GUIDE_DISTANCE: f32 = 3.0;
+/// 对齐参考线宽度（逻辑点）。
+pub const GUIDE_WIDTH: f32 = 1.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 参考线必须比手柄命中区更细、更"敏感"，三者顺序不能反。
+    #[test]
+    fn guides_are_finer_than_the_handle_hit_zone() {
+        assert!(GUIDE_WIDTH > 0.0 && GUIDE_WIDTH < GUIDE_DISTANCE && GUIDE_DISTANCE < SELECTION_HIT);
+    }
+}
