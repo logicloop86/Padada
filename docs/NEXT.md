@@ -2,10 +2,20 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
+## 2026-12-14 全软件固定深色（fix/dark-only）
+
+- `ThemePref` 默认且唯一 `Dark`；旧配置 `Light` / `System` 在 `Settings::clamp`
+  调 `migrate_theme` 归一，幂等并保留其它设置。
+- 删除 `Palette::light`、`theme::is_dark`、`SettingsAction::Theme` 与各控件浅色分支；
+  「通用」页外观主题只显示不可切换的「深色」。
+- `tools/ui_check.py` 移除 `--skin light`，固定 `--skin=dark`；浅色入口由
+  `theme::tests::light_skin_is_not_available` 守卫。
+
 ## 2026-12-12 ui_check 跨平台化（chore/ui-check-cross，R3/R7 收尾）
 
 - 拆层：`tools/ui_check.py` 只保留锚点比对；平台动作进 `tools/ui_check_platform.py`，
-  静态规则进 `tools/ui_check_static.py`。CLI（`--skin` / `--keep`）与 PASS/FAIL 输出保持不变。
+  静态规则进 `tools/ui_check_static.py`。CLI（`--keep`；2026-12-14 起移除 `--skin`）
+  与 PASS/FAIL 输出保持不变。
 - 平台后端：
   - macOS：Quartz 找窗口、`screencapture -l` 截窗口、`pkill` 结束（原实现原样搬入）。
   - Windows：user32 `EnumWindows` / `GetWindowRect` 找窗口、Pillow `ImageGrab` 截屏、

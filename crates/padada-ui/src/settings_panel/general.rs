@@ -4,6 +4,7 @@ use padada_core::i18n::tr;
 use padada_core::Lang;
 use egui::Ui;
 
+use crate::theme;
 use crate::widgets;
 
 use super::{SettingsAction, SettingsView};
@@ -16,30 +17,27 @@ pub(super) fn general(ui: &mut Ui, view: &mut SettingsView, actions: &mut Vec<Se
     let lang = view.settings.lang;
 
     widgets::card(ui, |ui| {
-        // 外观主题（Q7）：跟随系统 / 浅色 / 深色，实时热切换。
-        let pref = view.settings.theme;
-        let mut picked_pref = None;
+        // 外观主题：全软件固定深色，不再提供浅色 / 跟随系统入口。
+        // 保留这一行是为了让用户知道当前主题，且不改变页面节奏。
         widgets::row_widget(
             ui,
             tr(lang, "外观主题", "Appearance"),
             228.0,
             |ui| {
-                let items = [
-                    (padada_core::ThemePref::Dark, tr(lang, "深色", "Dark")),
-                    (padada_core::ThemePref::Light, tr(lang, "浅色", "Light")),
-                    (padada_core::ThemePref::System, tr(lang, "跟随系统", "System")),
-                ];
-                let labels: Vec<&str> = items.iter().map(|(_, l)| *l).collect();
-                let selected = items.iter().position(|(t, _)| *t == pref).unwrap_or(0);
-                if let Some(idx) = widgets::segmented(ui, "theme-seg", &labels, selected) {
-                    picked_pref = Some(items[idx].0);
-                }
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(228.0, widgets::CONTROL_H),
+                    egui::Sense::hover(),
+                );
+                widgets::text_ink_right(
+                    ui.painter(),
+                    rect,
+                    tr(lang, "深色", "Dark"),
+                    theme::text_sub(),
+                    theme::text_secondary(),
+                    f32::INFINITY,
+                );
             },
         );
-        if let Some(theme) = picked_pref {
-            view.settings.theme = theme;
-            actions.push(SettingsAction::Theme(theme));
-        }
 
         widgets::sep(ui);
         // 语言

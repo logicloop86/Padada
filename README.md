@@ -69,8 +69,8 @@
 <table>
 <tr>
   <td align="center">
-    <img src="docs/readme/themes.png" alt="padada settings window in the light theme (left) and the dark theme (right)" /><br/>
-    <sub><b>Light & dark</b><br/>Follows the system theme, or pick one in Settings → General.</sub>
+    <img src="docs/readme/settings-dark.png" alt="padada dark settings window with the CapCap reskin" /><br/>
+    <sub><b>Dark, by design</b><br/>Every page, editor and overlay uses one dark token set — no light/system switch.</sub>
   </td>
 </tr>
 <tr>

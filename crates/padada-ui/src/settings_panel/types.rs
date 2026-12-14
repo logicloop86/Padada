@@ -195,8 +195,6 @@ pub enum SettingsAction {
     ResetSaveDir,
     OpenSaveDir,
     Lang(Lang),
-    /// 外观主题（跟随系统 / 浅色 / 深色），立即应用并持久化。
-    Theme(padada_core::ThemePref),
     AutoStart(bool),
     ShowMenuBarIcon(bool),
     /// 「复制成功后显示提示」。关掉后不再弹剪贴板成功提示，错误提示仍走 `toast`。

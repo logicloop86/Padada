@@ -199,7 +199,7 @@ pub fn sel_hint() -> Color32 {
     capture_tint()
 }
 /// 滚动条轨道：规范没有单独 Token，按内容面混入 6% 前景色派生，
-/// 深浅两套都只比内容面亮/暗一档，不会像 `bg_input` 那样在浅色下变成白条。
+/// 只比内容面亮一档，不会像 `bg_input` 那样突兀。
 pub fn scroll_track() -> Color32 {
     super::mix(bg_content(), text_primary(), 0.06)
 }

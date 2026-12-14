@@ -591,26 +591,6 @@ impl App {
                     self.sync_tray();
                     self.persist_settings();
                 }
-                SettingsAction::Theme(pref) => {
-                    let spec = match pref {
-                        padada_core::ThemePref::Light => "light",
-                        padada_core::ThemePref::Dark => "dark",
-                        padada_core::ThemePref::System => {
-                            if padada_platform::system_theme_dark().unwrap_or(true) {
-                                "dark"
-                            } else {
-                                "light"
-                            }
-                        }
-                    };
-                    if let Err(e) = theme::apply_skin(spec) {
-                        self.toast(format!("{e}"));
-                    } else {
-                        theme::apply_style(&ctx);
-                        self.persist_settings();
-                    }
-                    ctx.request_repaint();
-                }
                 SettingsAction::ShortcutRecord(action) => {
                     // 开始录制前丢掉旧的钩子双击缓存，避免录到一个陈旧按键。
                     self.pending_mod_tap = None;

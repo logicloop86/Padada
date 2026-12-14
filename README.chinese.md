@@ -69,8 +69,8 @@
 <table>
 <tr>
   <td align="center">
-    <img src="docs/readme/themes.png" alt="拍嗒设置窗口：左为浅色主题，右为深色主题" /><br/>
-    <sub><b>浅色与深色</b><br/>默认跟随系统外观，也可以在「设置 → 通用」里固定。</sub>
+    <img src="docs/readme/settings-dark.png" alt="拍嗒深色设置窗口（CapCap 轻量换肤）" /><br/>
+    <sub><b>固定深色</b><br/>所有页面、编辑器与浮层共用一套深色 token，不再提供浅色/跟随系统切换。</sub>
   </td>
 </tr>
 <tr>
