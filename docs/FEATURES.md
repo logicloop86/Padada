@@ -589,3 +589,25 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
 - 已知限制：多显示器不同 DPI 时，副屏桌面图标按目标屏 `scale` 折算，位置可能
   有偏差；主屏与同 DPI 多屏正常。桌面图标读取依赖 Explorer 的辅助功能接口，
   被系统策略拒绝时回退手动框选。
+
+## 2026-12-14 画笔/荧光笔跨轴镜像翻转（fix/brush-flip-port）
+
+- 问题（issue-003）：画笔/荧光笔框角缩放走 `resize_by_handle` 的正宽高矩形，
+  把左上角手柄拖过右下锚点时只能"缩到 0 再在锚点另一侧正着放大"，**镜像信息丢失**、
+  笔迹翻不过去；单笔与多选一致。
+- 修法：新增公共实现 `padada-core::geometry::resize_stroke`——以对角为锚点，
+  用 `copysign` 把"指针相对锚点的方向"还原成**带符号比例**，逐点映射；
+  指针越过锚点即负比例 ⇒ 整条笔迹镜像，锚点一端钉住。`Drag::ResizingStroke`
+  与 `Drag::ResizingGroup` 里的笔迹分支统一走它；旋转过的笔迹先用
+  `point_rotator()` 转到画布坐标再缩放，缩放后 `rotation` 归零（旋转已烘进点集）。
+  已登记进 AGENTS 铁律二「已登记公共实现」表。
+- 验收：`stroke_resize_keeps_anchor_and_reverses_when_crossed`（四角 × 正负比例，
+  锚点不动、其余点镜像、退化返回 `None`）、`stroke_resize_scales_linearly_without_flip`、
+  集成测试 `dragging_stroke_handle_across_anchor_flips_points`（模拟拖左上角越过右下，
+  锚点侧点留在原处、最左点跨到锚点右侧）。`cargo check/test --workspace --locked`
+  全绿；`ui_check_static` 全绿。
+- **验收缺口（2026-12-14）**：`tools/ui_check.py` 的 GUI 深/浅截图本轮**未跑**——
+  机器上有一个不属于本 worktree 的提权 `padada.exe`（PID 13156，父进程已退出）
+  持有单实例锁，`prepare()` 按规则拒绝（不动用户/他实例进程）。本改动只动
+  `core::geometry` 与 `app::edit`，不触及设置页布局，深/浅截图作为遗留项，待该实例
+  释放后补跑：`python tools/ui_check.py` 与 `python tools/ui_check.py --skin light`。

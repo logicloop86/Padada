@@ -1,10 +1,27 @@
 //! 多选、微调、图片插入与拖拽起点（旋转 / 手柄 / 文字缩放）。
 
-use padada_core::{AnnotationKind, Pt, Rect, Tool};
+use padada_core::{Annotation, AnnotationKind, Pt, Rect, Tool};
 use padada_ui::editor;
 use padada_ui::map::ImageMap;
 
 use crate::app::{App, Drag};
+
+/// 画笔/荧光笔是"点集"类标注：缩放要映射每个点，不能只改包围盒。
+pub(super) fn is_stroke(a: &Annotation) -> bool {
+    matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter)
+}
+
+/// 取用于缩放的按下时点集。
+///
+/// 旋转过的笔迹先把点转到画布坐标：镜像轴始终与屏幕一致，缩放后再把
+/// `rotation` 归零（旋转已经烘进点集）。其余标注的点集本来就是画布坐标。
+pub(super) fn resize_points(a: &Annotation) -> Vec<Pt> {
+    if is_stroke(a) {
+        a.points.iter().copied().map(a.point_rotator()).collect()
+    } else {
+        a.points.clone()
+    }
+}
 
 impl App {
     /// 微调选中的标注。每次按键记一步撤销，长按连发也能逐步回退。
@@ -173,7 +190,9 @@ impl App {
         let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
         for id in &self.multi {
             if let Some(a) = doc.get(*id) {
-                for p in &a.points {
+                // 与 `ResizingGroup` 映射用的点集同源：旋转笔迹取画布坐标，
+                // 否则包围盒与点集不在一个坐标系，缩放会漂。
+                for p in resize_points(a) {
                     min.x = min.x.min(p.x);
                     min.y = min.y.min(p.y);
                     max.x = max.x.max(p.x);
@@ -195,7 +214,7 @@ impl App {
             .iter()
             .filter_map(|id| {
                 doc.get(*id)
-                    .map(|a| (*id, a.points.clone(), a.font_size))
+                    .map(|a| (*id, resize_points(a), a.font_size))
             })
             .collect();
         Some(([0, 2, 4, 6][idx], bounds, originals))
@@ -228,13 +247,13 @@ impl App {
     ) -> Option<(u64, usize, Rect, Vec<Pt>)> {
         let id = self.selected?;
         let a = self.doc.as_ref()?.get(id)?;
-        if !matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter) {
+        if !is_stroke(a) {
             return None;
         }
         let bounds = a.bounds();
         let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
         let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
-        Some((id, [0, 2, 4, 6][idx], bounds, a.points.clone()))
+        Some((id, [0, 2, 4, 6][idx], bounds, resize_points(a)))
     }
 
     pub(super) fn text_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, f32, Pt, f32)> {

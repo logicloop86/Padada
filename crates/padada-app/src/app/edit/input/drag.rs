@@ -5,7 +5,7 @@ use padada_core::{AnnotationKind, Pt, Rect};
 use padada_ui::map::ImageMap;
 use egui::Context;
 
-use super::super::selection::select_for_drag;
+use super::super::selection::{is_stroke, select_for_drag};
 use super::DragOutcome;
 use crate::app::{App, Drag};
 
@@ -146,6 +146,17 @@ impl App {
                                 let sy = new.h / original.h.max(0.001);
                                 for (id, pts, font) in &originals {
                                     if let Some(a) = doc.get_mut(*id) {
+                                        // 笔迹按点集缩放：矩形算式 `new.x + (p - original.x) * sx`
+                                        // 用的是正宽高，跨轴会丢镜像。走 resize_stroke 保留翻转。
+                                        if is_stroke(a) {
+                                            if let Some(next) = padada_core::geometry::resize_stroke(
+                                                original, handle, ip, bounds, pts,
+                                            ) {
+                                                a.points = next;
+                                                a.rotation = 0.0;
+                                            }
+                                            continue;
+                                        }
                                         a.points = pts
                                             .iter()
                                             .map(|p| {
@@ -200,22 +211,14 @@ impl App {
                             points,
                         } => {
                             let bounds = doc.bounds();
-                            if let Some(new) =
-                                padada_core::geometry::resize_by_handle(original, handle, ip, bounds, None)
-                            {
+                            // 线宽不跟着缩放：与矩形/椭圆的手柄行为一致，只改点集几何。
+                            // 用 resize_stroke 而不是 resize_by_handle：拖过对角后点集要镜像。
+                            if let Some(next) = padada_core::geometry::resize_stroke(
+                                original, handle, ip, bounds, &points,
+                            ) {
                                 if let Some(a) = doc.get_mut(id) {
-                                    // 线宽不跟着缩放：与矩形/椭圆的手柄行为一致，只改几何。
-                                    let sx = new.w / original.w.max(0.001);
-                                    let sy = new.h / original.h.max(0.001);
-                                    a.points = points
-                                        .iter()
-                                        .map(|p| {
-                                            Pt::new(
-                                                new.x + (p.x - original.x) * sx,
-                                                new.y + (p.y - original.y) * sy,
-                                            )
-                                        })
-                                        .collect();
+                                    a.points = next;
+                                    a.rotation = 0.0;
                                 }
                                 dirty = true;
                             }
@@ -262,7 +265,7 @@ impl App {
                         if let Some(a) = doc.get_mut(id) {
                             // 自由绘制只追加轨迹点；拖拽形状才把第 2 点拉到当前指针。
                             // （两者都做会让画笔轨迹每帧覆盖 points[1]，画出来来回折。）
-                            if matches!(a.kind, AnnotationKind::Pen | AnnotationKind::Highlighter) {
+                            if is_stroke(a) {
                                 a.points.push(ip);
                             } else if a.points.len() >= 2 {
                                 a.points[1] = ip;
