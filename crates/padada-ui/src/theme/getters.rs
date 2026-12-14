@@ -26,7 +26,7 @@ macro_rules! color_getters {
 }
 
 color_getters!(
-    bg_window, bg_titlebar, bg_sidebar, bg_content, bg_card, bg_card_hover, bg_input,
+    bg_window, bg_titlebar, bg_sidebar, bg_content, bg_card, bg_card_hover, bg_input, bg_select,
     bg_popover, bg_overlay_bar, bg_scrim, bg_subtle,
     nav_active_top, nav_active_bottom, nav_icon_chip, nav_icon_chip_active,
     border_window, border_panel, border_card, border_divider, border_input, border_popover,
@@ -133,7 +133,7 @@ pub fn nav_selected() -> Color32 {
     accent()
 }
 pub fn select_bg() -> Color32 {
-    control_bg()
+    bg_select()
 }
 pub fn ocr_field_bg() -> Color32 {
     bg_input()

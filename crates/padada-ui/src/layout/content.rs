@@ -39,15 +39,15 @@ pub const PANEL_TOP: f32 = SURFACE_TOP;
 pub const PANEL_BOTTOM: f32 = 0.0;
 
 /// 滚动条宽（12，轻量化后仍细）
-pub const SCROLLBAR_W: f32 = 8.0;
+pub const SCROLLBAR_W: f32 = 5.0;
 /// 滚动条右边缘距表面右边（留 6 的呼吸位）
 pub const SCROLLBAR_INSET: f32 = 5.0;
 /// 滚动条下沿相对视口底的上收
 pub const SCROLLBAR_BOTTOM: f32 = 0.0;
 /// 滚动条最小高度
-pub const SCROLLBAR_MIN_H: f32 = 20.0;
+pub const SCROLLBAR_MIN_H: f32 = 28.0;
 /// 滚动条圆角
-pub const SCROLLBAR_RADIUS: u8 = 4;
+pub const SCROLLBAR_RADIUS: u8 = 255;
 
 /// 旧内容左缩进（保留给旧测试）。
 pub const X: f32 = PAGE_PAD;

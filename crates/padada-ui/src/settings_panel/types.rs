@@ -372,6 +372,10 @@ pub struct SettingsView<'a> {
     pub update_check: bool,
     /// 当前墙上时钟 `HH:MM:SS`，由 app 层查平台注入（UI 不碰系统时间，铁律三）。
     pub clock: &'a str,
+    /// 仅调试：`--components` 打开组件总览页（不入业务、不出现在侧栏）。
+    pub gallery: bool,
+    /// 仅调试：组件总览分页（`--gallery-page=N`，None = 连续长页）。
+    pub gallery_page: Option<usize>,
     /// 窗口控制按钮（关闭）在标题栏左侧（macOS 红绿灯）；否则在右侧（Windows）。
     /// 由 app 层问平台注入，UI 不写平台判断（铁律五）。
     pub window_controls_left: bool,

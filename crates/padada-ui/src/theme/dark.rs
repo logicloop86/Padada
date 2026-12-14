@@ -22,8 +22,9 @@ impl Palette {
             // 单层表面：卡片与内容面同色，页面不再出现第二层底。
             bg_card: Color32::from_rgb(0x1D, 0x20, 0x26),
             bg_card_hover: Color32::from_rgb(0x23, 0x27, 0x30),
-            bg_input: Color32::from_rgb(0x24, 0x27, 0x2E),
-            bg_popover: Color32::from_rgb(0x21, 0x25, 0x2D),
+            bg_input: Color32::from_rgb(0x17, 0x1A, 0x20),
+            bg_select: Color32::from_rgb(0x23, 0x27, 0x30),
+            bg_popover: Color32::from_rgb(0x23, 0x27, 0x30),
             bg_overlay_bar: rgba(0x1E, 0x21, 0x28, 0xEB),
             bg_scrim: rgba(0x08, 0x0A, 0x0F, 0x7A),
             bg_subtle: Color32::from_rgb(0x23, 0x27, 0x30),
@@ -51,12 +52,12 @@ impl Palette {
             // D. 交互控件与强调色
             accent: Color32::from_rgb(0x34, 0x78, 0xF6),
             accent_hover: Color32::from_rgb(0x4B, 0x8C, 0xF5),
-            accent_active: Color32::from_rgb(0x2F, 0x6F, 0xE0),
+            accent_active: Color32::from_rgb(0x28, 0x66, 0xD8),
             accent_subtle: rgba(0x34, 0x78, 0xF6, 46),
             capture_accent: Color32::from_rgb(0x22, 0xC5, 0x5E),
             capture_tint: rgba(0x22, 0xC5, 0x5E, 41),
             control_bg: rgba(0xFF, 0xFF, 0xFF, 13),
-            control_hover: rgba(0xFF, 0xFF, 0xFF, 23),
+            control_hover: rgba(0xFF, 0xFF, 0xFF, 15),
             control_active: rgba(0xFF, 0xFF, 0xFF, 31),
             control_disabled: rgba(0xFF, 0xFF, 0xFF, 8),
             tile_hover: rgba(0xFF, 0xFF, 0xFF, 15),
@@ -64,8 +65,8 @@ impl Palette {
             toggle_off: Color32::from_rgb(0x36, 0x3B, 0x46),
             toggle_knob: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             slider_track: rgba(0xFF, 0xFF, 0xFF, 26),
-            scroll_thumb: rgba(0xFF, 0xFF, 0xFF, 51),
-            scroll_thumb_hover: rgba(0xFF, 0xFF, 0xFF, 89),
+            scroll_thumb: rgba(0xFF, 0xFF, 0xFF, 41),
+            scroll_thumb_hover: rgba(0xFF, 0xFF, 0xFF, 82),
 
             // E. 语义状态色
             success_fg: Color32::from_rgb(0x6E, 0xE7, 0xB7),

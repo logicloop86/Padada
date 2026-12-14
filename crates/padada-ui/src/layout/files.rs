@@ -34,7 +34,7 @@ pub const CHIP_RIGHT: f32 = 11.0;
 /// 正文列相对行左的偏移（真机行左 274 → 输入框左 333）
 pub const VALUE_DX: f32 = 60.0;
 /// 输入框内文字左内边距（真机框左 333 → 文字 ink 340）
-pub const FIELD_PAD_X: f32 = 7.0;
+pub const FIELD_PAD_X: f32 = 10.0;
 /// 预览文字左缩进（真机预览 ink 334，几乎贴着框左）
 pub const PREVIEW_DX: f32 = 1.0;
 /// 预设下拉宽（真机 454..692）

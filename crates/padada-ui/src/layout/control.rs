@@ -7,7 +7,7 @@
 pub const H: f32 = 32.0;
 /// 胶囊开关（CapCap 宽胶囊：44×26 轨道 + 22×18 宽滑块）
 pub const TOGGLE_W: f32 = 44.0;
-pub const TOGGLE_H: f32 = 26.0;
+pub const TOGGLE_H: f32 = 24.0;
 /// 弹出式选择的最小宽度
 pub const POPUP_MIN_W: f32 = 112.0;
 /// 控件圆角（按钮/输入/下拉 = 8）
@@ -62,3 +62,15 @@ mod tests {
         assert!(FORM_HEADER_H <= form_fields_end(1));
     }
 }
+
+/// 复选框 / 单选框的点击方块（18×18）。
+pub const CHECK: f32 = 18.0;
+/// 复选框圆角。
+pub const CHECK_RADIUS: u8 = 5;
+/// 快捷键键帽（标准 32；内联微键帽 22 由页面另传）。
+pub const KEYCAP_H: f32 = 32.0;
+pub const KEYCAP_RADIUS: u8 = 8;
+/// 标签页：行高 36、标签间距 16、底部 2px 蓝指示条。
+pub const TAB_H: f32 = 36.0;
+pub const TAB_GAP: f32 = 16.0;
+pub const TAB_INDICATOR_H: f32 = 2.0;

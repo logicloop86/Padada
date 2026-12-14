@@ -89,9 +89,10 @@ pub fn scrollbar_interact(
     Some(t * max_off)
 }
 
-fn visual_thumb(track: Rect, thumb: Rect, hot: bool) -> Rect {
+fn visual_thumb(_track: Rect, thumb: Rect, hot: bool) -> Rect {
     if hot {
-        let w = (track.width() + 2.0).min(12.0).max(thumb.width());
+        // 5px 静置 → 7px 悬停（以右沿为锚向左扩）。
+        let w = 7.0_f32.max(thumb.width());
         Rect::from_min_max(
             egui::pos2(thumb.max.x - w, thumb.min.y),
             egui::pos2(thumb.max.x, thumb.max.y),
@@ -159,11 +160,11 @@ mod tests {
 
     #[test]
     fn hover_thumb_never_shrinks() {
-        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(8.0, 400.0));
-        let thumb = Rect::from_min_size(pos2(0.0, 10.0), vec2(8.0, 80.0));
+        let track = Rect::from_min_size(pos2(0.0, 0.0), vec2(5.0, 400.0));
+        let thumb = Rect::from_min_size(pos2(0.0, 10.0), vec2(5.0, 80.0));
         let hot = visual_thumb(track, thumb, true);
-        assert_eq!(thumb.width(), 8.0);
-        assert!(hot.width() > thumb.width(), "hover 应加粗，不能缩成 6pt");
+        assert_eq!(thumb.width(), 5.0);
+        assert_eq!(hot.width(), 7.0, "hover 应为 7px");
         assert_eq!(hot.max.x, thumb.max.x, "以右沿为锚");
         assert_eq!(visual_thumb(track, thumb, false), thumb);
     }

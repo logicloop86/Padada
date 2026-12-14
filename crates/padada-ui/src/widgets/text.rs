@@ -89,3 +89,36 @@ pub fn text_ink_right(
     );
     p.galley(pos, galley, color);
 }
+
+/// 左对齐、**单行省略**、按墨迹垂直居中；返回是否被截断（供 tooltip 使用）。
+///
+/// 下拉触发器、菜单项与路径这类"不许折行、不许撑爆"的文字统一走这里。
+pub fn text_ink_left_ellipsis(
+    p: &Painter,
+    rect: Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    max_w: f32,
+) -> bool {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = max_w.max(1.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat {
+            font_id: font,
+            color,
+            ..Default::default()
+        },
+    );
+    let galley = p.ctx().fonts_mut(|f| f.layout_job(job));
+    let truncated = galley.elided;
+    let ink = galley.mesh_bounds;
+    let pos = egui::pos2(rect.min.x - ink.min.x, rect.center().y - ink.center().y);
+    p.galley(pos, galley, color);
+    truncated
+}

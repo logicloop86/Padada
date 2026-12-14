@@ -48,6 +48,43 @@ pub fn show(ui: &mut Ui, view: &mut SettingsView) -> Vec<SettingsAction> {
 
     titlebar(ui, full, lang, view, &mut actions);
 
+    // 仅调试：组件总览（`--components`）。隐藏侧栏，给控件留出整幅宽度。
+    if view.gallery {
+        let content = Rect::from_min_max(
+            pos2(0.0, SURFACE_TOP),
+            pos2(full.max.x, full.max.y),
+        );
+        ui.painter().rect_filled(content, cr(0), theme::bg_content());
+        let inner = content.shrink2(vec2(24.0, 16.0));
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::top_down(Align::LEFT)),
+        );
+        child.spacing_mut().item_spacing = vec2(0.0, 18.0);
+        let mut scroll = egui::ScrollArea::vertical()
+            .id_salt("padada-gallery")
+            .auto_shrink([false, false]);
+        if let Some(offset) = view.scroll_init.take() {
+            if std::env::var_os("PADADA_DEBUG_GALLERY").is_some() {
+                eprintln!("[gallery] init offset {offset}");
+            }
+            scroll = scroll.vertical_scroll_offset(offset);
+        }
+        let out = scroll.show(&mut child, |ui| {
+            crate::gallery::show(ui, lang, view.gallery_page);
+            ui.add_space(24.0);
+        });
+        if std::env::var_os("PADADA_DEBUG_GALLERY").is_some() {
+            eprintln!(
+                "[gallery] content={} view={}",
+                out.content_size.y,
+                out.inner_rect.height()
+            );
+        }
+        return actions;
+    }
+
     // Windows 下隐藏「权限」页（Q3，由平台能力位注入）。
     let permissions_visible = view.window_controls_left;
     if !permissions_visible && *view.tab == SettingsTab::Permission {

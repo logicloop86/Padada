@@ -145,7 +145,7 @@ fn auto_elevate_allowed(args: &[String], env_off: bool) -> bool {
     !args.iter().any(|arg| {
         matches!(
             arg.as_str(),
-            "--no-elevate" | "--elevated-restart" | "--tray" | "--bench" | "--capture" | "-c"
+            "--no-elevate" | "--elevated-restart" | "--tray" | "--bench" | "--capture" | "-c" | "--components"
         ) || arg.starts_with("--perf-report")
             || arg.starts_with("--perf-probe=")
             || arg.starts_with("--capture-rect=")
@@ -179,10 +179,36 @@ fn image_path_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<std::
     None
 }
 
+
+/// 仅调试：组件总览（`--components`）。
+fn gallery_mode() -> bool {
+    std::env::args().skip(1).any(|a| a == "--components")
+}
+
+/// 仅调试：组件总览分页（`--gallery-page=N`，0 起）。
+fn gallery_page_arg() -> Option<usize> {
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--gallery-page=") {
+            return v.parse::<usize>().ok();
+        }
+    }
+    None
+}
+
+/// 仅调试：覆盖 egui 缩放（`--ui-zoom=1.0` / `1.5`），用来出 100%/150% DPI 组件截图。
+fn ui_zoom_override() -> Option<f32> {
+    for arg in std::env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--ui-zoom=") {
+            return v.parse::<f32>().ok().filter(|z| *z > 0.1 && *z <= 4.0);
+        }
+    }
+    None
+}
 fn initial_mode() -> Option<app::Mode> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--settings" | "-s" => return Some(app::Mode::Settings),
+            "--components" => return Some(app::Mode::Settings),
             "--capture" | "-c" => return Some(app::Mode::Capture),
             // 开机自启：只驻留托盘，不弹窗口。
             "--tray" => return Some(app::Mode::Hidden),
@@ -403,6 +429,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
     let mut app = app::App::new(&ctx, initial, initial_tab, initial_scroll);
     app.set_dev_capture_rect(initial_capture_rect());
+    app.set_gallery(gallery_mode());
+    app.set_gallery_page(gallery_page_arg());
+    let ui_zoom = ui_zoom_override();
+    app.set_ui_zoom(ui_zoom);
+    if let Some(z) = ui_zoom {
+        // egui 缩放：ppp = 原生 scale × zoom。原生 200% 时 0.5→100%、0.75→150%。
+        ctx.set_zoom_factor(z);
+    }
     if let Some(path) = initial_image_path() {
         app.set_initial_image(path);
     }

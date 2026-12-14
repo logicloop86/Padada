@@ -3,8 +3,8 @@
 use egui::{Color32, CornerRadius, Stroke, TextStyle};
 
 use super::{
-    accent, accent_subtle, bg_content, bg_input, bg_window, border_panel, border_window,
-    control_active, control_bg, control_hover, font, is_dark, text_primary,
+    accent, accent_subtle, bg_input, bg_window, border_panel, control_active, control_bg,
+    control_hover, font, is_dark, text_primary,
 };
 
 pub fn cr(r: u8) -> CornerRadius {
@@ -40,7 +40,9 @@ pub fn apply_style(ctx: &egui::Context) {
             egui::Visuals::light()
         };
         visuals.panel_fill = bg_window();
-        visuals.window_fill = bg_content();
+        // 默认 egui 浮层（tooltip / 原生 Window）统一轻表面；tooltip 走 8 圆角。
+        visuals.window_fill = super::bg_popover();
+        visuals.window_stroke = stroke(super::border_popover());
         visuals.extreme_bg_color = bg_input();
         visuals.override_text_color = Some(text_primary());
         visuals.widgets.noninteractive.bg_stroke = stroke(border_panel());
@@ -51,8 +53,8 @@ pub fn apply_style(ctx: &egui::Context) {
         visuals.widgets.active.bg_fill = control_active();
         visuals.selection.bg_fill = accent_subtle();
         visuals.selection.stroke = Stroke::new(1.0, accent());
-        visuals.window_corner_radius = cr(14);
-        visuals.window_stroke = stroke(border_window());
+        visuals.window_corner_radius = cr(8);
+        visuals.menu_corner_radius = cr(12);
         // CapCap 轻量化：控件统一 8 圆角（输入/下拉/按钮），菜单 10–12。
         visuals.widgets.inactive.corner_radius = cr(8);
         visuals.widgets.hovered.corner_radius = cr(8);
@@ -65,6 +67,8 @@ pub fn apply_style(ctx: &egui::Context) {
         // 结果是提示一次都不出现。关掉「必须静止」，延迟压到 0.35s。
         style.interaction.show_tooltips_only_when_still = false;
         style.interaction.tooltip_delay = 0.35;
+        style.spacing.tooltip_width = 260.0;
+        style.spacing.menu_margin = egui::Margin::symmetric(10, 6);
         // 滚动条：egui 自带滚动条一律隐藏，滚动条由 `widgets::paint_scrollbar` 统一画。
         style.text_styles.insert(TextStyle::Body, font(super::size::BODY));
         style.text_styles.insert(TextStyle::Button, font(super::size::BODY));

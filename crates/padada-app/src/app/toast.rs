@@ -132,7 +132,7 @@ impl App {
             .map(|m| m.bounds)
             .unwrap_or(padada_core::Rect::new(0.0, 0.0, 1920.0, 1080.0));
         // 按真实字形宽度测量（CJK 每字约 13px，不能用 chars*8 估）。
-        let font = egui::FontId::proportional(13.0);
+        let font = egui::FontId::proportional(13.5);
         let text_w = ctx.fonts_mut(|f| {
             f.layout(text.clone(), font.clone(), padada_ui::theme::text_primary(), f32::INFINITY)
                 .size()

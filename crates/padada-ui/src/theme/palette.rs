@@ -23,8 +23,10 @@ pub struct Palette {
     pub bg_card: Color32,
     /// 可点击卡片悬停
     pub bg_card_hover: Color32,
-    /// 输入框 / 键帽 / 日志槽（凹陷面）
+    /// 输入框 / 搜索框（凹陷面）
     pub bg_input: Color32,
+    /// 下拉触发器 / 选择器表面（深色比输入框亮一档）
+    pub bg_select: Color32,
     /// 下拉菜单 / 右键菜单 / 调色盘
     pub bg_popover: Color32,
     /// 浮动工具栏 / 尺寸胶囊 / 钉图条（轻雾 HUD）
@@ -112,6 +114,7 @@ impl Palette {
             "bg_input" | "input_bg" | "log_bg" | "ocr_field_bg" | "tool_badge_bg" => {
                 &mut self.bg_input
             }
+            "bg_select" | "select_bg" => &mut self.bg_select,
             "bg_popover" | "popup_bg" => &mut self.bg_popover,
             "bg_overlay_bar" | "toolbar_bg" => &mut self.bg_overlay_bar,
             "bg_scrim" => &mut self.bg_scrim,
@@ -144,7 +147,7 @@ impl Palette {
             "accent_subtle" => &mut self.accent_subtle,
             "capture_accent" => &mut self.capture_accent,
             "capture_tint" | "sel_hint" => &mut self.capture_tint,
-            "control_bg" | "capsule_bg" | "select_bg" | "tool_tile_bg" => &mut self.control_bg,
+            "control_bg" | "capsule_bg" | "tool_tile_bg" => &mut self.control_bg,
             "control_hover" | "control_bg_hover" | "tool_tile_hover" => &mut self.control_hover,
             "control_active" => &mut self.control_active,
             "control_disabled" | "control_bg_off" => &mut self.control_disabled,

@@ -40,7 +40,7 @@ pub fn ih_text_field(
 pub fn field_inner(rect: Rect, reserve_right: f32) -> Rect {
     let dy = -crate::theme::TEXT_INK_FACTOR * crate::theme::size::SUB;
     Rect::from_min_max(
-        pos2(rect.min.x + 6.0, rect.min.y + 1.0 + dy),
+        pos2(rect.min.x + 10.0, rect.min.y + 1.0 + dy),
         pos2(rect.max.x - reserve_right, rect.max.y - 1.0 + dy),
     )
 }
@@ -200,9 +200,9 @@ pub fn status_pill(p: &Painter, left: f32, center_y: f32, text: &str, ok: bool) 
     // 底色 = 前景色 14% 叠在卡底上（(76,64,59) 正好是 (240,151,72) 的 14%）。
     let galley = p
         .ctx()
-        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_sub(), color, f32::INFINITY));
+        .fonts_mut(|f| f.layout(text.to_owned(), theme::text_caption(), color, f32::INFINITY));
     let ink = galley.mesh_bounds;
-    let (pad_l, dot, gap, pad_r, h) = (7.0, 6.0, 3.0, 7.0, 18.0);
+    let (pad_l, dot, gap, pad_r, h) = (8.0, 6.0, 4.0, 8.0, 22.0);
     let w = pad_l + dot + gap + ink.width() + pad_r;
     let rect = Rect::from_min_size(pos2(left, center_y - h / 2.0), vec2(w, h));
     // 注意 egui 的 Color32 是**预乘**的：不能先造带 alpha 的颜色再混，

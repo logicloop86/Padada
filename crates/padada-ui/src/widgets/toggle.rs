@@ -1,5 +1,6 @@
 //! 胶囊开关：全应用唯一的外观实现（规范 3.5：40×22 轨道 + ⌀16 圆钮 + 距边 3）。
 
+use egui::emath::GuiRounding;
 use egui::{pos2, vec2, Painter, Rect, Response, Sense, Stroke, Ui};
 
 use crate::theme::{self, cr};
@@ -7,12 +8,12 @@ use crate::theme::{self, cr};
 use super::{TOGGLE_H, TOGGLE_W};
 
 /// 开关动画时长（规范 3.7：120ms）。
-pub const TOGGLE_ANIM_SECS: f32 = 0.12;
+pub const TOGGLE_ANIM_SECS: f32 = 0.16;
 /// CapCap 宽胶囊滑块：22×18 圆角胶囊（不是圆点）。
 pub const KNOB_W: f32 = 22.0;
 pub const KNOB_H: f32 = 18.0;
 /// 滑块距轨道边距（竖直居中：(26−18)/2 = 4）。
-pub const KNOB_INSET: f32 = 4.0;
+pub const KNOB_INSET: f32 = 3.0;
 
 /// 滑块矩形（0..1 进度）。绘制与测试共用同一份几何。
 pub fn knob_geometry(rect: Rect, t: f32) -> (Rect, f32, f32) {
@@ -44,18 +45,29 @@ pub fn paint_toggle_ex(
     hovered: bool,
     focused: bool,
 ) {
-    let mut track = theme::mix(theme::toggle_off(), theme::accent(), t.clamp(0.0, 1.0));
+    // 半像素对齐：26 高轨道在 1x/1.5x 下若落在半像素上，胶囊两端会出现
+    // 一像素宽的"锯齿/毛边"。轨道与滑块都吸附到设备像素网格，几何其余部分不变。
+    let ppp = p.pixels_per_point();
+    let rect = rect.round_to_pixels(ppp);
+    let tt = t.clamp(0.0, 1.0);
+    let mut track = theme::mix(theme::toggle_off(), theme::accent(), tt);
     if hovered && enabled {
-        track = theme::mix(track, theme::text_on_accent(), 0.06);
+        // 关态悬停压深（浅色 #D5DCE8 / 深色 #434957），开态悬停提亮。
+        if tt > 0.5 {
+            track = theme::mix(track, theme::text_on_accent(), 0.09);
+        } else {
+            track = theme::mix(track, theme::text_primary(), 0.08);
+        }
     }
     let mut knob = theme::toggle_knob();
     if !enabled {
         track = track.gamma_multiply(0.45);
         knob = knob.gamma_multiply(0.45);
     }
-    p.rect_filled(rect, cr((rect.height() / 2.0) as u8), track);
+    p.rect_filled(rect, cr((rect.height() / 2.0).round() as u8), track);
     let (knob_rect, _, _) = knob_geometry(rect, t);
-    p.rect_filled(knob_rect, cr((KNOB_H / 2.0) as u8), knob);
+    let knob_rect = knob_rect.round_to_pixels(ppp);
+    p.rect_filled(knob_rect, cr((KNOB_H / 2.0).round() as u8), knob);
     if focused && enabled {
         p.rect_stroke(
             rect.expand(2.0),
@@ -111,25 +123,25 @@ mod tests {
     fn knob_matches_spec_and_stays_inside_track() {
         let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(TOGGLE_W, TOGGLE_H));
         assert_eq!(TOGGLE_W, 44.0);
-        assert_eq!(TOGGLE_H, 26.0);
+        assert_eq!(TOGGLE_H, 24.0);
         for (t, check_left) in [(0.0, true), (1.0, false)] {
             let (k, w, h) = knob_geometry(rect, t);
             assert_eq!(w, 22.0);
             assert_eq!(h, 18.0);
             if check_left {
-                assert!((k.min.x - (rect.min.x + 4.0)).abs() < 0.01);
+                assert!((k.min.x - (rect.min.x + 3.0)).abs() < 0.01);
             } else {
-                assert!((k.max.x - (rect.max.x - 4.0)).abs() < 0.01);
+                assert!((k.max.x - (rect.max.x - 3.0)).abs() < 0.01);
             }
-            assert!(k.min.x >= rect.min.x + 3.99);
-            assert!(k.max.x <= rect.max.x - 3.99);
+            assert!(k.min.x >= rect.min.x + 2.99);
+            assert!(k.max.x <= rect.max.x - 2.99);
             assert_eq!(k.center().y, rect.center().y);
         }
     }
 
     #[test]
-    fn animation_is_120ms() {
-        assert_eq!(TOGGLE_ANIM_SECS, 0.12);
+    fn animation_is_160ms() {
+        assert_eq!(TOGGLE_ANIM_SECS, 0.16);
         assert!(TOGGLE_ANIM_SECS > 0.0);
     }
 
