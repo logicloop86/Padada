@@ -33,4 +33,7 @@
 
 ## 校验
 
-- 0.2.4 发布资产尚未打包；签名与 SHA256 在打包后补充。
+- Windows `padada-0.2.4-win64.zip`：`453DB1B6242D42F27244A1453BB1DCFA7C37A119CB1B03DC8B67532E57737FC0`（7,279,888 bytes）
+- macOS `padada-0.2.4-macos-universal.dmg`：`AC0B2E207517C2F4B7EBAB00F5C25EE3DB0B360EBA69D0311EA6EE109506844A`（12,208,965 bytes）
+- macOS `padada-0.2.4-macos-universal.zip`：`F9DC324D6F29BCF7A5359DA43B60D5AAED4FE5E37380EB4E38BF46E686DF0CD5`（11,297,755 bytes）
+- `updates/latest.json` 已 ed25519 签名，`verify_update` 通过。

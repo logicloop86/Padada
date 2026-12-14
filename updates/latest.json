@@ -1,24 +1,24 @@
 {
-  "version": "0.2.3",
-  "pub_date": "2026-12-14T06:51:32Z",
-  "notes": "0.2.3：全软件固定深色；边缘/拖拽光标、画笔镜像翻转、拖动对齐参考线。",
+  "version": "0.2.4",
+  "pub_date": "2026-12-14T08:28:40Z",
+  "notes": "0.2.4：恢复深色/浅色/跟随系统切换（默认深色），关于页可更改数据目录。",
   "assets": {
     "windows-x64": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.3/padada-0.2.3-win64.zip",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.3/padada-0.2.3-win64.zip"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.4/padada-0.2.4-win64.zip",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.4/padada-0.2.4-win64.zip"
       ],
-      "sha256": "1af08c28a687f574ff986c46f6ebeba4a43554485a72eb7098a4a8c20c3b1c4e",
-      "size": 7258669
+      "sha256": "453db1b6242d42f27244a1453bb1dcfa7c37a119cb1b03dc8b67532e57737fc0",
+      "size": 7279888
     },
     "macos-universal": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.3/padada-0.2.3-macos-universal.dmg",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.3/padada-0.2.3-macos-universal.dmg"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.4/padada-0.2.4-macos-universal.dmg",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.4/padada-0.2.4-macos-universal.dmg"
       ],
-      "sha256": "0760588d09eeecb70e12722a9998559e7ff22bda387ad0aa3e6a6979b54dbd5b",
-      "size": 12173415
+      "sha256": "ac0b2e207517c2f4b7ebab00f5c25ee3db0b360eba69d0311ea6ee109506844a",
+      "size": 12208965
     }
   },
-  "signature": "RWvbM2FS7qvpVkbQ4Kgeioa/B2Al7YHC+ypMt2dt6YBOZwYwN8ndcFbSLLvnrlkhHaNcfjBQCG3gn5B6Si5gDg=="
+  "signature": "B8/Mygx6V0hQWFLn5PBDqpKYNu1CRsW4/ed7tzpJky8ufgoc0LYwgXcYPsfp8HWdX0zhkzJQrIRc+5CzxZAtDg=="
 }
