@@ -95,6 +95,7 @@
 
   | 能力 | 唯一实现位置 |
   |---|---|
+  | 拖动标注对齐参考线 | `padada-core::alignment` 计算，`padada-ui::editor` 绘制 |
   | Frozen selection UV | `padada_ui::map::selection_uv` |
   | GPU canvas | `padada-shell::gpu` |
   | Shared texture snapshot | `padada-render::TextureStore::snapshot` |

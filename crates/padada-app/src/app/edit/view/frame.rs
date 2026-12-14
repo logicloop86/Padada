@@ -2,12 +2,13 @@
 
 use std::time::Duration;
 
-use padada_core::{Annotation, AnnotationKind, Rect};
+use padada_core::{Annotation, AnnotationKind, Rect, Tool};
 use padada_ui::editor::{self, EditorView};
 use padada_ui::map::ImageMap;
 use egui::{pos2, Color32, Key, Ui};
 
 use super::super::preview::{overlay_annotations, plan_preview_bake, PreviewBake};
+use super::super::selection::selection_bounds;
 use super::ShownEdit;
 use crate::app::{App, Drag};
 
@@ -351,7 +352,25 @@ impl App {
         } else {
             None
         };
+        // 拖动标注时算对齐参考线：只比较「正在拖的这组」与「其它标注 + 画布」。
+        // 条件里的 `primary_down` 让松手帧立刻消失，避免参考线残留一帧。
+        let guides = match (&self.drag, self.doc.as_ref()) {
+            (Drag::MovingAnnotations { ids, .. }, Some(doc))
+                if self.tool == Tool::Select && ctx.input(|i| i.pointer.primary_down()) =>
+            {
+                selection_bounds(doc, ids).map(|moving| {
+                    let others = doc
+                        .annotations
+                        .iter()
+                        .filter(|a| !ids.contains(&a.id))
+                        .map(Annotation::bounds);
+                    padada_core::alignment::nearest(moving, doc.bounds(), others)
+                })
+            }
+            _ => None,
+        };
         let view = EditorView {
+            guides,
             texture: editor::CanvasTexture { id: tex_handle.id(), uv },
             // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
             // 未选中标注时保留 8 手柄微调选区；拖动草稿或已松开时显示手柄。

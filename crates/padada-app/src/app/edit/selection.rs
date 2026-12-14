@@ -285,9 +285,9 @@ impl App {
 ///
 /// 选中框的绘制与「按住框内任意一点 = 拖动」必须共用同一份几何，
 /// 否则画出来的框和能拖动的区域又会各算一遍（画笔这类细线尤其明显）。
-pub(crate) fn selection_bounds(
+pub(crate) fn selection_bounds<'a>(
     doc: &padada_core::Doc,
-    ids: &std::collections::BTreeSet<u64>,
+    ids: impl IntoIterator<Item = &'a u64>,
 ) -> Option<Rect> {
     let mut min = Pt::new(f32::INFINITY, f32::INFINITY);
     let mut max = Pt::new(f32::NEG_INFINITY, f32::NEG_INFINITY);

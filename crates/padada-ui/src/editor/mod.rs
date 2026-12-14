@@ -78,6 +78,8 @@ pub enum EditorAction {
 }
 
 pub struct EditorView<'a> {
+    /// 拖动标注时命中的对齐参考线（每个轴最多一条）；None 表示不画。
+    pub guides: Option<padada_core::alignment::Guides>,
     pub texture: CanvasTexture,
     pub image_size: (u32, u32),
     /// 选区边框是否可拖（框选态 true；编辑态 false —— 对齐 CapCap：编辑器里
