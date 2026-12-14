@@ -1,48 +1,42 @@
-# 拍嗒 padada 0.2.1（Windows x64 / macOS Universal）
+# 拍嗒 padada 0.2.2（Windows x64 / macOS Universal）
 
-0.2.1 在 0.2.0 的跨境/电商工作流和 UI 人体工学基础上，补齐 macOS Universal 包与
-长截图/批量上传体验。
+0.2.2 是一次轻量化 UI 与后台更新体验升级：CapCap 风格全套换肤、15 类组件重绘、
+开关锯齿修复，以及后台自动下载/就绪安装。
 
 ## 下载
 
-- Windows 10/11 x64：`padada-0.2.1-win64.zip`，解压后运行 `padada.exe`。
-- macOS 13+：`padada-0.2.1-macos-universal.dmg` / `.zip`，同一包原生支持 Intel 与
-  Apple Silicon（Universal，无需 Rosetta）。
+- Windows 10/11 x64：`padada-0.2.2-win64.zip`，解压后运行 `padada.exe`。
+- macOS 13+：`padada-0.2.2-macos-universal.dmg` / `.zip`，Intel 与 Apple Silicon 原生运行。
 
 ## 本版新增
 
-- macOS Universal：x86_64 + arm64 双架构合并，CI 用 lipo 验证；Intel 与 Apple Silicon
-  原生运行。
-- 长截图：三步向导（选区域→自动滚动→完成）；固定页头/页脚自动检测去重，失败回退
-  原有拼接。
-- 图床：历史批量上传队列（逐项状态/失败重试）、链接管理（复制 Markdown/URL、打开、
-  删除记录）；批量失败不丢本地历史。
-- 保留 0.2.0 的跨境/电商入口、一键敏感打码、店铺水印、A|B 对比、翻译贴回、
-  历史批量导出与 UI 人体工学修复。
+- **CapCap 轻量换肤**：浅色主线 `#F7F8FA/#FFFFFF` + 深色备用 `#181B20/#1D2026`；
+  单层表面、32/24px 留白、极淡 1px 分隔线、渐变蓝色导航胶囊；默认仍是深色。
+- **15 类组件重绘**：下拉框/展开菜单、输入/搜索/密码、主次/图标/危险按钮、开关、
+  复选/单选、滑杆、5–7px 滚动条、分段/标签页、tooltip、右键菜单、Toast、对话框、
+  单层列表行、徽章/键帽；所有 normal/hover/active/focus/disabled/error 状态。
+- **开关锯齿修复**：44×24 胶囊、22×18 滑块、设备像素对齐、160ms 动画。
+- **编辑器轻雾 HUD**：浅色纯白轻雾工具栏/样式条/动作竖栏，深色轻石墨 HUD；
+  翻译/OCR 单层浮窗、美化渐变色珠弹层。
+- **后台更新**：启动静默检查 + 后台自动下载（设置默认开）、关于页进度/取消/
+  就绪徽标、Toast/托盘提示；下载+SHA256+ed25519 验签后下次退出自动安装，
+  也可立即重启更新；失败静默记录、可重试。
+- 保留 0.2.1 的 cross-border/电商工作流、长截图去重、批量上传、macOS Universal、
+  自动更新替换/回滚。
 
 ## 系统要求
 
 - Windows 10/11 x64；无需 VC++ 运行库，数据目录 `%LOCALAPPDATA%\padada`。
-- macOS 13+ Intel 或 Apple Silicon；Universal 包原生运行。
+- macOS 13+ Intel 或 Apple Silicon（Universal）。
 
 ## 已知限制
 
 - Windows 包未签名，首次运行可能出现 SmartScreen 提示。
-- macOS 包当前为 ad-hoc 签名；公开分发仍需 Apple Developer ID + `notarytool` 公证
-  （方案见 `docs/MACOS-SIGNING.md`，需 Apple 账号）。
-- 自动更新替换期间若断电/被强杀，不会自动回滚；需从临时备份手动恢复旧 `.app`。
-- 固定页头去重为启发式（相似度/30% 上限），特殊页面可能回退普通拼接。
-- 托盘图标可能被 Windows 收进「^」溢出区，可拖出固定。
+- macOS 包当前为 ad-hoc 签名；公开分发仍需 Apple Developer ID + `notarytool`
+  （见 `docs/MACOS-SIGNING.md`）。
+- 自动更新替换期间断电/强杀不会自动回滚；需从临时备份手动恢复。
+- 后台更新首次线上 feed 端到端仍待发布后验证。
 
 ## 校验
 
-- Windows `padada-0.2.1-win64.zip`：
-  `6531794BADE461B44154172D9F345001B421E4188550BCA1F6818671BFE792FC`
-  （7,200,310 bytes）
-- macOS `padada-0.2.1-macos-universal.dmg`：
-  `59DF7AEA8FBA716F36FC4BD3531720651754A52A54C7E011181044D6048CF6B7`
-  （12,100,237 bytes）
-- macOS `padada-0.2.1-macos-universal.zip`：
-  `05CE0B1E2DE35DB1F5D676EB9E5BA026E2050D44549CBCAD59E9A43EEA9766CE`
-  （11,198,196 bytes）
-- `updates/latest.json` 为 ed25519 签名，双 asset 按 key 排序，`verify_update` 通过。
+构建完成后由 release 脚本写入 Windows/macOS SHA256 与 `updates/latest.json`。

@@ -9,7 +9,7 @@
 <p align="center">
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F97316?style=flat-square&labelColor=F3F4F6">
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&labelColor=F3F4F6">
-  <img alt="v0.2.1" src="https://img.shields.io/badge/Release-v0.2.1-374151?style=flat-square&labelColor=F3F4F6">
+  <img alt="v0.2.2" src="https://img.shields.io/badge/Release-v0.2.2-374151?style=flat-square&labelColor=F3F4F6">
   <img alt="MIT" src="https://img.shields.io/badge/License-MIT-374151?style=flat-square&labelColor=F3F4F6">
 </p>
 
@@ -69,7 +69,7 @@ you explicitly use them.
 
 **Windows 10/11 x64 · portable ZIP · no installer**
 
-1. Download `padada-0.2.1-win64.zip` (7.2 MB / 7,200,310 bytes) from
+1. Download `padada-0.2.2-win64.zip` (7.2 MB / 7,200,310 bytes) from
    [GitHub Releases](https://github.com/logicloop86/Padada/releases).
 2. Extract it anywhere and run `padada.exe`. padada stays in the tray.
 3. Double-tap <kbd>Ctrl</kbd> to capture.
@@ -79,7 +79,7 @@ you explicitly use them.
 - No Rust toolchain or VC++ runtime is required — the MSVC CRT is linked statically.
 - Data lives in `%LOCALAPPDATA%\padada`; the portable package writes no registry
   entries unless you enable “start at login”.
-- macOS Universal packages are published for 0.2.1; Intel and Apple Silicon run natively.
+- macOS Universal packages are published for 0.2.2; Intel and Apple Silicon run natively.
   macOS builds require Xcode Command Line Tools.
 - The build is **not code-signed**. On first run Windows SmartScreen may show
   “Windows protected your PC”; choose **More info → Run anyway**. Verify the
@@ -97,7 +97,7 @@ Settings and history in `%LOCALAPPDATA%\padada` are never touched.
 
 ## Development progress
 
-Windows and macOS 0.2.1 are the current public baseline. macOS native capabilities are
+Windows and macOS 0.2.2 are the current public baseline. macOS native capabilities are
 merged into `master` and smoke-tested on macOS hardware; a macOS package is
 **not published yet**.
 
