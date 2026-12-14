@@ -133,6 +133,7 @@
   | 屏幕坐标 ⇄ 图像坐标映射 | `padada-ui::map` |
   | 框选遮罩绘制 | `padada-ui::overlay` |
   | 选区外观（绿色虚线框 + 8 个圆手柄 + 尺寸标签） | `padada-ui::widgets`（`paint_selection_border` / `paint_selection_handles` / `selection_handle_points` / `paint_size_chip`，框选态与浮动编辑态共用） |
+  | 画笔及荧光笔跨轴缩放（含镜像翻转） | `padada-core::geometry::resize_stroke` |
   | 手柄拖拽算式（角/边、比例约束、边界夹取） | `padada-core::geometry::resize_by_handle` |
 | 渐变填充（竖/横，唯一 mesh 实现） | `padada-ui::widgets::paint_gradient`（对外 `paint_vertical_gradient` / `paint_horizontal_gradient`） |
 | 渐变矩形四角削圆 | `padada-ui::widgets::paint_corner_arcs` |

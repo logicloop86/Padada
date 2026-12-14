@@ -210,6 +210,55 @@ pub fn resize_by_handle(
     }
 }
 
+/// 拖动画笔/荧光笔的角手柄后的点集：以**对角**为锚点做轴向缩放。
+///
+/// 与 [`resize_by_handle`] 的差别在"跨轴"：矩形类标注 `new.x/new.w` 恒为正，
+/// 只能表达"缩到 0 再翻回来"，镜像信息丢了；笔迹是点集，必须把负比例原样
+/// 乘到每个点上——拖过对角之后笔画整体镜像，锚点所在的那一端始终钉住不动。
+///
+/// - `original`：按下时的包围盒（手柄坐标基准，通常来自 [`Rect::handles`]）。
+/// - `handle`：被拖动的手柄号；锚点取它的对角 `(handle + 4) % 8`。
+/// - `points`：按下时的**画布坐标**点集（旋转过的笔迹先转到画布坐标再传进来）。
+/// - 返回 `None`：指针落在锚点或边界使包围盒退化（与 `resize_by_handle` 一致）。
+pub fn resize_stroke(
+    original: Rect,
+    handle: usize,
+    pointer: Pt,
+    bounds: Rect,
+    points: &[Pt],
+) -> Option<Vec<Pt>> {
+    let handles = original.handles();
+    let start = *handles.get(handle)?;
+    let anchor = handles[(handle + 4) % handles.len()];
+    let pointer = Pt::new(
+        pointer.x.clamp(bounds.x, bounds.right()),
+        pointer.y.clamp(bounds.y, bounds.bottom()),
+    );
+    let target = resize_by_handle(original, handle, pointer, bounds, None)?;
+    // 跨轴后 `target.w/h` 仍是正数（Rect 归一化），符号只能由"指针相对锚点"给出：
+    // 指针越过锚点 ⇒ `to - fixed` 反向 ⇒ 比例取负 ⇒ 点集镜像。
+    let scale = |from: f32, fixed: f32, to: f32, span: f32| {
+        if from == fixed {
+            1.0
+        } else {
+            span.copysign(to - fixed) / (from - fixed)
+        }
+    };
+    let sx = scale(start.x, anchor.x, pointer.x, target.w);
+    let sy = scale(start.y, anchor.y, pointer.y, target.h);
+    Some(
+        points
+            .iter()
+            .map(|p| {
+                Pt::new(
+                    anchor.x + (p.x - anchor.x) * sx,
+                    anchor.y + (p.y - anchor.y) * sy,
+                )
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +308,44 @@ mod tests {
         let b = Rect::new(0.0, 0.0, 1000.0, 1000.0);
         let out = resize_by_handle(r, 4, Pt::new(200.0, 100.0), b, Some(2.0)).unwrap();
         assert!((out.w / out.h - 2.0).abs() < 0.01, "{out:?}");
+    }
+
+    /// 四个角、正/负比例：跨轴时锚点（对角）必须不动，点集相对锚点镜像。
+    #[test]
+    fn stroke_resize_keeps_anchor_and_reverses_when_crossed() {
+        let original = Rect::new(40., 40., 20., 20.);
+        let bounds = Rect::new(0., 0., 100., 100.);
+        for handle in [0, 2, 4, 6] {
+            let fixed = original.handles()[(handle + 4) % 8];
+            let start = original.handles()[handle];
+            // 点集里放一个正好落在锚点上的点，翻转时它必须钉住。
+            let ink = [fixed, Pt::new(45., 55.), start];
+            for (sx, sy) in [(-1., 1.), (1., -1.), (-2., -1.), (1., 1.)] {
+                let map = |p: Pt| {
+                    Pt::new(
+                        fixed.x + (p.x - fixed.x) * sx,
+                        fixed.y + (p.y - fixed.y) * sy,
+                    )
+                };
+                assert_eq!(
+                    resize_stroke(original, handle, map(start), bounds, &ink),
+                    Some(vec![fixed, map(ink[1]), map(start)]),
+                    "handle {handle} scale ({sx},{sy})"
+                );
+            }
+            // 指针落回锚点 = 包围盒退化，与 resize_by_handle 一样返回 None。
+            assert!(resize_stroke(original, handle, fixed, bounds, &ink).is_none());
+        }
+    }
+
+    /// 未跨轴（正常放大）时，点集线性映射到新包围盒内，不产生镜像。
+    #[test]
+    fn stroke_resize_scales_linearly_without_flip() {
+        let original = Rect::new(40., 40., 20., 20.);
+        let bounds = Rect::new(0., 0., 100., 100.);
+        let ink = [Pt::new(40., 40.), Pt::new(50., 50.), Pt::new(60., 60.)];
+        let out = resize_stroke(original, 0, Pt::new(20., 20.), bounds, &ink).unwrap();
+        // 左上拉到 (20,20)、右下锚点 (60,60)：比例 = 40/20 = 2。
+        assert_eq!(out, vec![Pt::new(20., 20.), Pt::new(40., 40.), Pt::new(60., 60.)]);
     }
 }

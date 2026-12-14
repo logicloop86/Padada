@@ -203,6 +203,74 @@ fn dragging_a_stroke_handle_scales_every_point() {
     assert_eq!(app.selected, Some(id));
 }
 
+/// 拖左上角手柄越过右下锚点：笔迹以锚点镜像翻转（issue-003），
+/// 锚点一端留在原处，远端跨到锚点另一侧——而不是被"缩到 0 再正着放大"。
+#[test]
+fn dragging_stroke_handle_across_anchor_flips_points() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(400, 300));
+    let mut points = Vec::new();
+    for i in 0..=24 {
+        let a = std::f32::consts::FRAC_PI_2 + i as f32 / 24.0 * std::f32::consts::PI;
+        points.push(Pt::new(100.0 + 50.0 * a.cos(), 100.0 + 50.0 * a.sin()));
+    }
+    // 最左的点（离右下锚点最远）：翻转后必须跨到锚点右侧。
+    let far_idx = (0..points.len())
+        .min_by(|&i, &j| points[i].x.partial_cmp(&points[j].x).unwrap())
+        .unwrap();
+    let id = doc.create(Tool::Pen, points, [255; 4], 4.0, 12.0).unwrap();
+    let before = doc.get(id).unwrap().bounds();
+    let anchor = Pt::new(before.right(), before.bottom());
+    app.doc = Some(doc);
+    app.tool = Tool::Select;
+    app.selected = Some(id);
+    app.multi.insert(id);
+    let frame = EditorFrame {
+        actions: vec![],
+        image_rect: egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    };
+    let tick = |app: &mut App, x, y, button: Option<bool>| {
+        let pos = pos2(x, y);
+        let mut raw = egui::RawInput::default();
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if let Some(pressed) = button {
+            raw.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
+            .textures_delta
+            .clear();
+    };
+    // 左上角手柄（selection_handles 外扩 3pt）按下，拖到右下锚点之外。
+    tick(&mut app, before.x - 3.0, before.y - 3.0, Some(true));
+    let target = (anchor.x + 25.0, anchor.y + 25.0);
+    tick(&mut app, target.0, target.1, None);
+    tick(&mut app, target.0, target.1, Some(false));
+    let a = app.doc.as_ref().unwrap().get(id).unwrap();
+    assert_eq!(a.rotation, 0.0, "rotation is baked into points");
+    assert_eq!(a.width, 4.0, "stroke width stays constant");
+    assert!(
+        a.points[0].distance(anchor) < 8.0,
+        "anchor-side point must stay put: {:?} vs {anchor:?}",
+        a.points[0]
+    );
+    assert!(
+        a.points[far_idx].x > anchor.x + 15.0,
+        "far point must flip across the anchor: {:?}",
+        a.points[far_idx]
+    );
+}
+
 #[test]
 fn group_resize_maps_every_point_linearly_without_drift() {
     let ctx = Context::default();
