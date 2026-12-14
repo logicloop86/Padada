@@ -1,24 +1,24 @@
 {
-  "version": "0.2.2",
-  "pub_date": "2026-12-14T01:26:16Z",
-  "notes": "0.2.2：CapCap 轻量换肤、15 类组件重绘、开关锯齿修复与后台自动更新。",
+  "version": "0.2.3",
+  "pub_date": "2026-12-14T06:51:32Z",
+  "notes": "0.2.3：全软件固定深色；边缘/拖拽光标、画笔镜像翻转、拖动对齐参考线。",
   "assets": {
     "windows-x64": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.2/padada-0.2.2-win64.zip",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.2/padada-0.2.2-win64.zip"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.3/padada-0.2.3-win64.zip",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.3/padada-0.2.3-win64.zip"
       ],
-      "sha256": "f35639beede40214c0f4fe8e9922a04d3a6cc07a022e8e23034d5fb18ea7c35b",
-      "size": 7251048
+      "sha256": "1af08c28a687f574ff986c46f6ebeba4a43554485a72eb7098a4a8c20c3b1c4e",
+      "size": 7258669
     },
     "macos-universal": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.2/padada-0.2.2-macos-universal.dmg",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.2/padada-0.2.2-macos-universal.dmg"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.3/padada-0.2.3-macos-universal.dmg",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.3/padada-0.2.3-macos-universal.dmg"
       ],
-      "sha256": "3d5a8f6fbc5861506182dddd4acd16e8ac20a6bfe387aa373cbbb7052d0a8718",
-      "size": 12178317
+      "sha256": "0760588d09eeecb70e12722a9998559e7ff22bda387ad0aa3e6a6979b54dbd5b",
+      "size": 12173415
     }
   },
-  "signature": "415Fgv76F232e1HCa9YHs8j2NbS4oQtmLw8F3HDSJ9wQU5zjojR7mdrvfW+E4UvgXNs9p+skVlE7VXBgaUT+DQ=="
+  "signature": "RWvbM2FS7qvpVkbQ4Kgeioa/B2Al7YHC+ypMt2dt6YBOZwYwN8ndcFbSLLvnrlkhHaNcfjBQCG3gn5B6Si5gDg=="
 }

@@ -1,28 +1,21 @@
-# 拍嗒 padada 0.2.2（Windows x64 / macOS Universal）
+# 拍嗒 padada 0.2.3（Windows x64 / macOS Universal）
 
-0.2.2 是一次轻量化 UI 与后台更新体验升级：CapCap 风格全套换肤、15 类组件重绘、
-开关锯齿修复，以及后台自动下载/就绪安装。
+0.2.3 固定全软件深色外观，并补上三个编辑器交互：边缘/拖拽光标、画笔镜像翻转、
+拖动对齐参考线。
 
 ## 下载
 
-- Windows 10/11 x64：`padada-0.2.2-win64.zip`，解压后运行 `padada.exe`。
-- macOS 13+：`padada-0.2.2-macos-universal.dmg` / `.zip`，Intel 与 Apple Silicon 原生运行。
+- Windows 10/11 x64：`padada-0.2.3-win64.zip`，解压后运行 `padada.exe`。
+- macOS 13+：`padada-0.2.3-macos-universal.dmg` / `.zip`，Intel 与 Apple Silicon 原生运行。
 
 ## 本版新增
 
-- **CapCap 轻量换肤**：浅色主线 `#F7F8FA/#FFFFFF` + 深色备用 `#181B20/#1D2026`；
-  单层表面、32/24px 留白、极淡 1px 分隔线、渐变蓝色导航胶囊；默认仍是深色。
-- **15 类组件重绘**：下拉框/展开菜单、输入/搜索/密码、主次/图标/危险按钮、开关、
-  复选/单选、滑杆、5–7px 滚动条、分段/标签页、tooltip、右键菜单、Toast、对话框、
-  单层列表行、徽章/键帽；所有 normal/hover/active/focus/disabled/error 状态。
-- **开关锯齿修复**：44×24 胶囊、22×18 滑块、设备像素对齐、160ms 动画。
-- **编辑器轻雾 HUD**：浅色纯白轻雾工具栏/样式条/动作竖栏，深色轻石墨 HUD；
-  翻译/OCR 单层浮窗、美化渐变色珠弹层。
-- **后台更新**：启动静默检查 + 后台自动下载（设置默认开）、关于页进度/取消/
-  就绪徽标、Toast/托盘提示；下载+SHA256+ed25519 验签后下次退出自动安装，
-  也可立即重启更新；失败静默记录、可重试。
-- 保留 0.2.1 的 cross-border/电商工作流、长截图去重、批量上传、macOS Universal、
-  自动更新替换/回滚。
+- **固定深色**：默认与唯一主题为深色；设置中移除「浅色/跟随系统」，旧配置 Light/System
+  一次性、幂等迁移到 Dark，其它设置保留。所有页面、编辑器、Toast、弹窗、菜单只使用深色 token。
+- **边缘/拖拽光标**：框选与标注边缘、手柄、拖拽移动显示对应光标；命中与绘制共用同一份几何。
+- **画笔镜像翻转**：画笔/荧光笔缩放到越过对边时按锚点镜像，支持跨轴翻转。
+- **对齐参考线**：Select 工具拖动标注时显示与其它标注/画布中线的对齐提示（只提示不吸附）。
+- 保留 0.2.2 的 CapCap 轻量换肤、15 类组件、后台更新与 Universal 自动更新。
 
 ## 系统要求
 
@@ -32,14 +25,13 @@
 ## 已知限制
 
 - Windows 包未签名，首次运行可能出现 SmartScreen 提示。
-- macOS 包当前为 ad-hoc 签名；公开分发仍需 Apple Developer ID + `notarytool`
-  （见 `docs/MACOS-SIGNING.md`）。
+- macOS 包为 ad-hoc 签名；公开分发仍需 Developer ID + `notarytool`（见 `docs/MACOS-SIGNING.md`）。
 - 自动更新替换期间断电/强杀不会自动回滚；需从临时备份手动恢复。
-- 后台更新首次线上 feed 端到端仍待发布后验证。
+- 边缘光标/笔刷翻转/对齐参考线的 GUI 深浅截图因提权实例占用单实例锁未补，代码/单测/静态检查已覆盖；不阻塞发布。
 
 ## 校验
 
-- Windows `padada-0.2.2-win64.zip`：`F35639BEEDE40214C0F4FE8E9922A04D3A6CC07A022E8E23034D5FB18EA7C35B`（7,251,048 bytes）
-- macOS `padada-0.2.2-macos-universal.dmg`：`3D5A8F6FBC5861506182DDDD4ACD16E8AC20A6BFE387AA373CBBB7052D0A8718`（12,178,317 bytes）
-- macOS `padada-0.2.2-macos-universal.zip`：`61E35DAD5D0A1795B747982D6BF2BD25A9C1913A14826BF10B400B58D5824C77`（11,265,048 bytes）
+- Windows `padada-0.2.3-win64.zip`：`1AF08C28A687F574FF986C46F6EBEBA4A43554485A72EB7098A4A8C20C3B1C4E`（7,258,669 bytes）
+- macOS `padada-0.2.3-macos-universal.dmg`：`0760588D09EEECB70E12722A9998559E7FF22BDA387AD0AA3E6A6979B54DBD5B`（12,173,415 bytes）
+- macOS `padada-0.2.3-macos-universal.zip`：`4DA968F424AB01E16E99960CEC49618C525201AC75D637F25D7229808A791573`（11,262,178 bytes）
 - `updates/latest.json` 已 ed25519 签名，`verify_update` 通过。
