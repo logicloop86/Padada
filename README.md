@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="docs/readme/banner-en.png" alt="padada banner: double-tap Ctrl to capture, annotate and pin" width="760" />
+  <img src="docs/readme/banner-en.png" alt="padada banner: cross-platform, one experience — double-tap Ctrl to capture, annotate and pin; Windows and macOS, Linux planned" width="760" />
 </p>
 
 <h1 align="center">padada</h1>
 
 <p align="center">
-  A fast, local-first screenshot tool: double-tap <code>Ctrl</code> to capture, annotate, scroll-capture, beautify, pin and upload.
+  A fast, local-first, cross-platform screenshot tool: double-tap <code>Ctrl</code> to capture, annotate, scroll-capture, beautify, pin and upload.
 </p>
 
 <p align="center">
   <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/logicloop86/Padada?style=flat-square&color=F97316"></a>
   <a href="https://github.com/logicloop86/Padada/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/logicloop86/Padada/total?style=flat-square"></a>
   <a href="https://github.com/logicloop86/Padada/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/logicloop86/Padada?style=flat-square"></a>
-  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square&logo=windows">
-  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black?style=flat-square&logo=apple">
+  <img alt="Platforms: Windows 10/11 | macOS 13+" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS%2013%2B-0078D4?style=flat-square&logo=windows&logoColor=white">
+  <img alt="Linux planned" src="https://img.shields.io/badge/Linux-planned-lightgrey?style=flat-square&logo=linux">
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-orange?style=flat-square&logo=rust">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square"></a>
 </p>
@@ -30,7 +30,7 @@
   <a href="https://github.com/logicloop86/Padada/issues">Issues</a>
 </p>
 
-**A screenshot tool built for speed.** Double-tap `Ctrl` and you're in: the screen freezes instantly, windows snap automatically and selections are pixel-exact. Annotate, beautify and pin from one floating editor. Written natively in Rust, about 7 MB portable, lives in the tray — no Electron, no telemetry. Bring your own service when you want cloud OCR, translation or image hosting.
+**A cross-platform screenshot tool built for speed.** Windows 10/11 and macOS share one Rust core and the same editing experience (Linux is planned). Double-tap `Ctrl` and you're in: the screen freezes instantly, windows snap automatically and selections are pixel-exact. Annotate, beautify and pin from one floating editor. Written natively in Rust, about 7 MB portable, lives in the tray — no Electron, no telemetry. Bring your own service when you want cloud OCR, translation or image hosting.
 
 <p align="center">
   <img src="docs/readme/editor-showcase.png" alt="padada editor: numbered callouts, an arrow and a rectangle over a capture, with the annotation toolbar, color bar and action bar" width="760" />
@@ -45,11 +45,13 @@
 <p align="center">
   <a href="https://github.com/logicloop86/Padada/releases/latest"><b>Download the latest release</b></a> &nbsp;·&nbsp;
   <a href="https://gitee.com/myspace1111/padada/releases">Gitee mirror</a> &nbsp;·&nbsp;
-  Windows 10/11 x64 &nbsp;·&nbsp; macOS 13+ Universal (Apple Silicon + Intel)
+  🪟 <b>Windows 10/11 x64</b> (portable ZIP) &nbsp;·&nbsp; 🍎 <b>macOS 13+ Universal</b> (Apple Silicon + Intel)<br>
+  🐧 Linux (planned)
 </p>
 
 ## Why padada
 
+- **Cross-platform, one experience.** Ships for Windows 10/11 x64 (portable) and macOS 13+ Universal (runs natively on Intel and Apple Silicon). Both share the Rust core, so annotation, beautify, pin and history behave the same, while each platform uses its native capabilities (for example WinRT for local OCR on Windows, Apple Vision on macOS). Linux is planned, not released yet.
 - **One shortcut, nothing to learn.** Double-tap `Ctrl` in any app to capture. Full screen, pin, record, history, OCR and translate have their own shortcuts, all customizable.
 - **Frozen frame, precise selection.** The screen freezes the moment you start; hover to snap to a window or drag any region. Multi-monitor, with a pixel magnifier and live color picker.
 - **Annotations stay editable.** Rectangle, ellipse, line, arrow, pen, highlighter, mosaic, spotlight, numbered badge and text — move and tweak them after placing, undo/redo, rotate and crop.
@@ -80,6 +82,12 @@
 </table>
 
 ## Download & run
+
+| Platform | Status | Package |
+|---|---|---|
+| Windows 10/11 x64 | ✅ Released | `padada-<version>-win64.zip` |
+| macOS 13+ Universal | ✅ Released | `padada-<version>-macos-universal.dmg` / `.zip` |
+| Linux | 🚧 Planned | — |
 
 | | Windows 10/11 x64 | macOS 13+ (Intel & Apple Silicon) |
 |---|---|---|

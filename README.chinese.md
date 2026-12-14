@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="docs/readme/banner-zh.png" alt="拍嗒 padada 应用横幅：双击 Ctrl，截图、标注、贴图一气呵成" width="760" />
+  <img src="docs/readme/banner-zh.png" alt="拍嗒 padada 应用横幅：跨平台，一套体验；双击 Ctrl，截图、标注、贴图一气呵成；Windows 与 macOS，Linux 规划中" width="760" />
 </p>
 
 <h1 align="center">拍嗒 padada</h1>
 
 <p align="center">
-  轻量、本地优先的截图工具：双击 <code>Ctrl</code> 即刻截图、标注、长截图、美化、贴图和上传。
+  轻量、本地优先的跨平台截图工具：双击 <code>Ctrl</code> 即刻截图、标注、长截图、美化、贴图和上传。
 </p>
 
 <p align="center">
   <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/logicloop86/Padada?style=flat-square&color=F97316"></a>
   <a href="https://github.com/logicloop86/Padada/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/logicloop86/Padada/total?style=flat-square"></a>
   <a href="https://github.com/logicloop86/Padada/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/logicloop86/Padada?style=flat-square"></a>
-  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square&logo=windows">
-  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black?style=flat-square&logo=apple">
+  <img alt="平台：Windows 10/11 | macOS 13+" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS%2013%2B-0078D4?style=flat-square&logo=windows&logoColor=white">
+  <img alt="Linux 规划中" src="https://img.shields.io/badge/Linux-%E8%A7%84%E5%88%92%E4%B8%AD-lightgrey?style=flat-square&logo=linux">
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-orange?style=flat-square&logo=rust">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square"></a>
 </p>
@@ -30,7 +30,7 @@
   <a href="https://gitee.com/myspace1111/padada/issues">问题反馈</a>
 </p>
 
-**为速度而生的截图工具。** 双击 `Ctrl` 即开即用：屏幕瞬间冻结，窗口自动吸附，选区像素级精准；标注、美化、贴图都在同一个浮动编辑器里完成。用 Rust 原生编写，绿色版约 7 MB，常驻托盘，不用 Electron，没有遥测；需要云端 OCR、翻译或图床时，接入你自己的服务即可。
+**跨平台的截图工具，为速度而生。** Windows 10/11 与 macOS 共用同一套 Rust 核心和同一套编辑体验（Linux 规划中）。双击 `Ctrl` 即开即用：屏幕瞬间冻结，窗口自动吸附，选区像素级精准；标注、美化、贴图都在同一个浮动编辑器里完成。用 Rust 原生编写，绿色版约 7 MB，常驻托盘，不用 Electron，没有遥测；需要云端 OCR、翻译或图床时，接入你自己的服务即可。
 
 <p align="center">
   <img src="docs/readme/editor-showcase.png" alt="拍嗒标注编辑器：序号、箭头和矩形标注叠在截图上，下方是标注工具条与颜色条，右侧是操作竖栏" width="760" />
@@ -45,11 +45,13 @@
 <p align="center">
   <a href="https://gitee.com/myspace1111/padada/releases"><b>下载最新版本</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/logicloop86/Padada/releases/latest">GitHub Releases</a> &nbsp;·&nbsp;
-  Windows 10/11 x64 &nbsp;·&nbsp; macOS 13+ Universal（Apple Silicon + Intel）
+  🪟 <b>Windows 10/11 x64</b>（绿色 ZIP）&nbsp;·&nbsp; 🍎 <b>macOS 13+ Universal</b>（Apple Silicon + Intel）<br>
+  🐧 Linux（规划中）
 </p>
 
 ## 为什么选拍嗒
 
+- **跨平台，一套体验。** 同时发布 Windows 10/11 x64 绿色版与 macOS 13+ Universal 包（Intel 与 Apple Silicon 原生运行）；两个平台共用 Rust 核心，标注、美化、贴图、历史等编辑体验一致，各自使用系统原生能力（如本机 OCR 在 Windows 用 WinRT、在 macOS 用 Apple Vision）。Linux 版规划中，尚未发布。
 - **一个快捷键，零学习成本。** 在任何应用里双击 `Ctrl` 即刻截图；全屏、贴图、录制、历史、OCR、翻译也都有独立快捷键，并且全部可以在设置里改。
 - **冻结画面，选区精准。** 开始截图的瞬间冻结屏幕，悬停自动吸附窗口，也可以自由拖拽；支持多显示器，自带像素放大镜与实时取色。
 - **标注放下后还能改。** 矩形、椭圆、直线、箭头、画笔、荧光笔、马赛克、聚光灯、序号、文字，可以移动、调整、撤销/重做，还能旋转和裁剪。
@@ -80,6 +82,12 @@
 </table>
 
 ## 下载与运行
+
+| 平台 | 状态 | 安装包 |
+|---|---|---|
+| Windows 10/11 x64 | ✅ 已发布 | `padada-<版本>-win64.zip` |
+| macOS 13+ Universal | ✅ 已发布 | `padada-<版本>-macos-universal.dmg` / `.zip` |
+| Linux | 🚧 规划中 | 暂无 |
 
 | | Windows 10/11 x64 | macOS 13+（Intel 与 Apple Silicon） |
 |---|---|---|
