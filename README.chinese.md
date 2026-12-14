@@ -1,55 +1,83 @@
-<p align="right"><a href="README.md">English</a> · <b>简体中文</b></p>
+<p align="center">
+  <img src="docs/readme/banner-zh.png" alt="拍嗒 padada 应用横幅：双击 Ctrl，截图、标注、贴图一气呵成" width="760" />
+</p>
+
+<h1 align="center">拍嗒 padada</h1>
 
 <p align="center">
-  <img src="docs/readme/hero-zh.png" alt="拍嗒 padada：截图、标注、贴图，轻快且本地优先，支持 Windows 与 macOS" width="100%">
+  轻量、本地优先的截图工具：双击 <code>Ctrl</code> 即刻截图、标注、长截图、美化、贴图和上传。
 </p>
 
 <p align="center">
-  <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/logicloop86/Padada?style=flat-square&color=F97316&label=release"></a>
-  <a href="https://github.com/logicloop86/Padada/releases"><img alt="下载量" src="https://img.shields.io/github/downloads/logicloop86/Padada/total?style=flat-square&color=374151"></a>
-  <a href="https://github.com/logicloop86/Padada/stargazers"><img alt="Star 数" src="https://img.shields.io/github/stars/logicloop86/Padada?style=flat-square&color=374151"></a>
-  <img alt="支持平台" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-374151?style=flat-square">
-  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&logo=rust">
-  <a href="LICENSE"><img alt="MIT 许可" src="https://img.shields.io/badge/license-MIT-374151?style=flat-square"></a>
+  <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/logicloop86/Padada?style=flat-square&color=F97316"></a>
+  <a href="https://github.com/logicloop86/Padada/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/logicloop86/Padada/total?style=flat-square"></a>
+  <a href="https://github.com/logicloop86/Padada/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/logicloop86/Padada?style=flat-square"></a>
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square&logo=windows">
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black?style=flat-square&logo=apple">
+  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-orange?style=flat-square&logo=rust">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/myspace1111/padada/releases"><img alt="国内下载（Gitee）" src="https://img.shields.io/badge/%E5%9B%BD%E5%86%85%E4%B8%8B%E8%BD%BD-Gitee-C71D23?style=for-the-badge&logo=gitee&logoColor=white"></a>
-  <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64-F97316?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="下载 macOS 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20Universal-111827?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <b>简体中文</b> · <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <b>双击 <kbd>Ctrl</kbd>，框选、标注、复制，一气呵成。</b><br>
-  用 Rust 编写的原生截图工具：不用 Electron，没有遥测，所有处理都在本机完成。
+  <a href="https://gitee.com/myspace1111/padada/releases">下载（国内）</a> ·
+  <a href="https://github.com/logicloop86/Padada/releases/latest">下载（GitHub）</a> ·
+  <a href="docs/RELEASE_NOTES.md">更新日志</a> ·
+  <a href="docs/SHORTCUTS.md">快捷键</a> ·
+  <a href="https://gitee.com/myspace1111/padada/issues">问题反馈</a>
 </p>
 
+**为速度而生的截图工具。** 双击 `Ctrl` 即开即用：屏幕瞬间冻结，窗口自动吸附，选区像素级精准；标注、美化、贴图都在同一个浮动编辑器里完成。用 Rust 原生编写，绿色版约 7 MB，常驻托盘，不用 Electron，没有遥测；需要云端 OCR、翻译或图床时，接入你自己的服务即可。
+
 <p align="center">
-  <img src="docs/readme/editor-showcase.png" alt="拍嗒编辑器：截取代码窗口，带序号标注、箭头，以及标注工具条和操作竖栏" width="100%">
+  <img src="docs/readme/editor-showcase.png" alt="拍嗒标注编辑器：序号、箭头和矩形标注叠在截图上，下方是标注工具条与颜色条，右侧是操作竖栏" width="760" />
 </p>
 
 <!-- 演示 GIF 占位：docs/readme/demo.gif 就绪后取消注释
 <p align="center">
-  <img src="docs/readme/demo.gif" alt="拍嗒演示：双击 Ctrl、框选、标注并复制" width="100%">
+  <img src="docs/readme/demo.gif" alt="拍嗒演示：双击 Ctrl、框选、标注并复制" width="760" />
 </p>
 -->
 
-开始截图的瞬间冻结屏幕，大屏、多屏下选区依然清晰稳定。矩形、箭头、序号、文字、马赛克、聚光灯随手标注，然后复制、保存或钉在屏幕上。
-
-## 功能
-
 <p align="center">
-  <img src="docs/readme/features-zh.png" alt="功能一览：滚动长截图、悬浮贴图、文字识别与翻译、区域录屏、一键美化、本地历史" width="100%">
+  <a href="https://gitee.com/myspace1111/padada/releases"><b>下载最新版本</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/logicloop86/Padada/releases/latest">GitHub Releases</a> &nbsp;·&nbsp;
+  Windows 10/11 x64 &nbsp;·&nbsp; macOS 13+ Universal（Apple Silicon + Intel）
 </p>
 
-此外还有：窗口吸附、全屏截图、像素放大镜与实时取色、撤销/重做、旋转与裁剪、上传到自己的图床（S3、R2、自定义 HTTP 等），以及带签名校验的自动更新。
+## 为什么选拍嗒
 
-## 浅色与深色
+- **一个快捷键，零学习成本。** 在任何应用里双击 `Ctrl` 即刻截图；全屏、贴图、录制、历史、OCR、翻译也都有独立快捷键，并且全部可以在设置里改。
+- **冻结画面，选区精准。** 开始截图的瞬间冻结屏幕，悬停自动吸附窗口，也可以自由拖拽；支持多显示器，自带像素放大镜与实时取色。
+- **标注放下后还能改。** 矩形、椭圆、直线、箭头、画笔、荧光笔、马赛克、聚光灯、序号、文字，可以移动、调整、撤销/重做，还能旋转和裁剪。
+- **长截图边滚边拼。** 在选区内滚动页面，自动拼接成一张长图并去除重复内容，拼完继续在编辑器里标注。
+- **一键美化。** 渐变或壁纸背景、留白、圆角、阴影随手调，内置 Paper、Midnight、Ocean、Sunset 预设。
+- **贴图对照。** 把截图钉在所有窗口之上做参考；Windows 上可跟随虚拟桌面，按住 `Ctrl` 拖动即可把 PNG 拖进其他应用。
+- **本地历史随取随用。** 每张截图都保存在本机，可再次编辑、收藏、批量导出或批量上传。
+- **文字识别与截图翻译。** 调用系统本机 OCR 离线识字；翻译可接 OpenAI、DeepSeek、DeepL、DeepLX、Claude 或自定义服务。
+- **上传到自己的图床。** 支持自定义 HTTP、S3、Cloudflare R2、七牛、阿里云 OSS、腾讯云 COS，链接一键复制为 Markdown 或 URL；密钥只保存在本机。
+- **区域录屏。** 框选区域录制 MP4，可选系统声音和麦克风；Windows 还可录制 GIF。
+- **Rust 原生，小而快。** 不用 Electron，没有遥测；带 ed25519 签名校验的自动更新，失败会自动回滚。
 
-<p align="center">
-  <img src="docs/readme/themes.png" alt="拍嗒设置窗口：左为浅色主题，右为深色主题" width="100%">
-</p>
-<p align="center"><sub>默认跟随系统，也可在<b>设置 → 通用</b>里固定为浅色或深色。</sub></p>
+## 功能预览
+
+<table>
+<tr>
+  <td align="center">
+    <img src="docs/readme/themes.png" alt="拍嗒设置窗口：左为浅色主题，右为深色主题" /><br/>
+    <sub><b>浅色与深色</b><br/>默认跟随系统外观，也可以在「设置 → 通用」里固定。</sub>
+  </td>
+</tr>
+<tr>
+  <td align="center">
+    <img src="docs/readme/history.png" alt="历史记录面板：批量导出、批量上传队列与上传链接列表" width="520" /><br/>
+    <sub><b>本地历史与批量上传</b><br/>多选历史一次上传到当前图床，失败可逐项重试；链接可复制为 Markdown 或 URL。</sub>
+  </td>
+</tr>
+</table>
 
 ## 下载与运行
 
@@ -59,11 +87,18 @@
 | **运行** | 解压到任意目录，双击 `padada.exe`，程序常驻托盘 | 打开 DMG（或解压 ZIP），把 Padada.app 移到「应用程序」 |
 | **首次启动** | 未签名，SmartScreen 可能拦截：点 **更多信息 → 仍要运行** | ad-hoc 签名、未公证：右键 → **打开** |
 
-国内用户推荐从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases) 下载，海外用户可用[GitHub Releases](https://github.com/logicloop86/Padada/releases/latest)，两边是同一个构建。请核对[发布说明](docs/RELEASE_NOTES.md)里的 SHA256。
+国内用户推荐从 [Gitee Releases](https://gitee.com/myspace1111/padada/releases) 下载，海外用户可用 [GitHub Releases](https://github.com/logicloop86/Padada/releases/latest)，两边是同一个构建。请核对[发布说明](docs/RELEASE_NOTES.md)里的 SHA256。
 
 - Windows 无需安装，也不需要 Rust 或 VC++ 运行库（MSVC CRT 已静态链接）。
 - Windows 数据目录为 `%LOCALAPPDATA%\padada`；不写注册表（手动开启“开机启动”除外）。
 - macOS 首次使用需授予「屏幕录制」与「辅助功能」权限；区域录屏需要 macOS 15 及以上。
+
+## 使用方法
+
+1. 双击 `Ctrl`（或使用托盘菜单）开始截图。
+2. 悬停窗口自动吸附，或拖拽选择任意区域。
+3. 用底部工具条标注，右侧竖栏可以 OCR、翻译、美化、上传、保存、贴图或录制。
+4. 按 `Enter`、`Ctrl+C` 或双击选区复制结果；按 `Esc` 取消。
 
 ## 快捷键
 
@@ -78,7 +113,7 @@
 | 复制 / 确认 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Enter</kbd> / 双击选区 |
 | 保存 · 取消 | <kbd>Ctrl</kbd>+<kbd>S</kbd> · <kbd>Esc</kbd> |
 
-所有快捷键都可在设置里修改。完整的编辑器与工具键位见 [docs/SHORTCUTS.md](docs/SHORTCUTS.md)。
+完整的编辑器与工具键位见 [docs/SHORTCUTS.md](docs/SHORTCUTS.md)。
 
 ## 隐私
 
@@ -101,7 +136,12 @@ Windows 画布预览使用 **wgpu** 硬件加速，失败自动回退 CPU；其�
 六个 Rust crate，一个可执行文件：
 
 ```
-padada-core      几何/标注/文档撤销/导出光栅/设置/快捷键padada-platform  抓屏、窗口、剪贴板、热键、托盘、录屏、存储padada-render    CPU 光栅后端（三角形、纹理、脏矩形）padada-shell     winit 事件循环 + egui-winit + softbuffer 呈现padada-ui        主题、布局、控件、编辑器与设置视图padada-app       状态机与用例（capture/output/pin/record/edit/settings/tray）
+padada-core      几何/标注/文档撤销/导出光栅/设置/快捷键
+padada-platform  抓屏、窗口、剪贴板、热键、托盘、录屏、存储
+padada-render    CPU 光栅后端（三角形、纹理、脏矩形）
+padada-shell     winit 事件循环 + egui-winit + softbuffer 呈现
+padada-ui        主题、布局、控件、编辑器与设置视图
+padada-app       状态机与用例（capture/output/pin/record/edit/settings/tray）
 ```
 
 依赖单向：`core ← platform ← app`、`core ← ui ← app`、`render ← shell ← app`。
