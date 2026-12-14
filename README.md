@@ -1,126 +1,112 @@
-<p align="right">
-  <b>English</b> · <a href="README.chinese.md">简体中文</a>
+<p align="center">
+  <img src="docs/readme/banner-en.png" alt="padada banner: cross-platform, one experience — double-tap Ctrl to capture, annotate and pin; Windows and macOS, Linux planned" width="760" />
+</p>
+
+<h1 align="center">padada</h1>
+
+<p align="center">
+  A fast, local-first, cross-platform screenshot tool: double-tap <code>Ctrl</code> to capture, annotate, scroll-capture, beautify, pin and upload.
 </p>
 
 <p align="center">
-  <img src="docs/readme/hero.png" alt="拍嗒 padada — a fast, local-first screenshot, annotation and pin tool for Windows" width="100%">
+  <a href="https://github.com/logicloop86/Padada/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/logicloop86/Padada?style=flat-square&color=F97316"></a>
+  <a href="https://github.com/logicloop86/Padada/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/logicloop86/Padada/total?style=flat-square"></a>
+  <a href="https://github.com/logicloop86/Padada/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/logicloop86/Padada?style=flat-square"></a>
+  <img alt="Platforms: Windows 10/11 | macOS 13+" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS%2013%2B-0078D4?style=flat-square&logo=windows&logoColor=white">
+  <img alt="Linux planned" src="https://img.shields.io/badge/Linux-planned-lightgrey?style=flat-square&logo=linux">
+  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-orange?style=flat-square&logo=rust">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-F97316?style=flat-square&labelColor=F3F4F6">
-  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-374151?style=flat-square&labelColor=F3F4F6">
-  <img alt="v0.2.2" src="https://img.shields.io/badge/Release-v0.2.2-374151?style=flat-square&labelColor=F3F4F6">
-  <img alt="MIT" src="https://img.shields.io/badge/License-MIT-374151?style=flat-square&labelColor=F3F4F6">
+  <a href="README.chinese.md">简体中文</a> · <b>English</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/logicloop86/Padada/releases"><b>Download portable build</b></a> ·
-  <a href="https://gitee.com/myspace1111/padada/releases">China mirror (Gitee)</a> ·
-  <a href="docs/SHORTCUTS.md">Shortcuts</a> ·
+  <a href="https://github.com/logicloop86/Padada/releases/latest">Download</a> ·
+  <a href="https://gitee.com/myspace1111/padada/releases">China mirror</a> ·
   <a href="docs/RELEASE_NOTES.md">Release notes</a> ·
-  <a href="https://github.com/logicloop86/Padada/issues">Feedback</a>
+  <a href="docs/SHORTCUTS.md">Shortcuts</a> ·
+  <a href="https://github.com/logicloop86/Padada/issues">Issues</a>
 </p>
 
-## Core experience
+**A cross-platform screenshot tool built for speed.** Windows 10/11 and macOS share one Rust core and the same editing experience (Linux is planned). Double-tap `Ctrl` and you're in: the screen freezes instantly, windows snap automatically and selections are pixel-exact. Annotate, beautify and pin from one floating editor. Written natively in Rust, about 7 MB portable, lives in the tray — no Electron, no telemetry. Bring your own service when you want cloud OCR, translation or image hosting.
 
 <p align="center">
-  <img src="docs/readme/editor.png" alt="padada editor with code capture, annotations and the 2+1 toolbars" width="100%">
+  <img src="docs/readme/editor-showcase.png" alt="padada editor: numbered callouts, an arrow and a rectangle over a capture, with the annotation toolbar, color bar and action bar" width="760" />
 </p>
 
-Double-tap <kbd>Ctrl</kbd>, drag a region, annotate, copy. The screen is frozen
-before you choose, so selections stay sharp on large and multi-monitor desktops.
-Everything runs locally; cloud OCR, translation and image upload only run when
-you explicitly use them.
+<!-- Demo GIF placeholder — uncomment once docs/readme/demo.gif exists:
+<p align="center">
+  <img src="docs/readme/demo.gif" alt="padada demo: double-tap Ctrl, select a region, annotate and copy" width="760" />
+</p>
+-->
 
-## Native light & dark UI
+<p align="center">
+  <a href="https://github.com/logicloop86/Padada/releases/latest"><b>Download the latest release</b></a> &nbsp;·&nbsp;
+  <a href="https://gitee.com/myspace1111/padada/releases">Gitee mirror</a> &nbsp;·&nbsp;
+  🪟 <b>Windows 10/11 x64</b> (portable ZIP) &nbsp;·&nbsp; 🍎 <b>macOS 13+ Universal</b> (Apple Silicon + Intel)<br>
+  🐧 Linux (planned)
+</p>
+
+## Why padada
+
+- **Cross-platform, one experience.** Ships for Windows 10/11 x64 (portable) and macOS 13+ Universal (runs natively on Intel and Apple Silicon). Both share the Rust core, so annotation, beautify, pin and history behave the same, while each platform uses its native capabilities (for example WinRT for local OCR on Windows, Apple Vision on macOS). Linux is planned, not released yet.
+- **One shortcut, nothing to learn.** Double-tap `Ctrl` in any app to capture. Full screen, pin, record, history, OCR and translate have their own shortcuts, all customizable.
+- **Frozen frame, precise selection.** The screen freezes the moment you start; hover to snap to a window or drag any region. Multi-monitor, with a pixel magnifier and live color picker.
+- **Annotations stay editable.** Rectangle, ellipse, line, arrow, pen, highlighter, mosaic, spotlight, numbered badge and text — move and tweak them after placing, undo/redo, rotate and crop.
+- **Scrolling capture.** Scroll inside the selection and padada stitches one long image, removing duplicated rows, then keep editing it.
+- **One-click beautify.** Gradient or wallpaper backdrop, padding, rounded corners and shadow, with Paper, Midnight, Ocean and Sunset presets.
+- **Pin to screen.** Keep a capture floating above every window for reference; on Windows it follows virtual desktops, and `Ctrl`-drag drops it into other apps as a PNG.
+- **Local history.** Every capture stays on your disk — edit again, star, batch export or batch upload.
+- **OCR & translation.** Local system OCR works offline; translate via OpenAI, DeepSeek, DeepL, DeepLX, Claude or a custom endpoint.
+- **Upload to your own image host.** Custom HTTP, S3, Cloudflare R2, Qiniu, Aliyun OSS or Tencent COS; copy links as Markdown or URL. Keys stay on your machine.
+- **Region recording.** Record any region to MP4 with optional system audio and microphone; GIF on Windows too.
+- **Native Rust, small and fast.** No Electron, no telemetry; signed (ed25519) automatic updates with rollback on failure.
+
+## Preview
 
 <table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/readme/settings-light.png" alt="padada light settings with update controls"><br>
-      <sub><b>Light</b> · follows the system theme</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/readme/settings-dark.png" alt="padada dark settings with update controls"><br>
-      <sub><b>Dark</b> · low-noise focus palette</sub>
-    </td>
-  </tr>
+<tr>
+  <td align="center">
+    <img src="docs/readme/themes.png" alt="padada settings window in the light theme (left) and the dark theme (right)" /><br/>
+    <sub><b>Light & dark</b><br/>Follows the system theme, or pick one in Settings → General.</sub>
+  </td>
+</tr>
+<tr>
+  <td align="center">
+    <img src="docs/readme/history.png" alt="History panel with batch export, batch upload queue and uploaded links" width="520" /><br/>
+    <sub><b>Local history & batch upload</b><br/>Upload several captures to your image host at once, retry failures one by one, copy links as Markdown or URL.</sub>
+  </td>
+</tr>
 </table>
-
-## Feature overview
-
-| Area | Capabilities |
-|---|---|
-| **Capture & selection** | Region, window snap, full screen, scrolling capture, magnifier, live color picker |
-| **Annotate & beautify** | Rectangle, arrow, numbered badge, mosaic, spotlight, text, one-click beautify & presets |
-| **Output & speed** | Pins, local history, region MP4 & GIF, local/cloud OCR, screenshot translation |
-| **Light & private** | Rust + egui, 7.2 MB portable build, no Electron, no telemetry, credentials stay local |
-
-<details>
-<summary>About page & automatic updates</summary>
-
-<p align="center">
-  <img src="docs/readme/about.png" alt="padada about page with version and update check" width="50%">
-</p>
-
-</details>
 
 ## Download & run
 
-**Windows 10/11 x64 · portable ZIP · no installer**
-
-1. Download `padada-0.2.2-win64.zip` (7.2 MB / 7,251,048 bytes) from
-   [GitHub Releases](https://github.com/logicloop86/Padada/releases).
-2. Extract it anywhere and run `padada.exe`. padada stays in the tray.
-3. Double-tap <kbd>Ctrl</kbd> to capture.
-
-- Users in mainland China can use [Gitee Releases](https://gitee.com/myspace1111/padada/releases)
-  as the primary mirror; both channels carry the same build.
-- No Rust toolchain or VC++ runtime is required — the MSVC CRT is linked statically.
-- Data lives in `%LOCALAPPDATA%\padada`; the portable package writes no registry
-  entries unless you enable “start at login”.
-- macOS Universal packages are published for 0.2.2; Intel and Apple Silicon run natively.
-  macOS builds require Xcode Command Line Tools.
-- The build is **not code-signed**. On first run Windows SmartScreen may show
-  “Windows protected your PC”; choose **More info → Run anyway**. Verify the
-  SHA256 published with each release.
-
-### Updates
-
-Automatic update is built in on Windows. padada checks a signed `updates/latest.json`
-(ed25519 signature, Gitee raw primary with GitHub raw fallback) shortly after
-startup, at most once every 24 hours, and from **Settings → About → Check for
-updates** at any time. A new version shows its notes and size; download progress
-can be cancelled. The ZIP is SHA256-verified, entries are whitelisted, and the
-portable install is replaced in place with automatic rollback on failure.
-Settings and history in `%LOCALAPPDATA%\padada` are never touched.
-
-## Development progress
-
-Windows and macOS 0.2.2 are the current public baseline. macOS native capabilities are
-merged into `master` and smoke-tested on macOS hardware; a macOS package is
-**not published yet**.
-
-| Area | Windows | macOS |
+| Platform | Status | Package |
 |---|---|---|
-| Capture / window / multi-monitor | ✅ | ✅ packaged (Intel) |
-| Annotation / undo / rotate / crop | ✅ | ✅ shared core |
-| Beautify / presets | ✅ | ✅ shared core |
-| Pin to screen / history | ✅ | ✅ merged, cross-space + drag-out smoke passed (no package yet) |
-| MP4 recording | ✅ | ✅ merged, ScreenCaptureKit smoke passed (no package yet) |
-| GIF recording | ✅ | ⬜ |
-| Local OCR | ✅ WinRT | ✅ Vision merged, Mac smoke passed (no package yet) |
-| Cloud OCR / translation / upload | ✅ | ✅ shared |
-| Global shortcuts | ✅ | ✅ CGEventTap merged, Mac smoke passed (no package yet) |
-| Tray / menu bar | ✅ | ✅ NSStatusItem merged, Mac smoke passed (no package yet) |
-| Auto update | ✅ signed manifest, startup + manual | ✅ signed manifest, zip/dmg replace + rollback |
-| Main-window rounded corners & shadow | ⬜ | ⬜ |
-| Settings-window rounded corners & shadow | ⬜ | ⬜ |
-| Semi-bold title font | ⬜ | ⬜ |
-| Code signing (SmartScreen) | ⬜ | ⬜ |
-| Performance P1/P2 acceptance | 🟡 | 🟡 |
-| Third-party recorder capture test | ⬜ | ⬜ |
-| Telemetry | ⬜ | ⬜ |
+| Windows 10/11 x64 | ✅ Released | `padada-<version>-win64.zip` |
+| macOS 13+ Universal | ✅ Released | `padada-<version>-macos-universal.dmg` / `.zip` |
+| Linux | 🚧 Planned | — |
+
+| | Windows 10/11 x64 | macOS 13+ (Intel & Apple Silicon) |
+|---|---|---|
+| **Package** | `padada-<version>-win64.zip` (portable, ~7 MB) | `padada-<version>-macos-universal.dmg` / `.zip` |
+| **Run** | Extract anywhere and run `padada.exe`; it lives in the tray | Open the DMG (or unzip) and move Padada.app to Applications |
+| **First launch** | Unsigned: SmartScreen may warn — **More info → Run anyway** | Ad-hoc signed, not notarized: right-click → **Open** |
+
+Get the latest build from [GitHub Releases](https://github.com/logicloop86/Padada/releases/latest) or the [Gitee mirror](https://gitee.com/myspace1111/padada/releases) (recommended in mainland China; same build). Verify the SHA256 listed in the [release notes](docs/RELEASE_NOTES.md).
+
+- No installer, no Rust toolchain and no VC++ runtime needed on Windows (the MSVC CRT is statically linked).
+- Windows data lives in `%LOCALAPPDATA%\padada`; no registry entries unless you enable “start at login”.
+- macOS asks for Screen Recording and Accessibility permission on first use; region recording needs macOS 15+.
+
+## Usage
+
+1. Double-tap `Ctrl` (or use the tray menu) to start a capture.
+2. Hover to snap to a window, or drag to select any region.
+3. Annotate with the bottom toolbar; the side bar offers OCR, translate, beautify, upload, save, pin and record.
+4. Press `Enter`, `Ctrl+C` or double-click the selection to copy; press `Esc` to cancel.
 
 ## Shortcuts
 
@@ -131,19 +117,29 @@ merged into `master` and smoke-tested on macOS hardware; a macOS package is
 | Quick pin | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> |
 | Record | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd> |
 | History | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>6</kbd> |
-| Copy / confirm | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Enter</kbd> / double-click selection |
-| Save | <kbd>Ctrl</kbd>+<kbd>S</kbd> |
-| Cancel | <kbd>Esc</kbd> |
+| OCR / Translate screenshot | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> |
+| Copy / confirm | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Enter</kbd> / double-click the selection |
+| Save · Cancel | <kbd>Ctrl</kbd>+<kbd>S</kbd> · <kbd>Esc</kbd> |
 
-Double-tap <kbd>Ctrl</kbd> is reserved for capture by default; copying no longer
-occupies it. See [docs/SHORTCUTS.md](docs/SHORTCUTS.md) for the full editor and
-tool key map.
+Full editor and tool key map: [docs/SHORTCUTS.md](docs/SHORTCUTS.md).
 
-## Architecture
+## Privacy
 
-Windows uses **wgpu** hardware acceleration for the canvas preview and falls back
-to the CPU renderer automatically; non-Windows builds compile a GPU stub and stay
-CPU-only. The screenshot pipeline remains CPU-rasterized for deterministic output.
+Screenshots and annotations are processed locally. Cloud OCR, translation and image upload run only when you explicitly use them. Credentials are stored locally and are never written to logs. No telemetry.
+
+## For developers
+
+<details>
+<summary><b>Automatic updates</b></summary>
+
+padada checks a signed `updates/latest.json` (ed25519; Gitee raw primary, GitHub raw fallback) shortly after startup, at most once every 24 hours, and on demand from **Settings → About → Check for updates**. Updates can download in the background; the package is SHA256- and signature-verified, replaced in place, and rolled back automatically if replacement fails. Settings and history are never touched. See [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md) and [docs/MACOS-UPDATE.md](docs/MACOS-UPDATE.md).
+
+</details>
+
+<details>
+<summary><b>Architecture</b></summary>
+
+Windows uses **wgpu** hardware acceleration for the canvas preview and falls back to the CPU renderer automatically; other platforms stay CPU-only. Exported screenshots are always CPU-rasterized for deterministic output.
 
 Six Rust crates, one binary:
 
@@ -156,37 +152,32 @@ padada-ui        theme, layout, widgets, editor and settings views
 padada-app       state machine and use cases (capture/output/pin/record/edit/settings/tray)
 ```
 
-Dependencies flow one way: `core ← platform ← app`, `core ← ui ← app`,
-`render ← shell ← app`.
+Dependencies flow one way: `core ← platform ← app`, `core ← ui ← app`, `render ← shell ← app`.
 
-## Build from source
+</details>
 
-Requirements: Windows 10/11 x64, MSVC toolchain, Rust stable **≥ 1.95**.
+<details>
+<summary><b>Build from source</b></summary>
+
+Requirements: Rust stable **≥ 1.95**; on Windows the MSVC toolchain, on macOS the Xcode Command Line Tools.
 
 ```bash
 cargo check --workspace --all-targets --locked
 cargo test --workspace --locked
 cargo build --release -p padada-app --locked
-# run without requesting elevation
+# run without requesting elevation (Windows)
 target/release/padada.exe --no-elevate
 ```
 
-Portable packaging: `tools/package.ps1` builds `padada-<version>-win64.zip` plus
-SHA256. Release notes live in [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
+Portable packaging: `tools/package.ps1` builds `padada-<version>-win64.zip` plus SHA256. macOS packaging is described in [docs/PACKAGING.md](docs/PACKAGING.md).
 
-## Privacy
+</details>
 
-Screenshots and annotations are processed locally. Cloud OCR, translation and
-image upload run only when you explicitly invoke them; credentials are stored
-locally in `%LOCALAPPDATA%\padada` and are never written to logs.
+Roadmap and per-platform status: **[docs/ROADMAP.md](docs/ROADMAP.md)** · Release notes: [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)
 
 ## Contributing
 
-- GitHub Issues / Pull Requests: [logicloop86/Padada](https://github.com/logicloop86/Padada)
-- Gitee Issues (mainland China): [myspace1111/Padada](https://gitee.com/myspace1111/padada/issues)
-
-Please include Windows version, reproduction steps and screenshots. Error logs
-are available in Settings → About → Error log.
+Issues and pull requests are welcome on [GitHub](https://github.com/logicloop86/Padada/issues) or [Gitee](https://gitee.com/myspace1111/padada/issues) (mainland China). Please include your OS version, reproduction steps and screenshots; error logs are in **Settings → About → Error log**.
 
 ## License
 
@@ -194,10 +185,6 @@ MIT © 2026 padada contributors. See [LICENSE](LICENSE).
 
 ## Acknowledgments
 
-Special thanks to [CapCap](https://github.com/realskyrin/capcap) for the inspiration
-and UX reference; padada is an independent Windows implementation and is not
-affiliated with it.
+Special thanks to [CapCap](https://github.com/realskyrin/capcap) for the inspiration and UX reference; padada is an independent implementation and is not affiliated with it.
 
-Also inspired by the original [padada](https://github.com/realskyrin/padada). Built with
-[egui](https://github.com/emilk/egui), [winit](https://github.com/rust-windowing/winit),
-[image](https://github.com/image-rs/image) and [tiny-skia](https://github.com/RazrFalcon/tiny-skia).
+Also inspired by the original [padada](https://github.com/realskyrin/padada). Built with [egui](https://github.com/emilk/egui), [winit](https://github.com/rust-windowing/winit), [image](https://github.com/image-rs/image) and [tiny-skia](https://github.com/RazrFalcon/tiny-skia).
