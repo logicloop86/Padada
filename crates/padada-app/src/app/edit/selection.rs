@@ -1,9 +1,9 @@
 //! 多选、微调、图片插入与拖拽起点（旋转 / 手柄 / 文字缩放）。
 
 use padada_core::{AnnotationKind, Pt, Rect, Tool};
-use padada_ui::editor;
 use padada_ui::map::ImageMap;
 
+use super::cursor;
 use crate::app::{App, Drag};
 
 impl App {
@@ -99,6 +99,16 @@ impl App {
         selection_bounds(doc, &self.multi)
     }
 
+    /// 截图绿框此刻是否可被微调（拖手柄缩放 / 拖边沿移动）。
+    /// 唯一口径：没有选中标注、没有多选、没有文字输入框、不在手形模式。
+    /// 绘制手柄（`frame_editable`）与边沿光标都从这里取值，避免两处各判一遍。
+    pub(super) fn frame_adjustable(&self) -> bool {
+        self.selected.is_none()
+            && self.multi.is_empty()
+            && self.text_editor.is_none()
+            && !self.hand_tool
+    }
+
     pub(super) fn group_rotation_start(
         &self,
         map: &ImageMap,
@@ -188,8 +198,7 @@ impl App {
         if bounds.w < 2.0 || bounds.h < 2.0 {
             return None;
         }
-        let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
-        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        let idx = cursor::corner(bounds, map, screen)?;
         let originals = self
             .multi
             .iter()
@@ -209,10 +218,7 @@ impl App {
             return None;
         }
         let bounds = a.bounds();
-        let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
-        let idx = handles
-            .iter()
-            .position(|h| h.distance(screen) <= 7.0)?;
+        let idx = cursor::corner(bounds, map, screen)?;
         // 4 个角对应 resize_by_handle 的 0/2/4/6。
         Some((id, [0, 2, 4, 6][idx], bounds))
     }
@@ -232,12 +238,15 @@ impl App {
             return None;
         }
         let bounds = a.bounds();
-        let handles = editor::selection_handles(bounds, &|p| map.to_screen(p));
-        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        let idx = cursor::corner(bounds, map, screen)?;
         Some((id, [0, 2, 4, 6][idx], bounds, a.points.clone()))
     }
 
-    pub(super) fn text_resize_start(&self, map: &ImageMap, screen: egui::Pos2) -> Option<(u64, f32, Pt, f32)> {
+    pub(super) fn text_resize_start(
+        &self,
+        map: &ImageMap,
+        screen: egui::Pos2,
+    ) -> Option<(u64, f32, Pt, f32, usize)> {
         let id = self.selected?;
         let a = self.doc.as_ref()?.get(id)?;
         if !matches!(a.kind, AnnotationKind::Text(_)) {
@@ -248,8 +257,7 @@ impl App {
             return None;
         }
         // 手柄几何与 `paint_selection_box` 共用同一实现，画在哪就能按在哪。
-        let handles = editor::selection_handles(b, &|p| map.to_screen(p));
-        let idx = handles.iter().position(|h| h.distance(screen) <= 7.0)?;
+        let idx = cursor::corner(b, map, screen)?;
         let corners = [
             Pt::new(b.x, b.y),
             Pt::new(b.right(), b.y),
@@ -258,7 +266,8 @@ impl App {
         ];
         let fixed = corners[(idx + 2) % 4];
         let start_dist = corners[idx].distance(fixed).max(1.0);
-        Some((id, a.font_size, fixed, start_dist))
+        // 4 个角对应 resize_by_handle 的 0/2/4/6，拖动时用它选方向光标。
+        Some((id, a.font_size, fixed, start_dist, idx * 2))
     }
 }
 

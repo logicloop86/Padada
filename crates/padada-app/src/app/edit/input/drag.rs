@@ -221,6 +221,7 @@ impl App {
                             }
                         }
                         Drag::ResizingText {
+                            handle: _,
                             id,
                             font0,
                             fixed,

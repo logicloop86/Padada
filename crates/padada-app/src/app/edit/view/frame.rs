@@ -245,10 +245,13 @@ impl App {
             .map(|(map, sel)| map.rect_to_screen(sel));
         // 虚线框必须和画布同一坐标空间（含缩放/平移），否则缩小后一拖，
         // 框会跳到未缩放时的位置上，看起来就是「边框飞走、拖不动」。
+        // `canvas_map` 已经把 `canvas_offset` 算进 `frozen_rect`，而 UI 侧
+        // `selection_frame` 会再 `.translate(canvas_offset)` 一次——这里先减掉，
+        // 否则平移画布后拖绿框，边框会按两倍偏移飞走。
         let frame_rect = if dragging_frame {
-            canvas_map
-                .zip(self.selection)
-                .map(|(map, sel)| map.rect_to_screen(sel))
+            canvas_map.zip(self.selection).map(|(map, sel)| {
+                map.rect_to_screen(sel).translate(-self.canvas_offset)
+            })
         } else {
             None
         };
@@ -353,12 +356,9 @@ impl App {
         };
         let view = EditorView {
             texture: editor::CanvasTexture { id: tex_handle.id(), uv },
-            // 编辑态不提供「拖框重裁」：对齐 CapCap，编辑器只标注；改范围按 Esc 回框选态。
             // 未选中标注时保留 8 手柄微调选区；拖动草稿或已松开时显示手柄。
-            frame_editable: self.selected.is_none()
-                && self.multi.is_empty()
-                && self.text_editor.is_none()
-                && !self.hand_tool,
+            // 与边沿光标共用 `frame_adjustable`，避免两处条件不一致。
+            frame_editable: self.frame_adjustable(),
             image_size,
             capture_drag: drag_preview,
             canvas_offset: self.canvas_offset,
@@ -415,6 +415,7 @@ impl App {
             selected_frames,
             hover_bounds,
             handling_capture_drag,
+            shifted_capture_map,
         })
     }
 }
