@@ -18,20 +18,14 @@ impl App {
         // 选中直线/箭头时，端点手柄优先于包围盒缩放。
         if pressed && !additive && self.multi.len() <= 1 {
             if let (Some(id), Some(p)) = (self.selected, pointer) {
-                if let Some(a) = self.doc.as_ref().and_then(|d| d.get(id)) {
-                    if matches!(a.kind, AnnotationKind::Line | AnnotationKind::Arrow) {
-                        for endpoint in 0..2 {
-                            if let Some(pt) = a.points.get(endpoint) {
-                                if (map.to_screen(*pt) - p).length() <= 8.0 {
-                                    if let Some(doc) = self.doc.as_mut() {
-                                        doc.snapshot();
-                                    }
-                                    self.drag = Drag::ResizingLineEndpoint { id, endpoint };
-                                    return;
-                                }
-                            }
-                        }
+                if let Some(endpoint) = self.doc.as_ref().and_then(|doc| doc.get(id))
+                    .and_then(|a| super::super::cursor::line_endpoint(a, &map, p))
+                {
+                    if let Some(doc) = self.doc.as_mut() {
+                        doc.snapshot();
                     }
+                    self.drag = Drag::ResizingLineEndpoint { id, endpoint };
+                    return;
                 }
             }
         }

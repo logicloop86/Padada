@@ -126,19 +126,24 @@ fn drag_inside_selected_stroke_box_moves_it() {
                 modifiers,
             });
         }
-        ctx.run_ui(raw, |_| app.editor_input(&ctx, &frame))
-            .textures_delta
-            .clear();
+        let mut out = ctx.run_ui(raw, |_| {
+            app.edge_cursor(&ctx, &frame, None, None);
+            app.editor_input(&ctx, &frame);
+            super::show_drag_feedback(&ctx, &app.drag);
+        });
+        out.textures_delta.clear();
+        out.platform_output.cursor_icon
     };
     // (90,100) 在框内、离墨迹 40px：先点一下，选择必须还在。
+    assert_eq!(tick(&mut app, 90.0, 100.0, None), egui::CursorIcon::PointingHand);
     tick(&mut app, 90.0, 100.0, Some(true));
     tick(&mut app, 90.0, 100.0, Some(false));
     assert_eq!(app.selected, Some(id), "click inside the box must keep the selection");
     assert!(app.multi.contains(&id));
     // 再从框内空白拖 20px：整条笔迹跟走。
     tick(&mut app, 90.0, 100.0, Some(true));
-    tick(&mut app, 110.0, 100.0, None);
-    tick(&mut app, 110.0, 100.0, Some(false));
+    assert_eq!(tick(&mut app, 110.0, 100.0, None), egui::CursorIcon::Move);
+    assert_ne!(tick(&mut app, 110.0, 100.0, Some(false)), egui::CursorIcon::Move);
     assert_eq!(app.selected, Some(id));
     assert_eq!(
         app.doc.as_ref().unwrap().get(id).unwrap().points[0],

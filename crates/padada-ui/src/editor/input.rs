@@ -10,18 +10,27 @@ use egui::{Color32, FontId, Frame, Id, Margin, TextEdit};
 
 /// 构造标注文字输入控件。全项目只允许这一份，避免 app 与测试各写一套配置。
 pub fn annotation_input(
+    ui: &mut egui::Ui,
     buffer: &mut String,
     id: Id,
     font: f32,
     color: Color32,
     width: f32,
-) -> TextEdit<'_> {
+) -> egui::text_edit::TextEditOutput {
+    // 输入框宽度来自上一帧，组词或粘贴时只按显式换行分行。
+    let mut layout = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(text.as_str().to_owned(), FontId::proportional(font), color)
+        })
+    };
     TextEdit::multiline(buffer)
         .id(id)
+        .layouter(&mut layout)
         .desired_width(width)
         .desired_rows(1)
         .font(FontId::proportional(font))
         .text_color(color)
         .frame(Frame::NONE)
         .margin(Margin::ZERO)
+        .show(ui)
 }

@@ -5,6 +5,7 @@
 mod actions;
 mod beautify_panel;
 mod cursor;
+pub(super) use cursor::show_drag_feedback;
 mod input;
 pub(crate) mod ocr_panel;
 pub(crate) mod translate_panel;
