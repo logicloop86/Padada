@@ -26,6 +26,23 @@ pub(crate) enum PinCommand {
     CloseAll,
 }
 
+/// 把命令排给主线程并唤醒根窗口（贴图窗的 repaint 只路由到自己，
+/// 隐藏态根窗不会因此跑帧，命令就会一直没人取）。
+fn enqueue_pin_command(ctx: &Context, commands: &Arc<Mutex<Vec<PinCommand>>>, cmd: PinCommand) {
+    commands
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(cmd);
+    ctx.request_repaint_of(egui::ViewportId::ROOT);
+}
+
+/// 关闭一张钉图并唤醒根窗口回收这张贴图。
+fn close_pin_window(ctx: &Context, alive: &Arc<AtomicBool>) {
+    alive.store(false, Ordering::Relaxed);
+    ctx.request_repaint_of(egui::ViewportId::ROOT);
+    ctx.send_viewport_cmd(ViewportCommand::Close);
+}
+
 /// 一张已经钉住的图。
 pub(crate) struct PinWindow {
     pub(crate) id: egui::ViewportId,
@@ -484,6 +501,7 @@ impl App {
                 move |ctx, _class| {
                     if ctx.input(|i| i.viewport().close_requested()) {
                         alive.store(false, Ordering::Relaxed);
+                        ctx.request_repaint_of(egui::ViewportId::ROOT);
                     }
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
@@ -564,6 +582,7 @@ impl App {
                             }
                             let show_bar = hovered || status_text.is_some();
                             let mut bar_hover = false;
+                            let mut did_close = false;
                             if show_bar {
                                 let inset = 8.0;
                                 let btn = 28.0;
@@ -655,10 +674,11 @@ impl App {
                                     if r.clicked() {
                                         match kind {
                                             0 => {
-                                                commands
-                                                    .lock()
-                                                    .unwrap_or_else(|e| e.into_inner())
-                                                    .push(PinCommand::Edit((*image).clone()));
+                                                enqueue_pin_command(
+                                                    ui.ctx(),
+                                                    &commands,
+                                                    PinCommand::Edit((*image).clone()),
+                                                );
                                                 *status
                                                     .lock()
                                                     .unwrap_or_else(|e| e.into_inner()) =
@@ -730,8 +750,8 @@ impl App {
                                                 );
                                             }
                                             5 => {
-                                                alive.store(false, Ordering::Relaxed);
-                                                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                                did_close = true;
+                                                close_pin_window(ui.ctx(), &alive);
                                             }
                                             _ => {}
                                         }
@@ -767,25 +787,31 @@ impl App {
                                 }
                             }
 
-                            // 第一次点击常常落在“工具条刚出现”的那一帧，egui 还没把按钮登记为
-                            // 可点击控件，于是第一下点空、要再点一次。这里按几何直接处理 ×，
-                            // 保证第一次点击就能关闭。
-                            if in_bar {
+                            // × 的几何兜底：按住再松开才触发（和普通按钮一致），
+                            // 按下即关会让手还没抬起来窗口就消失。按下与松开都必须在 × 内；
+                            // 正常点击已经由上面的按钮响应，这里用 did_close 去重。
+                            if in_bar && !did_close {
                                 if let Some(p) = pointer {
+                                    let avail = (rect.width() - 16.0).max(0.0);
+                                    let count: usize = if avail >= 184.0 { 6 } else if avail >= 154.0 { 5 } else if avail >= 124.0 { 4 } else { 3 };
+                                    let close_rect = egui::Rect::from_min_size(
+                                        pos2(
+                                            rect.min.x + 8.0 + 3.0 + (count.saturating_sub(1)) as f32 * 30.0,
+                                            rect.min.y + 8.0 + 2.0,
+                                        ),
+                                        vec2(28.0, 26.0),
+                                    );
+                                    let key = egui::Id::unique(("pin-close-arm", seq));
                                     if ui.input(|i| i.pointer.any_pressed()) {
-                                        let avail = (rect.width() - 16.0).max(0.0);
-                                        let count: usize = if avail >= 184.0 { 6 } else if avail >= 154.0 { 5 } else if avail >= 124.0 { 4 } else { 3 };
-                                        let close_rect = egui::Rect::from_min_size(
-                                            pos2(
-                                                rect.min.x + 8.0 + 3.0 + (count.saturating_sub(1)) as f32 * 30.0,
-                                                rect.min.y + 8.0 + 2.0,
-                                            ),
-                                            vec2(28.0, 26.0),
-                                        );
-                                        if close_rect.contains(p) {
-                                            alive.store(false, Ordering::Relaxed);
+                                        ui.data_mut(|d| d.insert_temp(key, close_rect.contains(p)));
+                                    }
+                                    if ui.input(|i| i.pointer.any_released()) {
+                                        let armed: bool =
+                                            ui.data(|d| d.get_temp(key)).unwrap_or(false);
+                                        ui.data_mut(|d| d.remove_temp::<bool>(key));
+                                        if armed && close_rect.contains(p) {
                                             ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
-                                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                            close_pin_window(ui.ctx(), &alive);
                                         }
                                     }
                                 }
@@ -841,28 +867,31 @@ impl App {
                                     .button(padada_core::i18n::tr(lang, "编辑", "Edit"))
                                     .clicked()
                                 {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::Edit((*image).clone()));
+                                    enqueue_pin_command(
+                                        ui.ctx(),
+                                        &commands,
+                                        PinCommand::Edit((*image).clone()),
+                                    );
                                 }
                                 if ui
                                     .button(padada_core::i18n::tr(lang, "OCR 这张钉图", "OCR this pin"))
                                     .clicked()
                                 {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::Ocr((*image).clone()));
+                                    enqueue_pin_command(
+                                        ui.ctx(),
+                                        &commands,
+                                        PinCommand::Ocr((*image).clone()),
+                                    );
                                 }
                                 if ui
                                     .button(padada_core::i18n::tr(lang, "另存为…", "Save as…"))
                                     .clicked()
                                 {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::SaveAs((*image).clone()));
+                                    enqueue_pin_command(
+                                        ui.ctx(),
+                                        &commands,
+                                        PinCommand::SaveAs((*image).clone()),
+                                    );
                                 }
                                 ui.separator();
                                 if ui
@@ -884,18 +913,14 @@ impl App {
                                     .button(padada_core::i18n::tr(lang, "关闭贴图", "Close pin"))
                                     .clicked()
                                 {
-                                    alive.store(false, Ordering::Relaxed);
                                     ui.data_mut(|d| d.remove_temp::<f32>(egui::Id::unique(("pin-alpha-target", seq))));
-                                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                    close_pin_window(ui.ctx(), &alive);
                                 }
                                 if ui
                                     .button(padada_core::i18n::tr(lang, "关闭全部钉图", "Close all pins"))
                                     .clicked()
                                 {
-                                    commands
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .push(PinCommand::CloseAll);
+                                    enqueue_pin_command(ui.ctx(), &commands, PinCommand::CloseAll);
                                 }
                             });
                             }
@@ -966,8 +991,7 @@ impl App {
                             if ui.input(|i| {
                                 i.key_pressed(Key::Escape) || i.key_pressed(Key::X)
                             }) {
-                                alive.store(false, Ordering::Relaxed);
-                                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                                close_pin_window(ui.ctx(), &alive);
                             }
                         });
                 },
@@ -1057,8 +1081,7 @@ fn text_pin_ui(
         )
         .clicked()
     {
-        alive.store(false, Ordering::Relaxed);
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        close_pin_window(ui.ctx(), alive);
     }
     ui.painter().line_segment(
         [
@@ -1104,20 +1127,14 @@ fn text_pin_ui(
                 .button(padada_core::i18n::tr(lang, "另存为文本…", "Save as text…"))
                 .clicked()
             {
-                commands
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(PinCommand::SaveTextAs(text.to_owned()));
+                enqueue_pin_command(ui.ctx(), commands, PinCommand::SaveTextAs(text.to_owned()));
             }
             ui.separator();
             if ui
                 .button(padada_core::i18n::tr(lang, "关闭全部钉图", "Close all pins"))
                 .clicked()
             {
-                commands
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(PinCommand::CloseAll);
+                enqueue_pin_command(ui.ctx(), commands, PinCommand::CloseAll);
             }
             let _ = alive;
         });
@@ -1146,7 +1163,6 @@ fn text_pin_ui(
         }
     });
     if ui.input(|i| i.key_pressed(Key::Escape)) {
-        alive.store(false, Ordering::Relaxed);
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        close_pin_window(ui.ctx(), alive);
     }
 }

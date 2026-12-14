@@ -652,3 +652,18 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   `--capture --capture-rect=800,500,1000,700` → Ctrl+P 钉 pin-1 → Ctrl+Shift+3 全屏截图再次进入编辑成功 →
   Ctrl+P 钉 pin-2 → 再次全屏截图成功 → Ctrl+P 钉 pin-3，三张贴图同时存在且位置错开（pin-2 (8,8)、pin-3 (56,56)）；
   聚焦 pin-1 按 Esc 关闭后 pin-2 仍在、根窗保持隐藏（不弹设置窗）、再次全屏截图正常。
+
+## 2026-12-15 钉图编辑即时响应与关闭改为松开触发（fix/pin-multiple-captures）
+
+- 问题一：点钉图工具栏「编辑」很久才打开（实际要等别的事件顺带唤醒根窗口）。
+  上一版把 egui repaint 按视口路由后，隐藏态根窗不再被贴图窗的 `request_repaint()` 唤醒，
+  而 `pin_commands` 只在根视口 `App::ui` 里轮询，命令一直积压在队列里。
+  修法：新增 `enqueue_pin_command`，贴图窗排入 Edit/OCR/SaveAs/CloseAll/SaveTextAs 等命令时
+  显式 `request_repaint_of(ViewportId::ROOT)`；关闭钉图（`close_pin_window`，含 Esc/X/×/
+  关闭全部/窗口关闭事件）同样唤醒根窗口回收贴图。真机实测点击编辑到根窗口全屏出现约 0.12s（debug 构建）。
+- 问题二：钉图关闭按钮鼠标刚按下就关闭。根因是 × 的几何兜底用 `any_pressed()` 直接关窗。
+  修法：改为按下时记录是否落在 × 内、松开时仍在 × 内才关闭（按住拖出再松开不关），
+  并与按钮自身的 `clicked()` 用 `did_close` 去重。真机验证：按下 0.35s 后窗口仍在，松开后关闭；
+  按住 × 拖出再松开不关闭。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿；
+  多钉图、热键再次截屏、Esc 关闭单张钉图回归均通过。
