@@ -2,7 +2,15 @@
 
 > 新会话读这个文件，按顺序做，不再要求确认。
 
-## 2026-12-14 全软件固定深色（fix/dark-only）
+## 2026-12-14 0.2.4 主题切换恢复 + 数据目录可更改（feat/theme-switch-and-datadir）
+
+- 主题：恢复「深色 / 浅色 / 跟随系统」，默认深色；`Palette::light()` 与控件浅色分支
+  按 CapCap 换肤后的样式恢复。旧配置 Light/System 不再强制迁移；`ui_check` 深/浅双跑。
+- 数据目录：关于页「数据目录」行新增「更改目录…」。默认数据目录里的 `data-dir.txt`
+  指向自定义目录；切换时复制 settings/theme/history，失败回滚，成功后提示重启生效。
+- 已知缺口：数据目录复制目前同步执行，历史很大时设置窗口会短暂卡住（未做进度条）。
+
+## 2026-12-14 全软件固定深色（fix/dark-only，已被 0.2.4 撤销）
 
 - `ThemePref` 默认且唯一 `Dark`；旧配置 `Light` / `System` 在 `Settings::clamp`
   调 `migrate_theme` 归一，幂等并保留其它设置。

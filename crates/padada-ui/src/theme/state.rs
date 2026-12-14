@@ -18,12 +18,11 @@ pub fn set_palette(p: Palette) {
     *cell().write().unwrap() = p;
 }
 
-/// 按名字取内置皮肤。全软件只有深色一套；浅色/跟随系统已移除。
-///
-/// 未知名字（含历史名 `light` / `浅色`）返回 `None`，调用方据此提示并继续用深色。
+/// 按名字取内置皮肤。未知名字返回 `None`（调用方据此给出友好提示）。
 pub fn builtin_palette(name: &str) -> Option<Palette> {
     match name {
         "dark" | "深色" => Some(Palette::dark()),
+        "light" | "浅色" => Some(Palette::light()),
         _ => None,
     }
 }

@@ -127,9 +127,29 @@ pub(super) fn about(
             theme::text(),
             f32::INFINITY,
         );
+        // 数据目录行右侧放「更改目录…」：路径本身仍只显示 + 点击打开文件夹，
+        // 不允许直接编辑；真正换目录走这个按钮（复制/写 pointer 在 app 层）。
+        let change_label = tr(lang, "更改目录…", "Change…");
+        let change_font = theme::text_sub();
+        let change_text_w = p
+            .layout_no_wrap(change_label.to_owned(), change_font.clone(), theme::text_primary())
+            .size()
+            .x;
+        let change_rect = Rect::from_min_size(
+            pos2(
+                x0 + w - 15.0 - (change_text_w + 20.0).max(64.0),
+                cy - 11.0,
+            ),
+            vec2((change_text_w + 20.0).max(64.0), 22.0),
+        );
+        let value_right = if i == 1 {
+            change_rect.left() - 10.0
+        } else {
+            x0 + w - 15.0
+        };
         let value_rect = Rect::from_min_max(
             pos2(x0 + 130.0, cy - 6.0),
-            pos2(x0 + w - 15.0, cy + 10.0),
+            pos2(value_right, cy + 10.0),
         );
         if i == 2 {
             paint_update_value(&p, value_rect, view, lang);
@@ -184,7 +204,36 @@ pub(super) fn about(
                 );
             }
         }
-        if resp.clicked() {
+        // 「更改目录…」按钮压在行上：先处理按钮，按钮点中时不再触发整行「打开文件夹」。
+        let mut change_clicked = false;
+        if i == 1 {
+            let change_resp = ui
+                .interact(
+                    change_rect,
+                    ui.scope_id().with("about-change-dir"),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let state = widgets::resolve_state(
+                true,
+                change_resp.is_pointer_button_down_on(),
+                change_resp.hovered(),
+            );
+            widgets::paint_button(
+                &p,
+                change_rect,
+                change_label,
+                widgets::ButtonVariant::Secondary,
+                widgets::ButtonSize::Sm,
+                state,
+                change_resp.has_focus(),
+            );
+            if change_resp.clicked() {
+                change_clicked = true;
+                actions.push(SettingsAction::ChangeDataDir);
+            }
+        }
+        if resp.clicked() && !change_clicked {
             if i == 0 {
                 actions.push(SettingsAction::CopyText(format!(
                     "{}

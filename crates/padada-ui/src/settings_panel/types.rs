@@ -195,6 +195,8 @@ pub enum SettingsAction {
     ResetSaveDir,
     OpenSaveDir,
     Lang(Lang),
+    /// 外观主题（跟随系统 / 浅色 / 深色），立即应用并持久化。
+    Theme(padada_core::ThemePref),
     AutoStart(bool),
     ShowMenuBarIcon(bool),
     /// 「复制成功后显示提示」。关掉后不再弹剪贴板成功提示，错误提示仍走 `toast`。
@@ -234,6 +236,8 @@ pub enum SettingsAction {
     /// 打开数据目录 / 日志目录。
     OpenDataDir,
     OpenLogDir,
+    /// 选择新的数据目录（复制现有设置/历史并写 pointer，重启后生效）。
+    ChangeDataDir,
     /// 「询问保存位置」开关
     AskSavePath(bool),
     /// 截图质量：上传 / 保存到文件 / 复制到剪贴板

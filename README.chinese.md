@@ -70,7 +70,7 @@
 <tr>
   <td align="center">
     <img src="docs/readme/settings-dark.png" alt="拍嗒深色设置窗口（CapCap 轻量换肤）" /><br/>
-    <sub><b>固定深色</b><br/>所有页面、编辑器与浮层共用一套深色 token，不再提供浅色/跟随系统切换。</sub>
+    <sub><b>深色为默认</b><br/>内置深/浅两套皮肤与「跟随系统」，默认深色，可在「通用 → 外观主题」实时切换。</sub>
   </td>
 </tr>
 <tr>

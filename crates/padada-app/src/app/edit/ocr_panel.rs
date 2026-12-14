@@ -24,7 +24,11 @@ pub(crate) fn popover_frame() -> egui::Frame {
             offset: [0, 8],
             blur: 24,
             spread: 0,
-            color: Color32::from_black_alpha(72),
+            color: if theme::is_dark() {
+                Color32::from_black_alpha(72)
+            } else {
+                Color32::from_rgba_unmultiplied(15, 23, 42, 26)
+            },
         })
 }
 

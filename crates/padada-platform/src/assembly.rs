@@ -396,8 +396,19 @@ pub fn save_dir() -> std::path::PathBuf {
 }
 
 /// 应用数据目录。
-pub fn data_dir() -> std::path::PathBuf {
+pub fn default_data_dir() -> std::path::PathBuf {
     backend().paths.data_dir()
+}
+
+/// 应用数据目录：默认目录里若有 pointer 文件，按它解析；否则用平台默认目录。
+///
+/// 解析结果在进程内缓存一次。更改数据目录后需要重启，正是这个缓存的语义：
+/// 运行中的设置/历史仍落在旧目录，重启后整体切到新目录。
+pub fn data_dir() -> std::path::PathBuf {
+    static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+    DATA_DIR
+        .get_or_init(|| crate::storage::resolve_data_dir(&default_data_dir()))
+        .clone()
 }
 
 // ===================== 窗口 =====================

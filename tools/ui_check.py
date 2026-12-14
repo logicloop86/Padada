@@ -14,12 +14,12 @@
 2. 配色的层级关系（多点取中位数，不是单点取色）：
    窗口底 < 侧栏 < 卡片 < 控件，且行分隔线比卡片亮一档。
    只看相对关系，不看绝对值。
-3. 纯深色：启动固定 `--skin=dark`。浅色/跟随系统入口已移除，
-   不再跑浅色基线（改由 `theme::tests::light_skin_is_not_available` 守卫）。
+3. 换肤不破版：默认深/浅两套皮肤各跑一遍布局锚点与层级关系。
 
 用法
 ----
-    python3 tools/ui_check.py                 # 深色，检查通用页+快捷键页+工具栏页
+    python3 tools/ui_check.py                 # 深色 + 浅色，检查通用页+快捷键页+工具栏页
+    python3 tools/ui_check.py --skin light    # 只跑浅色皮肤
     python3 tools/ui_check.py --keep          # 检查完不关窗口
 
 平台
@@ -104,11 +104,11 @@ def nav_chip_blocks(im):
     return out
 
 
-def launch(tab):
+def launch(tab, skin):
     # 启动时的自动提权会弹 UAC，把截图/测量脚本卡住；验收必须显式关闭。
     args = [BIN, "--settings", "--no-elevate", f"--tab={tab}"]
-    # 全软件固定深色；显式传 dark 避免任何环境变量干扰基准。
-    args.append("--skin=dark")
+    # 显式给皮肤，避免主题设置或环境变量干扰两套基线。
+    args.append(f"--skin={skin}")
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(3.5)
     return proc
@@ -213,12 +213,12 @@ def lum(c):
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
-def check_tab(tab, backend, keep):
+def check_tab(tab, skin, backend, keep):
     from PIL import Image
 
     backend.prepare(BIN)
-    proc = launch(tab)
-    path = os.path.join(WORK_DIR, f"padada_check_{tab}_dark.png")
+    proc = launch(tab, skin)
+    path = os.path.join(WORK_DIR, f"padada_check_{tab}_{skin}.png")
     try:
         w, h = backend.shot(path)
     finally:
@@ -402,7 +402,7 @@ def check_tab(tab, backend, keep):
                 continue
             ok(f"快捷键第{i+1}行 y={exp}", abs(tops[i] - exp) <= SC_TOL, f"实测 {tops[i]}")
 
-    print(f"\n=== {tab} / dark ===")
+    print(f"\n=== {tab} / {skin} ===")
     for st, name, detail in rows:
         print(f"  [{st}] {name:22s} {detail}")
     return fails
@@ -424,6 +424,7 @@ def check_tab(tab, backend, keep):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--skin", default=None, choices=["dark", "light"])
     ap.add_argument("--keep", action="store_true")
     a = ap.parse_args()
 
@@ -435,8 +436,10 @@ def main():
     fails = ui_check_static.scan(ROOT)
 
     tabs = ["general", "shortcuts", "toolbar"]
-    for t in tabs:
-        fails += check_tab(t, backend, a.keep)
+    skins = [a.skin] if a.skin else ["dark", "light"]
+    for skin in skins:
+        for t in tabs:
+            fails += check_tab(t, skin, backend, a.keep)
 
     print()
     if fails:

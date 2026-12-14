@@ -408,6 +408,22 @@ impl App {
                         self.toast(format!("{e}"));
                     }
                 }
+                SettingsAction::ChangeDataDir => {
+                    // 取消选择 = 什么都不做：当前目录与数据保持不变。
+                    if let Some(dir) = rfd::FileDialog::new()
+                        .set_directory(&self.data_dir)
+                        .pick_folder()
+                    {
+                        match storage::change_data_dir(&dir) {
+                            Ok(_) => self.toast(padada_core::i18n::tr(
+                                self.settings.lang,
+                                "数据目录已更改，重启后生效",
+                                "Data folder changed. Restart to apply.",
+                            )),
+                            Err(e) => self.toast(format!("{e}")),
+                        }
+                    }
+                }
                 SettingsAction::OpenLogDir => {
                     let _ = std::fs::create_dir_all(&self.data_dir);
                     let log = self.data_dir.join("debug.log");
@@ -590,6 +606,26 @@ impl App {
                     self.settings.lang = l;
                     self.sync_tray();
                     self.persist_settings();
+                }
+                SettingsAction::Theme(pref) => {
+                    let spec = match pref {
+                        padada_core::ThemePref::Light => "light",
+                        padada_core::ThemePref::Dark => "dark",
+                        padada_core::ThemePref::System => {
+                            if padada_platform::system_theme_dark().unwrap_or(true) {
+                                "dark"
+                            } else {
+                                "light"
+                            }
+                        }
+                    };
+                    if let Err(e) = theme::apply_skin(spec) {
+                        self.toast(format!("{e}"));
+                    } else {
+                        theme::apply_style(&ctx);
+                        self.persist_settings();
+                    }
+                    ctx.request_repaint();
                 }
                 SettingsAction::ShortcutRecord(action) => {
                     // 开始录制前丢掉旧的钩子双击缓存，避免录到一个陈旧按键。

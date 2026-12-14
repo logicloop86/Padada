@@ -24,22 +24,24 @@ pub enum NavIcon {
 
 impl NavIcon {
     /// 图标主色（CapCap 轻柔彩色线标）：每个导航项一种低饱和色，
-    /// 固定深色主题取亮一档；退出项用危险色。
+    /// 浅色主线取深一档、深色备用取亮一档；退出项用危险色。
     /// 选中态由调用方统一覆盖为 `text_on_accent`（蓝底白图标）。
     pub fn tint(self) -> Color32 {
+        use crate::theme::is_dark;
+        let dark = is_dark();
         match self {
-            NavIcon::General => Color32::from_rgb(0x94, 0xA3, 0xB8),
-            NavIcon::Keyboard => Color32::from_rgb(0x60, 0xA5, 0xFA),
-            NavIcon::Sliders => Color32::from_rgb(0xF4, 0x72, 0xB6),
-            NavIcon::Capture => Color32::from_rgb(0x34, 0xD3, 0x99),
-            NavIcon::Record => Color32::from_rgb(0xFB, 0x71, 0x85),
-            NavIcon::History => Color32::from_rgb(0xA7, 0x8B, 0xFA),
-            NavIcon::Output => Color32::from_rgb(0xFB, 0xBF, 0x24),
-            NavIcon::ImageHost => Color32::from_rgb(0x38, 0xBD, 0xF8),
-            NavIcon::Ocr => Color32::from_rgb(0x2D, 0xD4, 0xBF),
-            NavIcon::Translate => Color32::from_rgb(0x22, 0xD3, 0xEE),
-            NavIcon::Shield => Color32::from_rgb(0xC0, 0x84, 0xFC),
-            NavIcon::Info => Color32::from_rgb(0xC0, 0x84, 0xFC),
+            NavIcon::General => if dark { Color32::from_rgb(0x94, 0xA3, 0xB8) } else { Color32::from_rgb(0x64, 0x74, 0x8B) },
+            NavIcon::Keyboard => if dark { Color32::from_rgb(0x60, 0xA5, 0xFA) } else { Color32::from_rgb(0x3B, 0x82, 0xF6) },
+            NavIcon::Sliders => if dark { Color32::from_rgb(0xF4, 0x72, 0xB6) } else { Color32::from_rgb(0xEC, 0x48, 0x99) },
+            NavIcon::Capture => if dark { Color32::from_rgb(0x34, 0xD3, 0x99) } else { Color32::from_rgb(0x10, 0xB9, 0x81) },
+            NavIcon::Record => if dark { Color32::from_rgb(0xFB, 0x71, 0x85) } else { Color32::from_rgb(0xF4, 0x3F, 0x5E) },
+            NavIcon::History => if dark { Color32::from_rgb(0xA7, 0x8B, 0xFA) } else { Color32::from_rgb(0x8B, 0x5C, 0xF6) },
+            NavIcon::Output => if dark { Color32::from_rgb(0xFB, 0xBF, 0x24) } else { Color32::from_rgb(0xD9, 0x77, 0x06) },
+            NavIcon::ImageHost => if dark { Color32::from_rgb(0x38, 0xBD, 0xF8) } else { Color32::from_rgb(0x0E, 0xA5, 0xE9) },
+            NavIcon::Ocr => if dark { Color32::from_rgb(0x2D, 0xD4, 0xBF) } else { Color32::from_rgb(0x14, 0xB8, 0xA6) },
+            NavIcon::Translate => if dark { Color32::from_rgb(0x22, 0xD3, 0xEE) } else { Color32::from_rgb(0x06, 0xB6, 0xD4) },
+            NavIcon::Shield => if dark { Color32::from_rgb(0xC0, 0x84, 0xFC) } else { Color32::from_rgb(0xA8, 0x55, 0xF7) },
+            NavIcon::Info => if dark { Color32::from_rgb(0xC0, 0x84, 0xFC) } else { Color32::from_rgb(0xA8, 0x55, 0xF7) },
             NavIcon::Quit => crate::theme::danger_fg(),
         }
     }

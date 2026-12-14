@@ -352,9 +352,9 @@ fn dropdowns(ui: &mut Ui, lang: Lang) {
     });
     ui.add_space(6.0);
     let labels = vec![
-        tr(lang, "紧凑", "Compact").to_owned(),
-        tr(lang, "标准", "Standard").to_owned(),
-        tr(lang, "宽松", "Comfortable").to_owned(),
+        tr(lang, "跟随系统", "System").to_owned(),
+        tr(lang, "浅色", "Light").to_owned(),
+        tr(lang, "深色", "Dark").to_owned(),
     ];
     let h = labels.len() as f32 * widgets::MENU_ROW_H + 8.0;
     let (rect, _) = ui.allocate_exact_size(vec2(260.0, h), Sense::hover());
@@ -521,9 +521,9 @@ fn segmented_section(ui: &mut Ui, lang: Lang) {
         tr(lang, "槽底 + 内缩 2pt 蓝色滑块", "Slot + inset blue thumb"),
     );
     let labels = [
-        tr(lang, "列表", "List"),
-        tr(lang, "网格", "Grid"),
-        tr(lang, "紧凑", "Compact"),
+        tr(lang, "浅色", "Light"),
+        tr(lang, "深色", "Dark"),
+        tr(lang, "跟随系统", "System"),
     ];
     let mut sel = ui
         .data(|d| d.get_temp::<usize>(egui::Id::unique("gallery-seg")))
@@ -742,7 +742,7 @@ fn dialog(ui: &mut Ui, lang: Lang) {
         f32::INFINITY,
     );
     for (i, line) in [
-        tr(lang, "• 全面轻量化控件与深色统一界面", "• Lightweight controls, unified dark UI"),
+        tr(lang, "• 全面轻量化控件与双皮肤", "• Lightweight controls, light + dark"),
         tr(lang, "• 组件总览与 100/150% DPI 校验", "• Component gallery, DPI checks"),
     ]
     .iter()
