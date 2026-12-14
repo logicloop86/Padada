@@ -195,3 +195,146 @@
             }
         }
     }
+
+// ---------------------------------------------------------------------------
+// 右键删除菜单
+// ---------------------------------------------------------------------------
+
+fn editor_frame_200x120() -> padada_ui::editor::EditorFrame {
+    padada_ui::editor::EditorFrame {
+        actions: Vec::new(),
+        image_rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 120.0)),
+        spx: 1.0,
+        pan_started: false,
+        hand_button: None,
+        action_bar: None,
+        toolbar: None,
+    }
+}
+
+fn rect_at(doc: &mut padada_core::Doc, x: f32, y: f32, w: f32, h: f32) -> u64 {
+    use padada_core::{Pt, Tool};
+    doc.create(
+        Tool::Rect,
+        vec![Pt::new(x, y), Pt::new(x + w, y + h)],
+        [255, 0, 0, 255],
+        2.0,
+        12.0,
+    )
+    .expect("rect")
+}
+
+#[test]
+fn right_click_hits_inside_selected_bounds_only() {
+    let ctx = egui::Context::default();
+    let mut app = crate::app::App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(200, 120));
+    let id = rect_at(&mut doc, 20.0, 20.0, 40.0, 30.0);
+    app.doc = Some(doc);
+    app.selected = Some(id);
+    app.multi.insert(id);
+    let frame = editor_frame_200x120();
+
+    // 选中标注本体 → 可以删。
+    assert_eq!(
+        app.delete_menu_anchor(&frame, egui::pos2(40.0, 35.0)),
+        Some(egui::pos2(40.0, 35.0))
+    );
+    // 包围盒外的空白 → 不弹。
+    assert_eq!(
+        app.delete_menu_anchor(&frame, egui::pos2(120.0, 100.0)),
+        None
+    );
+    // 画布外 → 不弹。
+    assert_eq!(app.delete_menu_anchor(&frame, egui::pos2(-2.0, 35.0)), None);
+    // 浮动工具条压在点上 → 不弹。
+    let mut covered = editor_frame_200x120();
+    covered.action_bar = Some(egui::Rect::from_min_size(
+        egui::pos2(30.0, 30.0),
+        egui::vec2(40.0, 20.0),
+    ));
+    assert_eq!(
+        app.delete_menu_anchor(&covered, egui::pos2(40.0, 35.0)),
+        None
+    );
+
+    // 没有选中 → 不弹。
+    app.selected = None;
+    app.multi.clear();
+    assert_eq!(app.delete_menu_anchor(&frame, egui::pos2(40.0, 35.0)), None);
+}
+
+#[test]
+fn right_click_on_any_member_or_gap_of_multi_selection_opens() {
+    let ctx = egui::Context::default();
+    let mut app = crate::app::App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(200, 120));
+    let a = rect_at(&mut doc, 10.0, 10.0, 20.0, 20.0);
+    let b = rect_at(&mut doc, 110.0, 10.0, 20.0, 20.0);
+    // 第三块故意落在 a/b 联合包围盒内部，且在上层：点到它不算多选成员。
+    let other = rect_at(&mut doc, 60.0, 10.0, 15.0, 20.0);
+    app.doc = Some(doc);
+    app.selected = Some(a);
+    app.multi = [a, b].into();
+    let frame = editor_frame_200x120();
+
+    // 任选一个成员都能删。
+    assert!(
+        app.delete_menu_anchor(&frame, egui::pos2(20.0, 20.0))
+            .is_some()
+    );
+    assert!(
+        app.delete_menu_anchor(&frame, egui::pos2(120.0, 20.0))
+            .is_some()
+    );
+    // 成员之间真正的空白（两侧都不在 4px 命中容差内）也能删。
+    assert!(
+        app.delete_menu_anchor(&frame, egui::pos2(45.0, 20.0))
+            .is_some()
+    );
+    // 包围盒内的非成员标注：不删当前选择。
+    assert_eq!(
+        app.doc
+            .as_ref()
+            .unwrap()
+            .hit_test(padada_core::Pt::new(65.0, 20.0), 0.0),
+        Some(other)
+    );
+    assert_eq!(
+        app.delete_menu_anchor(&frame, egui::pos2(65.0, 20.0)),
+        None
+    );
+    // 联合包围盒之外 → 不弹。
+    assert_eq!(
+        app.delete_menu_anchor(&frame, egui::pos2(160.0, 100.0)),
+        None
+    );
+}
+
+#[test]
+fn delete_selected_removes_all_members_and_undo_restores_them() {
+    use padada_ui::editor::EditorAction;
+    let ctx = egui::Context::default();
+    let mut app = crate::app::App::new(&ctx, None, None, None);
+    let mut doc = padada_core::Doc::new(image::RgbaImage::new(200, 120));
+    let a = rect_at(&mut doc, 10.0, 10.0, 20.0, 20.0);
+    let b = rect_at(&mut doc, 60.0, 10.0, 20.0, 20.0);
+    app.doc = Some(doc);
+    app.selected = Some(a);
+    app.multi = [a, b].into();
+
+    app.apply_editor_actions(&ctx, vec![EditorAction::DeleteSelected]);
+    let doc = app.doc.as_ref().unwrap();
+    assert!(doc.annotations.is_empty(), "多选删除必须一次删掉全部成员");
+    assert!(doc.get(a).is_none());
+    assert!(doc.get(b).is_none());
+    assert!(app.selected.is_none());
+    assert!(app.multi.is_empty());
+    assert!(app.preview_dirty);
+
+    app.apply_editor_actions(&ctx, vec![EditorAction::Undo]);
+    let doc = app.doc.as_ref().unwrap();
+    assert_eq!(doc.annotations.len(), 2, "删除必须可撤销");
+    assert!(doc.get(a).is_some());
+    assert!(doc.get(b).is_some());
+}
