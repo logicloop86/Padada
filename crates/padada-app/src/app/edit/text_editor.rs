@@ -56,21 +56,27 @@ impl App {
         let area = egui::Area::new(Id::unique(("text-editor", id)))
             .order(Order::Foreground)
             .fixed_pos(pos)
+            // 输入层不许被拖动：拖动是选字/挪光标，不该把整块浮层搬走。
+            .movable(false)
             .show(ctx, |ui| {
                 let pointer_down = ui.input(|i| i.pointer.any_down());
-                let esc = ui.input(|i| i.key_pressed(Key::Escape));
+                // 输入法组词期间的上屏/取消键会与 IME 事件同帧到达，先保护/吃掉。
+                let ime = protect_composition(ui.ctx(), &mut editor.composing);
+                // 组词中也要持续持有焦点，否则 IME 候选窗会跟着丢焦点而关闭。
+                if !pointer_down && (!editor.got_focus || ime) {
+                    ui.memory_mut(|m| m.request_focus(field_id));
+                }
+                let esc = !ime && ui.input(|i| i.key_pressed(Key::Escape));
                 // 纯 Enter 留给多行换行 / 输入法选词；Ctrl/Cmd+Enter 才提交。
-                let enter = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
-                let resp = ui.add(
-                    egui::TextEdit::multiline(&mut editor.buffer)
-                        .id(field_id)
-                        .desired_width(field_w)
-                        .desired_rows(1)
-                        .font(egui::FontId::proportional(font))
-                        .text_color(text_color)
-                        .frame(egui::Frame::NONE)
-                        .margin(egui::Margin::ZERO),
-                );
+                let enter =
+                    !ime && ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
+                let resp = ui.add(padada_ui::editor::annotation_input(
+                    &mut editor.buffer,
+                    field_id,
+                    font,
+                    text_color,
+                    field_w,
+                ));
                 let field_h = resp.rect.height();
 
                 // 本帧按键是在上面这个 TextEdit 里才写进 buffer 的，所以绿框必须
@@ -120,8 +126,9 @@ impl App {
                     commit = true;
                 } else if resp.has_focus() {
                     editor.got_focus = true;
-                } else if editor.got_focus {
+                } else if editor.got_focus && !ime {
                     // 拿到过焦点后又丢失（点画布别处 / 窗口失焦）→ 提交。
+                    // 组词中焦点抖动不算提交，否则输入法上屏会被打断。
                     commit = true;
                 } else if !pointer_down {
                     // 放置文字的那次点击在按下帧创建浮层；同帧请求焦点会被
@@ -133,20 +140,8 @@ impl App {
         editor.rect = Some(area.response.rect);
 
         if commit {
-            // 重编辑已有文字：先把旧内容记进撤销栈（新建时创建那一步已经快照过）。
-            if !editor.is_new {
-                doc.snapshot();
-            }
-            if editor.buffer.trim().is_empty() {
-                // 空文字不留空标注。
-                doc.remove(id);
-            } else if let Some(a) = doc.get_mut(id) {
-                if let AnnotationKind::Text(t) = &mut a.kind {
-                    *t = editor.buffer.clone();
-                }
-            }
-            self.preview_dirty = true;
-            self.text_editor = None;
+            // 统一走 commit_text_buffer：提交/空串清理/撤销快照只有一份实现。
+            self.commit_text_buffer();
         } else if cancel {
             // Esc 取消：新建的文字标注直接丢弃；重编辑恢复原文（编辑期间画布上
             // 已临时清空，不能只"放弃修改"）。
@@ -160,5 +155,194 @@ impl App {
             self.preview_dirty = true;
             self.text_editor = None;
         }
+    }
+}
+
+/// 输入法组词期的保护：组词/上屏那一帧里的 Enter、Esc 不能触发标注的提交或取消。
+///
+/// 返回 true 表示本帧处于「输入法正在处理」的状态。组词中用 `composing` 跨帧记住，
+/// 上屏 `Commit` 只在本帧受保护（同一帧里的回车仍属于输入法）。
+fn protect_composition(ctx: &Context, composing: &mut bool) -> bool {
+    ctx.input_mut(|input| {
+        let mut protected = *composing;
+        for event in &input.events {
+            match event {
+                egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                    protected = true;
+                    *composing = !text.is_empty();
+                }
+                egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                    protected = true;
+                    *composing = false;
+                }
+                _ => {}
+            }
+        }
+        if protected {
+            input.events.retain(|ev| {
+                !matches!(
+                    ev,
+                    egui::Event::Key {
+                        key: Key::Enter | Key::Escape,
+                        ..
+                    }
+                )
+            });
+        }
+        protected
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, ImeEvent, Modifiers, RawInput};
+
+    fn key_event(key: Key, modifiers: Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// 中文上屏：组词帧吃掉回车、上屏帧保留文字、焦点不丢、仍是单行。
+    /// 一条覆盖「组合 / 提交 / 光标」三件事，防止候选窗上屏时误提交或丢焦点。
+    #[test]
+    fn chinese_commit_keeps_focus_and_one_row() {
+        let ctx = Context::default();
+        let mut buffer = String::new();
+        let mut composing = false;
+        let field = Id::unique("test-ime");
+        let enter = key_event(Key::Enter, Modifiers::NONE);
+        let preedit = Event::Ime(ImeEvent::Preedit {
+            text: "zhongwen".into(),
+            active_range_chars: None,
+        });
+        let commit = Event::Ime(ImeEvent::Commit("中文".into()));
+        for (n, events) in [
+            vec![],
+            vec![preedit],
+            vec![enter, commit],
+            vec![Event::Text("ABC".into())],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut out = ctx.run_ui(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let protected = protect_composition(ui.ctx(), &mut composing);
+                    assert_eq!(protected, n == 1 || n == 2);
+                    if n == 0 {
+                        ui.memory_mut(|m| m.request_focus(field));
+                    }
+                    let result = editor::annotation_input(
+                        &mut buffer,
+                        field,
+                        20.0,
+                        egui::Color32::WHITE,
+                        240.0,
+                    )
+                    .show(ui);
+                    assert!(result.response.has_focus(), "frame {n}: 焦点丢失");
+                    assert_eq!(result.galley.rows.len(), 1, "frame {n}: 不该换行");
+                    // 光标停在末尾，没有丢字。
+                    assert_eq!(
+                        result.cursor_range.map(|r| r.primary.index.0),
+                        Some(buffer.chars().count()),
+                        "frame {n}: 光标应在末尾"
+                    );
+                },
+            );
+            out.textures_delta.clear();
+            assert!(out.platform_output.ime.is_some(), "frame {n}: 应请求 IME");
+        }
+        assert_eq!(buffer, "中文ABC");
+        assert!(!composing);
+    }
+
+    /// 组词期间的提交键（Ctrl/Cmd+Enter）与取消键（Esc）必须被吃掉；
+    /// 上屏后的下一帧恢复可见，提交/取消照常。
+    #[test]
+    fn ime_composition_swallows_commit_and_cancel_keys() {
+        let ctx = Context::default();
+        let mut composing = false;
+
+        // 组词中：Ctrl+Enter 与 Esc 都应被 protect_composition 移除。
+        let mut out = ctx.run_ui(
+            RawInput {
+                events: vec![
+                    Event::Ime(ImeEvent::Preedit {
+                        text: "ni".into(),
+                        active_range_chars: None,
+                    }),
+                    key_event(Key::Enter, Modifiers::COMMAND),
+                    key_event(Key::Escape, Modifiers::NONE),
+                ],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(protect_composition(ui.ctx(), &mut composing));
+                assert!(composing);
+                assert!(!ui.input(|i| i.key_pressed(Key::Enter)), "组词中不应提交");
+                assert!(!ui.input(|i| i.key_pressed(Key::Escape)), "组词中不应取消");
+            },
+        );
+        out.textures_delta.clear();
+
+        // 上屏帧：本帧仍受保护（同帧回车属于输入法），组词状态结束。
+        let mut out = ctx.run_ui(
+            RawInput {
+                events: vec![
+                    Event::Ime(ImeEvent::Commit("你".into())),
+                    key_event(Key::Enter, Modifiers::COMMAND),
+                ],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(protect_composition(ui.ctx(), &mut composing));
+                assert!(!composing);
+                assert!(!ui.input(|i| i.key_pressed(Key::Enter)));
+            },
+        );
+        out.textures_delta.clear();
+
+        // 组词结束后：Ctrl+Enter 恢复可见，可以正常提交。
+        let mut out = ctx.run_ui(
+            RawInput {
+                events: vec![key_event(Key::Enter, Modifiers::COMMAND)],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(!protect_composition(ui.ctx(), &mut composing));
+                assert!(ui.input(|i| i.key_pressed(Key::Enter)));
+            },
+        );
+        out.textures_delta.clear();
+    }
+
+    /// 取消：Esc 在非组词状态下不被过滤，由上层取消编辑并恢复原文。
+    #[test]
+    fn escape_cancels_when_not_composing() {
+        let ctx = Context::default();
+        let mut composing = false;
+        let mut out = ctx.run_ui(
+            RawInput {
+                events: vec![key_event(Key::Escape, Modifiers::NONE)],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(!protect_composition(ui.ctx(), &mut composing));
+                assert!(ui.input(|i| i.key_pressed(Key::Escape)));
+            },
+        );
+        out.textures_delta.clear();
+        assert!(!composing);
     }
 }

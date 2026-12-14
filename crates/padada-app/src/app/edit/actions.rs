@@ -260,7 +260,12 @@ impl App {
         };
         if let Some(doc) = self.doc.as_mut() {
             // 重编辑已有文字：先把旧内容记进撤销栈（新建那一步已经快照过）。
+            // 打开编辑时画布上的文字被临时清空，若直接快照会记成空串；
+            // 先把原文放回标注，撤销才能恢复到重编辑之前的内容。
             if !ed.is_new {
+                if let Some(a) = doc.get_mut(ed.id) {
+                    a.kind = AnnotationKind::Text(ed.original);
+                }
                 doc.snapshot();
             }
             if ed.buffer.trim().is_empty() {

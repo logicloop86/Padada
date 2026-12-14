@@ -16,6 +16,7 @@ gif = { workspace = true }
 qrcode = { workspace = true }
 tiny-skia = { workspace = true }
 fontdue = { workspace = true }
+unicode-width = { workspace = true }
 
 [dev-dependencies]
 epaint_default_fonts = "=0.37.0"
