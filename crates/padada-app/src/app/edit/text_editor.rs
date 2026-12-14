@@ -34,24 +34,15 @@ impl App {
         let font = (font_px * frame.spx).max(6.0);
         let text_color = theme::to_color(color);
 
-        // 宽度贴着文字长（多留一个光标位），换行的横向滚动交给 TextEdit。
-        let text_w = ctx.fonts_mut(|f| {
-            f.layout_no_wrap(
-                editor.buffer.clone(),
-                egui::FontId::proportional(font),
-                text_color,
-            )
-            .size()
-            .x
-        });
         // 光标另算一格宽度；再多留半格，否则末尾字形会被 TextEdit 的裁剪
         // 矩形切掉半边（实测苹方 "o" 的右半被切）。
         let caret_w = (font * 0.7).max(6.0);
+        // 换行只由屏幕右边界决定；可见字框仍按文本实际宽度绘制（box_rect）。
         let max_w = (ctx.content_rect().max.x - pos.x - 8.0).max(caret_w * 2.0);
-        let field_w = (text_w + caret_w * 2.0).clamp(caret_w * 2.0, max_w);
 
         let mut commit = false;
         let mut cancel = false;
+        let mut field_rect = None;
 
         let area = egui::Area::new(Id::unique(("text-editor", id)))
             .order(Order::Foreground)
@@ -59,6 +50,11 @@ impl App {
             // 输入层不许被拖动：拖动是选字/挪光标，不该把整块浮层搬走。
             .movable(false)
             .show(ctx, |ui| {
+                // Area 内的子 Ui 的 max_rect 来自上一帧 Area 的尺寸；如果不先
+                // 显式设置宽度，TextEdit 的可用宽度会被压在上一帧的窄宽度里，
+                // 组词/中文提交时逐字换行、候选窗跟着逐键下跳（表现为闪烁）。
+                // 换行宽度只由 max_w（屏幕边界）决定，视觉上的字框另按文本宽度画。
+                ui.set_width(max_w);
                 let pointer_down = ui.input(|i| i.pointer.any_down());
                 // 输入法组词期间的上屏/取消键会与 IME 事件同帧到达，先保护/吃掉。
                 let ime = protect_composition(ui.ctx(), &mut editor.composing);
@@ -81,7 +77,7 @@ impl App {
                     field_id,
                     font,
                     text_color,
-                    field_w,
+                    max_w,
                 ));
                 let field_h = resp.rect.height();
 
@@ -104,6 +100,7 @@ impl App {
                 // egui 画光标时会把矩形向四边各扩 1.5px（cursor_rect 里的 expand(1.5)），
                 // 框再让 2px 才能把光标整个罩住。
                 .expand(2.0);
+                field_rect = Some(box_rect);
                 let painter = ui.ctx().layer_painter(egui::LayerId::new(
                     Order::Middle,
                     Id::unique(("text-editor-box", id)),
@@ -143,7 +140,9 @@ impl App {
                     resp.request_focus();
                 }
             });
-        editor.rect = Some(area.response.rect);
+        // 输入层的可见字框才是“框内/框外”的判定依据；Area 本身为了给 TextEdit
+        // 足够的换行宽度而铺到 max_w，不能拿 Area rect 当成点击区。
+        editor.rect = field_rect.or(Some(area.response.rect));
 
         if commit {
             // 统一走 commit_text_buffer：提交/空串清理/撤销快照只有一份实现。
@@ -378,5 +377,53 @@ mod tests {
         );
         out.textures_delta.clear();
         assert!(!composing);
+    }
+
+    /// 标注输入层放在 `Area` 里时，Area 的上一帧尺寸不能把 TextEdit 的换行宽度压窄：
+    /// 组词/中文提交必须保持在单行，候选窗才不会逐键换行下跳。
+    #[test]
+    fn area_keeps_ime_composition_on_one_line() {
+        let ctx = Context::default();
+        let field = Id::unique("test-ime-area-field");
+        let mut buffer = String::new();
+        let mut rows = 0;
+        let mut frame = |events: Vec<Event>| {
+            let mut out = ctx.run_ui(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::Area::new(Id::unique("test-ime-area"))
+                        .order(Order::Foreground)
+                        .fixed_pos(egui::pos2(40.0, 40.0))
+                        .movable(false)
+                        .show(ui.ctx(), |ui| {
+                            ui.set_width(600.0);
+                            let result = editor::annotation_input(
+                                &mut buffer,
+                                field,
+                                20.0,
+                                egui::Color32::WHITE,
+                                600.0,
+                            )
+                            .show(ui);
+                            result.response.request_focus();
+                            rows = result.galley.rows.len();
+                        });
+                },
+            );
+            out.textures_delta.clear();
+        };
+        frame(vec![]);
+        frame(vec![
+            Event::Ime(ImeEvent::Preedit {
+                text: "zhongwen".into(),
+                active_range_chars: None,
+            }),
+            Event::Ime(ImeEvent::Commit("中文".into())),
+        ]);
+        assert_eq!(buffer, "中文");
+        assert_eq!(rows, 1, "组词/提交不应被上一帧 Area 宽度压成竖排");
     }
 }

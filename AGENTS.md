@@ -1285,3 +1285,8 @@ UIPI 限制，但双击修饰键无法用系统热键表达。**教训**：凡�
 完全失效（只能输入英文和数字）。现改为只把全局热键监听放进独立的提权辅助进程
 （`win::hotkey_helper`），主界面保持普通权限；标注文字输入组词期间也不得重复
 `request_focus`（会触发 `interrupt_ime` 打断中文组合）。
+**2026-12-14 补充（标注文字 Area 宽度）**：`Area::show` 的子 Ui `max_rect` 来自上一帧
+Area 尺寸，`TextEdit` 的 `desired_width` 会被它压窄；中文组词时每个字被折到下一行，
+IME 候选窗逐键下跳，观感就是"一直闪"。输入层须先 `ui.set_width(max_w)`（换行只由
+屏幕右边界决定），可见字框另按文本实际宽度画并用它作为点击区；回归测试
+`area_keeps_ime_composition_on_one_line` 钉住单行。
