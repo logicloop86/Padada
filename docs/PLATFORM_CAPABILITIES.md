@@ -22,7 +22,7 @@
 | 剪贴板图片/文本 | ✅ | ✅ | ✅ | ✅（arboard） | 复制/读取失败 toast |
 | 全局快捷键 | ✅ | ✅ | 🟡 已移植（待 Mac 真机冒烟）：CGEventTap 已实现（`feat/mac-global-hotkey`），待 Mac 真机验收 | ❌ | 设置页可录制，但不触发；不弹错误（master 现状） |
 | 双击修饰键触发 | ✅ | ✅ | 🟡 已移植（待 Mac 真机冒烟）：同一 CGEventTap 后端判双击修饰键（`feat/mac-global-hotkey`） | ❌ | 同上 |
-| 提权前台下的全局按键 | 🟡 启动时自动请求管理员权限（`--tray` / 验收参数除外） | 🟡 同左 | ➖ 不适用（macOS 走辅助功能授权） | ➖ 不适用 | 未提权时，任务管理器等提权窗口在前台，Raw Input / `GetAsyncKeyState` 被 UIPI 归零；用户取消 UAC 后本次按普通权限运行，下次启动再次请求；界面不提供额外开关 |
+| 提权前台下的全局按键 | 🟡 启动时请求提权启动独立热键辅助进程（主界面保持普通权限），`--tray` / 验收参数除外 | 🟡 同左 | ➖ 不适用（macOS 走辅助功能授权） | ➖ 不适用 | 未提权时，任务管理器等提权窗口在前台，Raw Input / `GetAsyncKeyState` 被 UIPI 归零；用户取消 UAC 后退回主进程内监听；界面不提供额外开关 |
 | 开机自启 | ✅ HKCU Run | ✅ | 🟡 LaunchAgent 已接，未 Mac 真机验收 | ❌ | 开关可落盘；macOS 走 plist + launchctl |
 | 托盘/菜单栏 | ✅ 通知区域 | ✅ | 🟡 已移植（待 Mac 真机冒烟）：NSStatusItem/NSMenu 已实现（`feat/mac-menubar-tray`），待 Mac 真机验收 | ❌ | 开关可落盘，不出现图标（master 现状） |
 | 系统授权查询 | ➖ 不适用（返回 Unsupported） | ➖ 不适用（返回 Unsupported） | ✅ 辅助功能/录屏/麦克风 | ❌ 未接 Portal | mac 引导去系统设置；Win/Linux 按 Unsupported 处理，UI 不画状态徽章 |

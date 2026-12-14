@@ -91,7 +91,10 @@ pub mod clipboard {
 /// 全局按键与开机自启。
 pub mod hotkey {
     pub use crate::api::{HotkeyControl, HotkeyEvent, HotkeyService};
-    pub use crate::assembly::{hotkey_supported, set_auto_start, spawn_hotkeys};
+    pub use crate::assembly::{
+        hotkey_supported, prepare_elevated_helper, run_hotkey_helper_if_requested,
+        set_auto_start, spawn_hotkeys,
+    };
 }
 
 /// 本机文字识别。

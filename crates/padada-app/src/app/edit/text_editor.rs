@@ -63,7 +63,13 @@ impl App {
                 // 输入法组词期间的上屏/取消键会与 IME 事件同帧到达，先保护/吃掉。
                 let ime = protect_composition(ui.ctx(), &mut editor.composing);
                 // 组词中也要持续持有焦点，否则 IME 候选窗会跟着丢焦点而关闭。
-                if !pointer_down && (!editor.got_focus || ime) {
+                //
+                // 注意：只有在**确实没有焦点**时才能调用 request_focus。
+                // egui 0.37 的 request_focus 会置位 interrupt_ime，egui-winit 随即
+                // 把 IME 关开一次；组词期间每帧都调会不断打断组词，中文永远上不了屏，
+                // 只剩英文/数字能进来。
+                let has_focus = ui.memory(|m| m.has_focus(field_id));
+                if should_request_focus(pointer_down, has_focus, editor.got_focus, ime) {
                     ui.memory_mut(|m| m.request_focus(field_id));
                 }
                 let esc = !ime && ui.input(|i| i.key_pressed(Key::Escape));
@@ -158,6 +164,14 @@ impl App {
     }
 }
 
+/// 本帧是否需要主动把焦点交给文字输入层。
+///
+/// 已持有焦点时严禁重新请求：`Memory::request_focus` 会立刻中断 IME 组词。
+/// 未拿到过焦点（首次出现）或组词中意外丢焦点时才补一次。
+fn should_request_focus(pointer_down: bool, has_focus: bool, got_focus: bool, ime: bool) -> bool {
+    !pointer_down && !has_focus && (!got_focus || ime)
+}
+
 /// 输入法组词期的保护：组词/上屏那一帧里的 Enter、Esc 不能触发标注的提交或取消。
 ///
 /// 返回 true 表示本帧处于「输入法正在处理」的状态。组词中用 `composing` 跨帧记住，
@@ -222,6 +236,7 @@ mod tests {
             active_range_chars: None,
         });
         let commit = Event::Ime(ImeEvent::Commit("中文".into()));
+        let mut got_focus = false;
         for (n, events) in [
             vec![],
             vec![preedit],
@@ -239,7 +254,8 @@ mod tests {
                 |ui| {
                     let protected = protect_composition(ui.ctx(), &mut composing);
                     assert_eq!(protected, n == 1 || n == 2);
-                    if n == 0 {
+                    let has_focus = ui.memory(|m| m.has_focus(field));
+                    if should_request_focus(false, has_focus, got_focus, protected) {
                         ui.memory_mut(|m| m.request_focus(field));
                     }
                     let result = editor::annotation_input(
@@ -251,6 +267,7 @@ mod tests {
                     )
                     .show(ui);
                     assert!(result.response.has_focus(), "frame {n}: 焦点丢失");
+                    got_focus = true;
                     assert_eq!(result.galley.rows.len(), 1, "frame {n}: 不该换行");
                     // 光标停在末尾，没有丢字。
                     assert_eq!(
@@ -261,7 +278,14 @@ mod tests {
                 },
             );
             out.textures_delta.clear();
-            assert!(out.platform_output.ime.is_some(), "frame {n}: 应请求 IME");
+            let ime = out.platform_output.ime.expect("应请求 IME");
+            // 组词/上屏期间绝不能要求后端中断 IME，否则每帧关开一次组词永远结束不了。
+            if n > 0 {
+                assert!(
+                    !ime.should_interrupt_composition,
+                    "frame {n}: 已持有焦点时不应打断 IME 组词"
+                );
+            }
         }
         assert_eq!(buffer, "中文ABC");
         assert!(!composing);
@@ -325,6 +349,16 @@ mod tests {
             },
         );
         out.textures_delta.clear();
+    }
+
+    #[test]
+    fn focus_only_requested_when_missing() {
+        assert!(should_request_focus(false, false, false, false));
+        assert!(should_request_focus(false, false, true, true));
+        assert!(!should_request_focus(false, true, true, true), "组词中已持焦点不应重请求");
+        assert!(!should_request_focus(false, true, false, false));
+        assert!(!should_request_focus(true, false, false, false), "指针按下时交给点击/释放帧");
+        assert!(!should_request_focus(false, false, true, false), "丢焦点是提交信号");
     }
 
     /// 取消：Esc 在非组词状态下不被过滤，由上层取消编辑并恢复原文。
