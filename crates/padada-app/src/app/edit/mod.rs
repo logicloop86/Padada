@@ -4,6 +4,7 @@
 
 mod actions;
 mod beautify_panel;
+mod cursor;
 mod input;
 pub(crate) mod ocr_panel;
 pub(crate) mod translate_panel;

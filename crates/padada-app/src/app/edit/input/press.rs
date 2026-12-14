@@ -154,10 +154,11 @@ impl App {
                                         handle,
                                         original,
                                     };
-                                } else if let Some((id, font0, fixed, start_dist)) = text_resize {
+                                } else if let Some((id, font0, fixed, start_dist, handle)) = text_resize {
                                     doc.snapshot();
                                     self.selected = Some(id);
                                     self.drag = Drag::ResizingText {
+                                        handle,
                                         id,
                                         font0,
                                         fixed,
@@ -268,9 +269,10 @@ impl App {
                             }
                             Tool::Text => {
                                 doc.snapshot();
-                                if let Some((id, font0, fixed, start_dist)) = text_resize {
+                                if let Some((id, font0, fixed, start_dist, handle)) = text_resize {
                                     self.selected = Some(id);
                                     self.drag = Drag::ResizingText {
+                                        handle,
                                         id,
                                         font0,
                                         fixed,

@@ -6,6 +6,7 @@ mod overlays;
 
 use padada_core::Rect;
 use padada_ui::editor::EditorFrame;
+use padada_ui::map::ImageMap;
 use egui::Ui;
 
 use crate::app::App;
@@ -16,6 +17,8 @@ pub(super) struct ShownEdit {
     selected_frames: Vec<(u64, Rect)>,
     hover_bounds: Option<Rect>,
     handling_capture_drag: bool,
+    /// 屏幕 → 冻结帧像素的映射（含画布缩放/平移），拖裂图边沿时用来换算抓取点。
+    shifted_capture_map: Option<ImageMap>,
 }
 
 impl App {

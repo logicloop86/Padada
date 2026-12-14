@@ -6,6 +6,7 @@ use padada_ui::map::ImageMap;
 use padada_ui::theme;
 use egui::{Color32, Context, Ui};
 
+use super::super::cursor;
 use super::ShownEdit;
 use crate::app::{App, Drag};
 
@@ -35,8 +36,8 @@ impl App {
 
         if matches!(self.drag, Drag::PanningCanvas { .. }) {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if matches!(self.drag, Drag::MovingSelection { .. }) {
-            ctx.set_cursor_icon(egui::CursorIcon::Move);
+        } else if let Some(icon) = cursor::active(&self.drag) {
+            ctx.set_cursor_icon(icon);
         }
         if handling_capture_drag || self.image_picker.is_pending() {
             return false;
@@ -205,6 +206,12 @@ impl App {
                     }
                 }
             }
+        }
+
+        // 边缘光标：悬停标注手柄/本体、截图绿框边沿时给出方向光标；
+        // 在绿框边沿按下则起一次「拖边沿移动选区」的拖拽，本帧输入到此为止。
+        if self.edge_cursor(ctx, frame, shown.shifted_capture_map, rotation_dot) {
+            return false;
         }
 
         true
