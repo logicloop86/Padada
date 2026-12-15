@@ -107,8 +107,15 @@ jobs:
               continue
             fi
             echo "uploading $name"
-            curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
+            resp=$(curl -sS --max-time 120 --retry 2 --retry-delay 2 --retry-all-errors \
+              -w '\n%{http_code}' \
               -X POST "${API}/releases/${id}/attach_files?access_token=${GITEE_TOKEN}" \
-              -F "file=@${f}" >/dev/null
+              -F "file=@${f}")
+            code=$(tail -n1 <<<"$resp")
+            echo "upload $name http=$code"
+            if [ "$code" != "201" ] && [ "$code" != "200" ]; then
+              echo "$resp" | head -c 1000
+              exit 1
+            fi
           done
           echo "Gitee release $TAG synced (id=$id)"
