@@ -41,7 +41,7 @@ jobs:
           git fetch --prune origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
           # Token stays in this ephemeral remote; never run with set -x.
           git remote add gitee "https://oauth2:${GITEE_TOKEN}@gitee.com/myspace1111/Padada.git"
-          git push --mirror gitee
+          git push gitee '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
 
   mirror-release:
     if: github.event_name == 'release'
@@ -70,8 +70,9 @@ jobs:
           fi
           name=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name -q .name)
           body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body)
-          payload=$(jq -n --arg tag "$TAG" --arg name "$name" --arg body "$body" \
-            '{tag_name:$tag, name:$name, body:$body, prerelease:false}')
+          target=$(git rev-parse "${TAG}^{commit}" 2>/dev/null || echo master)
+          payload=$(jq -n --arg tag "$TAG" --arg target "$target" --arg name "$name" --arg body "$body" \
+            '{tag_name:$tag, target_commitish:$target, name:$name, body:$body, prerelease:false}')
           # Gitee has no upsert endpoint: find by tag, then create or update.
           releases=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors \
             "${API}/releases?access_token=${GITEE_TOKEN}&per_page=100")
