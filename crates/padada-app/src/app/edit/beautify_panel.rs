@@ -38,6 +38,7 @@ impl App {
 
     pub(crate) fn show_beautify_panel(&mut self, ctx: &egui::Context) {
         if !self.beautify_panel {
+            self.beautify_panel_rect = None;
             return;
         }
         let lang = self.settings.lang;
@@ -69,12 +70,17 @@ impl App {
                     Some(padada_ui::tex::upload(ctx, "beautify-preview", &img));
                 self.beautify_dirty = false;
                 self.beautify_dirty_at = None;
+                // 主画布与弹层预览共用同一份美化参数：弹层刚重绘完，下一帧就把
+                // 同一结果烘到主画布纹理上，避免两套渲染结果不一致。
+                self.beautify_main_dirty = true;
+                self.preview_dirty = true;
+                ctx.request_repaint();
             }
         } else if self.beautify_dirty {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
 
-        egui::Window::new(padada_core::i18n::tr(lang, "美化", "Beautify"))
+        let window = egui::Window::new(padada_core::i18n::tr(lang, "美化", "Beautify"))
             .id(egui::Id::unique("padada-beautify-panel"))
             .default_pos(egui::pos2(80.0, 60.0))
             .default_size([760.0, 560.0])
@@ -359,6 +365,7 @@ impl App {
                     });
                 });
             });
+        self.beautify_panel_rect = window.map(|r| r.response.rect);
         if reset {
             let enabled = self.settings.beautify.enabled;
             self.settings.beautify = BeautifySettings::default();
@@ -388,7 +395,9 @@ impl App {
         }
         if changed {
             self.beautify_dirty = true;
-            self.beautify_dirty_at = Some(std::time::Instant::now());
+            if self.beautify_dirty_at.is_none() {
+                self.beautify_dirty_at = Some(std::time::Instant::now());
+            }
             self.beautify_persist_at = Some(std::time::Instant::now());
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
@@ -401,10 +410,18 @@ impl App {
             self.persist_settings();
         }
         if !open {
+            if self.beautify_dirty {
+                self.beautify_main_dirty = true;
+                self.preview_dirty = true;
+                self.beautify_dirty = false;
+                self.beautify_dirty_at = None;
+                ctx.request_repaint();
+            }
             if self.beautify_persist_at.take().is_some() {
                 self.persist_settings();
             }
             self.beautify_panel = false;
+            self.beautify_panel_rect = None;
         }
     }
 }

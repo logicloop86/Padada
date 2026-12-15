@@ -281,7 +281,12 @@ pub struct App {
     pub(crate) ocr_panel_pos: Option<egui::Pos2>,
     /// 美化面板与预览纹理、壁纸缓存。
     pub(crate) beautify_panel: bool,
+    pub(crate) beautify_panel_rect: Option<egui::Rect>,
     pub(crate) beautify_preview: Option<egui::TextureHandle>,
+    /// 主画布用的整张美化结果纹理与布局（输出尺寸、源图偏移）。
+    pub(crate) beautify_canvas_tex: Option<egui::TextureHandle>,
+    pub(crate) beautify_canvas_layout: Option<((u32, u32), (u32, u32))>,
+    pub(crate) beautify_main_dirty: bool,
     pub(crate) beautify_dirty: bool,
     pub(crate) beautify_dirty_at: Option<std::time::Instant>,
     pub(crate) beautify_persist_at: Option<std::time::Instant>,
@@ -680,7 +685,11 @@ impl App {
             ocr_panel_rect: None,
             ocr_panel_pos: None,
             beautify_panel: false,
+            beautify_panel_rect: None,
             beautify_preview: None,
+            beautify_canvas_tex: None,
+            beautify_canvas_layout: None,
+            beautify_main_dirty: false,
             beautify_dirty: true,
             beautify_dirty_at: None,
             beautify_persist_at: None,
@@ -995,6 +1004,7 @@ impl padada_shell::App for App {
     /// 所以这里不是用户找入口的主路径；稳定入口是托盘菜单。
     fn on_activate(&mut self, ctx: &egui::Context) {
         if self.mode == Mode::Hidden
+            && !padada_shell::root_is_offscreen()
             && self.pending_initial.is_none()
             && self.record_started.is_none()
             && self.gif.is_none()

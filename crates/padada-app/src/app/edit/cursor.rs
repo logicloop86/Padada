@@ -101,6 +101,7 @@ impl App {
             || self.text_editor.is_some()
             || self.eyedropper
             || frame.over_action_controls(p)
+            || self.beautify_panel_rect.is_some_and(|r| r.contains(p))
             || rotation.is_some_and(|h| h.distance(p) <= 9.0)
         {
             return false;

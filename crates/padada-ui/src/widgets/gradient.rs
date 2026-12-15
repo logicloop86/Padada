@@ -42,9 +42,9 @@ fn paint_gradient(
 
 /// CapCap 圆形渐变色珠（美化弹层的背景色预设）。
 ///
-/// 圆的渐变无法直接交给 Mesh（没有圆形裁剪），这里按 12 条水平弦铺色：
-/// 每条弦的左右端点由圆方程算出，颜色在上下两端之间插值。开销可忽略，
-/// 但视觉上是真正的"圆里装渐变"，而不是两个半圆拼出来的假渐变。
+/// 过去用 12 条水平色带近似圆，边缘会露出明显的阶梯锯齿。现在按 48 段
+/// 三角扇铺真实圆面：顶点按纵向位置取渐变色，最外圈补 1px 透明羽化环，
+/// 边缘平滑且颜色过渡连续。
 pub fn paint_gradient_bead(
     painter: &egui::Painter,
     center: egui::Pos2,
@@ -52,29 +52,36 @@ pub fn paint_gradient_bead(
     top: Color32,
     bottom: Color32,
 ) {
-    const STEPS: usize = 12;
+    const SEGMENTS: usize = 48;
     let r = radius.max(1.0);
-    for i in 0..STEPS {
-        let t0 = i as f32 / STEPS as f32;
-        let t1 = (i + 1) as f32 / STEPS as f32;
-        let y0 = center.y - r + 2.0 * r * t0;
-        let y1 = center.y - r + 2.0 * r * t1;
-        // 取两端的较小半弦，保证整条弦都在圆内。
-        let dy = (y1 - center.y).abs().max((y0 - center.y).abs());
-        let half = (r * r - dy * dy).max(0.0).sqrt();
-        if half <= 0.0 {
-            continue;
-        }
-        let c = crate::theme::mix(top, bottom, (t0 + t1) / 2.0);
-        painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(center.x - half, y0),
-                egui::pos2(center.x + half, y1),
-            ),
-            0,
-            c,
-        );
+    let inner_r = (r - 0.5).max(r * 0.75);
+    let outer_r = r + 0.5;
+    let color_at = |y: f32| -> Color32 {
+        let t = ((y - (center.y - r)) / (2.0 * r)).clamp(0.0, 1.0);
+        crate::theme::mix(top, bottom, t)
+    };
+    let feather = |c: Color32| -> Color32 {
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 0)
+    };
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, crate::theme::mix(top, bottom, 0.5));
+    for i in 0..SEGMENTS {
+        let a = i as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+        let (sin, cos) = a.sin_cos();
+        let inner = pos2(center.x + cos * inner_r, center.y + sin * inner_r);
+        mesh.colored_vertex(inner, color_at(inner.y));
+        let outer = pos2(center.x + cos * outer_r, center.y + sin * outer_r);
+        mesh.colored_vertex(outer, feather(color_at(outer.y)));
     }
+    let idx = |ring: usize, i: usize| -> u32 { 1 + (i % SEGMENTS) as u32 * 2 + ring as u32 };
+    for i in 0..SEGMENTS {
+        let cur = i;
+        let next = i + 1;
+        mesh.add_triangle(0, idx(0, cur), idx(0, next));
+        mesh.add_triangle(idx(0, cur), idx(1, cur), idx(0, next));
+        mesh.add_triangle(idx(0, next), idx(1, cur), idx(1, next));
+    }
+    painter.add(egui::Shape::mesh(mesh));
     painter.circle_stroke(
         center,
         r,

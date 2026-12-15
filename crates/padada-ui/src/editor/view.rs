@@ -37,27 +37,60 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 画布布局 ----------
     // 画布布局只经 Viewport（缩放 + 平移一个入口），和 CapCap 的滚动视图对齐。
     let vp = crate::editor::Viewport::new(view.zoom, view.canvas_offset);
-    let (image_rect, spx) = vp.canvas_rect(view.preferred_rect, view.image_size, full);
-    // 拖选区时虚线框跟指针走，截图本身留在 image_rect。
-    let selection_frame = view
-        .frame_crop
-        .map(|r| {
-            ERect::from_min_max(
-                pos2(image_rect.min.x + r.x * spx, image_rect.min.y + r.y * spx),
-                pos2(
-                    image_rect.min.x + r.right() * spx,
-                    image_rect.min.y + r.bottom() * spx,
+    let (canvas_rect, spx) = match &view.beautify {
+        Some(b) => vp.canvas_rect(view.preferred_rect, b.output_size, full),
+        None => vp.canvas_rect(view.preferred_rect, view.image_size, full),
+    };
+    // 美化时整张输出图（背景+内边距+投影）占据画布；源截图在内层，
+    // 标注与输入命中仍用 image_rect，所以映射公式与未美化时一致。
+    let image_rect = match &view.beautify {
+        Some(b) => ERect::from_min_size(
+            canvas_rect.min
+                + vec2(
+                    b.content_offset.0 as f32 * spx,
+                    b.content_offset.1 as f32 * spx,
                 ),
-            )
-        })
-        .or_else(|| view.frame_rect.map(|r| r.translate(view.canvas_offset)))
-        .unwrap_or(image_rect);
+            vec2(
+                view.image_size.0 as f32 * spx,
+                view.image_size.1 as f32 * spx,
+            ),
+        ),
+        None => canvas_rect,
+    };
+    let frame_preview_geo = view.frame_preview.as_ref().map(|preview| {
+        let (frozen_screen, live_frame) = crate::editor::frame_preview_rects(
+            image_rect,
+            spx,
+            preview.old_selection,
+            preview.new_selection,
+            preview.frozen_size,
+        );
+        (preview, frozen_screen, live_frame)
+    });
+    // 拖选区时虚线框跟指针走，截图本身留在 image_rect；
+    // 实时裁剪预览下，框与内容共用同一个由冻结帧坐标推出的屏幕矩形。
+    let selection_frame = if let Some((_, _, live_frame)) = &frame_preview_geo {
+        *live_frame
+    } else {
+        view.frame_crop
+            .map(|r| {
+                ERect::from_min_max(
+                    pos2(image_rect.min.x + r.x * spx, image_rect.min.y + r.y * spx),
+                    pos2(
+                        image_rect.min.x + r.right() * spx,
+                        image_rect.min.y + r.bottom() * spx,
+                    ),
+                )
+            })
+            .or_else(|| view.frame_rect.map(|r| r.translate(view.canvas_offset)))
+            .unwrap_or(image_rect)
+    };
     // 手形按在选区窗口上是改选区，不是把整张图拖走。
     // 整图平移只留给工具栏上的手形按钮，以及选区外面的空白。
     let mut pan_started = false;
     // 全屏选区时浮动工具栏会落在图片内部：把底部工具条那条带从画布拖拽区里
     // 挖掉，否则 hand-canvas 会抢走工具按钮的点击，表现为“所有工具都点不动”。
-    let mut hand_hit = image_rect.intersect(full);
+    let mut hand_hit = canvas_rect.intersect(full);
     if hand_hit.max.y > full.max.y - 80.0 {
         hand_hit.max.y = (full.max.y - 80.0).max(hand_hit.min.y);
     }
@@ -68,19 +101,43 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
             .drag_started_by(egui::PointerButton::Primary);
     }
 
-    // D19：缩放 <100% 时画布外统一压暗，别露出 window_bg 让人误认成桌面。
-    if image_rect.width() < full.width() - 2.0 || image_rect.height() < full.height() - 2.0 {
+    if let Some((preview, _, live_frame)) = &frame_preview_geo {
+        // 实时裁剪：背景仍由 app 层铺好整屏冻结帧并压暗，这里再按普通画布
+        // 同口径补一层压暗（与松手后的观感一致），新框内画对应 UV 的原图，
+        // 再把旧画布（含已烘焙标注/水印）裁进新框与旧画布的交集。
         painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
-    }
-    if let Some(drag) = &view.capture_drag {
-        painter.image(drag.frozen.id(), image_rect, drag.uv, Color32::WHITE);
-        if let Some(original) = drag.original_preview_rect {
-            painter.with_clip_rect(image_rect).image(
-                view.texture.id, original, view.texture.uv, Color32::WHITE,
+        if let Some(frozen) = preview.frozen {
+            let uv = crate::map::selection_uv(preview.new_selection, preview.frozen_size);
+            painter.image(frozen.id(), *live_frame, uv, Color32::WHITE);
+        }
+        let clip = image_rect.intersect(*live_frame).intersect(full);
+        if clip.width() > 0.0 && clip.height() > 0.0 {
+            painter.with_clip_rect(clip).image(
+                view.texture.id,
+                image_rect,
+                view.texture.uv,
+                Color32::WHITE,
             );
         }
     } else {
-        painter.image(view.texture.id, image_rect, view.texture.uv, Color32::WHITE);
+        // D19：缩放 <100% 时画布外统一压暗，别露出 window_bg 让人误认成桌面。
+        if canvas_rect.width() < full.width() - 2.0
+            || canvas_rect.height() < full.height() - 2.0
+        {
+            painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
+        }
+        if let Some(drag) = &view.capture_drag {
+            painter.image(drag.frozen.id(), image_rect, drag.uv, Color32::WHITE);
+            if let Some(original) = drag.original_preview_rect {
+                painter.with_clip_rect(image_rect).image(
+                    view.texture.id, original, view.texture.uv, Color32::WHITE,
+                );
+            }
+        } else if let Some(b) = &view.beautify {
+            painter.image(b.texture.id, canvas_rect, b.texture.uv, Color32::WHITE);
+        } else {
+            painter.image(view.texture.id, image_rect, view.texture.uv, Color32::WHITE);
+        }
     }
     if view.preferred_rect.is_some() {
         // 浮动编辑态与框选态共用同一套选区外观：绿色虚线 + 圆手柄 + 尺寸标签。
@@ -97,7 +154,16 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         if view.frame_editable {
             crate::widgets::paint_selection_handles(&painter, frame_visual);
         }
-        let text = format!("{} × {}", view.image_size.0, view.image_size.1);
+        let live_size = frame_preview_geo
+            .as_ref()
+            .map(|(p, _, _)| {
+                (
+                    p.new_selection.w.round() as u32,
+                    p.new_selection.h.round() as u32,
+                )
+            })
+            .unwrap_or(view.image_size);
+        let text = format!("{} × {}", live_size.0, live_size.1);
         crate::widgets::paint_size_chip(
             &painter,
             pos2(
@@ -122,7 +188,11 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 草稿标注 ----------
     // 放大镜的实时镜片采样这张画布纹理；其余标注忽略它。
     let canvas = view.capture_drag.is_none().then_some(view.texture);
-    let annotation_painter = painter.with_clip_rect(image_rect);
+    let content_clip = match &frame_preview_geo {
+        Some((_, _, live_frame)) => image_rect.intersect(*live_frame).intersect(full),
+        None => image_rect,
+    };
+    let annotation_painter = painter.with_clip_rect(content_clip);
     // 聚光灯单独合成：所有洞共用一张暗化层，避免多个聚光灯 alpha 叠加成全黑。
     let mut spotlights: Vec<&padada_core::Annotation> = view
         .pending
@@ -282,7 +352,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     // 与选区锚定的四条（工具栏/动作栏/竖栏/样式条）一起排：
     // 横竖屏切换后选区会变成窄高，各条单独贴边必然互相压住，必须统一避让。
-    let anchor = selection_frame;
+    // 美化时浮动条围着整张输出卡片排，不压进背景/投影区域；
+    // 绿框与手柄仍贴着内层截图，和输入命中保持同一套几何。
+    let anchor = if view.beautify.is_some() && frame_preview_geo.is_none() {
+        canvas_rect
+    } else {
+        selection_frame
+    };
     let bars = layout_bars(
         full,
         anchor,

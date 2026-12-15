@@ -63,6 +63,8 @@ impl App {
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;
+        self.beautify_panel = false;
+        self.beautify_panel_rect = None;
         // 凭证模式是一次性的：普通截图进入时全部复位，等预设重新打开。
         self.credential_mode = false;
         self.credential_watermark = false;

@@ -239,7 +239,10 @@ pub fn run<A: App + 'static>(app: A) -> Result<(), Box<dyn std::error::Error>> {
 #[derive(Clone, Copy, Debug)]
 pub enum UserEvent {
     /// egui 请求在 delay 之后重绘；0 表示尽快。
-    Repaint { delay: Duration },
+    Repaint {
+        viewport_id: ViewportId,
+        delay: Duration,
+    },
 }
 
 pub fn run_with<A: App + 'static>(
@@ -253,7 +256,10 @@ pub fn run_with<A: App + 'static>(
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
     ctx.set_request_repaint_callback(move |info| {
-        let _ = proxy.send_event(UserEvent::Repaint { delay: info.delay });
+        let _ = proxy.send_event(UserEvent::Repaint {
+            viewport_id: info.viewport_id,
+            delay: info.delay,
+        });
     });
     let mut shell = Shell::new(app, ctx, options);
     event_loop.run_app(&mut shell)?;
@@ -1242,18 +1248,28 @@ impl<A: App> Shell<A> {
 impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::Repaint { delay } => {
+            UserEvent::Repaint {
+                viewport_id,
+                delay,
+            } => {
                 if delay.is_zero() {
-                    self.show_root_for_redraw();
-                    if let Some(root) = &self.root {
-                        root.surface.window.request_redraw();
-                    }
-                    for vp in self.viewports.values() {
+                    // 只重绘发起请求的那个视口：贴图窗 hover/缩放不该连带
+                    // 根窗口与其它贴图窗一起重绘（钉图可以有很多张）。
+                    if viewport_id == ViewportId::ROOT {
+                        self.show_root_for_redraw();
+                        if let Some(root) = &self.root {
+                            root.surface.window.request_redraw();
+                        }
+                    } else if let Some(vp) = self.viewports.get(&viewport_id) {
                         vp.surface.window.request_redraw();
                     }
                 } else if let Some(at) = Instant::now().checked_add(delay) {
                     // 只是“若干毫秒后重绘”：交给 about_to_wait 定时，不能立刻刷。
-                    self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
+                    if viewport_id == ViewportId::ROOT {
+                        self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
+                    } else {
+                        self.vp_repaints.insert(viewport_id, at);
+                    }
                 }
             }
         }
@@ -1284,6 +1300,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
         let Some(window) = window else {
             return;
         };
+        // egui-winit 对 RedrawRequested 也会返回 repaint=true；若照单再
+        // request_redraw，窗口会在每个 RedrawRequested 里给自己排下一帧，
+        // 子视口（钉图窗）没有限流就会 100% 占满事件循环。重绘只由
+        // egui 的 repaint 回调 / 显式命令驱动。
+        let event_allows_redraw = !matches!(event, WindowEvent::RedrawRequested);
         if is_root {
             if let WindowEvent::Focused(true) = &event {
                 self.app.on_activate(&self.ctx);
@@ -1294,7 +1315,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
             }
             if let Some(root) = self.root.as_mut() {
                 let resp = root.state.on_window_event(&window, &event);
-                if resp.repaint {
+                if resp.repaint && event_allows_redraw {
                     self.request_redraw(&window);
                 }
             }
@@ -1305,7 +1326,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
                 window.focus_window();
             }
             let resp = vp.state.on_window_event(&window, &event);
-            if resp.repaint {
+            if resp.repaint && event_allows_redraw {
                 // 子视口（贴图/历史）很小，事件量也低，不做 8ms 限流：
                 // 限流会让 hover/工具栏这类“单次指针事件”被吞掉。
                 window.request_redraw();
@@ -1396,16 +1417,19 @@ impl<A: App> ApplicationHandler<UserEvent> for Shell<A> {
                 self.next_repaint = Some(self.next_repaint.map_or(at, |n| n.min(at)));
             }
         }
-        match self.next_repaint {
-            Some(at) if at <= Instant::now() => {
+        let vp_wake = self.vp_repaints.values().copied().min();
+        let root_wake = self.next_repaint;
+        let next_wake = root_wake.into_iter().chain(vp_wake).min();
+        match (root_wake, next_wake) {
+            (Some(at), Some(_)) if at <= Instant::now() => {
                 self.next_repaint = None;
                 self.show_root_for_redraw();
                 if let Some(root) = &self.root {
                     root.surface.window.request_redraw();
                 }
             }
-            Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
-            None => event_loop.set_control_flow(ControlFlow::Wait),
+            (_, Some(at)) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            (_, None) => event_loop.set_control_flow(ControlFlow::Wait),
         }
     }
 }

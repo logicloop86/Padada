@@ -106,8 +106,14 @@ impl App {
         let live = &self.preview_excluded;
         // 预览必须与复制/保存看到同一张图：水印参数（含凭证时间戳）只取一份。
         let watermark = self.watermark_export_parts();
-        // 水印开启时不复用冻结纹理，否则预览会绕过水印。
-        let shared = shared.filter(|_| base_only && !watermark.0.enabled);
+        let beautify_on = self.settings.beautify.enabled;
+        let beautify_settings = self.settings.beautify.clone().clamped();
+        let beautify_wallpaper = self.beautify_wallpaper.clone();
+        // 主画布美化结果每帧先清空，只有本帧真的重建并开启时才写回。
+        self.beautify_canvas_tex = None;
+        self.beautify_canvas_layout = None;
+        // 水印开启时不复用冻结纹理，否则预览会绕过水印；美化同理需要 CPU 源图。
+        let shared = shared.filter(|_| base_only && !watermark.0.enabled && !beautify_on);
         self.preview_tex = shared.or_else(|| {
             let img = if base_only {
                 Cow::Borrowed(doc.image.as_ref())
@@ -117,6 +123,24 @@ impl App {
                 Cow::Owned(export::render_excluding(doc, live))
             };
             let img = super::super::watermark::apply(img.into_owned(), &watermark);
+            if beautify_on {
+                let out = padada_core::beautify::render(
+                    &img,
+                    &beautify_settings,
+                    beautify_wallpaper.as_deref(),
+                );
+                let out_size = out.dimensions();
+                let offset = padada_core::beautify::content_offset(&beautify_settings);
+                let fitted = tex::fit_width(&out, preview_max_w());
+                let handle = match fitted {
+                    Cow::Owned(img) => {
+                        tex::upload_owned(ctx, "beautify-canvas", img, egui::TextureOptions::LINEAR)
+                    }
+                    Cow::Borrowed(img) => tex::upload(ctx, "beautify-canvas", img),
+                };
+                self.beautify_canvas_tex = Some(handle);
+                self.beautify_canvas_layout = Some((out_size, offset));
+            }
             // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
             // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
             let fitted: std::borrow::Cow<'_, image::RgbaImage> = match bake_target {
@@ -173,6 +197,7 @@ impl App {
         self.baked = if base_only { 0 } else { doc.annotations.len() };
         self.preview_dirty = false;
         self.live_bake_pending = false;
+        self.beautify_main_dirty = false;
     }
 }
 

@@ -139,6 +139,8 @@ impl super::App {
         self.ocr_panel = None;
         self.ocr_panel_rect = None;
         self.ocr_panel_pos = None;
+        self.beautify_panel = false;
+        self.beautify_panel_rect = None;
         // 录制中退出编辑：先把录制收尾（后台线程保存），再隐藏窗口。
         if self.recorder.is_some() {
             self.stop_recording(ctx);
@@ -193,6 +195,9 @@ impl super::App {
         self.window_list.clear();
         self.window_list_rx = None;
         self.preview_tex = None;
+        self.beautify_canvas_tex = None;
+        self.beautify_canvas_layout = None;
+        self.beautify_main_dirty = false;
         self.preview_dirty = false;
         self.live_annotations.clear();
         self.live_bake_pending = false;

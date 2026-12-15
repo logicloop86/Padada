@@ -67,7 +67,7 @@
 | 35 | 保存 PNG | 询问路径/直存统一目录 | app::output | ✅ |
 | 36 | 文件名规则 | 变量占位符 | core::settings | ✅ 2026-12-12 |
 | 37 | 质量压缩档位 | 有损压缩 | core::export | ✅ 2026-12-12 |
-| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设 | core::beautify | ✅ 2026-12-13（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；壁纸无真实回归） |
+| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设；编辑主画布实时显示美化结果 | core::beautify | ✅ 2026-12-15（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；主画布实时预览 + 面板输入隔离 + 渐变预设圆形平滑；壁纸无真实回归） |
 | 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放手柄/CapCap 同款左上角图内工具栏（编辑/OCR/复制/拖出/保存/关闭，窄窗从左隐藏）/X·Esc 关闭/钉图后收起编辑器/Ctrl+拖动拖出 PNG；macOS 跨桌面仍未接 |
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
@@ -616,3 +616,77 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   持有单实例锁，`prepare()` 按规则拒绝（不动用户/他实例进程）。本改动只动
   `core::geometry` 与 `app::edit`，不触及设置页布局，深/浅截图作为遗留项，待该实例
   释放后补跑：`python tools/ui_check.py` 与 `python tools/ui_check.py --skin light`。
+
+## 2026-12-15 编辑态拖动截图绿框实时裁剪预览（fix/capture-live-resize）
+
+- 问题：编辑器里拖 8 个手柄调整截图绿框、或拖边框移动选区时，只有松手才重裁并重建底图；
+  拖动过程中拉大选区新增区域是黑/暗底，拉小选区被裁掉的部分仍是亮图，尺寸标签也不变。
+- 修法：新增 `padada_ui::editor::FrameAdjustPreview` 与纯几何函数 `frame_preview_rects`
+  （把旧选区到新选区的变化按冻结帧坐标映射成屏幕矩形，单测
+  `frame_preview_rects_follow_frame_and_keep_frozen_anchor`）；`app::edit::view::frame`
+  在 `ResizingFrame` / `MovingSelection` / `ResizingSelection` 期间构建实时预览，并在整屏选区
+  曾释放 `frozen_tex` 时按需补传整屏冻结帧纹理；`editor::show` 用同一冻结帧纹理按新选区 UV
+  画亮区，把旧画布（含已烘焙标注/水印）裁进新旧交集，矢量标注按 `image_rect ∩ 新框` 裁剪，
+  尺寸标签改用新选区尺寸；框外围压暗口径与松手后一致，避免松手瞬间背景亮度跳动。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿。
+  真机（Windows 200% DPI，`--capture --capture-rect=800,500,1000,700`）分别拖右下角手柄拉大
+  （1000×700→1400×1000）、拉小（1400×1000→700×500）、拖右边中间手柄横向缩放（→900×500）、
+  拖上边框移动整块选区（→+100,+120），拖动中截图均实时显示新区域冻结帧内容、框外压暗正确、
+  尺寸标签同步，且拖动帧与松手帧整屏像素差均值 ≤0.04（仅光标/提示残差）。
+
+## 2026-12-15 钉图后仍可继续截屏并支持多张钉图（fix/pin-multiple-captures）
+
+- 问题：钉住一张图后无法再次截屏（热键线程已收到事件，但主事件循环没有响应）。
+  根因：`padada-shell` 把 `WindowEvent::RedrawRequested` 也交给 `egui_winit::State::on_window_event`，
+  它对 `RedrawRequested` 返回 `repaint: true`，外壳随即再次 `request_redraw()`；
+  钉图窗（子视口）路径没有节流，于是每个 `RedrawRequested` 都给自己排下一帧，
+  约 1 秒上万帧占满事件循环，热键唤醒/根窗口重绘永远排不上。
+- 修法：`window_event` 不再因 `RedrawRequested` 回环重排重绘；egui 的 repaint 回调按
+  `viewport_id` 路由（钉图窗 hover/缩放只重绘自己，不再连带根窗口与其它钉图窗），
+  延时重绘的 `vp_repaints` 一并计入 `WaitUntil` 唤醒时刻，避免多张钉图定时器漏唤醒。
+  `pin.rs` 中每张贴图的 egui 控件 id 全部带 `seq`（多张贴图共享同一 Context 不再撞 id），
+  新钉图与已钉图落点重合时按 24pt 阶梯向右下错开并夹在显示器内（仍可钉任意多张）。
+  托盘隐藏态下根窗在屏幕外收到 activate 不再误弹设置窗（关闭钉图按 Esc 时曾误触发）。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿
+  （新增 `cascade_pin_pos_offsets_stacked_pins_and_stays_on_monitor`）。真机 Windows 200% DPI：
+  `--capture --capture-rect=800,500,1000,700` → Ctrl+P 钉 pin-1 → Ctrl+Shift+3 全屏截图再次进入编辑成功 →
+  Ctrl+P 钉 pin-2 → 再次全屏截图成功 → Ctrl+P 钉 pin-3，三张贴图同时存在且位置错开（pin-2 (8,8)、pin-3 (56,56)）；
+  聚焦 pin-1 按 Esc 关闭后 pin-2 仍在、根窗保持隐藏（不弹设置窗）、再次全屏截图正常。
+
+## 2026-12-15 钉图编辑即时响应与关闭改为松开触发（fix/pin-multiple-captures）
+
+- 问题一：点钉图工具栏「编辑」很久才打开（实际要等别的事件顺带唤醒根窗口）。
+  上一版把 egui repaint 按视口路由后，隐藏态根窗不再被贴图窗的 `request_repaint()` 唤醒，
+  而 `pin_commands` 只在根视口 `App::ui` 里轮询，命令一直积压在队列里。
+  修法：新增 `enqueue_pin_command`，贴图窗排入 Edit/OCR/SaveAs/CloseAll/SaveTextAs 等命令时
+  显式 `request_repaint_of(ViewportId::ROOT)`；关闭钉图（`close_pin_window`，含 Esc/X/×/
+  关闭全部/窗口关闭事件）同样唤醒根窗口回收贴图。真机实测点击编辑到根窗口全屏出现约 0.12s（debug 构建）。
+- 问题二：钉图关闭按钮鼠标刚按下就关闭。根因是 × 的几何兜底用 `any_pressed()` 直接关窗。
+  修法：改为按下时记录是否落在 × 内、松开时仍在 × 内才关闭（按住拖出再松开不关），
+  并与按钮自身的 `clicked()` 用 `did_close` 去重。真机验证：按下 0.35s 后窗口仍在，松开后关闭；
+  按住 × 拖出再松开不关闭。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿；
+  多钉图、热键再次截屏、Esc 关闭单张钉图回归均通过。
+
+## 2026-12-15 美化设置实时作用于编辑主画布（fix/beautify-settings）
+
+- 问题一：美化参数只影响导出（复制/保存/上传/钉图）和弹层左侧小预览，编辑主画布仍是原始截图纹理，
+  调整背景/内边距/圆角/投影/标题栏后主画布完全不变。
+  修法：`padada-core::beautify` 新增 `output_size` 与 `content_offset`（与 `render` 同一套尺寸口径，附单测）；
+  `App::prepare_preview` 在美化开启时把同一份预览源图渲染成整张美化结果纹理
+  `beautify_canvas_tex` 并记录输出尺寸/源图偏移；`EditorView` 新增 `BeautifyPreview`，
+  `editor::show` 用输出尺寸做画布布局并绘制整张美化纹理，内层源截图矩形继续作为标注、选区、
+  输入命中的统一映射基准；浮动工具栏改为围绕外层输出卡片排布；拖动截图绿框/选区期间回到原始实时裁剪布局。
+  美化面板每次防抖重绘后把主画布标记为脏，下一帧重烘主画布纹理（滑块拖动按 150ms 节流更新）。
+- 问题二：在美化面板内点击控件会穿透到画布，例如点内边距滑块会在截图上留下一个小红点标注。
+  修法：记录 `beautify_panel_rect` 并纳入编辑器输入/光标/菜单拦截；Esc 优先关闭美化面板而不退出编辑器；
+  面板关闭、新截图、返回隐藏态时清理面板状态并落盘。
+- 问题三：美化面板里的圆形渐变预设图标用 12 条水平色带近似圆，边缘出现明显阶梯锯齿。
+  修法：`widgets::paint_gradient_bead` 改为 48 段三角扇 + 1px alpha 羽化外环，纵向顶点色连续插值。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿
+  （新增 `beautify::layout_tests::output_size_and_content_offset_match_rendered_image`）；
+  `python tools/ui_check.py`（深/浅双肤）与 `python tools/ui_check_static.py` 全绿。
+  真机 Windows 200% DPI：`--capture --capture-rect=800,500,1000,700` 下 Midnight/Ocean 主画布实时显示
+  背景/圆角/投影/标题栏与圆点；关闭启用开关恢复原始画布；内边距 36→179 后关闭面板主画布同步更新；
+  在主画布拖出的红色矩形标注仍精确落在内层截图对应位置；点击面板滑块不再在画布留下标注；
+  Esc 只关闭美化面板、编辑器保持打开；面板渐变预设圆形边缘平滑无锯齿。
