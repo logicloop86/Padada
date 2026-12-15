@@ -16,8 +16,8 @@ impl App {
             Ok(Some((path, img))) => {
                 self.settings.beautify.wallpaper_path = path;
                 self.beautify_wallpaper = Some(img);
-                self.beautify_dirty = true;
-                self.beautify_dirty_at = None;
+                self.beautify_preview_rev = self.beautify_preview_rev.wrapping_add(1);
+                self.beautify_canvas_rev = self.beautify_canvas_rev.wrapping_add(1);
                 self.beautify_wallpaper_rx = None;
                 self.persist_settings();
             }
@@ -42,43 +42,11 @@ impl App {
             return;
         }
         let lang = self.settings.lang;
+        let was_enabled = self.settings.beautify.enabled;
         let mut open = true;
         let mut changed = false;
         let mut pick_wallpaper = false;
         let mut reset = false;
-
-        let preview_due = self.beautify_dirty
-            && self
-                .beautify_dirty_at
-                .map_or(true, |t| t.elapsed() >= std::time::Duration::from_millis(150));
-        if preview_due {
-            if let Some(doc) = self.doc.as_ref() {
-                let full = padada_core::export::render(doc);
-                let (w, h) = full.dimensions();
-                let scale = (560.0 / w.max(h) as f32).min(1.0);
-                let nw = ((w as f32 * scale).round() as u32).max(1);
-                let nh = ((h as f32 * scale).round() as u32).max(1);
-                let small =
-                    image::imageops::resize(&full, nw, nh, image::imageops::FilterType::Triangle);
-                let img = padada_core::beautify::render_at(
-                    &small,
-                    &self.settings.beautify,
-                    self.beautify_wallpaper.as_deref(),
-                    scale,
-                );
-                self.beautify_preview =
-                    Some(padada_ui::tex::upload(ctx, "beautify-preview", &img));
-                self.beautify_dirty = false;
-                self.beautify_dirty_at = None;
-                // 主画布与弹层预览共用同一份美化参数：弹层刚重绘完，下一帧就把
-                // 同一结果烘到主画布纹理上，避免两套渲染结果不一致。
-                self.beautify_main_dirty = true;
-                self.preview_dirty = true;
-                ctx.request_repaint();
-            }
-        } else if self.beautify_dirty {
-            ctx.request_repaint_after(std::time::Duration::from_millis(150));
-        }
 
         let window = egui::Window::new(padada_core::i18n::tr(lang, "美化", "Beautify"))
             .id(egui::Id::unique("padada-beautify-panel"))
@@ -370,7 +338,6 @@ impl App {
             let enabled = self.settings.beautify.enabled;
             self.settings.beautify = BeautifySettings::default();
             self.settings.beautify.enabled = enabled;
-            self.beautify_dirty = true;
             changed = true;
         }
         if pick_wallpaper && self.beautify_wallpaper_rx.is_none() {
@@ -394,11 +361,23 @@ impl App {
             self.beautify_wallpaper_rx = Some(rx);
         }
         if changed {
-            self.beautify_dirty = true;
-            if self.beautify_dirty_at.is_none() {
-                self.beautify_dirty_at = Some(std::time::Instant::now());
+            self.beautify_preview_rev = self.beautify_preview_rev.wrapping_add(1);
+            self.beautify_canvas_rev = self.beautify_canvas_rev.wrapping_add(1);
+            if was_enabled && !self.settings.beautify.enabled {
+                self.beautify_canvas_tex = None;
+                self.beautify_canvas_layout = None;
+                self.beautify_canvas_applied_rev = self.beautify_canvas_rev;
+            }
+            if !was_enabled
+                && self.settings.beautify.enabled
+                && self.beautify_canvas_src.is_none()
+            {
+                // 先从关闭状态打开、且最近一次预览烘焙没有保留源图：下一帧补烘一次。
+                self.beautify_main_dirty = true;
+                self.preview_dirty = true;
             }
             self.beautify_persist_at = Some(std::time::Instant::now());
+            ctx.request_repaint();
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
         if self
@@ -410,18 +389,15 @@ impl App {
             self.persist_settings();
         }
         if !open {
-            if self.beautify_dirty {
-                self.beautify_main_dirty = true;
-                self.preview_dirty = true;
-                self.beautify_dirty = false;
-                self.beautify_dirty_at = None;
-                ctx.request_repaint();
-            }
             if self.beautify_persist_at.take().is_some() {
                 self.persist_settings();
             }
+            if !self.settings.beautify.enabled {
+                self.beautify_canvas_src = None;
+            }
             self.beautify_panel = false;
             self.beautify_panel_rect = None;
+            ctx.request_repaint();
         }
     }
 }

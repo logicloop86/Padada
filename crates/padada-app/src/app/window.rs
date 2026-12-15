@@ -197,6 +197,12 @@ impl super::App {
         self.preview_tex = None;
         self.beautify_canvas_tex = None;
         self.beautify_canvas_layout = None;
+        self.beautify_canvas_src = None;
+        self.beautify_source_rev = self.beautify_source_rev.wrapping_add(1);
+        self.beautify_canvas_rev = self.beautify_canvas_rev.wrapping_add(1);
+        self.beautify_panel = false;
+        self.beautify_panel_rect = None;
+        self.invalidate_beautify_preview_base();
         self.beautify_main_dirty = false;
         self.preview_dirty = false;
         self.live_annotations.clear();

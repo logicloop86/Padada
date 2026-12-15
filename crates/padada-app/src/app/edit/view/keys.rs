@@ -58,8 +58,6 @@ impl App {
             } else {
                 self.beautify_panel = false;
                 self.beautify_panel_rect = None;
-                self.beautify_main_dirty = true;
-                self.preview_dirty = true;
                 self.flush_beautify_persist();
                 ctx.request_repaint();
             }

@@ -4,6 +4,7 @@
 
 mod actions;
 mod beautify_panel;
+pub(crate) mod beautify_worker;
 mod cursor;
 pub(super) use cursor::show_drag_feedback;
 mod input;

@@ -67,7 +67,7 @@
 | 35 | 保存 PNG | 询问路径/直存统一目录 | app::output | ✅ |
 | 36 | 文件名规则 | 变量占位符 | core::settings | ✅ 2026-12-12 |
 | 37 | 质量压缩档位 | 有损压缩 | core::export | ✅ 2026-12-12 |
-| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设；编辑主画布实时显示美化结果 | core::beautify | ✅ 2026-12-15（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；主画布实时预览 + 面板输入隔离 + 渐变预设圆形平滑；壁纸无真实回归） |
+| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设；编辑主画布实时显示美化结果；预览与画布后台异步渲染 | core::beautify | ✅ 2026-12-15（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；主画布实时预览 + 面板输入隔离 + 渐变预设圆形平滑 + 异步渲染拖动不卡；壁纸无真实回归） |
 | 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放手柄/CapCap 同款左上角图内工具栏（编辑/OCR/复制/拖出/保存/关闭，窄窗从左隐藏）/X·Esc 关闭/钉图后收起编辑器/Ctrl+拖动拖出 PNG；macOS 跨桌面仍未接 |
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
@@ -690,3 +690,28 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   背景/圆角/投影/标题栏与圆点；关闭启用开关恢复原始画布；内边距 36→179 后关闭面板主画布同步更新；
   在主画布拖出的红色矩形标注仍精确落在内层截图对应位置；点击面板滑块不再在画布留下标注；
   Esc 只关闭美化面板、编辑器保持打开；面板渐变预设圆形边缘平滑无锯齿。
+
+## 2026-12-15 美化预览与主画布异步渲染（fix/beautify-perf）
+
+- 问题：拖动美化滑块时弹层预览、主画布同步更新卡顿。根因是每次参数变化都在 UI 线程执行
+  `export::render(doc)` + 整图 Triangle 缩放到 560 + `beautify::render_at`，随后下一帧
+  `prepare_preview` 又在 UI 线程做整张 `beautify::render` + 纹理上传；release 实测整图渲染
+  1000×700 ≈ 22ms、3072×1920 ≈ 162ms，调试构建更慢，拖动时每帧被阻塞。
+- 修法：新增 `padada-app::app::edit::beautify_worker`：
+  - 面板预览与主画布各一个常驻后台工作线程，采用「同一时刻只跑一个任务，完成后唤醒界面，
+    下一帧用最新参数补发」的流水线，结果由 UI 线程只做纹理上传；两个线程互不阻塞。
+  - 面板预览首次按文档 `export::render` + 缩放生成 ≤560 的小底图并缓存为 `Arc<RgbaImage>`，
+    后续参数变化只对小底图跑 `render_at`（release 实测 ≈ 6ms）；文档变化时底图 token 失效并
+    在后台重建，旧结果丢弃。
+  - `prepare_preview` 开启美化/面板打开时保留一份 CPU 源图 `beautify_canvas_src`，
+    不再在 UI 线程同步渲染主画布；参数或源图变化只递增 revision 并交给画布线程，
+    画布线程输出仍按 `output_size`/`content_offset` 做布局，纹理宽度上限 4096。
+  - 工作线程异常退出时轮询可感知并重建，不留下永远 in-flight 的状态；面板关闭、新截图、
+    返回隐藏态时清理缓存与 token，防止旧结果串到新截图。
+- 真机验证（release，Windows 200% DPI，`--capture --capture-rect=800,500,1000,700`，`--bench`）：
+  在美化面板真实拖动内边距滑块 3 个来回期间 fps ≈ 120、`cpu p50 ≈ 0.4ms`、`p95 ≈ 1.3ms`、
+  `max ≈ 1.8ms`，`gap p95 ≈ 10ms`（无单帧卡顿）；面板小预览与关闭后的主画布均更新到最终值。
+  另测关闭态打开面板→点启用美化→拖内边距 32→89→关闭面板：预览与主画布均正确更新。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿
+  （新增 `beautify_worker::tests::canvas_job_keeps_native_layout_when_texture_is_capped`、
+  `preview_job_builds_base_once_then_renders_from_cache`）。

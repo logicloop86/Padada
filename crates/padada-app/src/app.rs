@@ -287,8 +287,26 @@ pub struct App {
     pub(crate) beautify_canvas_tex: Option<egui::TextureHandle>,
     pub(crate) beautify_canvas_layout: Option<((u32, u32), (u32, u32))>,
     pub(crate) beautify_main_dirty: bool,
-    pub(crate) beautify_dirty: bool,
-    pub(crate) beautify_dirty_at: Option<std::time::Instant>,
+    pub(crate) beautify_preview_worker:
+        Option<crate::app::edit::beautify_worker::BackgroundWorker<
+            crate::app::edit::beautify_worker::PreviewJob,
+            crate::app::edit::beautify_worker::PreviewResult,
+        >>,
+    pub(crate) beautify_preview_in_flight: bool,
+    pub(crate) beautify_preview_rev: u64,
+    pub(crate) beautify_preview_applied_rev: u64,
+    pub(crate) beautify_preview_base: Option<(std::sync::Arc<image::RgbaImage>, f32)>,
+    pub(crate) beautify_preview_base_token: u64,
+    pub(crate) beautify_canvas_worker:
+        Option<crate::app::edit::beautify_worker::BackgroundWorker<
+            crate::app::edit::beautify_worker::CanvasJob,
+            crate::app::edit::beautify_worker::CanvasResult,
+        >>,
+    pub(crate) beautify_canvas_in_flight: bool,
+    pub(crate) beautify_canvas_rev: u64,
+    pub(crate) beautify_canvas_applied_rev: u64,
+    pub(crate) beautify_source_rev: u64,
+    pub(crate) beautify_canvas_src: Option<std::sync::Arc<image::RgbaImage>>,
     pub(crate) beautify_persist_at: Option<std::time::Instant>,
     pub(crate) beautify_wallpaper: Option<std::sync::Arc<image::RgbaImage>>,
     pub(crate) beautify_wallpaper_rx:
@@ -690,8 +708,18 @@ impl App {
             beautify_canvas_tex: None,
             beautify_canvas_layout: None,
             beautify_main_dirty: false,
-            beautify_dirty: true,
-            beautify_dirty_at: None,
+            beautify_preview_worker: None,
+            beautify_preview_in_flight: false,
+            beautify_preview_rev: 0,
+            beautify_preview_applied_rev: 0,
+            beautify_preview_base: None,
+            beautify_preview_base_token: 0,
+            beautify_canvas_worker: None,
+            beautify_canvas_in_flight: false,
+            beautify_canvas_rev: 0,
+            beautify_canvas_applied_rev: 0,
+            beautify_source_rev: 0,
+            beautify_canvas_src: None,
             beautify_persist_at: None,
             beautify_wallpaper: None,
             beautify_wallpaper_rx,
@@ -1112,6 +1140,7 @@ impl padada_shell::App for App {
         self.poll_ocr(&ctx);
         self.poll_pin_render(&ctx);
         self.poll_beautify_wallpaper();
+        self.poll_beautify_workers(&ctx);
         self.poll_translate(&ctx);
         self.poll_upload(&ctx);
         self.poll_upload_queue(&ctx);
