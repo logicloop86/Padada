@@ -27,7 +27,7 @@
 ## 系统要求
 
 - Windows 10/11 x64；无需 VC++ 运行库，默认数据目录 `%LOCALAPPDATA%\padada`。
-- macOS 13+ Intel 或 Apple Silicon（Universal，0.2.4 包）。
+- macOS 13+ Intel 或 Apple Silicon（universal 构建，0.2.4 包）。
 
 ## 已知限制
 
