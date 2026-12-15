@@ -87,6 +87,9 @@ impl App {
         let plan = if self.beautify_main_dirty {
             PreviewBake::Now
         } else if vector_only {
+            if self.beautify_panel && self.preview_dirty && !live {
+                self.invalidate_beautify_preview_base();
+            }
             self.preview_dirty = false;
             self.live_bake_pending = false;
             PreviewBake::Skip

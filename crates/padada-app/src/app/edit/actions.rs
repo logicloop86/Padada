@@ -185,8 +185,7 @@ impl App {
                 EditorAction::InsertImage => self.start_image_pick(ctx, ImagePick::Insert),
                 EditorAction::Beautify => {
                     self.beautify_panel = true;
-                    self.beautify_dirty = true;
-                    self.beautify_dirty_at = None;
+                    self.beautify_preview_rev = self.beautify_preview_rev.wrapping_add(1);
                 }
                 EditorAction::Rotate => {
                     // 底图与标注一起顺时针转 90°；浮动画布的屏幕矩形随之宽高互换，

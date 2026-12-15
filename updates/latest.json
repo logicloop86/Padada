@@ -1,24 +1,16 @@
 {
-  "version": "0.2.4",
-  "pub_date": "2026-12-14T08:28:40Z",
-  "notes": "0.2.4：恢复深色/浅色/跟随系统切换（默认深色），关于页可更改数据目录。",
+  "version": "0.2.5",
+  "pub_date": "2026-12-15T05:49:14Z",
+  "notes": "0.2.5：美化预览与主画布改为后台异步渲染，拖动参数更流畅；合并钉图、实时裁剪与编辑器修复。",
   "assets": {
     "windows-x64": {
       "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.4/padada-0.2.4-win64.zip",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.4/padada-0.2.4-win64.zip"
+        "https://gitee.com/myspace1111/padada/releases/download/v0.2.5/padada-0.2.5-win64.zip",
+        "https://github.com/logicloop86/Padada/releases/download/v0.2.5/padada-0.2.5-win64.zip"
       ],
-      "sha256": "453db1b6242d42f27244a1453bb1dcfa7c37a119cb1b03dc8b67532e57737fc0",
-      "size": 7279888
-    },
-    "macos-universal": {
-      "urls": [
-        "https://gitee.com/myspace1111/padada/releases/download/v0.2.4/padada-0.2.4-macos-universal.dmg",
-        "https://github.com/logicloop86/Padada/releases/download/v0.2.4/padada-0.2.4-macos-universal.dmg"
-      ],
-      "sha256": "ac0b2e207517c2f4b7ebab00f5c25ee3db0b360eba69d0311ea6ee109506844a",
-      "size": 12208965
+      "sha256": "21ee84f1569fe9a8de3fa1983ed2c450c88ed85d9d172e78d6b824fed72c678b",
+      "size": 7341492
     }
   },
-  "signature": "B8/Mygx6V0hQWFLn5PBDqpKYNu1CRsW4/ed7tzpJky8ufgoc0LYwgXcYPsfp8HWdX0zhkzJQrIRc+5CzxZAtDg=="
+  "signature": "/y27jrKv6SOTfC463tSdjeox9jJnbRKzUX9Niwdh7GmGgcJVJbTfzJpX7H7ksuWHMYnAKwawwTjcEIWEsXlfCQ=="
 }

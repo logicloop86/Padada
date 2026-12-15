@@ -3,7 +3,6 @@ use super::App;
 use egui::Context;
 use padada_core::export;
 use padada_ui::tex;
-use std::borrow::Cow;
 
 /// `last_image_px` 只对“算它时的那张底图”有效；换图/裁剪/旋转/撤销换图后
 /// 旧尺寸不能拿去重采样新图。
@@ -82,6 +81,11 @@ impl App {
         ctx: &Context,
         shared: Option<(egui::TextureHandle, egui::Rect)>,
     ) {
+        // 打开美化开关时可能只是补烘源图，文档本身没变，别把面板已缓存的小预览丢掉。
+        let source_only = self.beautify_main_dirty;
+        if !source_only {
+            self.invalidate_beautify_preview_base();
+        }
         let Some(doc) = &self.doc else { return };
         let bake_target =
             bake_target_for(self.last_image_px, &self.preview_target_src, &doc.image);
@@ -107,43 +111,31 @@ impl App {
         // 预览必须与复制/保存看到同一张图：水印参数（含凭证时间戳）只取一份。
         let watermark = self.watermark_export_parts();
         let beautify_on = self.settings.beautify.enabled;
-        let beautify_settings = self.settings.beautify.clone().clamped();
-        let beautify_wallpaper = self.beautify_wallpaper.clone();
-        // 主画布美化结果每帧先清空，只有本帧真的重建并开启时才写回。
-        self.beautify_canvas_tex = None;
-        self.beautify_canvas_layout = None;
-        // 水印开启时不复用冻结纹理，否则预览会绕过水印；美化同理需要 CPU 源图。
-        let shared = shared.filter(|_| base_only && !watermark.0.enabled && !beautify_on);
+        // 美化开启或面板打开时保留一份 CPU 源图，滑块变化只让后台重算美化，
+        // 不必每次重新导出/缩放整张预览。水印开启时不复用冻结纹理。
+        let store_src = beautify_on || self.beautify_panel;
+        let shared = shared.filter(|_| base_only && !watermark.0.enabled && !store_src);
         self.preview_tex = shared.or_else(|| {
-            let img = if base_only {
-                Cow::Borrowed(doc.image.as_ref())
-            } else if live.is_empty() {
-                Cow::Owned(export::render(doc))
+            let img_arc: std::sync::Arc<image::RgbaImage> = if base_only && !watermark.0.enabled {
+                doc.image.clone()
             } else {
-                Cow::Owned(export::render_excluding(doc, live))
-            };
-            let img = super::super::watermark::apply(img.into_owned(), &watermark);
-            if beautify_on {
-                let out = padada_core::beautify::render(
-                    &img,
-                    &beautify_settings,
-                    beautify_wallpaper.as_deref(),
-                );
-                let out_size = out.dimensions();
-                let offset = padada_core::beautify::content_offset(&beautify_settings);
-                let fitted = tex::fit_width(&out, preview_max_w());
-                let handle = match fitted {
-                    Cow::Owned(img) => {
-                        tex::upload_owned(ctx, "beautify-canvas", img, egui::TextureOptions::LINEAR)
-                    }
-                    Cow::Borrowed(img) => tex::upload(ctx, "beautify-canvas", img),
+                let img = if base_only {
+                    doc.image.as_ref().clone()
+                } else if live.is_empty() {
+                    export::render(doc)
+                } else {
+                    export::render_excluding(doc, live)
                 };
-                self.beautify_canvas_tex = Some(handle);
-                self.beautify_canvas_layout = Some((out_size, offset));
+                std::sync::Arc::new(super::super::watermark::apply(img, &watermark))
+            };
+            if store_src {
+                self.beautify_canvas_src = Some(img_arc.clone());
+                self.beautify_source_rev = self.beautify_source_rev.wrapping_add(1);
+                self.beautify_canvas_rev = self.beautify_canvas_rev.wrapping_add(1);
             }
             // 尺寸按画布显示物理像素（8px 量化）烘焙：纹理与目标 1:1，
             // shell 才能整行直拷；量化是为了避免每帧取整抖动触发反复重烘。
-            let fitted: std::borrow::Cow<'_, image::RgbaImage> = match bake_target {
+            let resize_target = match bake_target {
                 Some((w0, h0)) if w0 > 0 && h0 > 0 => {
                     // 放大后显示尺寸可能到 4K 甚至更大：烘焙纹理要封顶，
                     // 否则每落一笔都要缩放+上传几十 MB，快速连画直接丢笔。
@@ -154,41 +146,62 @@ impl App {
                         h = ((h as u64 * max_w as u64) / w as u64).max(1) as u32;
                         w = max_w;
                     }
-                    // 目标尺寸与来源一致时直接复用，省一次整图拷贝（4K 24MB）。
-                    //
-                    // 8px 量化是「向上取整到 8 的倍数」，所以目标天生可能比原图多 0..7px：
-                    // 2937×1652 会算成 2944×1656。为这几像素做整图 Triangle 重采样
-                    // 实测要 130ms+（3072×1920 上采样甚至 1s），而显示侧本来就是
-                    // LINEAR 采样，差 8px 以内肉眼不可分 —— 直接复用原图，
-                    // 否则每次松手/落笔都要白卡一百多毫秒。
-                    let close_to_native =
-                        w.abs_diff(img.width()) <= 8 && h.abs_diff(img.height()) <= 8;
-                    if (w == img.width() && h == img.height()) || close_to_native {
-                        std::borrow::Cow::Owned(img)
-                    } else {
-                        std::borrow::Cow::Owned(image::imageops::resize(
-                            &img,
-                            w,
-                            h,
-                            image::imageops::FilterType::Triangle,
-                        ))
-                    }
+                    Some((w, h))
                 }
-                _ => tex::fit_width(&img, preview_max_w()),
+                _ => None,
             };
-            // 烘焙产物本来就是「预乘/不透明」的 image（export::render 出自 tiny-skia），
-            // 走 upload_owned 把像素缓冲直接交给 egui，省掉一次整图拷贝和转换（5-10ms）。
-            let handle = match fitted {
-                Cow::Owned(img) => {
-                    tex::upload_owned(ctx, "preview", img, egui::TextureOptions::LINEAR)
+            let (target_w, target_h) = resize_target
+                .unwrap_or_else(|| tex::fit_size(img_arc.width(), img_arc.height(), preview_max_w()));
+            // 目标尺寸与来源一致时直接复用，省一次整图拷贝（4K 24MB）。
+            //
+            // 8px 量化是「向上取整到 8 的倍数」，所以目标天生可能比原图多 0..7px：
+            // 2937×1652 会算成 2944×1656。为这几像素做整图 Triangle 重采样
+            // 实测要 130ms+（3072×1920 上采样甚至 1s），而显示侧本来就是
+            // LINEAR 采样，差 8px 以内肉眼不可分 —— 直接复用原图，
+            // 否则每次松手/落笔都要白卡一百多毫秒。
+            let (target_w, target_h) = if resize_target.is_some() {
+                let close_to_native = target_w.abs_diff(img_arc.width()) <= 8
+                    && target_h.abs_diff(img_arc.height()) <= 8;
+                if close_to_native {
+                    (img_arc.width(), img_arc.height())
+                } else {
+                    (target_w, target_h)
                 }
-                Cow::Borrowed(img) => tex::upload(ctx, "preview", img),
+            } else {
+                (target_w, target_h)
+            };
+            let handle = if (target_w, target_h) == (img_arc.width(), img_arc.height()) {
+                if store_src {
+                    tex::upload(ctx, "preview", img_arc.as_ref())
+                } else {
+                    tex::upload_owned(
+                        ctx,
+                        "preview",
+                        std::sync::Arc::unwrap_or_clone(img_arc),
+                        egui::TextureOptions::LINEAR,
+                    )
+                }
+            } else {
+                let resized = image::imageops::resize(
+                    img_arc.as_ref(),
+                    target_w,
+                    target_h,
+                    image::imageops::FilterType::Triangle,
+                );
+                tex::upload_owned(ctx, "preview", resized, egui::TextureOptions::LINEAR)
             };
             Some((
                 handle,
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
             ))
         });
+        if !store_src {
+            self.beautify_canvas_src = None;
+        }
+        if !beautify_on {
+            self.beautify_canvas_tex = None;
+            self.beautify_canvas_layout = None;
+        }
         self.preview_base = if base_only {
             std::sync::Arc::downgrade(&doc.image)
         } else {
