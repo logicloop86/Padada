@@ -56,10 +56,11 @@ jobs:
       - name: Download GitHub release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p assets
-          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir assets
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir assets
           ls -l assets
       - name: Create or update Gitee release and upload assets
         env:
