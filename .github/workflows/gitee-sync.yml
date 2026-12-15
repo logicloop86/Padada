@@ -107,7 +107,7 @@ jobs:
               continue
             fi
             echo "uploading $name"
-            resp=$(curl -sS --max-time 120 --retry 2 --retry-delay 2 --retry-all-errors \
+            resp=$(curl -sS --connect-timeout 15 --max-time 60 -H "Expect:" \
               -w '\n%{http_code}' \
               -X POST "${API}/releases/${id}/attach_files?access_token=${GITEE_TOKEN}" \
               -F "file=@${f}")
