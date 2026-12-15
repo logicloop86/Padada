@@ -86,6 +86,9 @@ pub struct EditorView<'a> {
     pub guides: Option<padada_core::alignment::Guides>,
     pub texture: CanvasTexture,
     pub image_size: (u32, u32),
+    /// 美化开启时显示整张美化结果图；标注仍按 `texture` + `image_size`
+    /// 映射到内层截图区域，因此坐标与未美化时完全一致。
+    pub beautify: Option<BeautifyPreview>,
     /// 选区边框是否可拖（框选态 true；编辑态 false —— 对齐 CapCap：编辑器里
     /// 只标注，不重新裁剪截图；要改范围按 Esc 回框选态）。
     pub frame_editable: bool,
@@ -161,6 +164,16 @@ pub struct CaptureDragPreview<'a> {
     pub frozen: &'a egui::TextureHandle,
     pub uv: ERect,
     pub original_preview_rect: Option<ERect>,
+}
+
+/// 主画布上的美化结果：整张输出纹理（背景 + 内边距 + 圆角 + 投影 + 标题栏）
+/// 以及源截图在输出中的像素偏移。
+pub struct BeautifyPreview {
+    pub texture: CanvasTexture,
+    /// 输出图像素尺寸（用于画布自适应缩放）。
+    pub output_size: (u32, u32),
+    /// 源截图左上角相对输出图左上角的偏移（输出像素）。
+    pub content_offset: (u32, u32),
 }
 
 /// 编辑态调整截图绿框时的实时裁剪预览。

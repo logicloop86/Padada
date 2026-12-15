@@ -67,7 +67,7 @@
 | 35 | 保存 PNG | 询问路径/直存统一目录 | app::output | ✅ |
 | 36 | 文件名规则 | 变量占位符 | core::settings | ✅ 2026-12-12 |
 | 37 | 质量压缩档位 | 有损压缩 | core::export | ✅ 2026-12-12 |
-| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设 | core::beautify | ✅ 2026-12-13（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；壁纸无真实回归） |
+| 38 | 美化 | 圆角/阴影/渐变/壁纸/内边距/预设；编辑主画布实时显示美化结果 | core::beautify | ✅ 2026-12-15（背景/留白/圆角/投影/预设，保存/复制/上传/钉图生效；主画布实时预览 + 面板输入隔离 + 渐变预设圆形平滑；壁纸无真实回归） |
 | 39 | 钉图 | 置顶/等比缩放/图内工具栏/跨应用拖出/多图/双击关闭 | app::pin | ✅ 置顶/多图/双击关闭/等比缩放手柄/CapCap 同款左上角图内工具栏（编辑/OCR/复制/拖出/保存/关闭，窄窗从左隐藏）/X·Esc 关闭/钉图后收起编辑器/Ctrl+拖动拖出 PNG；macOS 跨桌面仍未接 |
 | 40 | 快速钉图快捷键 | 独立快捷键 | platform::hotkey | ⬜ |
 | 41 | 取色器 | 全屏取色/复制 HEX/进历史/色板持久化 | app::edit | 🟡 取色+复制 HEX 有 |
@@ -667,3 +667,26 @@ $env:PADADA_PERF='0'; target\release\padada.exe --tray --perf-probe=100
   按住 × 拖出再松开不关闭。
 - 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿；
   多钉图、热键再次截屏、Esc 关闭单张钉图回归均通过。
+
+## 2026-12-15 美化设置实时作用于编辑主画布（fix/beautify-settings）
+
+- 问题一：美化参数只影响导出（复制/保存/上传/钉图）和弹层左侧小预览，编辑主画布仍是原始截图纹理，
+  调整背景/内边距/圆角/投影/标题栏后主画布完全不变。
+  修法：`padada-core::beautify` 新增 `output_size` 与 `content_offset`（与 `render` 同一套尺寸口径，附单测）；
+  `App::prepare_preview` 在美化开启时把同一份预览源图渲染成整张美化结果纹理
+  `beautify_canvas_tex` 并记录输出尺寸/源图偏移；`EditorView` 新增 `BeautifyPreview`，
+  `editor::show` 用输出尺寸做画布布局并绘制整张美化纹理，内层源截图矩形继续作为标注、选区、
+  输入命中的统一映射基准；浮动工具栏改为围绕外层输出卡片排布；拖动截图绿框/选区期间回到原始实时裁剪布局。
+  美化面板每次防抖重绘后把主画布标记为脏，下一帧重烘主画布纹理（滑块拖动按 150ms 节流更新）。
+- 问题二：在美化面板内点击控件会穿透到画布，例如点内边距滑块会在截图上留下一个小红点标注。
+  修法：记录 `beautify_panel_rect` 并纳入编辑器输入/光标/菜单拦截；Esc 优先关闭美化面板而不退出编辑器；
+  面板关闭、新截图、返回隐藏态时清理面板状态并落盘。
+- 问题三：美化面板里的圆形渐变预设图标用 12 条水平色带近似圆，边缘出现明显阶梯锯齿。
+  修法：`widgets::paint_gradient_bead` 改为 48 段三角扇 + 1px alpha 羽化外环，纵向顶点色连续插值。
+- 验收：`cargo check --workspace --all-targets` 0 warning；`cargo test --workspace` 全绿
+  （新增 `beautify::layout_tests::output_size_and_content_offset_match_rendered_image`）；
+  `python tools/ui_check.py`（深/浅双肤）与 `python tools/ui_check_static.py` 全绿。
+  真机 Windows 200% DPI：`--capture --capture-rect=800,500,1000,700` 下 Midnight/Ocean 主画布实时显示
+  背景/圆角/投影/标题栏与圆点；关闭启用开关恢复原始画布；内边距 36→179 后关闭面板主画布同步更新；
+  在主画布拖出的红色矩形标注仍精确落在内层截图对应位置；点击面板滑块不再在画布留下标注；
+  Esc 只关闭美化面板、编辑器保持打开；面板渐变预设圆形边缘平滑无锯齿。

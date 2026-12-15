@@ -20,8 +20,10 @@ impl App {
         // 缩放一介入它就会和画布抢同一根边。要改截图范围按 Esc 回框选态。
         // （capture_resize_input 仍留给框选态使用。）
 
-        // Esc 只在 OCR 面板开着时消费；画布文字编辑器的取消仍要看到 key_pressed。
-        let ocr_open = self.ocr_panel.is_some() || self.translate_panel.is_some();
+        // Esc 只在 OCR/翻译/美化面板开着时消费；画布文字编辑器的取消仍要看到 key_pressed。
+        let ocr_open = self.ocr_panel.is_some()
+            || self.translate_panel.is_some()
+            || self.beautify_panel;
         let (esc, enter) = ctx.input_mut(|i| {
             (
                 if ocr_open {
@@ -45,14 +47,21 @@ impl App {
             ));
             return None;
         }
-        // OCR 面板优先消费 Esc：先关面板，不要把整个应用藏掉。
-        if esc && (self.ocr_panel.is_some() || self.translate_panel.is_some()) {
+        // OCR/翻译/美化面板优先消费 Esc：先关面板，不要把整个应用藏掉。
+        if esc && (self.ocr_panel.is_some() || self.translate_panel.is_some() || self.beautify_panel) {
             if self.ocr_panel.is_some() {
                 self.ocr_panel = None;
                 self.ocr_panel_rect = None;
-            } else {
+            } else if self.translate_panel.is_some() {
                 self.translate_panel = None;
                 self.translate_panel_rect = None;
+            } else {
+                self.beautify_panel = false;
+                self.beautify_panel_rect = None;
+                self.beautify_main_dirty = true;
+                self.preview_dirty = true;
+                self.flush_beautify_persist();
+                ctx.request_repaint();
             }
             return None;
         }

@@ -131,6 +131,30 @@ impl BeautifySettings {
     }
 }
 
+/// 最终输出尺寸：与 [`render_at`]（scale = 1）产出的画布严格一致。
+pub fn output_size(src: (u32, u32), settings: &BeautifySettings) -> (u32, u32) {
+    let s = settings.clone().clamped();
+    let shadow_pad = s.shadow.clamp(1, 70);
+    let chrome = if s.title_bar { 28 } else { 0 };
+    let border = s.padding + shadow_pad;
+    (
+        src.0.saturating_add(border.saturating_mul(2)),
+        src.1
+            .saturating_add(chrome)
+            .saturating_add(border.saturating_mul(2)),
+    )
+}
+
+/// 源截图左上角在最终输出中的偏移（输出像素）：左侧留白 = 内边距 + 投影留白，
+/// 顶部还要再让出标题栏高度。
+pub fn content_offset(settings: &BeautifySettings) -> (u32, u32) {
+    let s = settings.clone().clamped();
+    let shadow_pad = s.shadow.clamp(1, 70);
+    let left = s.padding + shadow_pad;
+    let top = left + if s.title_bar { 28 } else { 0 };
+    (left, top)
+}
+
 /// 旧入口：默认样式（保留给已有调用/测试）。
 pub fn beautify(src: &RgbaImage) -> RgbaImage {
     render(src, &BeautifySettings::default(), None)
@@ -373,6 +397,30 @@ fn draw_dot(out: &mut RgbaImage, cx: i32, cy: i32, r: i32, c: [u8; 3]) {
 
 fn lerp(a: u8, b: u8, t: f32) -> u8 {
     (a as f32 + (b as f32 - a as f32) * t.clamp(0.0, 1.0)) as u8
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn output_size_and_content_offset_match_rendered_image() {
+        let src = RgbaImage::from_pixel(120, 80, Rgba([12, 34, 56, 255]));
+        for preset in BeautifyPreset::ALL {
+            for title_bar in [false, true] {
+                let mut s = BeautifySettings::default();
+                s.apply_preset(preset);
+                s.title_bar = title_bar;
+                s.background = BeautifyBackground::Solid;
+                s.top_color = [200, 100, 50];
+                let out = render(&src, &s, None);
+                assert_eq!(out.dimensions(), output_size((120, 80), &s));
+                let (ox, oy) = content_offset(&s);
+                assert_eq!(out.get_pixel(ox + 20, oy + 10).0, [12, 34, 56, 255]);
+                assert!(ox > 0 && oy >= ox);
+            }
+        }
+    }
 }
 
 fn over(src: [u8; 4], dst: [u8; 4]) -> (u8, u8, u8, u8) {

@@ -37,7 +37,26 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     // ---------- 画布布局 ----------
     // 画布布局只经 Viewport（缩放 + 平移一个入口），和 CapCap 的滚动视图对齐。
     let vp = crate::editor::Viewport::new(view.zoom, view.canvas_offset);
-    let (image_rect, spx) = vp.canvas_rect(view.preferred_rect, view.image_size, full);
+    let (canvas_rect, spx) = match &view.beautify {
+        Some(b) => vp.canvas_rect(view.preferred_rect, b.output_size, full),
+        None => vp.canvas_rect(view.preferred_rect, view.image_size, full),
+    };
+    // 美化时整张输出图（背景+内边距+投影）占据画布；源截图在内层，
+    // 标注与输入命中仍用 image_rect，所以映射公式与未美化时一致。
+    let image_rect = match &view.beautify {
+        Some(b) => ERect::from_min_size(
+            canvas_rect.min
+                + vec2(
+                    b.content_offset.0 as f32 * spx,
+                    b.content_offset.1 as f32 * spx,
+                ),
+            vec2(
+                view.image_size.0 as f32 * spx,
+                view.image_size.1 as f32 * spx,
+            ),
+        ),
+        None => canvas_rect,
+    };
     let frame_preview_geo = view.frame_preview.as_ref().map(|preview| {
         let (frozen_screen, live_frame) = crate::editor::frame_preview_rects(
             image_rect,
@@ -71,7 +90,7 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
     let mut pan_started = false;
     // 全屏选区时浮动工具栏会落在图片内部：把底部工具条那条带从画布拖拽区里
     // 挖掉，否则 hand-canvas 会抢走工具按钮的点击，表现为“所有工具都点不动”。
-    let mut hand_hit = image_rect.intersect(full);
+    let mut hand_hit = canvas_rect.intersect(full);
     if hand_hit.max.y > full.max.y - 80.0 {
         hand_hit.max.y = (full.max.y - 80.0).max(hand_hit.min.y);
     }
@@ -102,7 +121,9 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
         }
     } else {
         // D19：缩放 <100% 时画布外统一压暗，别露出 window_bg 让人误认成桌面。
-        if image_rect.width() < full.width() - 2.0 || image_rect.height() < full.height() - 2.0 {
+        if canvas_rect.width() < full.width() - 2.0
+            || canvas_rect.height() < full.height() - 2.0
+        {
             painter.rect_filled(full, egui::CornerRadius::ZERO, Color32::from_black_alpha(140));
         }
         if let Some(drag) = &view.capture_drag {
@@ -112,6 +133,8 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
                     view.texture.id, original, view.texture.uv, Color32::WHITE,
                 );
             }
+        } else if let Some(b) = &view.beautify {
+            painter.image(b.texture.id, canvas_rect, b.texture.uv, Color32::WHITE);
         } else {
             painter.image(view.texture.id, image_rect, view.texture.uv, Color32::WHITE);
         }
@@ -329,7 +352,13 @@ pub fn show(ui: &mut Ui, view: &EditorView) -> EditorFrame {
 
     // 与选区锚定的四条（工具栏/动作栏/竖栏/样式条）一起排：
     // 横竖屏切换后选区会变成窄高，各条单独贴边必然互相压住，必须统一避让。
-    let anchor = selection_frame;
+    // 美化时浮动条围着整张输出卡片排，不压进背景/投影区域；
+    // 绿框与手柄仍贴着内层截图，和输入命中保持同一套几何。
+    let anchor = if view.beautify.is_some() && frame_preview_geo.is_none() {
+        canvas_rect
+    } else {
+        selection_frame
+    };
     let bars = layout_bars(
         full,
         anchor,

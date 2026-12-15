@@ -76,14 +76,17 @@ impl App {
         );
         // A clean screenshot texture can stay on the GPU throughout a shape-only edit.
         // Image identity matters: crop and undo may replace the base without changing the count.
-        let vector_only = (self.preview_dirty || self.live_bake_pending)
+        let vector_only = !self.beautify_main_dirty
+            && (self.preview_dirty || self.live_bake_pending)
             && self.preview_base.upgrade().is_some_and(|base| {
                 self.doc.as_ref().is_some_and(|doc| {
                     std::sync::Arc::ptr_eq(&base, &doc.image)
                         && crate::app::output::vector_shape_preview(doc)
                 })
             });
-        let plan = if vector_only {
+        let plan = if self.beautify_main_dirty {
+            PreviewBake::Now
+        } else if vector_only {
             self.preview_dirty = false;
             self.live_bake_pending = false;
             PreviewBake::Skip
@@ -334,14 +337,15 @@ impl App {
         // 正确做法：原色画图，再叠一层半透明黑。
         // 选区贴满整屏时，底图会完全盖住冻结帧和压暗层：这两层每帧要各画
         // 一次 5.9M 像素（4K 下 10–20ms），纯属白费。整屏时直接跳过。
-        let covers_full = capture_rect
-            .map(|r| {
-                r.min.x <= full.min.x + 1.0
-                    && r.min.y <= full.min.y + 1.0
-                    && r.max.x >= full.max.x - 1.0
-                    && r.max.y >= full.max.y - 1.0
-            })
-            .unwrap_or(false);
+        let covers_full = !self.settings.beautify.enabled
+            && capture_rect
+                .map(|r| {
+                    r.min.x <= full.min.x + 1.0
+                        && r.min.y <= full.min.y + 1.0
+                        && r.max.x >= full.max.x - 1.0
+                        && r.max.y >= full.max.y - 1.0
+                })
+                .unwrap_or(false);
         if covers_full && !frame_adjust_preview_active {
             // 底图完全盖住整屏，什么背景都不用画；
             // 但拖框预览时新框可能缩小，仍需先铺整屏冻结帧作底，避免露出残影。
@@ -421,9 +425,28 @@ impl App {
             }
             _ => None,
         };
+        let beautify_preview = if self.settings.beautify.enabled
+            && frame_preview_parts.is_none()
+            && !dragging_frame
+        {
+            self.beautify_canvas_tex
+                .as_ref()
+                .zip(self.beautify_canvas_layout)
+                .map(|(tex, (output_size, content_offset))| editor::BeautifyPreview {
+                    texture: editor::CanvasTexture {
+                        id: tex.id(),
+                        uv: egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    },
+                    output_size,
+                    content_offset,
+                })
+        } else {
+            None
+        };
         let view = EditorView {
             guides,
             texture: editor::CanvasTexture { id: tex_handle.id(), uv },
+            beautify: beautify_preview,
             // 未选中标注时保留 8 手柄微调选区；拖动草稿或已松开时显示手柄。
             // 与边沿光标共用 `frame_adjustable`，避免两处条件不一致。
             frame_editable: self.frame_adjustable(),
